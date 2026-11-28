@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:net';
+import { createServer, type Server } from 'node:net';
 import { request } from 'node:http';
 import {
   chmodSync,
@@ -17,13 +17,18 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configSchema, type PrFacts } from '@spur-board/contracts';
+import {
+  configSchema,
+  DEFAULT_HTTP_PORT,
+  DEFAULT_STAND_PORT_RANGE,
+  type PrFacts,
+} from '@spur-board/contracts';
 import { statusOutputSchema } from '@spur-board/contracts/browser';
 import { openStore } from '@spur-board/core';
 import { isScrubbed } from '@spur-board/testkit';
 import { acquireLock } from '@spur-board/daemon/in-process';
 import { sql } from 'kysely';
-import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import YAML from 'yaml';
 import type { z } from 'zod';
 import { runCli, type CliIo } from '../../cli/src/cli.ts';
@@ -52,6 +57,7 @@ const SOURCES = [
 let base: string;
 let root: string;
 let osHome: string;
+let portRange: { min: number; max: number };
 let stand: Stand | undefined;
 /** A stand still live at the end of its test; `afterEach` fails on a non-empty violation log. */
 let checked: StandManifest | undefined;
@@ -77,6 +83,19 @@ function expectedVersion(): string {
   }
 }
 
+beforeAll(async () => {
+  const lease = await leaseStandPorts(
+    () => readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8'),
+    bindStandPortBlock,
+  );
+  portRange = lease.portRange;
+  return () => closeLoopback(lease.claim);
+});
+
+function writeTestLiveConfig(dir: string, options: Parameters<typeof writeLiveConfig>[1] = {}) {
+  writeLiveConfig(dir, { ...options, portRange });
+}
+
 beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), 'stand-it-'));
   root = join(base, 'tmp');
@@ -86,7 +105,7 @@ beforeEach(() => {
   chmodSync(root, 0o700);
   mkdirSync(osHome);
   root = realpathSync(root);
-  writeLiveConfig(liveConfigDir(osHome));
+  writeTestLiveConfig(liveConfigDir(osHome));
 });
 
 /** A live web template whose `{port}` the stand web port fills. */
@@ -222,30 +241,101 @@ afterEach(async () => {
   if (log !== undefined) expect(log.status, JSON.stringify(log.body)).toBe(200);
 });
 
-/** Listens on the first free stand port, so a stand asked to bind it fails to start. */
-async function occupyStandPort(): Promise<{ port: number; close(): Promise<void> }> {
-  for (let port = 4780; port <= 4799; port += 1) {
-    const server = createServer();
-    const bound = await new Promise<boolean>((resolve) => {
-      server.once('error', () => {
-        resolve(false);
-      });
-      server.listen(port, '127.0.0.1', () => {
-        resolve(true);
-      });
+function listenLoopback(port: number): Promise<Server> {
+  const server = createServer();
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.removeListener('error', reject);
+      resolve(server);
     });
-    if (bound)
-      return {
-        port,
-        close: () =>
-          new Promise<void>((resolve) => {
-            server.close(() => {
-              resolve();
-            });
-          }),
-      };
+  });
+}
+
+function closeLoopback(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error === undefined) resolve();
+      else reject(error);
+    });
+  });
+}
+
+function automaticPortRange(read: () => string): typeof portRange | undefined {
+  let contents: string;
+  try {
+    contents = read().trim();
+  } catch (error) {
+    // A restricted procfs may expose process metadata while hiding network settings.
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'EPERM')
+    ) {
+      return undefined;
+    }
+    throw error;
   }
-  throw new Error('every stand port is taken');
+  const [min = NaN, max = NaN] = contents.split(/\s+/).map(Number);
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
+    throw new Error(`Invalid automatic TCP port range: ${contents}`);
+  }
+  return { min, max };
+}
+
+/** Keeps the first port bound and leaves the other two for the stand's real listeners. */
+async function bindStandPortBlock(port: number, { min, max }: typeof portRange): Promise<Server> {
+  const sockets: Server[] = [];
+  try {
+    const claim = await listenLoopback(port);
+    sockets.push(claim);
+    sockets.push(await listenLoopback(min));
+    sockets.push(await listenLoopback(max));
+    await Promise.all(sockets.slice(1).map(closeLoopback));
+    return claim;
+  } catch (error) {
+    await Promise.all(sockets.filter((server) => server.listening).map(closeLoopback));
+    throw error;
+  }
+}
+
+async function leaseStandPorts<Claim>(
+  readAutomaticRange: () => string,
+  bindBlock: (port: number, range: typeof portRange) => Promise<Claim>,
+): Promise<{ portRange: typeof portRange; claim: Claim }> {
+  const automatic = automaticPortRange(readAutomaticRange);
+  const excluded = [
+    DEFAULT_STAND_PORT_RANGE,
+    { min: DEFAULT_HTTP_PORT, max: LIVE_WEB.port },
+    { min: 7777, max: 7777 },
+  ];
+  // Explicit binds can use the automatic range when every preferred block is unavailable.
+  for (const useAutomaticRange of automatic === undefined ? [false] : [false, true]) {
+    for (let port = 1024; port + 2 <= 65535; port += 3) {
+      const min = port + 1;
+      const max = port + 2;
+      if (excluded.some((range) => port <= range.max && max >= range.min)) continue;
+      const overlapsAutomatic =
+        automatic !== undefined && port <= automatic.max && max >= automatic.min;
+      if (overlapsAutomatic !== useAutomaticRange) continue;
+
+      try {
+        const claim = await bindBlock(port, { min, max });
+        return { portRange: { min, max }, claim };
+      } catch (error) {
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        if (code !== 'EADDRINUSE' && code !== 'EACCES' && code !== 'EPERM') throw error;
+      }
+    }
+  }
+  throw new Error('No free three-port block for stand tests');
+}
+
+/** Holds the first leased stand port to force a real bind failure. */
+async function occupyStandPort(): Promise<{ port: number; close(): Promise<void> }> {
+  const port = portRange.min;
+  const server = await listenLoopback(port);
+  return { port, close: () => closeLoopback(server) };
 }
 
 /** The database and the WAL and SHM files SQLite keeps beside it are owner-only. */
@@ -649,12 +739,38 @@ async function silentClient(manifest: StandManifest) {
 }
 
 describe('stand', () => {
+  it.each<[string, string | undefined, string | undefined, number]>([
+    ['the automatic port range file is hidden', undefined, undefined, 1024],
+    ['the automatic port range covers 10000 and above', '10000 65535\n', undefined, 1024],
+    ['an automatic block comes before a preferred block', '1024 1026\n', undefined, 1027],
+    ['the automatic port range covers every allowed port', '1024 65535\n', undefined, 1024],
+    ['the only preferred block is occupied', '1027 65535\n', 'EADDRINUSE', 1027],
+    ['permissions deny the first preferred block', '32768 60999\n', 'EACCES', 1027],
+    ['socket policy denies the first preferred block', '32768 60999\n', 'EPERM', 1027],
+  ])('leases test ports when %s', async (_name, automatic, firstError, expectedPort) => {
+    const readAutomaticRange = () => {
+      if (automatic === undefined) {
+        throw Object.assign(new Error('missing TCP port range'), { code: 'ENOENT' });
+      }
+      return automatic;
+    };
+    const bindBlock = (port: number) =>
+      port === 1024 && firstError !== undefined
+        ? Promise.reject(Object.assign(new Error('cannot bind test port'), { code: firstError }))
+        : Promise.resolve(port);
+    const lease = await leaseStandPorts(readAutomaticRange, bindBlock);
+    expect(lease).toEqual({
+      claim: expectedPort,
+      portRange: { min: expectedPort + 1, max: expectedPort + 2 },
+    });
+  });
+
   it.each([
     ['live_home', () => ({ env: { BOARD_HOME: root }, port: 0 })],
     ['live_port', () => ({ env: {}, port: 4777 })],
-    ['port_range', () => ({ env: {}, port: 4800 })],
-    ['port_clash', () => ({ env: {}, port: 4781, webPort: 4781 })],
-    ['web_origin', () => ({ env: {}, port: 0, webPort: 4781 })],
+    ['port_range', () => ({ env: {}, port: portRange.min - 1 })],
+    ['port_clash', () => ({ env: {}, port: portRange.min, webPort: portRange.min })],
+    ['web_origin', () => ({ env: {}, port: 0, webPort: portRange.min })],
     [
       'live_config',
       () => {
@@ -754,7 +870,7 @@ describe('stand', () => {
       NO_PROXY: 'example.invalid',
     };
     // The only live config is under BOARD_HOME: the detached child starts only if it got it.
-    writeLiveConfig(host.BOARD_HOME);
+    writeTestLiveConfig(host.BOARD_HOME);
     rmSync(join(liveConfigDir(osHome), 'config.yaml'));
     const refused = await standCli(['up'], { ...host, SLACK_BOT_TOKEN: 'xoxb-host' });
     expect(refused.code, refused.stderr).toBe(3);
@@ -821,7 +937,7 @@ describe('stand', () => {
   it('refuses a passed home that is the live board home', async () => {
     const home = mkdtempSync(join(root, 'spur-board-stand.'));
     // The live board's own config; the stand writes nothing beside it.
-    writeLiveConfig(home);
+    writeTestLiveConfig(home);
     const error: unknown = await startStand({
       root,
       home,
@@ -843,7 +959,7 @@ describe('stand', () => {
   });
 
   it('up prints the webUrl built from the live publicOrigin template', async () => {
-    writeLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
+    writeTestLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
     const started = await standCli(['up']);
     expect(started.code, started.stderr).toBe(0);
     const shown = JSON.parse(started.stdout) as {
@@ -855,8 +971,7 @@ describe('stand', () => {
       const match = /^https:\/\/(\d+)\.local\.example$/.exec(shown.webUrl ?? '');
       expect(match, started.stdout).not.toBeNull();
       const webPort = Number(match?.[1]);
-      expect(webPort).toBeGreaterThanOrEqual(4780);
-      expect(webPort).toBeLessThanOrEqual(4799);
+      expect(webPort).toBe(portRange.min);
       expect(webPort).not.toBe(Number(new URL(shown.daemonUrl).port));
       expect(readManifest(shown.home)?.webUrl).toBe(shown.webUrl);
       expect((await webGet(webPort, `${String(webPort)}.local.example`)).status).not.toBe(403);
@@ -908,46 +1023,44 @@ describe('stand', () => {
           },
           { timeout: 30_000, interval: 5 },
         );
-        const started = await standCli(['up']);
-        await holding;
+        const starting = standCli(['up']);
+        // Observe either failure now, and wait for startup so a launched child can be stopped.
+        await Promise.allSettled([holding, starting]);
+        const started = await starting;
         expect(started.code, started.stderr).toBe(0);
         const shown = JSON.parse(started.stdout) as { home: string; webUrl?: string };
-        const downed = await standCli(['down', '--home', shown.home]);
-        expect(downed.code, downed.stderr).toBe(0);
-        return shown.webUrl;
+        try {
+          await holding;
+          return shown.webUrl;
+        } finally {
+          const downed = await standCli(['down', '--home', shown.home]);
+          expect(downed.code, downed.stderr).toBe(0);
+        }
       },
     ],
   ])(
     'takes the next free web port when the picked one is taken in %s',
     async (_name, run) => {
-      writeLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
+      writeTestLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
       const first = await pickWebPort({ port: 0, env: {}, osHome });
-      if (first === undefined) throw new Error('no web port picked');
-      const held = createServer();
-      const hold = (): Promise<void> =>
-        new Promise((resolve, reject) => {
-          held.once('error', reject);
-          held.listen(first, '127.0.0.1', resolve);
-        });
+      expect(first).toBe(portRange.min);
+      let held: Server | undefined;
+      const hold = async (): Promise<void> => {
+        held = await listenLoopback(portRange.min);
+      };
       try {
-        const webUrl = await run(first, hold);
-        expect(held.listening).toBe(true);
+        const webUrl = await run(portRange.min, hold);
+        expect(held?.listening).toBe(true);
         const match = /^https:\/\/(\d+)\.local\.example$/.exec(webUrl ?? '');
         expect(match, webUrl).not.toBeNull();
         const webPort = Number(match?.[1]);
-        expect(webPort).not.toBe(first);
-        expect(webPort).toBeGreaterThanOrEqual(4780);
-        expect(webPort).toBeLessThanOrEqual(4799);
+        expect(webPort).toBe(portRange.max);
         // The attempt on the taken port left no home behind.
         expect(readdirSync(root).filter((name) => name.startsWith('spur-board-stand.'))).toEqual(
           stand === undefined ? [] : [basename(stand.manifest().home)],
         );
       } finally {
-        await new Promise<void>((resolve) => {
-          held.close(() => {
-            resolve();
-          });
-        });
+        if (held !== undefined) await closeLoopback(held);
       }
     },
     90_000,
@@ -981,7 +1094,7 @@ describe('stand', () => {
   }, 60_000);
 
   it('fails without a retry when a requested web port is taken', async () => {
-    writeLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
+    writeTestLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
     const taken = await occupyStandPort();
     try {
       const started = await standCli(['up', '--web-port', String(taken.port)]);
@@ -994,7 +1107,7 @@ describe('stand', () => {
   }, 60_000);
 
   it('serves the 503 hint without a built SPA and the SPA when built', async () => {
-    writeLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
+    writeTestLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
     const webPort = await pickWebPort({ port: 0, env: {}, osHome });
     if (webPort === undefined) throw new Error('no web port picked');
     const host = `${String(webPort)}.local.example`;
@@ -1043,7 +1156,7 @@ describe('stand', () => {
   }, 60_000);
 
   it('streams a blind Spur in the next status frame on the web port', async () => {
-    writeLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
+    writeTestLiveConfig(liveConfigDir(osHome), { web: LIVE_WEB });
     const webPort = await pickWebPort({ port: 0, env: {}, osHome });
     if (webPort === undefined) throw new Error('no web port picked');
     const host = `${String(webPort)}.local.example`;
