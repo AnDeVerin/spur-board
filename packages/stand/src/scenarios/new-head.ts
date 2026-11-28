@@ -151,7 +151,12 @@ async function waitsForCi(board: Board): Promise<string[]> {
 const dispatchRequiredNewerRun = (conclusion: 'SKIPPED' | 'CANCELLED'): Scenario => ({
   name: `dispatch-${conclusion.toLowerCase()}-required-newer-run`,
   summary: `PR #1 of ${ISSUE} has a required check ${conclusion.toLowerCase()} in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
-  config: flow(),
+  // The cancellation regression shifts the clock between explicit polls. Keep the real PR
+  // poll timer beyond its test timeout even after interval jitter.
+  config:
+    conclusion === 'CANCELLED'
+      ? { ...flow(), adapters: { github: { intervalMs: 120_000 } } }
+      : flow(),
   async seed(board, fakes) {
     const dev = await begin(board, fakes);
     await take(board, 'worker', dev.id);
