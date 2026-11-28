@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.1.0](https://github.com/AnDeVerin/spur-board/compare/v1.0.0...v1.1.0) (2026-11-28)
+
+### Features
+
+* **web:** [#935](https://github.com/AnDeVerin/spur-board/issues/935) show when Slack was last connected ([#940](https://github.com/AnDeVerin/spur-board/issues/940)) ([e58a294](https://github.com/AnDeVerin/spur-board/commit/e58a2940746eab836f209160c979ef24d9c1956c))
+
 ## [1.0.0](https://github.com/AnDeVerin/spur-board/compare/v0.171.5...v1.0.0) (2026-11-27)
 
 ### ⚠ BREAKING CHANGES
