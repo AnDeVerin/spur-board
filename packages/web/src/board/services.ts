@@ -204,20 +204,25 @@ export function sourceRows(
   return rows;
 }
 
-/** Rows of a gateway box: none while up; when down, since when, why and which spaces. */
-export function gatewayRows(
+/** Slack service health, with suspended spaces from the transport when down. */
+function slackRows(
+  service: ServiceRow,
   gateway: BoardStatus['transport'][number] | undefined,
   formatTime: (ms: number) => string,
 ): PanelRow[] {
-  if (gateway?.state !== 'down') return [];
-  return [
-    {
-      key: 'Down since',
-      text: gateway.since === null ? NONE : formatTime(Date.parse(gateway.since)),
-    },
-    { key: 'Reason', text: gateway.reason ?? NONE },
-    { key: 'Spaces', text: gateway.spaces.length === 0 ? NONE : gateway.spaces.join(', ') },
+  const up = service.state === 'healthy';
+  const time = (iso: string | null) => (iso === null ? NONE : formatTime(Date.parse(iso)));
+  const rows: PanelRow[] = [
+    { key: up ? 'Up since' : 'Down since', text: time(service.since) },
+    { key: 'Last seen connected', text: time(service.lastGoodAt) },
   ];
+  if (!up && service.reason !== null) rows.push({ key: 'Reason', text: service.reason });
+  if (!up && gateway?.state === 'down')
+    rows.push({
+      key: 'Spaces',
+      text: gateway.spaces.length === 0 ? NONE : gateway.spaces.join(', '),
+    });
+  return rows;
 }
 
 /** Rows of the daemon box. */
@@ -429,6 +434,7 @@ export function panelBoxes(
     : serviceBox('spur', live ? [] : GONE);
   if (live?.spurUnavailable != null)
     spur.rows = [...spur.rows, { key: live.spurUnavailable, status: 'fail' }];
+  const slack = status?.services.find((row) => row.service === 'slack');
   return [
     serviceBox('daemon', live ? daemonRows(live.daemon, formatTime) : []),
     {
@@ -440,12 +446,13 @@ export function panelBoxes(
       health: null,
       rows: live ? hostRows(live.host, live.hostLoad) : GONE,
     },
-    ...(hasSlack(status)
+    ...(slack
       ? [
           serviceBox(
             'slack',
             live
-              ? gatewayRows(
+              ? slackRows(
+                  slack,
                   live.transport.find((gateway) => gateway.gateway === 'slack'),
                   formatTime,
                 )
