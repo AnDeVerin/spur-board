@@ -17,7 +17,12 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configSchema, type PrFacts } from '@spur-board/contracts';
+import {
+  configSchema,
+  DEFAULT_HTTP_PORT,
+  DEFAULT_STAND_PORT_RANGE,
+  type PrFacts,
+} from '@spur-board/contracts';
 import { statusOutputSchema } from '@spur-board/contracts/browser';
 import { openStore } from '@spur-board/core';
 import { isScrubbed } from '@spur-board/testkit';
@@ -253,17 +258,44 @@ function closeLoopback(server: Server): Promise<void> {
   });
 }
 
-async function leaseStandPorts(): Promise<{ portRange: typeof portRange; claim: Server }> {
-  const automaticRange = readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim();
-  const [automaticMin = NaN, automaticMax = NaN] = automaticRange.split(/\s+/).map(Number);
-  if (!Number.isInteger(automaticMin) || !Number.isInteger(automaticMax)) {
-    throw new Error(`Invalid automatic TCP port range: ${automaticRange}`);
+function automaticPortRange(read: () => string): typeof portRange | undefined {
+  let contents: string;
+  try {
+    contents = read().trim();
+  } catch (error) {
+    // A restricted procfs may expose process metadata while hiding network settings.
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'EPERM')
+    ) {
+      return undefined;
+    }
+    throw error;
   }
+  const [min = NaN, max = NaN] = contents.split(/\s+/).map(Number);
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min > max) {
+    throw new Error(`Invalid automatic TCP port range: ${contents}`);
+  }
+  return { min, max };
+}
+
+async function leaseStandPorts(
+  readAutomaticRange = () => readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8'),
+): Promise<{ portRange: typeof portRange; claim: Server }> {
+  const automatic = automaticPortRange(readAutomaticRange);
+  const excluded = [
+    DEFAULT_STAND_PORT_RANGE,
+    { min: DEFAULT_HTTP_PORT, max: LIVE_WEB.port },
+    { min: 7777, max: 7777 },
+  ];
+  if (automatic !== undefined) excluded.push(automatic);
+
   // Each run keeps the first port bound and leaves the next two for the stand's real listeners.
-  for (let port = 10000; port + 2 <= 65535; port += 3) {
+  for (let port = 1024; port + 2 <= 65535; port += 3) {
     const min = port + 1;
     const max = port + 2;
-    if (port <= automaticMax && max >= automaticMin) continue;
+    if (excluded.some((range) => port <= range.max && max >= range.min)) continue;
     const sockets: Server[] = [];
     try {
       const claim = await listenLoopback(port);
@@ -274,10 +306,16 @@ async function leaseStandPorts(): Promise<{ portRange: typeof portRange; claim: 
       return { portRange: { min, max }, claim };
     } catch (error) {
       await Promise.all(sockets.filter((server) => server.listening).map(closeLoopback));
-      if (!(error instanceof Error && 'code' in error && error.code === 'EADDRINUSE')) throw error;
+      if (!(
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'EADDRINUSE' || error.code === 'EACCES')
+      )) {
+        throw error;
+      }
     }
   }
-  throw new Error(`No free three-port block for stand tests outside ${automaticRange}`);
+  throw new Error('No free three-port block for stand tests');
 }
 
 /** Holds the first leased stand port to force a real bind failure. */
@@ -688,6 +726,27 @@ async function silentClient(manifest: StandManifest) {
 }
 
 describe('stand', () => {
+  it.each([
+    {
+      name: 'the automatic port range file is hidden',
+      readAutomaticRange: () => {
+        throw Object.assign(new Error('missing TCP port range'), { code: 'ENOENT' });
+      },
+    },
+    {
+      name: 'the automatic port range covers 10000 and above',
+      readAutomaticRange: () => '10000 65535\n',
+    },
+  ])('leases low test ports when $name', async ({ readAutomaticRange }) => {
+    const lease = await leaseStandPorts(readAutomaticRange);
+    try {
+      expect(lease.claim.listening).toBe(true);
+      expect(lease.portRange.max).toBeLessThan(10000);
+    } finally {
+      await closeLoopback(lease.claim);
+    }
+  });
+
   it.each([
     ['live_home', () => ({ env: { BOARD_HOME: root }, port: 0 })],
     ['live_port', () => ({ env: {}, port: 4777 })],
