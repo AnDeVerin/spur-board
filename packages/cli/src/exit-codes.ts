@@ -58,7 +58,7 @@ export function renderCliError(error: CliError, json: boolean, key?: string): st
     .map(([label, text]) => {
       const escaped =
         label === 'fix' && error.code === 'usage'
-          ? text.split('\n').map(escapeTerminalControls).join('\n')
+          ? text.split('\n').map(escapeTerminalControls).join('\n  ')
           : escapeTerminalControls(text);
       return `${label}: ${escaped}`;
     })
