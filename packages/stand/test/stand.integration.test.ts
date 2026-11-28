@@ -289,29 +289,29 @@ async function leaseStandPorts(
     { min: DEFAULT_HTTP_PORT, max: LIVE_WEB.port },
     { min: 7777, max: 7777 },
   ];
-  if (automatic !== undefined) excluded.push(automatic);
+  // Explicit binds can use the automatic range when every preferred block is unavailable.
+  for (const useAutomaticRange of automatic === undefined ? [false] : [false, true]) {
+    // Each run keeps the first port bound and leaves the next two for the stand's real listeners.
+    for (let port = 1024; port + 2 <= 65535; port += 3) {
+      const min = port + 1;
+      const max = port + 2;
+      if (excluded.some((range) => port <= range.max && max >= range.min)) continue;
+      const overlapsAutomatic =
+        automatic !== undefined && port <= automatic.max && max >= automatic.min;
+      if (overlapsAutomatic !== useAutomaticRange) continue;
 
-  // Each run keeps the first port bound and leaves the next two for the stand's real listeners.
-  for (let port = 1024; port + 2 <= 65535; port += 3) {
-    const min = port + 1;
-    const max = port + 2;
-    if (excluded.some((range) => port <= range.max && max >= range.min)) continue;
-    const sockets: Server[] = [];
-    try {
-      const claim = await listenLoopback(port);
-      sockets.push(claim);
-      sockets.push(await listenLoopback(min));
-      sockets.push(await listenLoopback(max));
-      await Promise.all(sockets.slice(1).map(closeLoopback));
-      return { portRange: { min, max }, claim };
-    } catch (error) {
-      await Promise.all(sockets.filter((server) => server.listening).map(closeLoopback));
-      if (!(
-        error instanceof Error &&
-        'code' in error &&
-        (error.code === 'EADDRINUSE' || error.code === 'EACCES')
-      )) {
-        throw error;
+      const sockets: Server[] = [];
+      try {
+        const claim = await listenLoopback(port);
+        sockets.push(claim);
+        sockets.push(await listenLoopback(min));
+        sockets.push(await listenLoopback(max));
+        await Promise.all(sockets.slice(1).map(closeLoopback));
+        return { portRange: { min, max }, claim };
+      } catch (error) {
+        await Promise.all(sockets.filter((server) => server.listening).map(closeLoopback));
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        if (code !== 'EADDRINUSE' && code !== 'EACCES') throw error;
       }
     }
   }
@@ -732,16 +732,23 @@ describe('stand', () => {
       readAutomaticRange: () => {
         throw Object.assign(new Error('missing TCP port range'), { code: 'ENOENT' });
       },
+      maxPort: 9999,
     },
     {
       name: 'the automatic port range covers 10000 and above',
       readAutomaticRange: () => '10000 65535\n',
+      maxPort: 9999,
     },
-  ])('leases low test ports when $name', async ({ readAutomaticRange }) => {
+    {
+      name: 'the automatic port range covers every allowed port',
+      readAutomaticRange: () => '1024 65535\n',
+      maxPort: 65535,
+    },
+  ])('leases test ports when $name', async ({ readAutomaticRange, maxPort }) => {
     const lease = await leaseStandPorts(readAutomaticRange);
     try {
       expect(lease.claim.listening).toBe(true);
-      expect(lease.portRange.max).toBeLessThan(10000);
+      expect(lease.portRange.max).toBeLessThanOrEqual(maxPort);
     } finally {
       await closeLoopback(lease.claim);
     }
