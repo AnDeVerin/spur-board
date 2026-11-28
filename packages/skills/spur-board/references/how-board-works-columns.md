@@ -101,8 +101,11 @@ except enabled columns, no-CI, checks gate, resolved threads and review rule
 `projects[].checksGate` (default `dev`; `review`, `product-review` or
 `external-review`, enabled) moves the pending-CI wait to that column's exit. Red
 checks return the task to Dev from any column, after the submit of a taken turn;
-Ready to Merge needs green. Only right of `dev` a cancelled check counts as running
-for about two GitHub poll intervals. Applies after a restart.
+Ready to Merge needs green. If a check still reads cancelled after workflow run
+selection, `dev` treats it as red immediately. A gate right of Dev treats it as
+running until two complete GitHub polls after the one that saw the cancellation,
+then treats it as red. Changes to the gate take effect after a restart.
+See [how checks affect a submit](how-board-works-waits.md).
 
 `projects[].columns[].requireResolvedThreads` (default: `ready-to-merge` only)
 gates that column and those right of it: an unresolved review thread, outdated

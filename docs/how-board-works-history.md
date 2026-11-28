@@ -35,10 +35,12 @@ A `merged` move names the merged PR that decided it, conflict-linked included: H
 `(PR <ref>)`, and `board task <KEY> --why` gives the move a `pr` field. Moves journaled before the
 Board recorded the PR show neither.
 
-Checks count the required ones, else all but skipped. Right of `dev`
-(`checksGate`), a cancelled check among them counts as pending until the second
-complete poll after its sighting turns it red; that poll adds one checks row. A facts row
-leaves out what other rows say (head, checks, PR state, mergeability, reviews,
+Checks count the required ones, else all but skipped. With `checksGate` right of
+Dev, a check that still reads cancelled after workflow run selection counts as
+pending until the second complete poll after its sighting turns it red. That
+poll adds one checks row. See [how checks affect a submit](how-board-works-waits.md).
+
+A facts row leaves out what other rows say (head, checks, PR state, mergeability, reviews,
 ticket status) and update and activity times; with nothing else changed it is
 not shown.
 

@@ -154,7 +154,7 @@ describe('generated public references', () => {
       'checksGate',
       'about two GitHub poll intervals',
       'takes effect after a restart',
-      'with `dev` it is red at once',
+      'If a check still reads cancelled after workflow run selection, `dev` treats it as red immediately.',
     ])
       expect(configuration).toContain(text);
   });
