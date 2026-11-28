@@ -135,10 +135,11 @@ export const suiteListWire = z
   })
   .nullish();
 export type SuiteListWire = z.output<typeof suiteListWire>;
-// A suite of one workflow and event; `status` is known only from the suite list.
+// A suite of one workflow. The two views can supply its event, but only the suite list has status.
 interface Suite {
   at: number;
   id: string | null;
+  event: string | null;
   number: number | null;
   attempt: number | null;
   status: string | undefined;
@@ -166,8 +167,8 @@ export function replacementSuiteDecision(
   // A denied suite may be the newest one.
   if (list.nodes.some((suite) => suite === null)) return undefined;
   type RunWire = z.output<typeof workflowRunWire>;
-  const ofRun = (wire: RunWire | null | undefined): wire is RunWire =>
-    wire?.workflow.id === run.workflow.id && wire.event === event;
+  const ofWorkflow = (wire: RunWire | null | undefined): wire is RunWire =>
+    wire?.workflow.id === run.workflow.id;
   // One entry per node id; a suite without an id may be listed twice and then ties.
   const suites: Suite[] = [];
   const byId = new Map<string, Suite>();
@@ -177,8 +178,10 @@ export function replacementSuiteDecision(
     wire: RunWire,
     status?: string,
   ) => {
+    const suiteEvent = wire.event ? wire.event : null;
     const known = id == null ? undefined : byId.get(id);
     if (known !== undefined) {
+      known.event ??= suiteEvent;
       known.status ??= status;
       known.number ??= wire.runNumber ?? null;
       known.attempt ??= wire.runAttempt ?? null;
@@ -187,6 +190,7 @@ export function replacementSuiteDecision(
     const suite: Suite = {
       at: Date.parse(createdAt),
       id: id ?? null,
+      event: suiteEvent,
       number: wire.runNumber ?? null,
       attempt: wire.runAttempt ?? null,
       status,
@@ -195,18 +199,24 @@ export function replacementSuiteDecision(
     if (suite.id !== null) byId.set(suite.id, suite);
   };
   for (const suite of list.nodes)
-    if (suite !== null && ofRun(suite.workflowRun))
+    if (suite !== null && ofWorkflow(suite.workflowRun))
       add(suite.createdAt, suite.id, suite.workflowRun, suite.status);
   for (const other of nodes)
-    if (other.__typename === 'CheckRun' && other.checkSuite && ofRun(other.checkSuite.workflowRun))
+    if (
+      other.__typename === 'CheckRun' &&
+      other.checkSuite &&
+      ofWorkflow(other.checkSuite.workflowRun)
+    )
       add(other.checkSuite.createdAt, other.checkSuite.id, other.checkSuite.workflowRun);
-  if (suites.some((suite) => Number.isNaN(suite.at))) return undefined;
+  // A suite without an event may be the newest run of this event.
+  const candidates = suites.filter((suite) => suite.event === null || suite.event === event);
+  if (candidates.some((suite) => Number.isNaN(suite.at))) return undefined;
   const order = (a: Suite, b: Suite): number =>
     (a.number ?? 0) - (b.number ?? 0) || (a.attempt ?? 0) - (b.attempt ?? 0);
-  suites.sort((a, b) => a.at - b.at || order(a, b));
-  const newest = suites.at(-1);
-  if (newest === undefined) return undefined;
-  const tied = suites.filter((suite) => suite.at === newest.at);
+  candidates.sort((a, b) => a.at - b.at || order(a, b));
+  const newest = candidates.at(-1);
+  if (newest?.event !== event) return undefined;
+  const tied = candidates.filter((suite) => suite.at === newest.at);
   if (tied.length > 1) {
     if (tied.some((suite) => suite.number === null || suite.attempt === null)) return undefined;
     const next = tied.at(-2);
