@@ -574,10 +574,15 @@ describe('GitHub PR batch', () => {
     const early = '2026-01-03T00:00:00.000Z';
     const late = '2026-01-04T00:00:00.000Z';
     // Suite n has node id `CS_kwDOH${n}` and run number n; null has neither id nor run fields.
-    const run = (n: number | null, workflowRun: Json, runNumber = n): Json =>
+    const run = (
+      n: number | null,
+      workflowRun: Json,
+      runNumber = n,
+      runAttempt: number | null = 1,
+    ): Json =>
       workflowRun === null || runNumber === null
         ? workflowRun
-        : { ...(workflowRun as Record<string, Json>), runNumber, runAttempt: 1 };
+        : { ...(workflowRun as Record<string, Json>), runNumber, runAttempt };
     const suiteId = (n: number | null): string | null =>
       n === null ? null : `CS_kwDOH${String(n)}`;
     const originalRun = (
@@ -635,6 +640,7 @@ describe('GitHub PR batch', () => {
       event: string | null = 'pull_request',
       n: number | null = 2,
       runNumber: number | null = n,
+      runAttempt: number | null = 1,
     ): Json => ({
       id: suiteId(n),
       status,
@@ -642,7 +648,12 @@ describe('GitHub PR batch', () => {
       workflowRun:
         workflow === null
           ? null
-          : run(n, { ...(event === null ? {} : { event }), workflow: { id: workflow } }, runNumber),
+          : run(
+              n,
+              { ...(event === null ? {} : { event }), workflow: { id: workflow } },
+              runNumber,
+              runAttempt,
+            ),
     });
     const suites = (nodes: Json[], hasNextPage = false): Json => ({
       checkSuites: { nodes, pageInfo: { hasNextPage } },
@@ -832,6 +843,30 @@ describe('GitHub PR batch', () => {
         node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED'), suite('COMPLETED', late, 'W_1', null, 3, null)]),
+        check: lateResult,
+      },
+      {
+        name: 'lower run number at the same time lacks event and attempt',
+        node: slowRun,
+        others: [newerRun('COMPLETED', 'SUCCESS', 'pull_request', 3)],
+        commit: suites([
+          suite('COMPLETED', late, 'W_1', null, 2, 2, null),
+          suite('COMPLETED', late, 'W_1', 'pull_request', 3),
+        ]),
+        check: { name: 'notify', state: 'success', completedAt: ranAt },
+      },
+      {
+        name: 'same highest run number lacks event and attempt',
+        node: slowRun,
+        others: [newerRun('COMPLETED', 'SUCCESS')],
+        commit: suites([suite('COMPLETED', late, 'W_1', null, 3, 2, null), suite('COMPLETED')]),
+        check: lateResult,
+      },
+      {
+        name: 'higher run number at the same time lacks event and attempt',
+        node: slowRun,
+        others: [newerRun('COMPLETED', 'SUCCESS')],
+        commit: suites([suite('COMPLETED'), suite('COMPLETED', late, 'W_1', null, 3, 3, null)]),
         check: lateResult,
       },
       {

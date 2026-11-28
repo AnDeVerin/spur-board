@@ -149,8 +149,9 @@ interface Suite {
  * head for its workflow and trigger event. Join suites and check runs by node ID and order
  * suites by creation time, run number and attempt. The matching job in that suite counts
  * (see `checkKey`). Without one, the check is `pending` while the suite is active and keeps
- * its prior state after the suite completes. A missing, denied or truncated suite list,
- * a null suite, a missing event, an invalid time or an unresolved tie keeps the prior state.
+ * its prior state after the suite completes. A job context can supply a suite's missing event.
+ * A missing, denied or truncated suite list, a null suite, an invalid time, an unresolved tie
+ * or an unknown event on a suite that could be newest keeps the prior state.
  */
 export function replacementSuiteDecision(
   node: ContextWire,
@@ -218,9 +219,14 @@ export function replacementSuiteDecision(
   if (newest?.event !== event) return undefined;
   const tied = candidates.filter((suite) => suite.at === newest.at);
   if (tied.length > 1) {
-    if (tied.some((suite) => suite.number === null || suite.attempt === null)) return undefined;
-    const next = tied.at(-2);
-    if (next !== undefined && order(next, newest) === 0) return undefined;
+    if (tied.some((suite) => suite.number === null)) return undefined;
+    const sameRun = tied.filter((suite) => suite.number === newest.number);
+    const next = sameRun.at(-2);
+    if (
+      next !== undefined &&
+      (next.attempt === newest.attempt || sameRun.some((suite) => suite.attempt === null))
+    )
+      return undefined;
   }
   const key = checkKey(node);
   const [decider] = latestContexts(
