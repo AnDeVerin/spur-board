@@ -24,8 +24,8 @@ export function deniedBranchRule(error: GraphError): boolean {
     (error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND') && error.path?.[2] === 'baseRef'
   );
 }
-// A denied head commit or check suite list of a PR (`statusCheckRollup.commit` and below) leaves
-// its check runs readable; no skipped check then waits for a newer run.
+// A denied head commit or check suite list (`statusCheckRollup.commit` and below) leaves the
+// PR's check runs readable. Skipped and cancelled required checks use the latest context.
 export function deniedSuites(error: GraphError): boolean {
   return (
     (error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND') &&

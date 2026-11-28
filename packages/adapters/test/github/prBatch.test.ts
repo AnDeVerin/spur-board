@@ -547,8 +547,16 @@ describe('GitHub PR batch', () => {
     }
   });
   it('normalizes each checks fixture', () => {
+    // The cancelled-required fixtures derive from the corresponding newer-run recordings.
+    // They change the older job's conclusion and timing, and the newer job's conclusion
+    // where present. The older job starts last so only suite selection can choose its replacement.
     const cases = fixtures('checks');
     expect(cases.map((entry) => entry.name)).toEqual([
+      'cancelled-required-newer-run-cancelled-again',
+      'cancelled-required-newer-run-done-without-check',
+      'cancelled-required-newer-run-failed',
+      'cancelled-required-newer-run-in-progress',
+      'cancelled-required-newer-run-succeeded',
       'newer-run-done-without-check',
       'newer-run-in-progress',
       'newer-run-skipped-again',
@@ -557,12 +565,12 @@ describe('GitHub PR batch', () => {
     ]);
     for (const { name, value } of cases) {
       const pr = { ...wire(), statusCheckRollup: value['statusCheckRollup'] };
-      expect(normalizePr('demo/widgets', pr, demoKeys, true).requiredChecks, name).toEqual(
-        value['requiredChecks'],
-      );
+      const facts = normalizePr('demo/widgets', pr, demoKeys, true);
+      expect(facts.checks, name).toEqual(value['requiredChecks']);
+      expect(facts.requiredChecks, name).toEqual(value['requiredChecks']);
     }
   });
-  it('lets only the newest suite of its workflow and event decide a skipped required check', () => {
+  it('lets only the newest suite of its workflow and event decide a skipped or cancelled required check', () => {
     const early = '2026-01-03T00:00:00.000Z';
     const late = '2026-01-04T00:00:00.000Z';
     // Suite n has node id `CS_kwDOH${n}` and run number n; null has neither id nor run fields.
@@ -572,15 +580,14 @@ describe('GitHub PR batch', () => {
         : { ...(workflowRun as Record<string, Json>), runNumber, runAttempt: 1 };
     const suiteId = (n: number | null): string | null =>
       n === null ? null : `CS_kwDOH${String(n)}`;
-    const skipped = (
+    const originalRun = (
       required = true,
       workflowRun: Json = { event: 'pull_request', workflow: { id: 'W_1' } },
       at = early,
-    ): Json => ({
+    ) => ({
       __typename: 'CheckRun',
       name: 'notify',
       status: 'COMPLETED',
-      conclusion: 'SKIPPED',
       startedAt: at,
       completedAt: at,
       checkSuite: {
@@ -591,11 +598,15 @@ describe('GitHub PR batch', () => {
       },
       isRequired: required,
     });
-    // The newer suite's run of the job, started before the older run recorded its skip.
+    // The newer suite's job started before the older run's job registered its conclusion.
     const ranAt = '2026-01-04T00:01:00.000Z';
     const newest = '2026-01-04T00:02:00.000Z';
-    const slowSkip = skipped(true, undefined, '2026-01-05T00:00:00.000Z');
-    const lateSkip = { name: 'notify', state: 'skipped', completedAt: '2026-01-05T00:00:00.000Z' };
+    const slowRun = originalRun(true, undefined, '2026-01-05T00:00:00.000Z');
+    const lateResult = {
+      name: 'notify',
+      state: 'original',
+      completedAt: '2026-01-05T00:00:00.000Z',
+    };
     const newerRun = (
       status: string,
       conclusion: string | null,
@@ -636,54 +647,60 @@ describe('GitHub PR batch', () => {
     const suites = (nodes: Json[], hasNextPage = false): Json => ({
       checkSuites: { nodes, pageInfo: { hasNextPage } },
     });
-    const red = { name: 'notify', state: 'skipped', completedAt: early };
+    const red = { name: 'notify', state: 'original', completedAt: early };
     const pending = { name: 'notify', state: 'pending', completedAt: null };
-    const cases: { name: string; node: Json; others?: Json[]; commit?: Json; check: unknown }[] = [
+    const cases: {
+      name: string;
+      node: ReturnType<typeof originalRun>;
+      others?: Json[];
+      commit?: Json;
+      check: typeof red | typeof pending;
+    }[] = [
       {
         name: 'newer suite already failed the job',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'FAILURE')],
         commit: suites([suite('IN_PROGRESS')]),
         check: { name: 'notify', state: 'failure', completedAt: ranAt },
       },
       {
         name: 'newer suite still runs the job',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('IN_PROGRESS', null)],
         commit: suites([suite('IN_PROGRESS')]),
         check: pending,
       },
       {
         name: 'newer suite passed the job',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('IN_PROGRESS')]),
         check: { name: 'notify', state: 'success', completedAt: ranAt },
       },
       {
         name: 'finished newer suite passed the job',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED')]),
         check: { name: 'notify', state: 'success', completedAt: ranAt },
       },
       {
         name: 'finished newer suite failed the job',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'FAILURE')],
         commit: suites([suite('COMPLETED')]),
         check: { name: 'notify', state: 'failure', completedAt: ranAt },
       },
       {
         name: 'newer run of the job from a manual dispatch',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS', 'workflow_dispatch', 3)],
         commit: suites([suite('COMPLETED', late, 'W_1', 'workflow_dispatch', 3)]),
-        check: lateSkip,
+        check: lateResult,
       },
       {
         name: 'manual dispatch run beside an unfinished pull request run',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS', 'workflow_dispatch', 3)],
         commit: suites([
           suite('IN_PROGRESS'),
@@ -693,7 +710,7 @@ describe('GitHub PR batch', () => {
       },
       {
         name: 'two newer suites created together: the higher run number decides',
-        node: slowSkip,
+        node: slowRun,
         others: [
           newerRun('COMPLETED', 'SUCCESS', 'pull_request', 2),
           newerRun('COMPLETED', 'FAILURE', 'pull_request', 3),
@@ -703,7 +720,7 @@ describe('GitHub PR batch', () => {
       },
       {
         name: 'two newer suites created together without run numbers',
-        node: slowSkip,
+        node: slowRun,
         others: [
           newerRun('COMPLETED', 'SUCCESS', 'pull_request', null),
           newerRun('COMPLETED', 'FAILURE', 'pull_request', null),
@@ -712,11 +729,11 @@ describe('GitHub PR batch', () => {
           suite('COMPLETED', late, 'W_1', 'pull_request', null),
           suite('IN_PROGRESS', late, 'W_1', 'pull_request', null),
         ]),
-        check: lateSkip,
+        check: lateResult,
       },
       {
         name: 'three newer suites created together, one without a run number',
-        node: slowSkip,
+        node: slowRun,
         others: [
           newerRun('COMPLETED', 'SUCCESS', 'pull_request', 2),
           newerRun('COMPLETED', 'FAILURE', 'pull_request', 3),
@@ -726,11 +743,11 @@ describe('GitHub PR batch', () => {
           suite('COMPLETED'),
           suite('IN_PROGRESS', late, 'W_1', 'pull_request', 3),
         ]),
-        check: lateSkip,
+        check: lateResult,
       },
       {
         name: 'middle suite passed the job, newest runs without it yet',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([
           suite('COMPLETED'),
@@ -740,124 +757,136 @@ describe('GitHub PR batch', () => {
       },
       {
         name: 'middle suite passed the job, newest finished without it',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED'), suite('COMPLETED', newest, 'W_1', 'pull_request', 3)]),
-        check: lateSkip,
+        check: lateResult,
       },
       {
         name: 'null suite nodes',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: { checkSuites: { nodes: null, pageInfo: { hasNextPage: false } } },
-        check: lateSkip,
+        check: lateResult,
       },
       {
         name: 'no newer suite',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('COMPLETED', early, 'W_1', 'pull_request', 1)]),
         check: red,
       },
       {
         name: 'other workflow',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS', late, 'W_2')]),
         check: red,
       },
       {
         name: 'suite without workflow run',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS', late, null)]),
         check: red,
       },
       {
         name: 'truncated list',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS')], true),
         check: red,
       },
-      { name: 'no commit', node: skipped(), commit: null, check: red },
-      { name: 'no suite list', node: skipped(), commit: { checkSuites: null }, check: red },
-      { name: 'no commit selected', node: skipped(), check: red },
+      { name: 'no commit', node: originalRun(), commit: null, check: red },
+      { name: 'no suite list', node: originalRun(), commit: { checkSuites: null }, check: red },
+      { name: 'no commit selected', node: originalRun(), check: red },
       {
         name: 'same creation time',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS', early, 'W_1', 'pull_request', null)]),
         check: red,
       },
       {
-        name: 'skipped run without workflow',
-        node: skipped(true, null),
+        name: 'original run without workflow',
+        node: originalRun(true, null),
         commit: suites([suite('IN_PROGRESS')]),
         check: red,
       },
       {
         name: 'manual dispatch of the workflow',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS', late, 'W_1', 'workflow_dispatch')]),
         check: red,
       },
       {
         name: 'newer suite without event',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS', late, 'W_1', null)]),
         check: red,
       },
       {
-        name: 'skipped run without event',
-        node: skipped(true, { workflow: { id: 'W_1' } }),
+        name: 'original run without event',
+        node: originalRun(true, { workflow: { id: 'W_1' } }),
         commit: suites([suite('IN_PROGRESS')]),
         check: red,
       },
       {
         name: 'newer pull request run',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('IN_PROGRESS')]),
         check: pending,
       },
       {
+        name: 'newer push run',
+        node: originalRun(),
+        commit: suites([suite('IN_PROGRESS', late, 'W_1', 'push')]),
+        check: red,
+      },
+      {
         name: 'not required',
-        node: skipped(false),
+        node: originalRun(false),
         commit: suites([suite('IN_PROGRESS')]),
         check: red,
       },
       {
         name: 'newer run waits',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([suite('WAITING')]),
         check: pending,
       },
       {
         name: 'null suite beside a newer run',
-        node: skipped(),
+        node: originalRun(),
         commit: suites([null, suite('IN_PROGRESS')]),
         check: red,
       },
       {
         name: 'null suite beside a middle suite that passed the job',
-        node: slowSkip,
+        node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([null, suite('COMPLETED')]),
-        check: lateSkip,
+        check: lateResult,
       },
       {
         name: 'two newer suites created together with one run number and attempt',
-        node: slowSkip,
+        node: slowRun,
         commit: suites([
           suite('COMPLETED', late, 'W_1', 'pull_request', 2),
           suite('IN_PROGRESS', late, 'W_1', 'pull_request', 3, 2),
         ]),
-        check: lateSkip,
+        check: lateResult,
       },
     ];
-    for (const { name, node, others = [], commit, check } of cases) {
-      const statusCheckRollup = {
-        contexts: conn([node, ...others]),
-        ...(commit === undefined ? {} : { commit }),
-      };
-      const facts = normalizePr('demo/widgets', { ...wire(), statusCheckRollup }, demoKeys, true);
-      expect(facts.checks, name).toEqual([check]);
-      expect(facts.requiredChecks, name).toEqual(name === 'not required' ? [] : [check]);
+    for (const conclusion of ['SKIPPED', 'CANCELLED']) {
+      for (const { name, node, others = [], commit, check } of cases) {
+        const statusCheckRollup = {
+          contexts: conn([{ ...node, conclusion }, ...others]),
+          ...(commit === undefined ? {} : { commit }),
+        };
+        const facts = normalizePr('demo/widgets', { ...wire(), statusCheckRollup }, demoKeys, true);
+        const label = `${conclusion}: ${name}`;
+        const expected = [
+          { ...check, state: check.state === 'original' ? conclusion.toLowerCase() : check.state },
+        ];
+        expect(facts.checks, label).toEqual(expected);
+        expect(facts.requiredChecks, label).toEqual(node.isRequired ? expected : []);
+      }
     }
   });
   it('selects the head check suites in the detail query only', () => {
@@ -3616,6 +3645,27 @@ describe('PR index cache', () => {
     expect(required(second)).toEqual([
       { name: 'Slack notification', state: 'success', completedAt: '2026-11-20T13:45:49Z' },
     ]);
+  });
+  it('rereads a cancelled required check when only the replacement suite status changes', async () => {
+    const run = scenario();
+    const cases = fixtures('checks');
+    run.state.index = (n) =>
+      indexPr(n, { statusCheckRollup: rollup('SUCCESS', [indexCheck('CANCELLED')]) });
+    for (const status of ['in-progress', 'done-without-check']) {
+      const name = `cancelled-required-newer-run-${status}`;
+      const entry = cases.find((value) => value.name === name);
+      if (entry === undefined) throw new Error(`Missing fixture ${name}`);
+      run.state.detail = () => ({
+        ...wire(8),
+        statusCheckRollup: entry.value['statusCheckRollup'],
+      });
+      const batch = await run.poll([refOf(8)]);
+      expect(run.details()).toEqual([8]);
+      expect(factsFor(batch, 8), name).toMatchObject({
+        checks: entry.value['requiredChecks'],
+        requiredChecks: entry.value['requiredChecks'],
+      });
+    }
   });
   it('reads an open PR in full again while a check is skipped, which could become required unseen', async () => {
     const run = scenario();

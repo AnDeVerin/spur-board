@@ -144,22 +144,21 @@ interface Suite {
   status: string | undefined;
 }
 /**
- * What decides a required check run that reads skipped, as `latestContexts` keeps it. Of the
- * head's suites of its workflow and trigger event, from the suite list and the check runs and
- * joined by node id, only the newest decides, by creation time, then the workflow run's number
- * and attempt: its run of the same check (see `checkKey`) counts, finished or not; without one
- * the check is `pending` until that suite completes, then the skip stands. Older suites never
- * decide, and a run of another event, such as a manual dispatch, is not one of them. A missing,
- * denied or truncated suite list, a null suite in it, a missing event, a time that does not
- * parse, or a newest place the run number and attempt cannot break, decides nothing.
+ * A skipped or cancelled required check from `latestContexts` follows the newest suite on the
+ * head for its workflow and trigger event. Join suites and check runs by node ID and order
+ * suites by creation time, run number and attempt. The matching job in that suite counts
+ * (see `checkKey`). Without one, the check is `pending` while the suite is active and keeps
+ * its prior state after the suite completes. A missing, denied or truncated suite list,
+ * a null suite, a missing event, an invalid time or an unresolved tie keeps the prior state.
  */
-export function skipDecision(
+export function replacementSuiteDecision(
   node: ContextWire,
   nodes: readonly ContextWire[],
   commit: SuiteListWire,
 ): ContextWire | 'pending' | undefined {
   if (node.__typename !== 'CheckRun' || node.isRequired !== true) return undefined;
-  if (checkState(node) !== 'skipped') return undefined;
+  const state = checkState(node);
+  if (state !== 'skipped' && state !== 'cancelled') return undefined;
   const run = node.checkSuite?.workflowRun;
   const event = run?.event;
   const list = commit?.checkSuites;

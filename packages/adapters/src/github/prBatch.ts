@@ -21,7 +21,7 @@ import {
   contextName,
   contextWire,
   latestContexts,
-  skipDecision,
+  replacementSuiteDecision,
   suiteListWire,
   type ContextWire,
   type SuiteListWire,
@@ -217,8 +217,7 @@ export function closingRefs(wire: ClosingWire): ClosingRef[] {
   );
 }
 
-// A required check skipped in one run reads as the newest suite of its workflow and event decides
-// (see `skipDecision`).
+// A skipped or cancelled required check follows the newest suite of its workflow and event.
 function latestChecks(
   nodes: readonly ContextWire[],
   commit: SuiteListWire,
@@ -233,7 +232,7 @@ function latestChecks(
     completedAt: node.__typename === 'StatusContext' ? null : node.completedAt,
   });
   const shown = (node: ContextWire): Pick<PrFacts['checks'][number], 'state' | 'completedAt'> => {
-    const decided = skipDecision(node, nodes, commit);
+    const decided = replacementSuiteDecision(node, nodes, commit);
     return decided === 'pending'
       ? { state: 'pending', completedAt: null }
       : visible(decided ?? node);
