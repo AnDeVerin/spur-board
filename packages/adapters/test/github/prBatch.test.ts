@@ -655,7 +655,7 @@ describe('GitHub PR batch', () => {
               runAttempt,
             ),
     });
-    const suites = (nodes: Json[], hasNextPage = false): Json => ({
+    const suites = (nodes: Json[] | null, hasNextPage = false) => ({
       checkSuites: { nodes, pageInfo: { hasNextPage } },
     });
     const red = { name: 'notify', state: 'original', completedAt: early };
@@ -664,7 +664,7 @@ describe('GitHub PR batch', () => {
       name: string;
       node: ReturnType<typeof originalRun>;
       others?: Json[];
-      commit?: Json;
+      commit?: { checkSuites: ReturnType<typeof suites>['checkSuites'] | null } | null;
       check: typeof red | typeof pending;
     }[] = [
       {
@@ -777,7 +777,7 @@ describe('GitHub PR batch', () => {
         name: 'null suite nodes',
         node: slowRun,
         others: [newerRun('COMPLETED', 'SUCCESS')],
-        commit: { checkSuites: { nodes: null, pageInfo: { hasNextPage: false } } },
+        commit: suites(null),
         check: lateResult,
       },
       {
@@ -948,17 +948,32 @@ describe('GitHub PR batch', () => {
     ];
     for (const conclusion of ['SKIPPED', 'CANCELLED']) {
       for (const { name, node, others = [], commit, check } of cases) {
-        const statusCheckRollup = {
-          contexts: conn([{ ...node, conclusion }, ...others]),
-          ...(commit === undefined ? {} : { commit }),
-        };
-        const facts = normalizePr('demo/widgets', { ...wire(), statusCheckRollup }, demoKeys, true);
-        const label = `${conclusion}: ${name}`;
+        const contexts = [{ ...node, conclusion }, ...others];
+        const list = commit?.checkSuites;
+        const reversedCommit = list?.nodes
+          ? suites(list.nodes.toReversed(), list.pageInfo.hasNextPage)
+          : commit;
         const expected = [
           { ...check, state: check.state === 'original' ? conclusion.toLowerCase() : check.state },
         ];
-        expect(facts.checks, label).toEqual(expected);
-        expect(facts.requiredChecks, label).toEqual(node.isRequired ? expected : []);
+        for (const [order, nodes, suiteCommit] of [
+          ['forward', contexts, commit],
+          ['reverse', contexts.toReversed(), reversedCommit],
+        ] as const) {
+          const statusCheckRollup = {
+            contexts: conn(nodes),
+            ...(suiteCommit === undefined ? {} : { commit: suiteCommit }),
+          };
+          const facts = normalizePr(
+            'demo/widgets',
+            { ...wire(), statusCheckRollup },
+            demoKeys,
+            true,
+          );
+          const label = `${conclusion} (${order}): ${name}`;
+          expect(facts.checks, label).toEqual(expected);
+          expect(facts.requiredChecks, label).toEqual(node.isRequired ? expected : []);
+        }
       }
     }
   });
