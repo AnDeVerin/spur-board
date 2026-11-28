@@ -54,5 +54,13 @@ export function renderCliError(error: CliError, json: boolean, key?: string): st
     ['recovery', value.error.recovery.action],
     ['requestId', value.requestId],
   ];
-  return lines.map(([label, text]) => `${label}: ${escapeTerminalControls(text)}`).join('\n');
+  return lines
+    .map(([label, text]) => {
+      const escaped =
+        label === 'fix' && error.code === 'usage'
+          ? text.split('\n').map(escapeTerminalControls).join('\n')
+          : escapeTerminalControls(text);
+      return `${label}: ${escaped}`;
+    })
+    .join('\n');
 }
