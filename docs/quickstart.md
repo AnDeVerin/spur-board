@@ -83,7 +83,9 @@ prefix repair, and the instance config). It then prints `npm-init: plan (units, 
 before applying the listed changes. The plan lists `install user units`, `enable linger`, `start`,
 `agent integrations:` and `Tailscale:`. When enabled, linger lets the systemd user services keep
 running after logout and start at boot. After service setup, `npm-init: summary:` reports
-`units installed:`, `started:`, `linger:`, `web UI:` and `Tailscale:`. See the upstream
+`units installed:`, `started:`, `linger:`, `web UI:` and `Tailscale:`. Spur tries to enable linger
+without `sudo`. If systemd refuses, setup can still succeed with `linger: not enabled`. Without
+linger, the services stop after the last logout and start at login instead of boot. See the upstream
 [Install](https://github.com/ashugaev/spur/blob/v1.65.0/README.md#install)
 and [`init` reference](https://github.com/ashugaev/spur/blob/v1.65.0/docs/commands.md#init).
 
