@@ -592,6 +592,7 @@ describe('catalog commands', () => {
       ['inbox', 'ack', 'B13', '--key', 'ack-block'],
       ['inbox', 'ack', 'T4', '--key', 'ack-turn'],
       ['inbox', 'ack', 'N18-1', '--key', 'ack-ring'],
+      ['inbox', 'ack', 'N18', '--key', 'ack-notification'],
       ['block', 'PROJ-123', '--type', 'dependency', '--reason', 'Waiting', '--key', 'block-1'],
       ['unblock', 'B12', '--withdraw', 'No longer needed', '--key', 'unblock-1'],
       ['escalate', 'B12', '--note', 'Owner is away', '--key', 'escalate-1'],
@@ -645,6 +646,7 @@ describe('catalog commands', () => {
       { id: 'inbox.ack', input: { entries: [{ id: 'B13' }] } },
       { id: 'inbox.ack', input: { entries: [{ id: 'T4' }] } },
       { id: 'inbox.ack', input: { entries: [{ id: 'N18-1' }] } },
+      { id: 'inbox.ack', input: { entries: [{ id: 'N18' }] } },
       { id: 'block.create', input: { task: 'PROJ-123', type: 'dependency', reason: 'Waiting' } },
       {
         id: 'block.unblock',

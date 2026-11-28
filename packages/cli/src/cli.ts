@@ -13,6 +13,7 @@ import { hostname, homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Command, CommanderError, type CommandUnknownOpts } from '@commander-js/extra-typings';
 import {
+  commentIdSchema,
   ERRORS,
   OPERATIONS,
   requestHashOf,
@@ -108,7 +109,16 @@ function positionalInput(op: CatalogOperation, field: string, value: unknown): u
   if (!revisionEntryArray(fieldSchema(op, field)) || !Array.isArray(value)) return value;
   return value.map((item: unknown) => {
     if (typeof item !== 'string') return item;
-    if (!item.includes('@')) return { id: item };
+    if (!item.includes('@')) {
+      if (commentIdSchema.safeParse(item).success)
+        throw new CliError(
+          'usage',
+          undefined,
+          undefined,
+          `Use ${item}@<revision> with the revision shown by \`board inbox\`.`,
+        );
+      return { id: item };
+    }
     const match = /^([^@]+)@([1-9][0-9]*)$/.exec(item);
     const id = match?.[1];
     const rawRevision = match?.[2];

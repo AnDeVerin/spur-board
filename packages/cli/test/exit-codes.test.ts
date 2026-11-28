@@ -373,6 +373,63 @@ describe('CLI exit classes and mutation keys', () => {
     }
   });
 
+  it.each([['C770'], ['C770 B12'], ['B12 C770']])(
+    'requires a comment revision before acknowledging %s',
+    async (entries) => {
+      const output = capture();
+      const sent: unknown[] = [];
+      expect(
+        await runCli(['inbox', 'ack', ...entries.split(' ')], {
+          clientConfig: config('http://127.0.0.1:1'),
+          io: output.io,
+          sendOperation(_op, input) {
+            sent.push(input);
+            return Promise.resolve({ acked: ['B12'] });
+          },
+        }),
+      ).toBe(2);
+      expect(sent).toEqual([]);
+      expect(output.stdout).toBe('');
+      expect(output.events).not.toContain('key-written');
+      expect(output.stderr).toContain('\nfix: Use C770@<revision>');
+      expect(output.stderr).toContain('board inbox');
+      expect(output.stderr).toContain('\nside effects: none\n');
+    },
+  );
+
+  it('prints a multiline schema hint in human and JSON usage errors', async () => {
+    const args = ['inbox', 'ack', 'C770@0'];
+    const hint = '✖ Invalid input\n  → at entries[0]';
+    const human = capture();
+    const clientConfig = config('http://127.0.0.1:1');
+    expect(await runCli(args, { clientConfig, io: human.io })).toBe(2);
+    expect(human.stderr).toContain(
+      '\nfix: ✖ Invalid input\n    → at entries[0]\nside effects: none\n',
+    );
+
+    const json = capture();
+    expect(await runCli([...args, '--json'], { clientConfig, io: json.io })).toBe(2);
+    expect(json.stderr.trimEnd().split('\n')).toHaveLength(1);
+    const { error } = errorEnvelopeSchema.parse(JSON.parse(json.stderr));
+    expect(error.code).toBe('usage');
+    expect(error.hint).toBe(hint);
+  });
+
+  it('indents usage hint continuations and escapes other terminal controls', async () => {
+    const problem = renderHttpProblem({ code: 'usage', requestId: 'req-usage' });
+    const hint =
+      'First line\r\nside effects: unknown\nrecovery: retry\t\u001b[31m\u0007\u007f\u009b31m';
+    const { url } = await fakeServer((_request, response) => {
+      response.writeHead(problem.status, { 'content-type': 'application/problem+json' });
+      response.end(JSON.stringify({ ...problem.body, hint }));
+    });
+    const output = capture();
+    expect(await runCli(['status'], { env: env(url), io: output.io })).toBe(2);
+    expect(output.stderr).toContain(
+      'fix: First line\\u000d\n  side effects: unknown\n  recovery: retry\\u0009\\u001b[31m\\u0007\\u007f\\u009b31m\nside effects: none\n',
+    );
+  });
+
   it('shows operation-specific forbidden and PR conflict hints from the daemon', async () => {
     for (const [code, hint] of [
       ['forbidden', 'Allowed role: operator.'],
