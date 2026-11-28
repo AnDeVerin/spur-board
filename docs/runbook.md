@@ -93,12 +93,13 @@ Both clear on their own: a lost connection clears when the socket reconnects, an
 permanent failure clears when a probe send succeeds. While a space is held, its messages wait
 without using up their 30-minute retry window.
 
-The `slack` row under `services` shows `lastGoodAt`: the time of the read while the socket is
-connected, otherwise when it was last known connected. During a drop it stays at the drop
-time, also while the drop is too short to show in `transport`.
+The `slack` row under `services` shows `lastGoodAt`, which the web UI shows as **Last seen
+connected** in the Services panel. It advances with status reads while the socket is connected.
+During a disconnect it shows the recorded drop time, so a panel refresh can show that time
+while the Slack service still reads **UP**.
 
-A socket outage shorter than 5 minutes does not show. Without `SLACK_APP_TOKEN` there is no
-socket, so only permanent failures show.
+A lost socket connection puts `transport` in the `down` state and raises the outage item after
+5 minutes. Without `SLACK_APP_TOKEN` there is no socket, so only permanent failures show.
 
 After the socket drops, the daemon reconnects on its own until it stops: the first attempt
 waits about a second, and each failed attempt doubles the wait up to a minute. Slack also asks
