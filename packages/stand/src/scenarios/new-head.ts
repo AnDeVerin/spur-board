@@ -110,24 +110,24 @@ export const dispatchCiPendingAfterSubmit: Scenario = {
   },
 };
 
-const SKIPPED_AT = '2026-01-01T00:00:00.000Z';
+const FIRST_RUN_AT = '2026-01-01T00:00:00.000Z';
 const STAND_CI = { event: 'pull_request', workflow: { id: 'W_stand_ci' } };
-/** PR #1's one required check, skipped in a run of `W_stand_ci`, and a newer run still going. */
-const skippedRequiredSeed = {
+/** PR #1's one required check has concluded in the older suite of `W_stand_ci`. */
+const requiredCheckSeed = (conclusion: 'SKIPPED' | 'CANCELLED') => ({
   contexts: [
     {
       __typename: 'CheckRun',
       name: 'Slack notification',
       status: 'COMPLETED',
-      conclusion: 'SKIPPED',
-      startedAt: SKIPPED_AT,
-      completedAt: SKIPPED_AT,
-      checkSuite: { createdAt: SKIPPED_AT, id: 'CS_stand_1', workflowRun: STAND_CI },
+      conclusion,
+      startedAt: FIRST_RUN_AT,
+      completedAt: FIRST_RUN_AT,
+      checkSuite: { createdAt: FIRST_RUN_AT, id: 'CS_stand_1', workflowRun: STAND_CI },
       isRequired: true,
     },
   ],
   checkSuites: [
-    { id: 'CS_stand_1', status: 'COMPLETED', createdAt: SKIPPED_AT, workflowRun: STAND_CI },
+    { id: 'CS_stand_1', status: 'COMPLETED', createdAt: FIRST_RUN_AT, workflowRun: STAND_CI },
     {
       id: 'CS_stand_2',
       status: 'IN_PROGRESS',
@@ -135,7 +135,7 @@ const skippedRequiredSeed = {
       workflowRun: STAND_CI,
     },
   ],
-};
+});
 /** Problems unless the task waits in Dev for CI on A with no worker turn. */
 async function waitsForCi(board: Board): Promise<string[]> {
   const problems = await check(board, { column: 'dev' });
@@ -148,14 +148,19 @@ async function waitsForCi(board: Board): Promise<string[]> {
   return problems;
 }
 
-export const dispatchSkippedRequiredNewerRun: Scenario = {
-  name: 'dispatch-skipped-required-newer-run',
-  summary: `PR #1 of ${ISSUE} has a required check skipped in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
-  config: flow(),
+const dispatchRequiredNewerRun = (conclusion: 'SKIPPED' | 'CANCELLED'): Scenario => ({
+  name: `dispatch-${conclusion.toLowerCase()}-required-newer-run`,
+  summary: `PR #1 of ${ISSUE} has a required check ${conclusion.toLowerCase()} in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
+  // The cancellation regression shifts the clock between explicit polls. Keep the real PR
+  // poll timer beyond its test timeout even after interval jitter.
+  config:
+    conclusion === 'CANCELLED'
+      ? { ...flow(), adapters: { github: { intervalMs: 120_000 } } }
+      : flow(),
   async seed(board, fakes) {
     const dev = await begin(board, fakes);
     await take(board, 'worker', dev.id);
-    await openPr(board, fakes, { green: false, seed: skippedRequiredSeed });
+    await openPr(board, fakes, { green: false, seed: requiredCheckSeed(conclusion) });
     const submitted = await submit(board, 'worker', dev.id, A);
     if (submitted.task.column !== 'dev')
       throw new Error(`the submit moved the task to ${submitted.task.column}`);
@@ -167,7 +172,10 @@ export const dispatchSkippedRequiredNewerRun: Scenario = {
   async settled({ board }) {
     return settledUnless(await waitsForCi(board));
   },
-};
+});
+
+export const dispatchSkippedRequiredNewerRun = dispatchRequiredNewerRun('SKIPPED');
+export const dispatchCancelledRequiredNewerRun = dispatchRequiredNewerRun('CANCELLED');
 
 /** Throws unless the worker's submit of A on `turn` was accepted pending. */
 async function submitPending(board: Board, turn: string): Promise<void> {

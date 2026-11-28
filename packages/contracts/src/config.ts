@@ -558,7 +558,7 @@ const projectSchema = z
       })
       .default('dev')
       .describe(
-        "The column whose exit requires green checks on the PR head: dev (the default), review, product-review or external-review, and the column must be enabled. Running checks, or no checks yet, hold a task only at the exit of this column. Red checks return the task to Dev from any column; a task whose turn is taken returns right after that turn's submit. A task enters ready-to-merge only with green checks. With dev, a cancelled check is red at once. With another column, a cancelled check counts as running until two complete GitHub polls after the one that saw it, about two GitHub poll intervals, and then counts as red; a new run in that window replaces it, and a source whose polls stay incomplete keeps it running. The daemon reads the key at start, so a change takes effect after a restart.",
+        "The column whose exit requires green checks on the PR head: dev (the default), review, product-review or external-review, and the column must be enabled. Running checks, or no checks yet, hold a task only at the exit of this column. Red checks return the task to Dev from any column; a task whose turn is taken returns right after that turn's submit. A task enters ready-to-merge only with green checks. If a check still reads cancelled after workflow run selection, dev treats it as red at once. Other gate columns treat it as running until the second complete GitHub poll after that sighting (about two poll intervals), then as red. A newer run can replace it during this grace period. Only complete polls advance the count. The daemon reads the key at start, so a change takes effect after a restart.",
       ),
     approvalWatch: z
       .array(

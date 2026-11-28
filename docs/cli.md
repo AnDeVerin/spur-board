@@ -53,7 +53,7 @@ Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and 
 | `mergeable_unknown`          | `waiting for GitHub to compute mergeability on <sha>`                | the same                                                                                                         |
 | `comment_history_incomplete` | `waiting for the board to read the full PR comment history on <sha>` | the same                                                                                                         |
 
-Under a `checksGate` other than `dev`, Dev's gate lists `checks_not_red` instead of `checks_green`, and the `checksGate` column lists `checks_green` first. A cancelled check there reads `checks_pending` until two complete GitHub polls after the one that saw it, then `checks_red`.
+Under a `checksGate` other than `dev`, Dev's gate lists `checks_not_red` instead of `checks_green`, and the `checksGate` column lists `checks_green` first. If a check still reads cancelled after workflow run selection, it reads `checks_pending` until two complete GitHub polls after the one that saw the cancellation, then `checks_red`. See [how checks affect a submit](how-board-works-waits.md).
 
 With `approvalRule: github-rules` on External Review only, its gate also lists `review_rule_satisfied`, and `waiting` can carry five more reasons, none with the sha:
 

@@ -61,6 +61,7 @@ import { prFinality } from './pr-finality.ts';
 import { qaCarried, qaSkipped } from './qa-basis.ts';
 import { qaStubOrchestrator } from './qa-orchestrator.ts';
 import {
+  dispatchCancelledRequiredNewerRun,
   dispatchCiPendingAfterSubmit,
   dispatchCiRedNewHeadInProductReview,
   dispatchNewHeadInReadyToMerge,
@@ -247,6 +248,7 @@ export const SCENARIOS: readonly Scenario[] = [
   dispatchLongCommentHistory,
   dispatchCiPendingAfterSubmit,
   dispatchSkippedRequiredNewerRun,
+  dispatchCancelledRequiredNewerRun,
   dispatchSubmitBeforePrLinked,
   dispatchSubmitHeadMoved,
   dispatchSubmitNoPr,

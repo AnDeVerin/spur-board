@@ -17,7 +17,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { COLUMN_IDS, DEFAULT_NO_RECIPIENT_AFTER_MS, type ColumnId } from '@spur-board/contracts';
+import {
+  COLUMN_IDS,
+  DEFAULT_NO_RECIPIENT_AFTER_MS,
+  prSourceId,
+  type ColumnId,
+} from '@spur-board/contracts';
 import { migrationsDir, openStore } from '@spur-board/core';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -287,6 +292,7 @@ describe('scenarios', () => {
       'dispatch-long-comment-history',
       'dispatch-ci-pending-after-submit',
       'dispatch-skipped-required-newer-run',
+      'dispatch-cancelled-required-newer-run',
       'dispatch-submit-before-pr-linked',
       'dispatch-submit-head-moved',
       'dispatch-submit-no-pr',
@@ -2508,6 +2514,54 @@ describe('dispatcher scenarios', () => {
         head: A,
       });
       expect(await turnsIn('dev')).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'dispatch-cancelled-required-newer-run: the same Dev submit waits through three complete polls with a newer run in progress',
+    async () => {
+      const initialTime = '2026-01-01T00:02:00.000Z';
+      await up({ clock: { now: () => Date.parse(initialTime) } });
+      await seed('dispatch-cancelled-required-newer-run');
+      const source = prSourceId('stand', 'stand-org/board');
+      const sourceState = () =>
+        withStore((store) =>
+          store.db
+            .selectFrom('source_state')
+            .select('last_complete_at')
+            .where('source', '=', source)
+            .executeTakeFirstOrThrow(),
+        );
+      expect(await sourceState()).toEqual({ last_complete_at: initialTime });
+      const devTurns = await turnsIn('dev');
+      expect(devTurns.map(({ closed_reason }) => closed_reason)).toEqual(['submitted']);
+      let previousCompleteAt = initialTime;
+      for (let pollCount = 0; pollCount < 3; pollCount++) {
+        const { now } = (await ok(current(), '/clock', { shiftMs: 1000 })) as { now: string };
+        expect(await sourceState()).toEqual({ last_complete_at: previousCompleteAt });
+        const { outcomes } = (await poll()) as { outcomes: { source: string; outcome: string }[] };
+        expect(outcomes).toContainEqual({ source, outcome: 'delivered' });
+        const { last_complete_at: completedAt } = await sourceState();
+        expect(completedAt).toBe(now);
+        expect(Date.parse(now)).toBeGreaterThan(Date.parse(previousCompleteAt));
+        previousCompleteAt = now;
+
+        expect(await column()).toBe('dev');
+        expect(await turnOf(as('worker'))).toBeUndefined();
+        expect(await turnsIn('dev')).toEqual(devTurns);
+        const submissions = await withStore((store) =>
+          store.db.selectFrom('submission').select(['commit_sha', 'voided_at']).execute(),
+        );
+        expect(submissions).toEqual([{ commit_sha: A, voided_at: null }]);
+        const waiting = await op<{ why: { waiting?: unknown } }>(current(), 'task.get', {
+          task: ISSUE,
+          why: true,
+        });
+        expect(waiting.why.waiting).toEqual([
+          { reason: 'checks_pending', head: A, text: `waiting for CI on ${A}` },
+        ]);
+      }
     },
     TIMEOUT,
   );

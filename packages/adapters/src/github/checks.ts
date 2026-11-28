@@ -135,31 +135,32 @@ export const suiteListWire = z
   })
   .nullish();
 export type SuiteListWire = z.output<typeof suiteListWire>;
-// A suite of one workflow and event; `status` is known only from the suite list.
+// A suite of one workflow. The two views can supply its event, but only the suite list has status.
 interface Suite {
   at: number;
   id: string | null;
+  event: string | null;
   number: number | null;
   attempt: number | null;
   status: string | undefined;
 }
 /**
- * What decides a required check run that reads skipped, as `latestContexts` keeps it. Of the
- * head's suites of its workflow and trigger event, from the suite list and the check runs and
- * joined by node id, only the newest decides, by creation time, then the workflow run's number
- * and attempt: its run of the same check (see `checkKey`) counts, finished or not; without one
- * the check is `pending` until that suite completes, then the skip stands. Older suites never
- * decide, and a run of another event, such as a manual dispatch, is not one of them. A missing,
- * denied or truncated suite list, a null suite in it, a missing event, a time that does not
- * parse, or a newest place the run number and attempt cannot break, decides nothing.
+ * A skipped or cancelled required check from `latestContexts` follows the newest suite on the
+ * head for its workflow and trigger event. Join suites and check runs by node ID and order
+ * suites by creation time, run number and attempt. The matching job in that suite counts
+ * (see `checkKey`). Without one, the check is `pending` while the suite is active and keeps
+ * its prior state after the suite completes. A job context can supply a suite's missing event.
+ * A missing, denied or truncated suite list, a null suite, an invalid time, an unresolved tie
+ * or an unknown event on a suite that could be newest keeps the prior state.
  */
-export function skipDecision(
+export function replacementSuiteDecision(
   node: ContextWire,
   nodes: readonly ContextWire[],
   commit: SuiteListWire,
 ): ContextWire | 'pending' | undefined {
   if (node.__typename !== 'CheckRun' || node.isRequired !== true) return undefined;
-  if (checkState(node) !== 'skipped') return undefined;
+  const state = checkState(node);
+  if (state !== 'skipped' && state !== 'cancelled') return undefined;
   const run = node.checkSuite?.workflowRun;
   const event = run?.event;
   const list = commit?.checkSuites;
@@ -167,8 +168,8 @@ export function skipDecision(
   // A denied suite may be the newest one.
   if (list.nodes.some((suite) => suite === null)) return undefined;
   type RunWire = z.output<typeof workflowRunWire>;
-  const ofRun = (wire: RunWire | null | undefined): wire is RunWire =>
-    wire?.workflow.id === run.workflow.id && wire.event === event;
+  const ofWorkflow = (wire: RunWire | null | undefined): wire is RunWire =>
+    wire?.workflow.id === run.workflow.id;
   // One entry per node id; a suite without an id may be listed twice and then ties.
   const suites: Suite[] = [];
   const byId = new Map<string, Suite>();
@@ -178,8 +179,10 @@ export function skipDecision(
     wire: RunWire,
     status?: string,
   ) => {
+    const suiteEvent = wire.event ? wire.event : null;
     const known = id == null ? undefined : byId.get(id);
     if (known !== undefined) {
+      known.event ??= suiteEvent;
       known.status ??= status;
       known.number ??= wire.runNumber ?? null;
       known.attempt ??= wire.runAttempt ?? null;
@@ -188,6 +191,7 @@ export function skipDecision(
     const suite: Suite = {
       at: Date.parse(createdAt),
       id: id ?? null,
+      event: suiteEvent,
       number: wire.runNumber ?? null,
       attempt: wire.runAttempt ?? null,
       status,
@@ -196,22 +200,33 @@ export function skipDecision(
     if (suite.id !== null) byId.set(suite.id, suite);
   };
   for (const suite of list.nodes)
-    if (suite !== null && ofRun(suite.workflowRun))
+    if (suite !== null && ofWorkflow(suite.workflowRun))
       add(suite.createdAt, suite.id, suite.workflowRun, suite.status);
   for (const other of nodes)
-    if (other.__typename === 'CheckRun' && other.checkSuite && ofRun(other.checkSuite.workflowRun))
+    if (
+      other.__typename === 'CheckRun' &&
+      other.checkSuite &&
+      ofWorkflow(other.checkSuite.workflowRun)
+    )
       add(other.checkSuite.createdAt, other.checkSuite.id, other.checkSuite.workflowRun);
-  if (suites.some((suite) => Number.isNaN(suite.at))) return undefined;
+  // A suite without an event may be the newest run of this event.
+  const candidates = suites.filter((suite) => suite.event === null || suite.event === event);
+  if (candidates.some((suite) => Number.isNaN(suite.at))) return undefined;
   const order = (a: Suite, b: Suite): number =>
     (a.number ?? 0) - (b.number ?? 0) || (a.attempt ?? 0) - (b.attempt ?? 0);
-  suites.sort((a, b) => a.at - b.at || order(a, b));
-  const newest = suites.at(-1);
-  if (newest === undefined) return undefined;
-  const tied = suites.filter((suite) => suite.at === newest.at);
+  candidates.sort((a, b) => a.at - b.at || order(a, b));
+  const newest = candidates.at(-1);
+  if (newest?.event !== event) return undefined;
+  const tied = candidates.filter((suite) => suite.at === newest.at);
   if (tied.length > 1) {
-    if (tied.some((suite) => suite.number === null || suite.attempt === null)) return undefined;
-    const next = tied.at(-2);
-    if (next !== undefined && order(next, newest) === 0) return undefined;
+    if (tied.some((suite) => suite.number === null)) return undefined;
+    const sameRun = tied.filter((suite) => suite.number === newest.number);
+    const next = sameRun.at(-2);
+    if (
+      next !== undefined &&
+      (next.attempt === newest.attempt || sameRun.some((suite) => suite.attempt === null))
+    )
+      return undefined;
   }
   const key = checkKey(node);
   const [decider] = latestContexts(
