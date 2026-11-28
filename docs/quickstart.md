@@ -82,8 +82,8 @@ Starting with Spur 1.64.0, `spur init` writes Spur's own files first (the npm pr
 prefix repair, and the instance config). It then prints `npm-init: plan (units, linger, services, Tailscale):`
 before applying the listed changes. The plan lists `install user units`, `enable linger`, `start`,
 `agent integrations:` and `Tailscale:`. When enabled, linger lets the systemd user services keep
-running after logout and start at boot. After setup, `npm-init: summary:` reports `units installed:`,
-`started:`, `linger:`, `web UI:` and `Tailscale:`. See the upstream
+running after logout and start at boot. After service setup, `npm-init: summary:` reports
+`units installed:`, `started:`, `linger:`, `web UI:` and `Tailscale:`. See the upstream
 [Install](https://github.com/ashugaev/spur/blob/v1.65.0/README.md#install)
 and [`init` reference](https://github.com/ashugaev/spur/blob/v1.65.0/docs/commands.md#init).
 
@@ -91,7 +91,7 @@ On a fresh host, plain `spur init` skips Tailscale installation and binds the Sp
 `127.0.0.1`. Use `spur init --tailscale` to opt in to private remote access to the Spur web UI.
 For this local setup, Tailscale notices prefixed with `npm-init: info:` and missing host skill
 directory notices prefixed with `spur: info:` need no action. `board skills install` in step 2 creates
-`~/.claude/skills` and `~/.codex/skills` if needed and installs the skills this guide uses.
+the skill directories if needed and installs the skills this guide uses.
 
 Before Spur 1.64.0, `spur init` may use `sudo` to install Tailscale.
 
