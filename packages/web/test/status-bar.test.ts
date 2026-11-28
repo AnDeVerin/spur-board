@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.tsx';
-import { formatDataTime } from '../src/board/model.ts';
 import { Icon, quiet, StatusDot } from '../src/ds/index.ts';
 import {
   daemon,
@@ -28,8 +27,6 @@ import {
 } from './board-fixtures.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const time = formatDataTime;
 
 let container: HTMLDivElement;
 let root: Root;
@@ -129,15 +126,21 @@ const rowsOf = (element: HTMLElement) =>
     ];
   });
 describe('status bar', () => {
-  it('renders the panel from ?open=services with every box', async () => {
+  it('renders every box from ?open=services and refreshes Slack on a status frame', async () => {
     const root = { mount: '/', totalBytes: 100, availableBytes: 8, usedPercent: 92 };
     const home = { mount: '/home', totalBytes: 100, availableBytes: 67, usedPercent: 33 };
     const d = daemon();
+    const since = '2026-11-14T03:17:00.000Z';
+    const upSince = '03:17 14/11/26';
+    let lastGoodAt = T;
+    const services = [...HEALTHY, service('jira', 'healthy')];
     d.routes['status.get'] = () =>
       Promise.resolve(
         envelope(
           status(undefined, [polled(PR), polled(ISSUES), polled('spur'), polled('jira:a')], {
-            services: [...HEALTHY, service('jira', 'healthy')],
+            services: services.map((row) =>
+              row.service === 'slack' ? { ...row, since, lastGoodAt } : { ...row, since },
+            ),
             transport: [SLACK_UP],
             host: {
               sampledAt: T,
@@ -151,8 +154,10 @@ describe('status bar', () => {
         ),
       );
     mount(d, '/?open=services');
+    d.send(hello);
     await settle();
-    expect(panel().getAttribute('aria-labelledby')).toBeTruthy();
+    const open = panel();
+    expect(open.getAttribute('aria-labelledby')).toBeTruthy();
     expect(
       [...panel().querySelectorAll('[data-box]')].map((item) => item.getAttribute('data-box')),
     ).toEqual(['daemon', 'host', 'slack', 'spur', PR, ISSUES, 'jira:a']);
@@ -170,28 +175,23 @@ describe('status bar', () => {
       ['Disk /home', '33 / 100 67 B free'],
     ]);
     expect(box('host').querySelector('[aria-valuetext*="free"]')).toBeNull();
-    expect(rowsOf(box('slack'))).toEqual([]);
     expect(box(PR).textContent).toContain('github pull requests');
     expect(box(PR).textContent).toContain('polling');
-  });
-
-  it('no since for a healthy service', async () => {
-    const d = daemon();
-    const since = '2026-11-14T03:17:00.000Z';
-    d.routes['status.get'] = () =>
-      Promise.resolve(
-        envelope(
-          status(undefined, [polled(PR)], {
-            services: HEALTHY.map((row) => ({ ...row, since })),
-            transport: [SLACK_UP],
-          }),
-        ),
-      );
-    mount(d, '/?open=services');
+    expect(rowsOf(box('slack'))).toEqual([
+      ['Up since', upSince],
+      ['Last seen connected', T_TEXT],
+    ]);
+    lastGoodAt = '2026-11-15T14:41:00.000Z';
+    d.send('event: status\ndata: {}\n\n');
     await settle();
-    const text = panel().textContent;
-    expect(text).not.toContain(time(Date.parse(since)));
-    expect(text.toLowerCase()).not.toContain('last request');
+    expect(panel()).toBe(open);
+    expect(rowsOf(box('slack'))).toEqual([
+      ['Up since', upSince],
+      ['Last seen connected', '14:41 15/11/26'],
+    ]);
+    for (const id of ['daemon', 'host', 'spur', PR, ISSUES, 'jira:a'])
+      expect(box(id).textContent).not.toContain(upSince);
+    expect(open.textContent.toLowerCase()).not.toContain('last request');
     expect(footer().textContent.toLowerCase()).not.toContain('last request');
   });
 

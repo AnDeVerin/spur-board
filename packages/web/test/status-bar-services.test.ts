@@ -4,7 +4,6 @@ import type { BoardUpdate } from '../src/board/update.ts';
 import { formatDataTime } from '../src/board/model.ts';
 import {
   daemonRows,
-  gatewayRows,
   hostRows,
   indicators,
   panelBoxes,
@@ -154,17 +153,6 @@ describe('status bar indicators', () => {
 });
 
 describe('services panel rows', () => {
-  it('shows the slack box only when status has a slack services row', () => {
-    const slackBox = (value: unknown, extra: Extra = {}) =>
-      panelBoxes(snap(value, extra), time).find((box) => box.id === 'slack');
-    const services = HEALTHY.filter((row) => row.service !== 'slack');
-    expect(slackBox(status(undefined, [], { services }))).toBeUndefined();
-    expect(slackBox(undefined, { readFailed: true })).toBeUndefined();
-    expect(slackBox(healthy(), { readFailed: true })?.rows).toEqual([
-      { key: 'Unknown while the daemon does not answer.', note: true },
-    ]);
-  });
-
   it('maps each source field to a row', () => {
     const later = '2026-11-15T14:45:00.000Z';
     expect(
@@ -450,23 +438,7 @@ describe('services panel rows', () => {
     });
   });
 
-  it('maps gateway, daemon and host fields to rows', () => {
-    expect(gatewayRows(undefined, time)).toEqual([]);
-    expect(
-      gatewayRows(parse(status(undefined, [], { transport: [SLACK_UP] })).transport[0], time),
-    ).toEqual([]);
-    const down = parse(
-      status(undefined, [], {
-        transport: [
-          { gateway: 'slack', state: 'down', since: T, reason: 'token revoked', spaces: ['feed'] },
-        ],
-      }),
-    ).transport[0];
-    expect(texts(gatewayRows(down, time))).toEqual([
-      ['Down since', T_TEXT],
-      ['Reason', 'token revoked'],
-      ['Spaces', 'feed'],
-    ]);
+  it('maps daemon and host fields to rows', () => {
     expect(
       texts(daemonRows({ version: '9.8.7-rc.1', startedAt: T, lastDispatchAt: null }, time)),
     ).toEqual([

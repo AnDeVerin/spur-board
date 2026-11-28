@@ -50,7 +50,12 @@ Opened from the bar or by `?open=services`, the left panel shows boxes from `sta
   there are several and `Disk` when there is one, with the free space in binary units after the
   bar, such as `41.1 GiB free`. A volume that cannot be read is left out; `Disk — / 100` means
   no volume could be read or no sample yet. A host load wait adds an amber row.
-- slack, when a Slack gateway is configured: when down, Down since, Reason and Spaces.
+- slack, when a Slack services row exists: Up since or Down since, and Last seen connected.
+  Both times use the same format as the Spur times and show `—` when unavailable. Last seen
+  connected advances with status reads while the Socket Mode connection is up and shows the
+  recorded drop time after the socket drops. It can still advance during a delivery failure
+  if the socket stays connected. While Slack is down, the box shows the reason when available and
+  Spaces when transport is down.
 - spur, then one group per project, headed by the project id, with one box per GitHub source,
   one per Jira source and one `github project` box per GitHub Project mirror of that project. Each box is headed by its own state, so every source the
   daemon holds back for a rate limit reads `waits for rate budget`, even before its first complete
@@ -72,7 +77,7 @@ an invalid response, the generic stale message returns. A complete poll clears t
 A box name adds `· <repo>` only when its group has two sources of that kind. A service button
 scrolls the panel to its service's failing box, else its degraded box, else its first box; among
 boxes in the same state it takes the one whose word the button shows, the source the daemon
-blames. Healthy services omit their healthy-since time. Before the first status the panel waits;
+blames. Before the first status the panel waits;
 an unreachable daemon makes boxes unknown. Lost live updates with a reachable daemon show
 `Data from <time>` and retain data. Close, Escape, the scrim or services button closes the panel;
 focus returns to its opener, or services after a link.
