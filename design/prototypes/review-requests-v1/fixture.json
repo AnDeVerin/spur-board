@@ -75,8 +75,8 @@
       "verdict": {
         "kind": "changes_requested",
         "findings": {
-          "major": 2,
-          "minor": 1
+          "P2": 2,
+          "P3": 1
         }
       },
       "requestedAt": "2026-11-20T09:20:00Z",
@@ -120,8 +120,8 @@
       "verdict": {
         "kind": "changes_requested",
         "findings": {
-          "blocker": 1,
-          "major": 3
+          "P2": 5,
+          "P3": 4
         }
       },
       "requestedAt": "2026-11-19T10:02:00Z",
@@ -132,8 +132,8 @@
           "head": "b70c3e5",
           "verdict": "changes_requested",
           "findings": {
-            "major": 2,
-            "minor": 2
+            "P2": 5,
+            "P3": 2
           },
           "startedAt": "2026-11-19T10:04:00Z",
           "endedAt": "2026-11-19T10:15:00Z",
@@ -145,13 +145,14 @@
           "head": "2f6a8c0",
           "verdict": "changes_requested",
           "findings": {
-            "blocker": 1,
-            "major": 3
+            "P2": 5,
+            "P3": 4
           },
           "startedAt": "2026-11-20T10:40:00Z",
           "endedAt": "2026-11-20T10:52:00Z",
           "startedBy": "re-request",
-          "review": "https://example.test/acme/web/pull/419#review-2"
+          "review": "https://example.test/acme/web/pull/419#review-2",
+          "note": "2 new P3 · 7 from round 1 still open (5 P2, 2 P3), the author has not replied"
         }
       ],
       "history": [
@@ -163,13 +164,13 @@
         },
         {
           "at": "2026-11-19T10:15:00Z",
-          "summary": "round 1: changes requested, 4 findings",
+          "summary": "round 1: changes requested, 5 blockers: 5 P2 · 2 P3",
           "actor": "reviewer",
           "kind": "verdict"
         },
         {
           "at": "2026-11-20T10:52:00Z",
-          "summary": "round 2: changes requested, 4 findings",
+          "summary": "round 2: changes requested, 5 blockers: 5 P2 · 4 P3",
           "actor": "reviewer",
           "kind": "verdict"
         },
@@ -192,8 +193,8 @@
       "verdict": {
         "kind": "changes_requested",
         "findings": {
-          "major": 1,
-          "minor": 1
+          "P2": 1,
+          "P3": 1
         }
       },
       "requestedAt": "2026-11-20T11:42:00Z",
@@ -204,9 +205,9 @@
           "head": "5d7e1f2",
           "verdict": "changes_requested",
           "findings": {
-            "blocker": 1,
-            "major": 2,
-            "minor": 1
+            "P1": 1,
+            "P2": 2,
+            "P3": 1
           },
           "startedAt": "2026-11-20T11:44:00Z",
           "endedAt": "2026-11-20T11:53:00Z",
@@ -218,13 +219,14 @@
           "head": "a1b2c3d",
           "verdict": "changes_requested",
           "findings": {
-            "major": 1,
-            "minor": 1
+            "P2": 1,
+            "P3": 1
           },
           "startedAt": "2026-11-20T13:05:00Z",
           "endedAt": "2026-11-20T13:14:00Z",
           "startedBy": "re-request",
-          "review": "https://example.test/acme/web/pull/412#review-2"
+          "review": "https://example.test/acme/web/pull/412#review-2",
+          "note": "the retry fix is in; the test for the timeout path is still missing"
         }
       ],
       "history": [
@@ -242,7 +244,7 @@
         },
         {
           "at": "2026-11-20T11:53:00Z",
-          "summary": "changes requested, 4 findings; the review is on GitHub",
+          "summary": "changes requested, 3 blockers: 1 P1, 2 P2 · 1 P3; the review is on GitHub",
           "actor": "reviewer",
           "kind": "verdict"
         },
@@ -260,7 +262,7 @@
         },
         {
           "at": "2026-11-20T13:14:00Z",
-          "summary": "changes requested, 2 findings; the review is on GitHub",
+          "summary": "changes requested, 1 blocker: 1 P2 · 1 P3; the review is on GitHub",
           "actor": "reviewer",
           "kind": "verdict"
         }
@@ -278,9 +280,9 @@
       "verdict": {
         "kind": "changes_requested",
         "findings": {
-          "blocker": 1,
-          "major": 2,
-          "minor": 2
+          "P1": 1,
+          "P2": 2,
+          "P3": 2
         }
       },
       "requestedAt": "2026-11-19T16:20:00Z",
@@ -297,7 +299,7 @@
       "verdict": {
         "kind": "changes_requested",
         "findings": {
-          "minor": 1
+          "P2": 1
         }
       },
       "requestedAt": "2026-11-20T11:50:00Z",
@@ -312,10 +314,41 @@
       "round": 2,
       "head": "b3a9d17",
       "verdict": {
-        "kind": "approved"
+        "kind": "approved",
+        "findings": {
+          "P3": 1
+        }
       },
       "requestedAt": "2026-11-19T14:00:00Z",
-      "enteredAt": "2026-11-20T10:15:00Z"
+      "enteredAt": "2026-11-20T10:15:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "4e8a0c2",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 2,
+            "P3": 1
+          },
+          "startedAt": "2026-11-19T14:02:00Z",
+          "endedAt": "2026-11-19T14:12:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/398#review-1"
+        },
+        {
+          "n": 2,
+          "head": "b3a9d17",
+          "verdict": "approved",
+          "findings": {
+            "P3": 1
+          },
+          "note": "all threads closed (1 declined by the author)",
+          "startedAt": "2026-11-20T10:06:00Z",
+          "endedAt": "2026-11-20T10:15:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/398#review-2"
+        }
+      ]
     },
     {
       "number": 415,
@@ -329,7 +362,19 @@
         "kind": "approved"
       },
       "requestedAt": "2026-11-20T13:20:00Z",
-      "enteredAt": "2026-11-20T13:31:00Z"
+      "enteredAt": "2026-11-20T13:31:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "6f0c2ae",
+          "verdict": "approved",
+          "findings": {},
+          "startedAt": "2026-11-20T13:22:00Z",
+          "endedAt": "2026-11-20T13:31:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/415#review-1"
+        }
+      ]
     },
     {
       "number": 388,
@@ -414,7 +459,7 @@
           "verdict": {
             "kind": "changes_requested",
             "findings": {
-              "major": 2
+              "P2": 2
             }
           },
           "lateVerdict": {
@@ -428,7 +473,7 @@
               "head": "e07b2d4",
               "verdict": "changes_requested",
               "findings": {
-                "major": 2
+                "P2": 2
               },
               "startedAt": "2026-11-20T13:58:00Z",
               "endedAt": "2026-11-20T14:08:20Z",
@@ -482,8 +527,8 @@
               "head": "b70c3e5",
               "verdict": "changes_requested",
               "findings": {
-                "major": 2,
-                "minor": 2
+                "P2": 5,
+                "P3": 2
               },
               "startedAt": "2026-11-19T10:04:00Z",
               "endedAt": "2026-11-19T10:15:00Z",
@@ -495,13 +540,14 @@
               "head": "2f6a8c0",
               "verdict": "changes_requested",
               "findings": {
-                "blocker": 1,
-                "major": 3
+                "P2": 5,
+                "P3": 4
               },
               "startedAt": "2026-11-20T10:40:00Z",
               "endedAt": "2026-11-20T10:52:00Z",
               "startedBy": "re-request",
-              "review": "https://example.test/acme/web/pull/419#review-2"
+              "review": "https://example.test/acme/web/pull/419#review-2",
+              "note": "2 new P3 · 7 from round 1 still open (5 P2, 2 P3), the author has not replied"
             },
             {
               "by": "operator",
@@ -520,13 +566,13 @@
             },
             {
               "at": "2026-11-19T10:15:00Z",
-              "summary": "round 1: changes requested, 4 findings",
+              "summary": "round 1: changes requested, 5 blockers: 5 P2 · 2 P3",
               "actor": "reviewer",
               "kind": "verdict"
             },
             {
               "at": "2026-11-20T10:52:00Z",
-              "summary": "round 2: changes requested, 4 findings",
+              "summary": "round 2: changes requested, 5 blockers: 5 P2 · 4 P3",
               "actor": "reviewer",
               "kind": "verdict"
             },
@@ -561,8 +607,8 @@
               "head": "b70c3e5",
               "verdict": "changes_requested",
               "findings": {
-                "major": 2,
-                "minor": 2
+                "P2": 5,
+                "P3": 2
               },
               "startedAt": "2026-11-19T10:04:00Z",
               "endedAt": "2026-11-19T10:15:00Z",
@@ -574,13 +620,14 @@
               "head": "2f6a8c0",
               "verdict": "changes_requested",
               "findings": {
-                "blocker": 1,
-                "major": 3
+                "P2": 5,
+                "P3": 4
               },
               "startedAt": "2026-11-20T10:40:00Z",
               "endedAt": "2026-11-20T10:52:00Z",
               "startedBy": "re-request",
-              "review": "https://example.test/acme/web/pull/419#review-2"
+              "review": "https://example.test/acme/web/pull/419#review-2",
+              "note": "2 new P3 · 7 from round 1 still open (5 P2, 2 P3), the author has not replied"
             },
             {
               "by": "operator",
@@ -599,13 +646,13 @@
             },
             {
               "at": "2026-11-19T10:15:00Z",
-              "summary": "round 1: changes requested, 4 findings",
+              "summary": "round 1: changes requested, 5 blockers: 5 P2 · 2 P3",
               "actor": "reviewer",
               "kind": "verdict"
             },
             {
               "at": "2026-11-20T10:52:00Z",
-              "summary": "round 2: changes requested, 4 findings",
+              "summary": "round 2: changes requested, 5 blockers: 5 P2 · 4 P3",
               "actor": "reviewer",
               "kind": "verdict"
             },
@@ -628,12 +675,12 @@
     "draft-after-round": {
       "patch": {
         "431": {
-          "phase": "queued",
+          "phase": "author",
           "draft": true,
           "verdict": {
             "kind": "changes_requested",
             "findings": {
-              "major": 2
+              "P2": 2
             }
           },
           "rounds": [
@@ -642,7 +689,7 @@
               "head": "e07b2d4",
               "verdict": "changes_requested",
               "findings": {
-                "major": 2
+                "P2": 2
               },
               "startedAt": "2026-11-20T13:58:00Z",
               "endedAt": "2026-11-20T14:07:00Z",
@@ -671,11 +718,12 @@
             },
             {
               "at": "2026-11-20T14:07:00Z",
-              "summary": "round 1: changes requested, 2 findings; rounds paused until ready",
+              "summary": "round 1: changes requested, 2 blockers: 2 P2; the pull request is a draft, so no round follows a re-request until it is ready",
               "actor": "reviewer",
               "kind": "verdict"
             }
-          ]
+          ],
+          "enteredAt": "2026-11-20T14:07:00Z"
         }
       }
     }

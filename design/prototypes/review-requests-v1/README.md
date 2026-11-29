@@ -61,7 +61,7 @@ falls back to the first one listed.
 | Taken over during a round: "Cancelling the round…", actions off    | `?state=cancelling`              |
 | The verdict went out before the stop                               | `?state=cancelled-late`          |
 | A new commit after our approval: the card is back in Review        | `?state=approved-head-moved`     |
-| Went to draft during a round: the verdict is in, rounds paused     | `?state=draft-after-round`       |
+| Went to draft during a round: the card is in Author with `draft`   | `?state=draft-after-round`       |
 | The operator requested changes on GitHub: the card is in Author    | `?state=yours-changes-requested` |
 | The operator approved on GitHub: the card is in Approved           | `?state=yours-approved`          |
 | A request waits 45 min without a round: the card and its inbox row | `?state=waiting-long`            |
@@ -78,10 +78,19 @@ usual board does.
 
 Operator decisions of 2026-11-29.
 
-- **Draft.** A draft stays in Review and gets no automatic round. If a pull request goes to draft
-  while a round runs, that round finishes; no new round starts until it is ready again. A draft
-  sorts last in Review, is not counted in "wait for us", and carries the `draft` chip and the quiet
-  line "no round until ready". The task view says "Draft: rounds paused".
+- **Draft.** A draft matters only where the move is ours. A draft with no round yet, or with a
+  re-request pending, stays in Review and gets no round: it sorts last, is not counted in "wait
+  for us", and carries the `draft` chip and the quiet line "no round until ready"; its task view
+  says "Draft: rounds paused". If a pull request goes to draft while a round runs, that round
+  finishes. Once we requested changes, a draft goes to Author as usual and only carries the
+  `draft` chip.
+- **Findings wording.** As the reviewer writes it: P1 and P2 block, P3 does not. A round reads
+  `2 blockers: 1 P1, 1 P2 · 3 P3`; a clean one, `no findings`. The card chip is compact and has the
+  blocking ones only, `changes requested · 1 P1 · 1 P2`; a round with P3 alone is an approval, so
+  an approved card may read `approved · 3 P3`. History lines use the round wording.
+- **Reviewer's note.** The reviewer's note is optional: one line, only when there is something to
+  say, such as what changed since the previous round. It is under the findings of a round, never
+  on the card. First rounds usually have none.
 - **A taken-over request follows GitHub.** The operator reviews on GitHub and writes nothing on the
   board; the board reads his review. His "request changes" moves the card from Yours to Author,
   his approval to Approved, both with the `yours` chip; a re-request brings it back to Yours, not
@@ -103,7 +112,7 @@ Operator decisions of 2026-11-29.
   is the tooltip.
 - Line 2, quiet: the author, the round, the head and, at the right, the time in the column.
 - Marks, as they apply. Words with a dot say what runs now: `round running`, `cancelling the
-round…`. Chips are facts: the last verdict (`changes requested · 2 findings`, `approved`; the
+round…`. Chips are facts: the last verdict (`changes requested · 1 P1 · 1 P2`, `approved`; the
   operator's own review has no count), `queued`, `re-requested`, `head moved`, `yours`, `draft`.
 - Only three things ask for attention, with a `warn` chip and the rail: `new commit after
 approval`, `waits 45m` (longer than the threshold without a round) and a cancellation in
@@ -113,7 +122,7 @@ approval`, `waits 45m` (longer than the threshold without a round) and a cancell
 - A closed request is a row: an icon for the reason, the number, the title on one line, the time;
   under it the reason and the author. `merged before review` is the one reason in the attention
   tone.
-- Cards are sorted by the time in the column, longest first, drafts last; Done, newest first.
+- Cards are sorted by the time in the column, longest first, paused drafts last in Review; Done, newest first.
 
 ### Line under the header
 
@@ -125,9 +134,9 @@ taken over and not yet answered; drafts and approved requests are in neither fig
 - Two tabs at the right of the header, before Close: Overview and History.
 - Overview: the title, the author and "Open on GitHub", then the actions, then Facts and Rounds.
   The actions sit above the facts so a form opens in view.
-- Rounds, newest first: the number, the head, the verdict, the findings by severity, "Review on
-  GitHub", the start and the end, and what started it: request, re-request, new commit or
-  operator.
+- Rounds, newest first: the number, the head, the verdict, the findings by priority, "Review on
+  GitHub", then the reviewer's note when there is one, then the start and the end and what started
+  it: request, re-request, new commit or operator.
 - Actions are in two groups. "On the board": Take over, New round. "Posts to GitHub as
   <login>": Approve; this group has a rail in the attention colour, and its form says what is
   posted in a tinted line above the button.
@@ -148,13 +157,13 @@ round starts.
 
 ## Proposed parts
 
-| Part             | Class                      | Why proposed                                              |
-| ---------------- | -------------------------- | --------------------------------------------------------- |
-| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links. |
-| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.            |
-| Rounds list      | `proposed-rounds`          | New section of the task view.                             |
-| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.         |
-| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                   |
+| Part             | Class                      | Why proposed                                                          |
+| ---------------- | -------------------------- | --------------------------------------------------------------------- |
+| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.             |
+| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                        |
+| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note. |
+| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                     |
+| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                               |
 
 Values with no token are declared at the top of `proto.css`: `--proposed-size-column-min` (four
 fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed-outline-dash` draws the "proposed" labels only.
@@ -169,8 +178,6 @@ fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed
 
 ## Open questions the prototype does not answer
 
-- A pull request that went to draft during a round and got "changes requested": the prototype
-  keeps it in Review as a draft, though the verdict is out and the ball is with the author.
 - Whether the operator may force a round on a draft; here New round is disabled on one.
 
 ## Fixture
@@ -180,9 +187,9 @@ fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed
 - `requests[]`: `number`, `title`, `author`, `phase` (`queued`, `running`, `author`, `approved`,
   `done`), `owner` (`agent`, or `operator` once taken over), `round` (the last round started, 0
   for none), `head`, `requestedAt`, `enteredAt` (the time in the column), `verdict`
-  `{kind, findings{severity: count}}`, the flags `reRequested`, `afterApproval`, `headMoved`,
+  `{kind, findings{P1, P2, P3}}`, the flags `reRequested`, `afterApproval`, `headMoved`,
   `draft`, `cancelling`, `reason` for a closed one, `rounds[]`
-  `{n, head, verdict, findings, startedAt, endedAt, startedBy, review}` and `history[]`. A review
+  `{n, head, verdict, findings, note, startedAt, endedAt, startedBy, review}` (`note` optional) and `history[]`. A review
   of the operator's own is a `rounds[]` entry `{by: "operator", head, verdict, at, review}`, and
   the `verdict` it leaves has `by: "operator"` and no findings.
 - `states.<state>`: `patch` (fields laid over a request by number) and `add` (more requests).

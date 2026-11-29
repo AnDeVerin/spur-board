@@ -417,6 +417,10 @@ body {
   font-size: var(--text-small);
   color: var(--color-text-secondary);
 }
+.round-note {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+}
 .round-link {
   color: var(--color-text-secondary);
   font-size: var(--text-small);

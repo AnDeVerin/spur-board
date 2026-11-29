@@ -109,22 +109,39 @@ function columnOf(card) {
   if (['author', 'approved', 'done'].includes(card.phase)) return card.phase;
   return card.owner === 'operator' ? 'yours' : 'review';
 }
-/** A draft gets no round, so it does not wait for us. Approved requests are finished work. */
-const waitsForUs = (card) => (card.phase === 'queued' || card.phase === 'running') && !card.draft;
+const ourMove = (card) => card.phase === 'queued' || card.phase === 'running';
+/**
+ * A draft matters only where the move is ours: it stays in Review, last, and gets no round. Once
+ * we requested changes, a draft is in Author like any other request and only carries the chip.
+ */
+const pausedDraft = (card) => Boolean(card.draft) && ourMove(card);
+/** A paused draft does not wait for us. Approved requests are finished work. */
+const waitsForUs = (card) => ourMove(card) && !card.draft;
 
 // ---- Card -----------------------------------------------------------------------------------
 
-const findingCount = (findings) => Object.values(findings ?? {}).reduce((a, b) => a + b, 0);
-const findingText = (findings) =>
-  Object.entries(findings ?? {})
-    .map(([severity, count]) => `${count} ${severity}`)
-    .join(' · ');
-const verdictText = (verdict) =>
-  verdict.kind === 'approved'
-    ? 'approved'
-    : verdict.findings
-      ? `changes requested · ${plural(findingCount(verdict.findings), 'finding')}`
-      : 'changes requested';
+/** Findings by priority, as the reviewer counts them: P1 and P2 block, P3 does not. */
+const blocking = (findings) => (findings.P1 ?? 0) + (findings.P2 ?? 0);
+const levels = (findings, keys, separator) =>
+  keys
+    .filter((key) => findings[key] > 0)
+    .map((key) => `${findings[key]} ${key}`)
+    .join(separator);
+/** The findings line of a round: `2 blockers: 1 P1, 1 P2 · 3 P3`, or `no findings`. */
+function findingText(findings) {
+  const parts = [];
+  if (blocking(findings) > 0)
+    parts.push(`${plural(blocking(findings), 'blocker')}: ${levels(findings, ['P1', 'P2'], ', ')}`);
+  if (findings.P3 > 0) parts.push(`${findings.P3} P3`);
+  return parts.join(' · ') || 'no findings';
+}
+/** The compact form for a card: the blocking ones only; an approval may carry its P3 count. */
+function verdictText({ kind, findings }) {
+  if (kind === 'approved') return findings?.P3 > 0 ? `approved · ${findings.P3} P3` : 'approved';
+  return findings
+    ? `changes requested · ${levels(findings, ['P1', 'P2'], ' · ')}`
+    : 'changes requested';
+}
 
 /**
  * What a card shows under its two lines. `live` is a dot and words for what runs now; chips are
@@ -152,7 +169,7 @@ function cardMarks(card, columnId, now, thresholdMin) {
     chip('warn', 'new commit after approval', 'Our approval is on an older commit; a new round');
   if (waits)
     chip('warn', `waits ${age(card.requestedAt, now)}`, `No round after ${thresholdMin} min`);
-  if (card.draft) chip('ghost', 'draft', 'A draft gets no round; a running one finishes');
+  if (card.draft) chip('ghost', 'draft', 'A draft gets no new round until it is ready');
   // `re-requested` and `new commit after approval` already say why the card is queued.
   else if (card.phase === 'queued' && card.owner === 'agent' && !waits && !again)
     chip('ghost', 'queued');
@@ -171,7 +188,7 @@ function cardMarks(card, columnId, now, thresholdMin) {
       : card.phase === 'running'
         ? 'working'
         : 'none';
-  return { live, chips, rail, quiet: card.draft ? 'no round until ready' : null };
+  return { live, chips, rail, quiet: pausedDraft(card) ? 'no round until ready' : null };
 }
 
 const REASON_ICON = {
@@ -249,7 +266,7 @@ function RequestCard({ card, columnId, now, thresholdMin, first, onOpen }) {
               <DS.Chip tone={entry.tone} title={entry.title}>
                 {entry.text}
               </DS.Chip>
-              {entry.text === 'draft' && <span className="request-quiet">{quiet}</span>}
+              {entry.text === 'draft' && quiet && <span className="request-quiet">{quiet}</span>}
             </Fragment>
           ))}
           {first && <Proposed />}
@@ -269,10 +286,10 @@ function Column({ column, cards, now, thresholdMin, first, frozen, onOpen }) {
       </section>
     );
   const done = column.id === 'done';
-  // Longest in the column first; drafts last, since no round starts on them. Done: newest first.
+  // Longest in the column first; paused drafts last in Review. Done: newest first.
   const sorted = [...cards].sort(
     (a, b) =>
-      Boolean(a.draft) - Boolean(b.draft) ||
+      pausedDraft(a) - pausedDraft(b) ||
       (Date.parse(a.enteredAt) - Date.parse(b.enteredAt)) * (done ? -1 : 1),
   );
   return (
@@ -329,10 +346,10 @@ function facts(card, operator) {
     ? 'taken over: cancelling the round'
     : card.phase === 'done'
       ? `closed: ${card.reason}`
-      : card.draft
+      : pausedDraft(card) && !yours
         ? 'Draft: rounds paused'
         : !yours
-          ? STATE_TEXT[card.phase]
+          ? `${STATE_TEXT[card.phase]}${card.draft ? ' · draft' : ''}`
           : card.phase === 'author'
             ? 'you requested changes: waiting for the author'
             : card.phase === 'approved'
@@ -403,6 +420,8 @@ function Rounds({ rounds }) {
               </a>
             )}
           </span>
+          {/* Optional: one line from the reviewer, only when it had something to say. */}
+          {round.note && <span className="round-note">{round.note}</span>}
           <span className="round-sub">
             {round.by === 'operator'
               ? `${clock(round.at)} · read from GitHub`
@@ -694,7 +713,10 @@ function busyCards(fixture, now) {
     for (let k = 0; k < count; k += 1, i += 1) {
       const phase = kind === 'yours' ? 'queued' : kind;
       const again = kind === 'queued' && k % 2 === 1;
-      const changes = { kind: 'changes_requested', findings: { major: 1 + (k % 3), minor: k % 2 } };
+      const changes = {
+        kind: 'changes_requested',
+        findings: { P1: k % 3 === 0 ? 1 : 0, P2: 1 + (k % 2) },
+      };
       // Queued requests stay under the wait threshold: the busy board is a calm one.
       const minutes = kind === 'queued' ? 3 + k * 5 : 4 + ((i * 37) % 290);
       const at = new Date(now - minutes * 60000).toISOString();
