@@ -1,7 +1,7 @@
 // Review requests V1 prototype: a second kind of board project. A card is a colleague's pull
 // request where a review is requested from the operator's GitHub account. An agent reviewer posts
 // "request changes" or "approve"; the operator watches and can act.
-// Three column variants to compare: `?columns=executor|ball|stage`.
+// Columns by executor: Review (the agent), Yours (the operator), Author, Approved, Done.
 // The board header, the column, the task view shell, the history and the inbox panel are
 // simplified stand-ins for the app's own parts; the proposed parts carry a `proposed-*` class and
 // a `data-proposed` attribute.
@@ -18,24 +18,28 @@ const state = pick('state', [
   'busy',
   'source-blind',
   'task',
+  'task-history',
   'task-running',
   'take-over',
   'new-round',
   'approve',
   'approve-stale',
-  'decline',
+  'hand-back',
   'cancelling',
   'cancelled-late',
   'approved-head-moved',
+  'draft-after-round',
+  'yours-changes-requested',
+  'yours-approved',
   'waiting-long',
   'inbox',
   'done-reasons',
 ]);
 const initialTheme = pick('theme', ['dark', 'light']);
 const marks = pick('marks', ['on', 'off']);
-const initialColumns = pick('columns', ['executor', 'ball', 'stage']);
-/** `view=board` keeps the task view of a state closed, to see its card. */
-const boardOnly = params.get('view') === 'board';
+/** `view=board` keeps the task view of a state closed; `view=task` opens it where the board is first. */
+const view = params.get('view');
+const BOARD_FIRST = ['draft-after-round', 'yours-changes-requested', 'yours-approved'];
 
 /** The card whose task view a state opens, and the form open in it. */
 const TASK_OF = {
@@ -44,7 +48,11 @@ const TASK_OF = {
   'new-round': 412,
   approve: 412,
   'approve-stale': 412,
-  decline: 412,
+  'task-history': 412,
+  'hand-back': 419,
+  'draft-after-round': 431,
+  'yours-changes-requested': 419,
+  'yours-approved': 419,
   'task-running': 431,
   cancelling: 431,
   'cancelled-late': 431,
@@ -54,7 +62,7 @@ const FORM_OF = {
   'new-round': 'new-round',
   approve: 'approve',
   'approve-stale': 'approve',
-  decline: 'decline',
+  'hand-back': 'new-round',
 };
 
 function applyTheme(preference) {
@@ -82,47 +90,27 @@ function Proposed() {
   return <span className="proposed-label">proposed</span>;
 }
 
-// ---- Column variants ------------------------------------------------------------------------
+// ---- Columns: by executor (operator decision, 2026-11-29) ----------------------------------
 
-const AUTHOR = { id: 'author', label: 'Author', who: 'the author answers', icon: 'person' };
-const APPROVED = { id: 'approved', label: 'Approved', who: 'waits for the merge', icon: 'merge' };
-const DONE = { id: 'done', label: 'Done', who: 'closed, with the reason', icon: 'check' };
-const VARIANTS = {
-  // Who acts: the agent, the operator, the author.
-  executor: [
-    { id: 'review', label: 'Review', who: 'the agent reviews', icon: 'agent' },
-    { id: 'yours', label: 'Yours', who: 'you review; the agent does not start', icon: 'person' },
-    AUTHOR,
-    APPROVED,
-    DONE,
-  ],
-  // Whose turn: ours or the author's.
-  ball: [
-    { id: 'ours', label: 'Our turn', who: 'the agent or you', icon: 'agent' },
-    { ...AUTHOR, label: "Author's turn" },
-    APPROVED,
-    DONE,
-  ],
-  // The stage of the review.
-  stage: [
-    { id: 'requested', label: 'Requested', who: 'queued, no round yet', icon: 'clock' },
-    { id: 'reviewing', label: 'Reviewing', who: 'a round runs, or you review', icon: 'agent' },
-    { ...AUTHOR, label: 'Changes requested' },
-    APPROVED,
-    DONE,
-  ],
-};
-const VARIANT_TABS = Object.keys(VARIANTS).map((value) => ({ value, label: value }));
+const COLUMNS = [
+  { id: 'review', label: 'Review', who: 'the agent reviews', icon: 'agent' },
+  { id: 'yours', label: 'Yours', who: 'you review; the agent does not start', icon: 'person' },
+  { id: 'author', label: 'Author', who: 'the author answers', icon: 'person' },
+  { id: 'approved', label: 'Approved', who: 'waits for the merge', icon: 'merge' },
+  { id: 'done', label: 'Done', who: 'closed, with the reason', icon: 'check' },
+];
 
-/** `phase`: queued, running, author, approved or done. `owner`: agent, or operator once taken over. */
-function columnOf(card, variant) {
+/**
+ * `phase`: queued, running, author, approved or done. `owner`: agent, or operator once taken over.
+ * A taken-over request follows the operator's reviews on GitHub: his "request changes" moves it to
+ * Author, his approval to Approved, and a re-request brings it back to Yours.
+ */
+function columnOf(card) {
   if (['author', 'approved', 'done'].includes(card.phase)) return card.phase;
-  const yours = card.owner === 'operator';
-  if (variant === 'ball') return 'ours';
-  if (variant === 'executor') return yours ? 'yours' : 'review';
-  return card.phase === 'running' || yours ? 'reviewing' : 'requested';
+  return card.owner === 'operator' ? 'yours' : 'review';
 }
-const waitsForUs = (card) => card.phase === 'queued' || card.phase === 'running';
+/** A draft gets no round, so it does not wait for us. Approved requests are finished work. */
+const waitsForUs = (card) => (card.phase === 'queued' || card.phase === 'running') && !card.draft;
 
 // ---- Card -----------------------------------------------------------------------------------
 
@@ -134,7 +122,9 @@ const findingText = (findings) =>
 const verdictText = (verdict) =>
   verdict.kind === 'approved'
     ? 'approved'
-    : `changes requested · ${plural(findingCount(verdict.findings), 'finding')}`;
+    : verdict.findings
+      ? `changes requested · ${plural(findingCount(verdict.findings), 'finding')}`
+      : 'changes requested';
 
 /**
  * What a card shows under its two lines. `live` is a dot and words for what runs now; chips are
@@ -162,7 +152,7 @@ function cardMarks(card, columnId, now, thresholdMin) {
     chip('warn', 'new commit after approval', 'Our approval is on an older commit; a new round');
   if (waits)
     chip('warn', `waits ${age(card.requestedAt, now)}`, `No round after ${thresholdMin} min`);
-  if (card.draft) chip('ghost', 'draft', 'No round until the pull request leaves draft');
+  if (card.draft) chip('ghost', 'draft', 'A draft gets no round; a running one finishes');
   // `re-requested` and `new commit after approval` already say why the card is queued.
   else if (card.phase === 'queued' && card.owner === 'agent' && !waits && !again)
     chip('ghost', 'queued');
@@ -171,7 +161,7 @@ function cardMarks(card, columnId, now, thresholdMin) {
     chip(
       card.verdict.kind === 'approved' ? 'ready' : 'default',
       verdictText(card.verdict),
-      'Our last verdict on GitHub',
+      card.verdict.by === 'operator' ? 'Your review on GitHub' : 'Our last verdict on GitHub',
     );
   if (card.headMoved)
     chip('ghost', 'head moved', 'New commits since our request for changes; no new round yet');
@@ -181,14 +171,13 @@ function cardMarks(card, columnId, now, thresholdMin) {
       : card.phase === 'running'
         ? 'working'
         : 'none';
-  return { live, chips, rail };
+  return { live, chips, rail, quiet: card.draft ? 'no round until ready' : null };
 }
 
 const REASON_ICON = {
   merged: 'merge',
   closed: 'x',
   'request withdrawn': 'back',
-  'declined by operator': 'person',
   'skipped: trivial change': 'check',
   'merged before review': 'merge',
 };
@@ -224,7 +213,7 @@ function RequestCard({ card, columnId, now, thresholdMin, first, onOpen }) {
       </a>
     );
   }
-  const { live, chips, rail } = cardMarks(card, columnId, now, thresholdMin);
+  const { live, chips, rail, quiet } = cardMarks(card, columnId, now, thresholdMin);
   return (
     <a
       className={`proposed-request-card ${DS.quiet} ${DS.focusRing}`}
@@ -236,8 +225,7 @@ function RequestCard({ card, columnId, now, thresholdMin, first, onOpen }) {
     >
       <span className="request-line">
         <b className="request-number">#{card.number}</b>
-        <span className="request-title">{card.title}</span>
-        {first && <Proposed />}
+        {card.title}
       </span>
       <span className="request-meta">
         <span className="request-meta-text">
@@ -248,7 +236,7 @@ function RequestCard({ card, columnId, now, thresholdMin, first, onOpen }) {
           {age(card.enteredAt, now)}
         </span>
       </span>
-      {(live || chips.length > 0) && (
+      {(live || chips.length > 0 || first) && (
         <span className="request-marks">
           {live && (
             <span className="request-live" data-tone={live.tone}>
@@ -257,10 +245,14 @@ function RequestCard({ card, columnId, now, thresholdMin, first, onOpen }) {
             </span>
           )}
           {chips.map((entry) => (
-            <DS.Chip key={entry.text} tone={entry.tone} title={entry.title}>
-              {entry.text}
-            </DS.Chip>
+            <Fragment key={entry.text}>
+              <DS.Chip tone={entry.tone} title={entry.title}>
+                {entry.text}
+              </DS.Chip>
+              {entry.text === 'draft' && <span className="request-quiet">{quiet}</span>}
+            </Fragment>
           ))}
+          {first && <Proposed />}
         </span>
       )}
     </a>
@@ -277,8 +269,11 @@ function Column({ column, cards, now, thresholdMin, first, frozen, onOpen }) {
       </section>
     );
   const done = column.id === 'done';
+  // Longest in the column first; drafts last, since no round starts on them. Done: newest first.
   const sorted = [...cards].sort(
-    (a, b) => (Date.parse(a.enteredAt) - Date.parse(b.enteredAt)) * (done ? -1 : 1),
+    (a, b) =>
+      Boolean(a.draft) - Boolean(b.draft) ||
+      (Date.parse(a.enteredAt) - Date.parse(b.enteredAt)) * (done ? -1 : 1),
   );
   return (
     <section className="column">
@@ -335,10 +330,14 @@ function facts(card, operator) {
     : card.phase === 'done'
       ? `closed: ${card.reason}`
       : card.draft
-        ? 'draft: no round until it leaves draft'
-        : yours
-          ? 'taken over: you review'
-          : STATE_TEXT[card.phase];
+        ? 'Draft: rounds paused'
+        : !yours
+          ? STATE_TEXT[card.phase]
+          : card.phase === 'author'
+            ? 'you requested changes: waiting for the author'
+            : card.phase === 'approved'
+              ? 'you approved: waiting for the merge'
+              : 'taken over: you review on GitHub';
   return [
     { key: 'State', value: stateText },
     { key: 'Round', value: card.round > 0 ? String(card.round) : 'none yet' },
@@ -346,14 +345,22 @@ function facts(card, operator) {
       key: 'Head',
       value: `${card.head}${card.headMoved ? ' · moved since our review' : ''}${card.afterApproval ? ' · newer than our approval' : ''}`,
     },
-    { key: 'Last verdict', value: card.verdict ? verdictText(card.verdict) : 'none yet' },
+    {
+      key: 'Last verdict',
+      value: card.verdict
+        ? `${verdictText(card.verdict)}${card.verdict.by === 'operator' ? ' · your review' : ''}`
+        : 'none yet',
+    },
     {
       key: 'Ball',
-      value: yours
-        ? `you (${operator})`
-        : card.phase === 'author'
-          ? `the author, ${card.author}`
-          : BALL[card.phase],
+      value:
+        card.draft && !yours
+          ? `the author, ${card.author}: not ready for review`
+          : card.phase === 'author'
+            ? `the author, ${card.author}`
+            : yours && card.phase !== 'approved'
+              ? `you (${operator})`
+              : BALL[card.phase],
     },
     {
       key: 'Requested',
@@ -362,15 +369,19 @@ function facts(card, operator) {
   ];
 }
 
-/** Proposed. The rounds of a request, newest first. */
+/**
+ * Proposed. The rounds of a request, newest first. An agent round has its findings: the agent
+ * writes to GitHub and to the board. A review of the operator's own is "Your review": the board
+ * reads it from GitHub, so it has the verdict, the head and the time, and no findings.
+ */
 function Rounds({ rounds }) {
   if (rounds.length === 0) return <p className="task-none">No round has started.</p>;
   return (
     <ol className="proposed-rounds" data-proposed="rounds" reversed>
       {[...rounds].reverse().map((round, index) => (
-        <li key={round.n} className={`proposed-round ${DS.quiet}`}>
+        <li key={index} className={`proposed-round ${DS.quiet}`}>
           <span className="round-main">
-            <b>Round {round.n}</b>
+            <b>{round.by === 'operator' ? 'Your review' : `Round ${round.n}`}</b>
             <code className="task-sha">{round.head}</code>
             {round.verdict === 'running' ? (
               <span className="request-live" data-tone="working">
@@ -393,8 +404,9 @@ function Rounds({ rounds }) {
             )}
           </span>
           <span className="round-sub">
-            {clock(round.startedAt)} – {round.endedAt ? clock(round.endedAt) : '…'} · started by{' '}
-            {round.startedBy}
+            {round.by === 'operator'
+              ? `${clock(round.at)} · read from GitHub`
+              : `${clock(round.startedAt)} – ${round.endedAt ? clock(round.endedAt) : '…'} · started by ${round.startedBy}`}
           </span>
         </li>
       ))}
@@ -423,7 +435,7 @@ function History({ events }) {
 
 /**
  * Proposed. The operator's actions and the form of the chosen one. Take over and New round stay
- * on the board; Approve and Decline request post to GitHub and sit apart, in the attention colour.
+ * on the board; Approve posts to GitHub and sits apart, in the attention colour. On a taken-over request New round hands it back to the agent.
  */
 function Actions({ card, operator, initialForm }) {
   const [form, setForm] = useState(initialForm);
@@ -431,13 +443,17 @@ function Actions({ card, operator, initialForm }) {
   const done = card.phase === 'done';
   const running = card.phase === 'running';
   const yours = card.owner === 'operator';
+  const cancelling = Boolean(card.cancelling);
+  const off = done || cancelling;
   const hint = done
     ? `Closed: ${card.reason}. Nothing to do here.`
-    : card.cancelling
-      ? 'Cancelling the round… New round and Approve open when the reviewer confirms the stop.'
-      : running
-        ? 'A round is running: New round and Approve open when it ends. Take over stops it.'
-        : null;
+    : cancelling
+      ? 'Wait until the round is cancelled.'
+      : card.draft && !yours
+        ? 'Draft: rounds paused. New round opens when the pull request is ready for review.'
+        : running
+          ? 'A round is running: New round and Approve open when it ends. Take over stops it.'
+          : null;
   const sha = <code className="task-sha">{card.head}</code>;
   const FORMS = {
     'take-over': {
@@ -446,13 +462,18 @@ function Actions({ card, operator, initialForm }) {
       go: 'Take over',
     },
     'new-round': {
-      note: (
+      note: yours ? (
+        <Fragment>
+          Hands this pull request back to the agent and starts a round on {sha}. The reviewer posts
+          its verdict to GitHub as <b>{operator}</b>.
+        </Fragment>
+      ) : (
         <Fragment>
           Starts round {card.round + 1} on head {sha} now, without a re-request. The reviewer posts
           its verdict to GitHub as <b>{operator}</b>.
         </Fragment>
       ),
-      go: `Start round ${card.round + 1}`,
+      go: yours ? `Hand back and start round ${card.round + 1}` : `Start round ${card.round + 1}`,
     },
     approve: {
       outside: true,
@@ -462,17 +483,6 @@ function Actions({ card, operator, initialForm }) {
         </Fragment>
       ),
       go: `Approve ${card.head} on GitHub`,
-    },
-    decline: {
-      outside: true,
-      reason: `Decline the request on #${card.number}: reason`,
-      note: (
-        <Fragment>
-          This removes the review request from <b>{operator}</b> on GitHub and closes the card as
-          "declined by operator".
-        </Fragment>
-      ),
-      go: 'Decline on GitHub',
     },
   };
   const spec = form && FORMS[form];
@@ -493,13 +503,14 @@ function Actions({ card, operator, initialForm }) {
       <div className="actions-row">
         <span className="actions-group">
           <span className="actions-label">On the board</span>
-          {button('take-over', yours && !done ? 'Yours' : 'Take over…', done || yours)}
-          {button('new-round', 'New round…', done || running)}
+          <span className="actions-buttons">
+            {button('take-over', yours && !done ? 'Yours' : 'Take over…', off || yours)}
+            {button('new-round', 'New round…', off || running || (card.draft && !yours))}
+          </span>
         </span>
         <span className="actions-group" data-outside="">
           <span className="actions-label">Posts to GitHub as {operator}</span>
-          {button('approve', 'Approve…', done || running)}
-          {button('decline', 'Decline request…', done)}
+          {button('approve', 'Approve…', off || running)}
         </span>
         <Proposed />
       </div>
@@ -540,10 +551,19 @@ function Actions({ card, operator, initialForm }) {
   );
 }
 
-/** A stand-in for the app's task view, with the proposed actions and rounds in it. */
+const TASK_TABS = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'history', label: 'History' },
+];
+
+/**
+ * A stand-in for the app's task view, with the proposed actions and rounds in it. The tabs sit
+ * at the right of the header, before Close, as in the app's task panel.
+ */
 function TaskView({ card, fixture, column, now, onClose }) {
   const { operator, repo } = fixture;
   const late = card.lateVerdict;
+  const [tab, setTab] = useState(state === 'task-history' ? 'history' : 'overview');
   return (
     <DS.Modal
       open
@@ -557,64 +577,72 @@ function TaskView({ card, fixture, column, now, onClose }) {
           {age(card.enteredAt, now)}
         </Fragment>
       }
+      actions={
+        <DS.Tabs id="task-tabs" label="Task view" tabs={TASK_TABS} value={tab} onChange={setTab} />
+      }
     >
-      <div className="task-top">
-        <h2 className="task-title">{card.title}</h2>
-        <div className="task-links">
-          <span className="task-author">
-            <DS.Icon name="person" />
-            {card.author}
-          </span>
-          <DS.Chip
-            href={prHref(repo, card.number)}
-            label={`Open on GitHub, ${repo} #${card.number}`}
-          >
-            <DS.Icon name="pr" />
-            Open on GitHub
-          </DS.Chip>
-        </div>
-        {card.cancelling && (
-          <DS.Banner
-            variant="info"
-            icon="clock"
-            detail={`You took over at ${clock(card.takenOverAt)}. Waiting for the reviewer to confirm the stop; until then its verdict can still go out.`}
-          >
-            Cancelling the round…
-          </DS.Banner>
+      <DS.TabPanel tabsId="task-tabs" value={tab}>
+        {tab === 'history' ? (
+          <History events={card.history} />
+        ) : (
+          <Fragment>
+            <div className="task-top">
+              <h2 className="task-title">{card.title}</h2>
+              <div className="task-links">
+                <span className="task-author">
+                  <DS.Icon name="person" />
+                  {card.author}
+                </span>
+                <DS.Chip
+                  href={prHref(repo, card.number)}
+                  label={`Open on GitHub, ${repo} #${card.number}`}
+                >
+                  <DS.Icon name="pr" />
+                  Open on GitHub
+                </DS.Chip>
+              </div>
+              {card.cancelling && (
+                <DS.Banner
+                  variant="info"
+                  icon="clock"
+                  detail={`You took over at ${clock(card.takenOverAt)}. Waiting for the reviewer to confirm the stop; until then its verdict can still go out, and no action is open.`}
+                >
+                  Cancelling the round…
+                </DS.Banner>
+              )}
+              {late && (
+                <DS.Banner
+                  variant="warning"
+                  icon="pulse"
+                  detail={
+                    <Fragment>
+                      Round {late.round} posted "changes requested" to GitHub as {operator} at{' '}
+                      {clock(late.at)}, before the stop reached the reviewer. The pull request is
+                      still yours.{' '}
+                      <a className={`round-link ${DS.focusRing}`} href={late.review}>
+                        Review on GitHub
+                      </a>
+                    </Fragment>
+                  }
+                >
+                  The verdict went out before the stop
+                </DS.Banner>
+              )}
+              <Actions
+                card={card}
+                operator={operator}
+                initialForm={card.number === TASK_OF[state] ? (FORM_OF[state] ?? null) : null}
+              />
+            </div>
+            <DS.CollapsibleSection title="Facts">
+              <DS.KeyValueBox rows={facts(card, operator)} />
+            </DS.CollapsibleSection>
+            <DS.CollapsibleSection title="Rounds" count={(card.rounds ?? []).length}>
+              <Rounds rounds={card.rounds ?? []} />
+            </DS.CollapsibleSection>
+          </Fragment>
         )}
-        {late && (
-          <DS.Banner
-            variant="warning"
-            icon="pulse"
-            detail={
-              <Fragment>
-                Round {late.round} posted "changes requested" to GitHub as {operator} at{' '}
-                {clock(late.at)}, before the stop reached the reviewer. The pull request is still
-                yours.{' '}
-                <a className={`round-link ${DS.focusRing}`} href={late.review}>
-                  Review on GitHub
-                </a>
-              </Fragment>
-            }
-          >
-            The verdict went out before the stop
-          </DS.Banner>
-        )}
-        <Actions
-          card={card}
-          operator={operator}
-          initialForm={card.number === TASK_OF[state] ? (FORM_OF[state] ?? null) : null}
-        />
-      </div>
-      <DS.CollapsibleSection title="Facts">
-        <DS.KeyValueBox rows={facts(card, operator)} />
-      </DS.CollapsibleSection>
-      <DS.CollapsibleSection title="Rounds" count={(card.rounds ?? []).length}>
-        <Rounds rounds={card.rounds ?? []} />
-      </DS.CollapsibleSection>
-      <DS.CollapsibleSection title="History">
-        <History events={card.history} />
-      </DS.CollapsibleSection>
+      </DS.TabPanel>
     </DS.Modal>
   );
 }
@@ -703,19 +731,23 @@ function cardsFor(fixture, now) {
   return [...fixture.requests.map((card) => ({ ...card, ...patch[card.number] })), ...add];
 }
 
-function Board({ fixture, now, variant }) {
+function Board({ fixture, now }) {
   const [projectId, setProjectId] = useState('acme-web-reviews');
-  const [opened, setOpened] = useState(boardOnly ? null : (TASK_OF[state] ?? null));
+  const [opened, setOpened] = useState(
+    view === 'board' || (BOARD_FIRST.includes(state) && view !== 'task')
+      ? null
+      : (TASK_OF[state] ?? null),
+  );
   const [panel, setPanel] = useState(state === 'inbox' || state === 'waiting-long');
   const cards = cardsFor(fixture, now);
-  const columns = VARIANTS[variant];
+  const columns = COLUMNS;
   const blind = state === 'source-blind';
   const inbox = fixture.inbox.filter(
     (item) => state !== 'waiting-long' || item.kind === 'request_waiting',
   );
   const openedCard = cards.find((card) => card.number === opened);
   const firstColumn = columns.find((column) =>
-    cards.some((card) => card.phase !== 'done' && columnOf(card, variant) === column.id),
+    cards.some((card) => card.phase !== 'done' && columnOf(card) === column.id),
   );
   const reviews = projectId === 'acme-web-reviews';
   return (
@@ -768,7 +800,7 @@ function Board({ fixture, now, variant }) {
             <Column
               key={column.id}
               column={column}
-              cards={cards.filter((card) => columnOf(card, variant) === column.id)}
+              cards={cards.filter((card) => columnOf(card) === column.id)}
               now={now}
               thresholdMin={fixture.waitThresholdMin}
               first={column === firstColumn}
@@ -783,7 +815,7 @@ function Board({ fixture, now, variant }) {
           key={opened}
           card={openedCard}
           fixture={fixture}
-          column={columns.find((column) => column.id === columnOf(openedCard, variant))}
+          column={columns.find((column) => column.id === columnOf(openedCard))}
           now={now}
           onClose={() => setOpened(null)}
         />
@@ -805,26 +837,12 @@ function Board({ fixture, now, variant }) {
 
 function App({ fixture }) {
   const [preference, setPreference] = useState(initialTheme);
-  const [variant, setVariant] = useState(initialColumns);
   document.documentElement.dataset.marks = marks;
   return (
     <div className="shell">
-      <Board fixture={fixture} now={Date.parse(fixture.now)} variant={variant} />
+      <Board fixture={fixture} now={Date.parse(fixture.now)} />
       <footer className="proto-bar">
-        <span className="proto-bar-note">review-requests-v1 · {state} · columns</span>
-        {/* A control of the prototype, not of the app: switches the column variant in place. */}
-        <DS.Tabs
-          id="variant"
-          label="Column variant"
-          variant="segmented"
-          tabs={VARIANT_TABS}
-          value={variant}
-          onChange={(value) => {
-            setVariant(value);
-            params.set('columns', value);
-            history.replaceState(null, '', `?${params}`);
-          }}
-        />
+        <span className="proto-bar-note">review-requests-v1 · {state}</span>
         <DS.ThemeSwitch
           value={preference}
           onChange={(value) => {

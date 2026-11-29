@@ -3,8 +3,14 @@
   "operator": "lena-o",
   "repo": "acme/web",
   "projects": [
-    { "id": "acme-web", "kind": "tasks" },
-    { "id": "acme-web-reviews", "kind": "review-requests" }
+    {
+      "id": "acme-web",
+      "kind": "tasks"
+    },
+    {
+      "id": "acme-web-reviews",
+      "kind": "review-requests"
+    }
   ],
   "waitThresholdMin": 30,
   "source": {
@@ -66,7 +72,13 @@
       "round": 1,
       "head": "7ab03f1",
       "reRequested": true,
-      "verdict": { "kind": "changes_requested", "findings": { "major": 2, "minor": 1 } },
+      "verdict": {
+        "kind": "changes_requested",
+        "findings": {
+          "major": 2,
+          "minor": 1
+        }
+      },
       "requestedAt": "2026-11-20T09:20:00Z",
       "enteredAt": "2026-11-20T13:58:00Z"
     },
@@ -79,7 +91,9 @@
       "round": 2,
       "head": "c95d0e2",
       "afterApproval": true,
-      "verdict": { "kind": "approved" },
+      "verdict": {
+        "kind": "approved"
+      },
       "requestedAt": "2026-11-19T15:10:00Z",
       "enteredAt": "2026-11-20T14:01:00Z"
     },
@@ -103,9 +117,69 @@
       "owner": "operator",
       "round": 2,
       "head": "2f6a8c0",
-      "verdict": { "kind": "changes_requested", "findings": { "blocker": 1, "major": 3 } },
+      "verdict": {
+        "kind": "changes_requested",
+        "findings": {
+          "blocker": 1,
+          "major": 3
+        }
+      },
       "requestedAt": "2026-11-19T10:02:00Z",
-      "enteredAt": "2026-11-20T11:30:00Z"
+      "enteredAt": "2026-11-20T11:30:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "b70c3e5",
+          "verdict": "changes_requested",
+          "findings": {
+            "major": 2,
+            "minor": 2
+          },
+          "startedAt": "2026-11-19T10:04:00Z",
+          "endedAt": "2026-11-19T10:15:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/419#review-1"
+        },
+        {
+          "n": 2,
+          "head": "2f6a8c0",
+          "verdict": "changes_requested",
+          "findings": {
+            "blocker": 1,
+            "major": 3
+          },
+          "startedAt": "2026-11-20T10:40:00Z",
+          "endedAt": "2026-11-20T10:52:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/419#review-2"
+        }
+      ],
+      "history": [
+        {
+          "at": "2026-11-19T10:02:00Z",
+          "summary": "review requested from lena-o",
+          "actor": "mira-k",
+          "kind": "request"
+        },
+        {
+          "at": "2026-11-19T10:15:00Z",
+          "summary": "round 1: changes requested, 4 findings",
+          "actor": "reviewer",
+          "kind": "verdict"
+        },
+        {
+          "at": "2026-11-20T10:52:00Z",
+          "summary": "round 2: changes requested, 4 findings",
+          "actor": "reviewer",
+          "kind": "verdict"
+        },
+        {
+          "at": "2026-11-20T11:30:00Z",
+          "summary": "taken over: \"the limits are a product call, I review this one\"",
+          "actor": "lena-o",
+          "kind": "take-over"
+        }
+      ]
     },
     {
       "number": 412,
@@ -115,7 +189,13 @@
       "owner": "agent",
       "round": 2,
       "head": "a1b2c3d",
-      "verdict": { "kind": "changes_requested", "findings": { "major": 1, "minor": 1 } },
+      "verdict": {
+        "kind": "changes_requested",
+        "findings": {
+          "major": 1,
+          "minor": 1
+        }
+      },
       "requestedAt": "2026-11-20T11:42:00Z",
       "enteredAt": "2026-11-20T13:14:00Z",
       "rounds": [
@@ -123,7 +203,11 @@
           "n": 1,
           "head": "5d7e1f2",
           "verdict": "changes_requested",
-          "findings": { "blocker": 1, "major": 2, "minor": 1 },
+          "findings": {
+            "blocker": 1,
+            "major": 2,
+            "minor": 1
+          },
           "startedAt": "2026-11-20T11:44:00Z",
           "endedAt": "2026-11-20T11:53:00Z",
           "startedBy": "request",
@@ -133,7 +217,10 @@
           "n": 2,
           "head": "a1b2c3d",
           "verdict": "changes_requested",
-          "findings": { "major": 1, "minor": 1 },
+          "findings": {
+            "major": 1,
+            "minor": 1
+          },
           "startedAt": "2026-11-20T13:05:00Z",
           "endedAt": "2026-11-20T13:14:00Z",
           "startedBy": "re-request",
@@ -190,7 +277,11 @@
       "headMoved": true,
       "verdict": {
         "kind": "changes_requested",
-        "findings": { "blocker": 1, "major": 2, "minor": 2 }
+        "findings": {
+          "blocker": 1,
+          "major": 2,
+          "minor": 2
+        }
       },
       "requestedAt": "2026-11-19T16:20:00Z",
       "enteredAt": "2026-11-19T16:40:00Z"
@@ -203,7 +294,12 @@
       "owner": "agent",
       "round": 1,
       "head": "8e2c5f1",
-      "verdict": { "kind": "changes_requested", "findings": { "minor": 1 } },
+      "verdict": {
+        "kind": "changes_requested",
+        "findings": {
+          "minor": 1
+        }
+      },
       "requestedAt": "2026-11-20T11:50:00Z",
       "enteredAt": "2026-11-20T12:02:00Z"
     },
@@ -215,7 +311,9 @@
       "owner": "agent",
       "round": 2,
       "head": "b3a9d17",
-      "verdict": { "kind": "approved" },
+      "verdict": {
+        "kind": "approved"
+      },
       "requestedAt": "2026-11-19T14:00:00Z",
       "enteredAt": "2026-11-20T10:15:00Z"
     },
@@ -227,7 +325,9 @@
       "owner": "agent",
       "round": 1,
       "head": "6f0c2ae",
-      "verdict": { "kind": "approved" },
+      "verdict": {
+        "kind": "approved"
+      },
       "requestedAt": "2026-11-20T13:20:00Z",
       "enteredAt": "2026-11-20T13:31:00Z"
     },
@@ -271,7 +371,10 @@
   "states": {
     "waiting-long": {
       "patch": {
-        "436": { "requestedAt": "2026-11-20T13:25:00Z", "enteredAt": "2026-11-20T13:25:00Z" }
+        "436": {
+          "requestedAt": "2026-11-20T13:25:00Z",
+          "enteredAt": "2026-11-20T13:25:00Z"
+        }
       }
     },
     "approved-head-moved": {
@@ -285,7 +388,13 @@
       }
     },
     "approve-stale": {
-      "patch": { "412": { "head": "9f8e7d6", "formHead": "a1b2c3d", "headMoved": true } }
+      "patch": {
+        "412": {
+          "head": "9f8e7d6",
+          "formHead": "a1b2c3d",
+          "headMoved": true
+        }
+      }
     },
     "cancelling": {
       "patch": {
@@ -302,7 +411,12 @@
           "owner": "operator",
           "phase": "queued",
           "takenOverAt": "2026-11-20T14:08:00Z",
-          "verdict": { "kind": "changes_requested", "findings": { "major": 2 } },
+          "verdict": {
+            "kind": "changes_requested",
+            "findings": {
+              "major": 2
+            }
+          },
           "lateVerdict": {
             "round": 1,
             "at": "2026-11-20T14:08:20Z",
@@ -313,7 +427,9 @@
               "n": 1,
               "head": "e07b2d4",
               "verdict": "changes_requested",
-              "findings": { "major": 2 },
+              "findings": {
+                "major": 2
+              },
               "startedAt": "2026-11-20T13:58:00Z",
               "endedAt": "2026-11-20T14:08:20Z",
               "startedBy": "request",
@@ -338,18 +454,6 @@
           "enteredAt": "2026-11-19T15:02:00Z"
         },
         {
-          "number": 374,
-          "title": "Rename the tenants table columns",
-          "author": "mira-k",
-          "phase": "done",
-          "owner": "operator",
-          "round": 0,
-          "head": "c0d2e9b",
-          "reason": "declined by operator",
-          "requestedAt": "2026-11-19T08:40:00Z",
-          "enteredAt": "2026-11-19T13:30:00Z"
-        },
-        {
           "number": 434,
           "title": "Hotfix: null total in the order summary",
           "author": "mira-k",
@@ -362,6 +466,218 @@
           "enteredAt": "2026-11-20T13:49:00Z"
         }
       ]
+    },
+    "yours-changes-requested": {
+      "patch": {
+        "419": {
+          "phase": "author",
+          "enteredAt": "2026-11-20T13:40:00Z",
+          "verdict": {
+            "kind": "changes_requested",
+            "by": "operator"
+          },
+          "rounds": [
+            {
+              "n": 1,
+              "head": "b70c3e5",
+              "verdict": "changes_requested",
+              "findings": {
+                "major": 2,
+                "minor": 2
+              },
+              "startedAt": "2026-11-19T10:04:00Z",
+              "endedAt": "2026-11-19T10:15:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/419#review-1"
+            },
+            {
+              "n": 2,
+              "head": "2f6a8c0",
+              "verdict": "changes_requested",
+              "findings": {
+                "blocker": 1,
+                "major": 3
+              },
+              "startedAt": "2026-11-20T10:40:00Z",
+              "endedAt": "2026-11-20T10:52:00Z",
+              "startedBy": "re-request",
+              "review": "https://example.test/acme/web/pull/419#review-2"
+            },
+            {
+              "by": "operator",
+              "head": "2f6a8c0",
+              "verdict": "changes_requested",
+              "at": "2026-11-20T13:40:00Z",
+              "review": "https://example.test/acme/web/pull/419#review-3"
+            }
+          ],
+          "history": [
+            {
+              "at": "2026-11-19T10:02:00Z",
+              "summary": "review requested from lena-o",
+              "actor": "mira-k",
+              "kind": "request"
+            },
+            {
+              "at": "2026-11-19T10:15:00Z",
+              "summary": "round 1: changes requested, 4 findings",
+              "actor": "reviewer",
+              "kind": "verdict"
+            },
+            {
+              "at": "2026-11-20T10:52:00Z",
+              "summary": "round 2: changes requested, 4 findings",
+              "actor": "reviewer",
+              "kind": "verdict"
+            },
+            {
+              "at": "2026-11-20T11:30:00Z",
+              "summary": "taken over: \"the limits are a product call, I review this one\"",
+              "actor": "lena-o",
+              "kind": "take-over"
+            },
+            {
+              "at": "2026-11-20T13:40:00Z",
+              "summary": "changes requested on 2f6a8c0, read from GitHub",
+              "actor": "lena-o",
+              "kind": "your review"
+            }
+          ]
+        }
+      }
+    },
+    "yours-approved": {
+      "patch": {
+        "419": {
+          "phase": "approved",
+          "enteredAt": "2026-11-20T13:40:00Z",
+          "verdict": {
+            "kind": "approved",
+            "by": "operator"
+          },
+          "rounds": [
+            {
+              "n": 1,
+              "head": "b70c3e5",
+              "verdict": "changes_requested",
+              "findings": {
+                "major": 2,
+                "minor": 2
+              },
+              "startedAt": "2026-11-19T10:04:00Z",
+              "endedAt": "2026-11-19T10:15:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/419#review-1"
+            },
+            {
+              "n": 2,
+              "head": "2f6a8c0",
+              "verdict": "changes_requested",
+              "findings": {
+                "blocker": 1,
+                "major": 3
+              },
+              "startedAt": "2026-11-20T10:40:00Z",
+              "endedAt": "2026-11-20T10:52:00Z",
+              "startedBy": "re-request",
+              "review": "https://example.test/acme/web/pull/419#review-2"
+            },
+            {
+              "by": "operator",
+              "head": "2f6a8c0",
+              "verdict": "approved",
+              "at": "2026-11-20T13:40:00Z",
+              "review": "https://example.test/acme/web/pull/419#review-3"
+            }
+          ],
+          "history": [
+            {
+              "at": "2026-11-19T10:02:00Z",
+              "summary": "review requested from lena-o",
+              "actor": "mira-k",
+              "kind": "request"
+            },
+            {
+              "at": "2026-11-19T10:15:00Z",
+              "summary": "round 1: changes requested, 4 findings",
+              "actor": "reviewer",
+              "kind": "verdict"
+            },
+            {
+              "at": "2026-11-20T10:52:00Z",
+              "summary": "round 2: changes requested, 4 findings",
+              "actor": "reviewer",
+              "kind": "verdict"
+            },
+            {
+              "at": "2026-11-20T11:30:00Z",
+              "summary": "taken over: \"the limits are a product call, I review this one\"",
+              "actor": "lena-o",
+              "kind": "take-over"
+            },
+            {
+              "at": "2026-11-20T13:40:00Z",
+              "summary": "approved on 2f6a8c0, read from GitHub",
+              "actor": "lena-o",
+              "kind": "your review"
+            }
+          ]
+        }
+      }
+    },
+    "draft-after-round": {
+      "patch": {
+        "431": {
+          "phase": "queued",
+          "draft": true,
+          "verdict": {
+            "kind": "changes_requested",
+            "findings": {
+              "major": 2
+            }
+          },
+          "rounds": [
+            {
+              "n": 1,
+              "head": "e07b2d4",
+              "verdict": "changes_requested",
+              "findings": {
+                "major": 2
+              },
+              "startedAt": "2026-11-20T13:58:00Z",
+              "endedAt": "2026-11-20T14:07:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/431#review-1"
+            }
+          ],
+          "history": [
+            {
+              "at": "2026-11-20T13:55:00Z",
+              "summary": "review requested from lena-o",
+              "actor": "mira-k",
+              "kind": "request"
+            },
+            {
+              "at": "2026-11-20T13:58:00Z",
+              "summary": "round 1 started on e07b2d4",
+              "actor": "review orchestrator",
+              "kind": "round"
+            },
+            {
+              "at": "2026-11-20T14:03:00Z",
+              "summary": "converted to draft while round 1 was running; the round goes on",
+              "actor": "mira-k",
+              "kind": "draft"
+            },
+            {
+              "at": "2026-11-20T14:07:00Z",
+              "summary": "round 1: changes requested, 2 findings; rounds paused until ready",
+              "actor": "reviewer",
+              "kind": "verdict"
+            }
+          ]
+        }
+      }
     }
   },
   "inbox": [
@@ -399,7 +715,7 @@
       "at": "2026-11-20T11:30:00Z",
       "title": "Cancellation not confirmed",
       "text": "#419: you took the pull request over at 11:30 during round 2. The reviewer has not confirmed the stop, so a verdict may still go out.",
-      "action": "Check the reviewer session. If a review appears on GitHub, the task view links it."
+      "action": "Check the reviewer session. Until the stop is confirmed no action is open in the task view; if a review appears on GitHub, the task view links it."
     }
   ],
   "busyTitles": [

@@ -3,6 +3,8 @@
   --proposed-outline-dash: 1px dashed var(--color-border-strong);
   /* A column may narrow to this, so five columns fit a 1440px window. */
   --proposed-size-column-min: calc(var(--size-column) * 0.8);
+  /* A request title wraps to two lines, then is cut. */
+  --proposed-lines-request-title: 2;
 }
 
 body {
@@ -201,13 +203,17 @@ body {
   opacity: var(--opacity-rail);
 }
 .request-line {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+  /* Two lines, then cut: five columns stay readable at 1440px. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--proposed-lines-request-title);
   min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
 }
 .request-number {
-  flex: none;
+  margin-right: var(--space-2);
   font-size: var(--text-small);
   color: var(--color-text-secondary);
 }
@@ -215,9 +221,13 @@ body {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+.request-marks > .proposed-label {
+  margin-left: auto;
+}
+.request-quiet {
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
 }
 .request-meta {
   display: flex;
@@ -269,13 +279,21 @@ body {
   content: none;
 }
 .request-done .request-line {
+  display: flex;
   align-items: center;
+  gap: var(--space-2);
+  font-weight: 400;
   font-size: var(--text-small);
 }
 .request-done .request-title {
+  display: block;
   font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .request-done .request-number {
+  flex: none;
+  margin-right: 0;
   color: var(--color-text-primary);
 }
 .request-done .request-meta {
@@ -358,6 +376,18 @@ body {
   font-size: var(--text-micro);
 }
 
+/* Tabs at the right of the task view header, before Close, as board-v1-2 decided. Overrides
+   DS.Modal from outside: its `actions` follow the detail today. */
+.ds-Modal-actions {
+  margin-left: auto;
+}
+.ds-Modal-actions + .ds-Scrim-close {
+  margin-left: 0;
+}
+.history {
+  margin-top: var(--space-3);
+}
+
 /* ---- Proposed: rounds ----------------------------------------------------------------------- */
 .proposed-rounds {
   margin: 0;
@@ -416,13 +446,12 @@ body {
   gap: var(--space-3) var(--space-4);
 }
 .actions-group {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: start;
-  gap: var(--space-1-5) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1-5);
 }
 .actions-label {
-  grid-column: 1 / -1;
   font-size: var(--text-micro);
   text-transform: uppercase;
   letter-spacing: var(--tracking-label);
@@ -554,6 +583,11 @@ body {
     justify-content: flex-start;
     padding: var(--space-3);
     padding-bottom: calc(var(--size-statusbar) + var(--space-3));
+  }
+  /* The narrow column is already small: it keeps its width and the board scrolls. */
+  .column {
+    flex: none;
+    width: var(--size-column);
   }
   .proto-bar-note {
     display: none;
