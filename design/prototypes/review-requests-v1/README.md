@@ -65,6 +65,7 @@ falls back to the first one listed.
 | Approve: the head and what is posted to GitHub                     | `?state=approve`                 |
 | Approve refused: the head moved after the form opened              | `?state=approve-stale`           |
 | Taken over during a round: "Cancelling the round…", actions off    | `?state=cancelling`              |
+| A round cancelled by take-over, confirmed: no verdict              | `?state=cancelled`               |
 | The verdict went out before the stop                               | `?state=cancelled-late`          |
 | A new commit after our approval: the card is back in Review        | `?state=approved-head-moved`     |
 | Went to draft during a round: the card is in Author with `draft`   | `?state=draft-after-round`       |
@@ -76,7 +77,7 @@ falls back to the first one listed.
 | The project list open: each project with its flows                 | `?state=project-menu`            |
 | A project with one flow, `orbit-api`: no flow tabs                 | `?state=one-flow`                |
 
-`source-blind`, `flow-shadow`, `draft-after-round`, `yours-changes-requested` and `yours-approved`
+`source-blind`, `flow-shadow`, `cancelled`, `draft-after-round`, `yours-changes-requested` and `yours-approved`
 show the board; add
 `&view=task` for the task view. `cancelling` and `cancelled-late` open the task view; add
 `&view=board` for the card. `waiting-long` opens the inbox over the board; close it at a narrow
@@ -89,8 +90,8 @@ Operator decisions of 2026-11-29.
 
 - **Draft.** A draft matters only where the move is ours. A draft with no round yet, or with a
   re-request pending, stays in Review and gets no round: it sorts last, is not counted in "wait
-  for us", and carries the `draft` chip and the quiet line "no round until ready"; its task view
-  says "Draft: rounds paused". If a pull request goes to draft while a round runs, that round
+  for us", and carries the `draft` chip and the quiet line "no round until ready"; the Facts of
+  any draft have the line "Draft: rounds paused" beside the state, which keeps its own reason. If a pull request goes to draft while a round runs, that round
   finishes. Once we requested changes, a draft goes to Author as usual and only carries the
   `draft` chip.
 - **Findings wording.** As the reviewer writes it: P1 and P2 block, P3 does not. A round reads
@@ -174,8 +175,8 @@ column counts are plain counts of cards, drafts included.
 - Take over needs a reason. New round is a confirmation. Approve names the head and says "This
   posts an approval to GitHub as <login>".
 - While a round runs, New round and Approve are disabled with a line that says why; Take over
-  stays. On a draft New round is disabled: rounds are paused. Approve is disabled on a head we
-  already approved.
+  stays. On a draft New round is disabled: rounds are paused. Approve is disabled on a head
+  that has our approval posted on GitHub; a verdict that only reached the board does not count.
 - A round whose review is on GitHub but was not submitted to the board reads "not submitted to
   the board" and keeps the link; a round submitted with no review on GitHub reads "no review
   found on GitHub" in place of the link.
@@ -184,7 +185,8 @@ column counts are plain counts of cards, drafts included.
 - Approve is refused when the head moved after the form opened: an error says both commits and
   that nothing was posted; the form stays, now on the new head.
 - Taken over during a round: a notice "Cancelling the round…" until the reviewer confirms the
-  stop. If the verdict went out first, a warning says so and links the review; the pull request
+  stop. Once confirmed, the round reads "cancelled by take-over · no verdict", History has the
+  take-over and the stop, and the actions are those of any taken-over request. If the verdict went out first, a warning says so and links the review; the pull request
   stays the operator's and, with that review on GitHub, the card is in Author.
 
 ### Source not readable
@@ -236,8 +238,8 @@ header has no room for it.
   `cancelling`, the times `reRequestedAt`, `headMovedAt`, `draftAt`, `takenOverAt` (with
   `takeOverReason`), `reason` for a closed one, and `rounds[]`.
 - `rounds[]`: an agent round is `{n, head, verdict, findings{P1, P2, P3}, note, startedAt,
-endedAt, startedBy, review}` (`note` optional; `verdict` is `running`, `changes_requested` or
-  `approved`); `late` marks a verdict posted before a stop, `unsubmitted` with `githubAt` a
+endedAt, startedBy, review}` (`note` optional; `verdict` is `running`, `changes_requested`,
+  `approved` or `cancelled`); `late` marks a verdict posted before a stop, `unsubmitted` with `githubAt` a
   review on GitHub the board has no verdict for, `missing` a verdict with no review on GitHub. A
   review of the operator's own is `{by: "operator", head, verdict, at, review}`.
 - Nothing is stored twice: the round number, the last verdict, the history, the header figures

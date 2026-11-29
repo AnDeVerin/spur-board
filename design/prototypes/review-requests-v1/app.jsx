@@ -27,6 +27,7 @@ const state = pick('state', [
   'approve-stale',
   'hand-back',
   'cancelling',
+  'cancelled',
   'cancelled-late',
   'approved-head-moved',
   'draft-after-round',
@@ -45,6 +46,7 @@ const shadow = state === 'flow-shadow';
 /** `view=board` keeps the task view of a state closed; `view=task` opens it where the board is first. */
 const view = params.get('view');
 const BOARD_FIRST = [
+  'cancelled',
   'source-blind',
   'flow-shadow',
   'draft-after-round',
@@ -68,6 +70,7 @@ const TASK_OF = {
   'yours-approved': 419,
   'task-running': 431,
   cancelling: 431,
+  cancelled: 431,
   'cancelled-late': 431,
 };
 const FORM_OF = {
@@ -144,6 +147,8 @@ function figures(cards) {
   };
 }
 
+const VERDICT_WORDS = { approved: 'approved', changes_requested: 'changes requested' };
+
 /**
  * The round number and the last verdict are never stored: they are read from `rounds`, so a card,
  * its Facts and its Rounds cannot disagree. An agent round has `n`; a review of the operator's
@@ -151,7 +156,7 @@ function figures(cards) {
  */
 function derive(card) {
   const rounds = card.rounds ?? [];
-  const last = [...rounds].reverse().find((round) => round.verdict !== 'running');
+  const last = [...rounds].reverse().find((round) => VERDICT_WORDS[round.verdict]);
   return {
     ...card,
     rounds,
@@ -394,9 +399,9 @@ function facts(card, operator) {
     : card.phase === 'done'
       ? `closed: ${card.reason}`
       : pausedDraft(card) && !yours
-        ? 'Draft: rounds paused'
+        ? 'waiting for the author to mark it ready'
         : !yours
-          ? `${shadow && card.phase === 'queued' ? 'tracked: no round in shadow mode' : STATE_TEXT[card.phase]}${card.draft ? ' · draft' : ''}`
+          ? `${shadow && card.phase === 'queued' ? 'tracked: no round in shadow mode' : STATE_TEXT[card.phase]}`
           : card.phase === 'queued' || card.phase === 'running'
             ? 'taken over: you review on GitHub'
             : card.verdict.by === 'operator'
@@ -406,6 +411,8 @@ function facts(card, operator) {
               : `${STATE_TEXT[card.phase]} · taken over`;
   return [
     { key: 'State', value: stateText },
+    // The draft is a fact of its own: it never replaces the reason the card is where it is.
+    ...(card.draft && card.phase !== 'done' ? [{ key: 'Draft', value: 'rounds paused' }] : []),
     { key: 'Round', value: card.round > 0 ? String(card.round) : 'none yet' },
     {
       key: 'Head',
@@ -420,7 +427,7 @@ function facts(card, operator) {
     {
       key: 'Ball',
       value:
-        card.draft && !yours
+        pausedDraft(card) && !yours
           ? `the author, ${card.author}: not ready for review`
           : card.phase === 'author'
             ? `the author, ${card.author}`
@@ -456,6 +463,8 @@ function Rounds({ rounds }) {
                 <DS.StatusDot tone={round.unsubmitted ? 'warn' : 'working'} />
                 {round.unsubmitted ? 'not submitted to the board' : 'running'}
               </span>
+            ) : round.verdict === 'cancelled' ? (
+              <span className="round-findings">cancelled by take-over · no verdict</span>
             ) : (
               <DS.Chip tone={round.verdict === 'approved' ? 'ready' : 'default'}>
                 {round.verdict === 'approved' ? 'approved' : 'changes requested'}
@@ -484,8 +493,6 @@ function Rounds({ rounds }) {
     </ol>
   );
 }
-
-const VERDICT_WORDS = { approved: 'approved', changes_requested: 'changes requested' };
 
 /**
  * The history of a request is read from the same facts as its Overview (the rounds, the take-over,
@@ -527,6 +534,13 @@ function historyOf(card, operator) {
         'board',
         'alert',
       );
+    if (round.verdict === 'cancelled')
+      push(
+        round.endedAt,
+        `round ${round.n} cancelled: the reviewer confirmed the stop, no verdict was posted`,
+        'reviewer',
+        'cancel',
+      );
     if (words)
       push(
         round.endedAt,
@@ -543,7 +557,7 @@ function historyOf(card, operator) {
   }
   push(
     card.takenOverAt,
-    `taken over: "${card.takeOverReason}"${card.cancelling || card.late ? '; the running round is being cancelled' : ''}`,
+    `taken over: "${card.takeOverReason}"${card.cancelling || card.late || card.rounds.some((round) => round.verdict === 'cancelled') ? '; the running round is being cancelled' : ''}`,
     operator,
     'take-over',
   );
@@ -608,26 +622,28 @@ function Actions({ card, operator, initialForm, initialRefusal, blind }) {
   const cancelling = Boolean(card.cancelling);
   const off = done || cancelling;
   const draft = Boolean(card.draft) && !yours;
-  // Approved on this very head: nothing more to post.
+  // An approval is posted on GitHub on this very head: nothing more to post. A verdict that only
+  // reached the board (no review found on GitHub) does not count.
+  const latest = card.rounds.at(-1);
   const approvedHere =
-    card.verdict?.kind === 'approved' && card.head === card.rounds.at(-1).head && !running;
+    latest?.verdict === 'approved' && Boolean(latest.review) && card.head === latest.head;
+  // Every reason an action is closed is said: one line each, never one hiding another.
   const hint = done
     ? `Closed: ${card.reason}. Nothing to do here.`
     : cancelling
       ? 'Wait until the round is cancelled.'
-      : shadow
-        ? 'Shadow mode: the agent does not review, so no round starts. Take over and Approve stay open.'
-        : blind
-          ? 'The request source is unreadable: rounds are paused, and Approve is off because the head cannot be verified. Take over stays open.'
-          : running
-            ? 'A round is running: New round and Approve open when it ends. Take over stops it.'
-            : [
-                draft &&
-                  'Draft: rounds paused. New round opens when the pull request is ready for review.',
-                approvedHere && 'Approved on this head already.',
-              ]
-                .filter(Boolean)
-                .join(' ') || null;
+      : [
+          shadow && 'Shadow mode: the agent does not review, so no round starts.',
+          blind &&
+            'The request source is unreadable: rounds are paused, and Approve is off because the head cannot be verified. Take over stays open.',
+          running &&
+            'A round is running: New round and Approve open when it ends. Take over stops it.',
+          draft &&
+            'Draft: rounds paused. New round opens when the pull request is ready for review.',
+          approvedHere && !running && 'Approved on this head already.',
+        ]
+          .filter(Boolean)
+          .join(' ') || null;
   const sha = <code className="task-sha">{card.head}</code>;
   const FORMS = {
     'take-over': {
@@ -868,7 +884,7 @@ function alertsOf(cards, now, fixture) {
         last.endedAt,
         'A round was submitted but no review is on GitHub',
         `#${card.number}: round ${last.n} was submitted as ${VERDICT_WORDS[last.verdict]} on ${last.head} at ${clock(last.endedAt)}, and GitHub shows no review from ${operator} on that commit.`,
-        'The author does not see a verdict. Start a new round from the task view.',
+        'The author does not see a verdict. Start a new round, or approve from the task view.',
       );
     if (card.cancelling && card.cancelUnconfirmed)
       add(

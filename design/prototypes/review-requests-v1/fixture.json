@@ -671,6 +671,27 @@
           "rounds": []
         }
       }
+    },
+    "cancelled": {
+      "patch": {
+        "431": {
+          "owner": "operator",
+          "phase": "queued",
+          "enteredAt": "2026-11-20T14:02:00Z",
+          "takenOverAt": "2026-11-20T14:02:00Z",
+          "takeOverReason": "pricing changes need my own look",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "e07b2d4",
+              "verdict": "cancelled",
+              "startedAt": "2026-11-20T13:58:00Z",
+              "endedAt": "2026-11-20T14:03:00Z",
+              "startedBy": "request"
+            }
+          ]
+        }
+      }
     }
   },
   "busyTitles": [
