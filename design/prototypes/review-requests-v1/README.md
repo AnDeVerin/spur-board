@@ -52,7 +52,7 @@ falls back to the first one listed.
 | Board: fourteen requests over the columns                          | `?state=default`                 |
 | Empty: "Nobody is waiting for your review"                         | `?state=empty`                   |
 | Forty requests, to judge the density                               | `?state=busy`                    |
-| The source of review requests cannot be read: cards frozen         | `?state=source-blind`            |
+| The source cannot be read: the board as it was then, rounds paused | `?state=source-blind`            |
 | Task view, Overview: waiting for the author, two rounds            | `?state=task`                    |
 | Task view, History tab                                             | `?state=task-history`            |
 | Task view: a round is running, New round and Approve disabled      | `?state=task-running`            |
@@ -68,7 +68,7 @@ falls back to the first one listed.
 | The operator requested changes on GitHub: the card is in Author    | `?state=yours-changes-requested` |
 | The operator approved on GitHub: the card is in Approved           | `?state=yours-approved`          |
 | A request waits 45 min without a round: the card and its inbox row | `?state=waiting-long`            |
-| Inbox: the four new kinds of item                                  | `?state=inbox`                   |
+| Inbox: the four new kinds of item, each on its own task            | `?state=inbox`                   |
 | Done: every reason                                                 | `?state=done-reasons`            |
 | The project list open: each project with its flows                 | `?state=project-menu`            |
 | A project with one flow, `orbit-api`: no flow tabs                 | `?state=one-flow`                |
@@ -108,7 +108,16 @@ Operator decisions of 2026-11-29.
 - **No decline.** The board has no action to decline a request and no such Done reason.
 - **Cancellation.** While a cancellation is in progress all three actions are disabled, with the
   line "Wait until the round is cancelled."
-- **Header figures.** Approved requests are in neither figure: they are finished work.
+- **Header figures.** One rule for both: a draft is in neither figure, wherever it sits; approved
+  and closed requests are in neither, as finished work.
+- **Source not readable.** The board shows what was known at the last read and nothing later. No
+  round starts: `New round…`, the hand-back included, is disabled; `Approve…` is disabled too,
+  because the head cannot be verified; `Take over…` stays open. A line under the actions says why.
+- **Alerts.** An inbox alert exists only for a task on the board, and the task shows what the
+  alert says. "Open #N" opens that task from anywhere: it switches to the task's project and to
+  the Reviews tab first.
+- **Approve refused.** The refusal belongs to the refused attempt: after Cancel, a fresh
+  `Approve…` form is on the current head, with no error.
 - **Flows.** A project with more than one flow shows its flows as tabs beside the project
   switcher; a project with one flow shows none. The Reviews tab carries the count of requests that
   wait for us, so it is seen from the Dev tab. The line "N wait for us · M wait for the author"
@@ -138,7 +147,8 @@ approval`, `waits 45m` (longer than the threshold without a round) and a cancell
 ### Line under the header
 
 "N wait for us · M wait for the author". "Us" is every request that is queued, under review or
-taken over and not yet answered; drafts and approved requests are in neither figure.
+taken over and not yet answered. Drafts, approved and closed requests are in neither figure. The
+column counts are plain counts of cards, drafts included.
 
 ### Task view
 
@@ -154,17 +164,23 @@ taken over and not yet answered; drafts and approved requests are in neither fig
 - Take over needs a reason. New round is a confirmation. Approve names the head and says "This
   posts an approval to GitHub as <login>".
 - While a round runs, New round and Approve are disabled with a line that says why; Take over
-  stays. On a draft New round is disabled: rounds are paused.
+  stays. On a draft New round is disabled: rounds are paused. Approve is disabled on a head we
+  already approved.
+- A round whose review is on GitHub but was not submitted to the board reads "not submitted to
+  the board" and keeps the link; a round submitted with no review on GitHub reads "no review
+  found on GitHub" in place of the link.
+- History is read from the same facts as Overview, so every round, take-over, draft, re-request,
+  new commit and close in Overview has its line. A time on another day carries its date.
 - Approve is refused when the head moved after the form opened: an error says both commits and
   that nothing was posted; the form stays, now on the new head.
 - Taken over during a round: a notice "Cancelling the round…" until the reviewer confirms the
   stop. If the verdict went out first, a warning says so and links the review; the pull request
-  stays the operator's.
+  stays the operator's and, with that review on GitHub, the card is in Author.
 
 ### Source not readable
 
-A warning under the header gives the time of the last read and the cause; the cards dim and no
-round starts.
+A warning under the header gives the time of the last read and the cause; the cards dim. See
+"Rules shown" for the actions.
 
 ## Proposed parts
 
@@ -199,21 +215,24 @@ header has no room for it.
 `fixture.json` holds invented requests: no real people, hosts or repositories. Shapes:
 
 - `requests[]`: `number`, `title`, `author`, `phase` (`queued`, `running`, `author`, `approved`,
-  `done`), `owner` (`agent`, or `operator` once taken over), `round` (the last round started, 0
-  for none), `head`, `requestedAt`, `enteredAt` (the time in the column), `verdict`
-  `{kind, findings{P1, P2, P3}}`, the flags `reRequested`, `afterApproval`, `headMoved`,
-  `draft`, `cancelling`, `reason` for a closed one, `rounds[]`
-  `{n, head, verdict, findings, note, startedAt, endedAt, startedBy, review}` (`note` optional)
-  and `history[]`. A review
-  of the operator's own is a `rounds[]` entry `{by: "operator", head, verdict, at, review}`, and
-  the `verdict` it leaves has `by: "operator"` and no findings.
-- `states.<state>`: `patch` (fields laid over a request by number) and `add` (more requests).
-- `inbox[]`: `kind` (`request_waiting`, `review_not_submitted`, `round_without_review`,
-  `cancel_unconfirmed`), `number`, `at` and the texts.
+  `done`), `owner` (`agent`, or `operator` once taken over), `head`, `requestedAt`, `enteredAt`
+  (the time in the column), the flags `reRequested`, `afterApproval`, `headMoved`, `draft`,
+  `cancelling`, the times `reRequestedAt`, `headMovedAt`, `draftAt`, `takenOverAt` (with
+  `takeOverReason`), `reason` for a closed one, and `rounds[]`.
+- `rounds[]`: an agent round is `{n, head, verdict, findings{P1, P2, P3}, note, startedAt,
+endedAt, startedBy, review}` (`note` optional; `verdict` is `running`, `changes_requested` or
+  `approved`); `late` marks a verdict posted before a stop, `unsubmitted` with `githubAt` a
+  review on GitHub the board has no verdict for, `missing` a verdict with no review on GitHub. A
+  review of the operator's own is `{by: "operator", head, verdict, at, review}`.
+- Nothing is stored twice: the round number, the last verdict, the history, the header figures
+  and the inbox alerts are all read from the requests and their rounds by `app.jsx`.
+- `states.<state>`: `patch` (fields laid over a request by number), `add` (more requests) and
+  `remove` (numbers left out).
 - `projects[]`: `{id, flows[]}`, the flows being `dev` and `reviews`; the requests belong to the
   `reviews` flow of `acme-web`.
 - `waitThresholdMin`, `source`, `operator`, `repo`.
-- `busyTitles`, `busyReasons`: `app.jsx` makes the forty requests of `busy` from them.
+- `busyTitles`, `busyReasons`: `app.jsx` makes the forty requests of `busy`, rounds included, from
+  them.
 
 Writes the screen needs and the prototype only imitates: take over (number, reason), start a
 round or hand back (number), approve (number, the head the form opened on).

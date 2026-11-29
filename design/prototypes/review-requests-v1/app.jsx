@@ -41,11 +41,17 @@ const initialTheme = pick('theme', ['dark', 'light']);
 const marks = pick('marks', ['on', 'off']);
 /** `view=board` keeps the task view of a state closed; `view=task` opens it where the board is first. */
 const view = params.get('view');
-const BOARD_FIRST = ['draft-after-round', 'yours-changes-requested', 'yours-approved'];
+const BOARD_FIRST = [
+  'source-blind',
+  'draft-after-round',
+  'yours-changes-requested',
+  'yours-approved',
+];
 
 /** The card whose task view a state opens, and the form open in it. */
 const TASK_OF = {
   task: 412,
+  'source-blind': 419,
   'take-over': 412,
   'new-round': 412,
   approve: 412,
@@ -75,9 +81,13 @@ function applyTheme(preference) {
 }
 
 const pad = (value) => String(value).padStart(2, '0');
+/** The day of `fixture.now`: a time on another day is shown with its date. */
+let today = '';
 function clock(iso) {
   const date = new Date(iso);
-  return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  const time = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  if (iso.slice(0, 10) === today) return time;
+  return `${date.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${date.getUTCDate()} ${time}`;
 }
 function age(iso, now) {
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
@@ -117,8 +127,42 @@ const ourMove = (card) => card.phase === 'queued' || card.phase === 'running';
  * we requested changes, a draft is in Author like any other request and only carries the chip.
  */
 const pausedDraft = (card) => Boolean(card.draft) && ourMove(card);
-/** A paused draft does not wait for us. Approved requests are finished work. */
-const waitsForUs = (card) => ourMove(card) && !card.draft;
+/**
+ * The two header figures, one rule: a draft is in neither, wherever it sits; approved and closed
+ * requests are finished work.
+ */
+function figures(cards) {
+  const live = cards.filter((card) => !card.draft);
+  return {
+    us: live.filter(ourMove).length,
+    author: live.filter((card) => card.phase === 'author').length,
+  };
+}
+
+/**
+ * The round number and the last verdict are never stored: they are read from `rounds`, so a card,
+ * its Facts and its Rounds cannot disagree. An agent round has `n`; a review of the operator's
+ * own has `by: 'operator'`.
+ */
+function derive(card) {
+  const rounds = card.rounds ?? [];
+  const last = [...rounds].reverse().find((round) => round.verdict !== 'running');
+  return {
+    ...card,
+    rounds,
+    round: rounds.filter((round) => round.by !== 'operator').length,
+    verdict: last ? { kind: last.verdict, findings: last.findings, by: last.by } : null,
+    late: rounds.find((round) => round.late) ?? null,
+  };
+}
+const waitedMin = (card, now) => (now - Date.parse(card.requestedAt)) / 60000;
+/** A request waits too long: queued for the agent, no round yet, past the threshold. */
+const waitsLong = (card, now, thresholdMin) =>
+  card.phase === 'queued' &&
+  card.owner === 'agent' &&
+  !card.draft &&
+  card.round === 0 &&
+  waitedMin(card, now) > thresholdMin;
 
 // ---- Card -----------------------------------------------------------------------------------
 
@@ -150,13 +194,7 @@ function verdictText({ kind, findings }) {
  * facts. Only `warn` chips and the rail ask for attention; the rest stay quiet.
  */
 function cardMarks(card, columnId, now, thresholdMin) {
-  const waitedMin = (now - Date.parse(card.requestedAt)) / 60000;
-  const waits =
-    card.phase === 'queued' &&
-    card.owner === 'agent' &&
-    !card.draft &&
-    card.round === 0 &&
-    waitedMin > thresholdMin;
+  const waits = waitsLong(card, now, thresholdMin);
   const live = card.cancelling
     ? { tone: 'warn', hollow: true, text: 'cancelling the round…' }
     : card.phase === 'running'
@@ -352,11 +390,13 @@ function facts(card, operator) {
         ? 'Draft: rounds paused'
         : !yours
           ? `${STATE_TEXT[card.phase]}${card.draft ? ' · draft' : ''}`
-          : card.phase === 'author'
-            ? 'you requested changes: waiting for the author'
-            : card.phase === 'approved'
-              ? 'you approved: waiting for the merge'
-              : 'taken over: you review on GitHub';
+          : card.phase === 'queued' || card.phase === 'running'
+            ? 'taken over: you review on GitHub'
+            : card.verdict.by === 'operator'
+              ? card.phase === 'author'
+                ? 'you requested changes: waiting for the author'
+                : 'you approved: waiting for the merge'
+              : `${STATE_TEXT[card.phase]} · taken over`;
   return [
     { key: 'State', value: stateText },
     { key: 'Round', value: card.round > 0 ? String(card.round) : 'none yet' },
@@ -403,9 +443,9 @@ function Rounds({ rounds }) {
             <b>{round.by === 'operator' ? 'Your review' : `Round ${round.n}`}</b>
             <code className="task-sha">{round.head}</code>
             {round.verdict === 'running' ? (
-              <span className="request-live" data-tone="working">
-                <DS.StatusDot tone="working" />
-                running
+              <span className="request-live" data-tone={round.unsubmitted ? 'warn' : 'working'}>
+                <DS.StatusDot tone={round.unsubmitted ? 'warn' : 'working'} />
+                {round.unsubmitted ? 'not submitted to the board' : 'running'}
               </span>
             ) : (
               <DS.Chip tone={round.verdict === 'approved' ? 'ready' : 'default'}>
@@ -421,6 +461,7 @@ function Rounds({ rounds }) {
                 Review on GitHub
               </a>
             )}
+            {round.missing && <span className="round-missing">no review found on GitHub</span>}
           </span>
           {/* Optional: one line from the reviewer, only when it had something to say. */}
           {round.note && <span className="round-note">{round.note}</span>}
@@ -435,8 +476,93 @@ function Rounds({ rounds }) {
   );
 }
 
+const VERDICT_WORDS = { approved: 'approved', changes_requested: 'changes requested' };
+
+/**
+ * The history of a request is read from the same facts as its Overview (the rounds, the take-over,
+ * the draft, the re-request, the close), so what Overview says happened is always in History.
+ */
+function historyOf(card, operator) {
+  const events = [];
+  const push = (at, summary, actor, kind) => at && events.push({ at, summary, actor, kind });
+  const before = (iso) => new Date(Date.parse(iso) - 60000).toISOString();
+  push(
+    card.requestedAt,
+    `review requested from ${operator}${card.draft && !card.draftAt ? ', on a draft' : ''}`,
+    card.author,
+    'request',
+  );
+  for (const round of card.rounds) {
+    const words = VERDICT_WORDS[round.verdict];
+    if (round.by === 'operator') {
+      push(round.at, `${words} on ${round.head}, read from GitHub`, operator, 'your review');
+      continue;
+    }
+    if (round.startedBy === 're-request')
+      push(
+        before(round.startedAt),
+        `review re-requested on ${round.head}`,
+        card.author,
+        're-request',
+      );
+    push(
+      round.startedAt,
+      `round ${round.n} started on ${round.head}`,
+      'review orchestrator',
+      'round',
+    );
+    if (round.unsubmitted)
+      push(
+        round.githubAt,
+        `a review by ${operator} on ${round.head} is on GitHub; round ${round.n} has no verdict on the board`,
+        'board',
+        'alert',
+      );
+    if (words)
+      push(
+        round.endedAt,
+        `round ${round.n}: ${words}, ${findingText(round.findings)}; ${
+          round.late
+            ? 'posted before the stop reached the reviewer'
+            : round.missing
+              ? 'no review found on GitHub'
+              : 'the review is on GitHub'
+        }`,
+        'reviewer',
+        'verdict',
+      );
+  }
+  push(
+    card.takenOverAt,
+    `taken over: "${card.takeOverReason}"${card.cancelling || card.late ? '; the running round is being cancelled' : ''}`,
+    operator,
+    'take-over',
+  );
+  push(
+    card.draftAt,
+    'converted to draft: a running round finishes, no new one starts',
+    card.author,
+    'draft',
+  );
+  push(
+    card.headMovedAt,
+    `new commits, the head is ${card.head}; no round without a re-request`,
+    card.author,
+    'commit',
+  );
+  push(card.reRequestedAt, `review re-requested on ${card.head}`, card.author, 're-request');
+  if (card.afterApproval)
+    push(
+      card.enteredAt,
+      `new commit ${card.head} after our approval: back in Review`,
+      card.author,
+      'commit',
+    );
+  if (card.phase === 'done') push(card.enteredAt, `closed: ${card.reason}`, 'board', 'closed');
+  return events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
 function History({ events }) {
-  if (!events) return <p className="task-none">No events in this prototype.</p>;
   return (
     <table className="history" aria-label="Request history">
       <tbody>
@@ -458,23 +584,39 @@ function History({ events }) {
  * Proposed. The operator's actions and the form of the chosen one. Take over and New round stay
  * on the board; Approve posts to GitHub and sits apart, in the attention colour. On a taken-over request New round hands it back to the agent.
  */
-function Actions({ card, operator, initialForm }) {
-  const [form, setForm] = useState(initialForm);
+function Actions({ card, operator, initialForm, initialRefusal, blind }) {
+  const [form, setFormOnly] = useState(initialForm);
+  // The refusal belongs to the attempt that was refused: any other step drops it.
+  const [refusal, setRefusal] = useState(initialRefusal);
+  const setForm = (next) => {
+    setFormOnly(next);
+    setRefusal(null);
+  };
   const [reason, setReason] = useState('');
   const done = card.phase === 'done';
   const running = card.phase === 'running';
   const yours = card.owner === 'operator';
   const cancelling = Boolean(card.cancelling);
   const off = done || cancelling;
+  const draft = Boolean(card.draft) && !yours;
+  // Approved on this very head: nothing more to post.
+  const approvedHere =
+    card.verdict?.kind === 'approved' && card.head === card.rounds.at(-1).head && !running;
   const hint = done
     ? `Closed: ${card.reason}. Nothing to do here.`
     : cancelling
       ? 'Wait until the round is cancelled.'
-      : card.draft && !yours
-        ? 'Draft: rounds paused. New round opens when the pull request is ready for review.'
+      : blind
+        ? 'The request source is unreadable: rounds are paused, and Approve is off because the head cannot be verified. Take over stays open.'
         : running
           ? 'A round is running: New round and Approve open when it ends. Take over stops it.'
-          : null;
+          : [
+              draft &&
+                'Draft: rounds paused. New round opens when the pull request is ready for review.',
+              approvedHere && 'Approved on this head already.',
+            ]
+              .filter(Boolean)
+              .join(' ') || null;
   const sha = <code className="task-sha">{card.head}</code>;
   const FORMS = {
     'take-over': {
@@ -526,23 +668,23 @@ function Actions({ card, operator, initialForm }) {
           <span className="actions-label">On the board</span>
           <span className="actions-buttons">
             {button('take-over', yours && !done ? 'Yours' : 'Take over…', off || yours)}
-            {button('new-round', 'New round…', off || running || (card.draft && !yours))}
+            {button('new-round', 'New round…', off || running || blind || draft)}
           </span>
         </span>
         <span className="actions-group" data-outside="">
           <span className="actions-label">Posts to GitHub as {operator}</span>
-          {button('approve', 'Approve…', off || running)}
+          {button('approve', 'Approve…', off || running || blind || approvedHere)}
         </span>
         <Proposed />
       </div>
       {hint && <p className="actions-hint">{hint}</p>}
       {spec && (
         <div className="actions-form" data-outside={spec.outside ? '' : undefined}>
-          {form === 'approve' && card.formHead && (
+          {form === 'approve' && refusal && (
             <DS.Banner
               variant="error"
               icon="x"
-              detail={`This form opened on ${card.formHead}; the head is now ${card.head}. Nothing was posted. Look at the new commits, then approve again.`}
+              detail={`This form opened on ${refusal}; the head is now ${card.head}. Nothing was posted. Look at the new commits, then approve again.`}
             >
               Not approved: the head moved
             </DS.Banner>
@@ -581,10 +723,12 @@ const TASK_TABS = [
  * A stand-in for the app's task view, with the proposed actions and rounds in it. The tabs sit
  * at the right of the header, before Close, as in the app's task panel.
  */
-function TaskView({ card, fixture, column, now, onClose }) {
+function TaskView({ card, fixture, column, now, blind, onClose }) {
   const { operator, repo } = fixture;
-  const late = card.lateVerdict;
-  const [tab, setTab] = useState(state === 'task-history' ? 'history' : 'overview');
+  const late = card.late;
+  const [tab, setTab] = useState(
+    state === 'task-history' && card.number === TASK_OF[state] ? 'history' : 'overview',
+  );
   return (
     <DS.Modal
       open
@@ -604,7 +748,7 @@ function TaskView({ card, fixture, column, now, onClose }) {
     >
       <DS.TabPanel tabsId="task-tabs" value={tab}>
         {tab === 'history' ? (
-          <History events={card.history} />
+          <History events={historyOf(card, operator)} />
         ) : (
           <Fragment>
             <div className="task-top">
@@ -637,9 +781,9 @@ function TaskView({ card, fixture, column, now, onClose }) {
                   icon="pulse"
                   detail={
                     <Fragment>
-                      Round {late.round} posted "changes requested" to GitHub as {operator} at{' '}
-                      {clock(late.at)}, before the stop reached the reviewer. The pull request is
-                      still yours.{' '}
+                      Round {late.n} posted "changes requested" to GitHub as {operator} at{' '}
+                      {clock(late.endedAt)}, before the stop reached the reviewer. The pull request
+                      is still yours; with that review on GitHub the author has the ball.{' '}
                       <a className={`round-link ${DS.focusRing}`} href={late.review}>
                         Review on GitHub
                       </a>
@@ -653,13 +797,15 @@ function TaskView({ card, fixture, column, now, onClose }) {
                 card={card}
                 operator={operator}
                 initialForm={card.number === TASK_OF[state] ? (FORM_OF[state] ?? null) : null}
+                initialRefusal={card.number === TASK_OF[state] ? (card.refusedHead ?? null) : null}
+                blind={blind}
               />
             </div>
             <DS.CollapsibleSection title="Facts">
               <DS.KeyValueBox rows={facts(card, operator)} />
             </DS.CollapsibleSection>
-            <DS.CollapsibleSection title="Rounds" count={(card.rounds ?? []).length}>
-              <Rounds rounds={card.rounds ?? []} />
+            <DS.CollapsibleSection title="Rounds" count={card.rounds.length}>
+              <Rounds rounds={card.rounds} />
             </DS.CollapsibleSection>
           </Fragment>
         )}
@@ -670,10 +816,66 @@ function TaskView({ card, fixture, column, now, onClose }) {
 
 // ---- Inbox ----------------------------------------------------------------------------------
 
+/**
+ * The alerts are read from the cards on the board, so an alert always has its task and the task
+ * shows what the alert says.
+ */
+function alertsOf(cards, now, fixture) {
+  const { operator, waitThresholdMin: limit } = fixture;
+  const alerts = [];
+  for (const card of cards) {
+    const add = (kind, at, title, text, action) =>
+      alerts.push({
+        id: `${kind}-${card.number}`,
+        kind,
+        number: card.number,
+        at,
+        title,
+        text,
+        action,
+      });
+    const last = card.rounds.filter((round) => round.by !== 'operator').at(-1);
+    if (waitsLong(card, now, limit))
+      add(
+        'request_waiting',
+        card.requestedAt,
+        `Review request waits ${Math.round(waitedMin(card, now))} min without a round`,
+        `#${card.number} by ${card.author} was requested at ${clock(card.requestedAt)} and no round has started. The threshold is ${limit} min.`,
+        'Check the review orchestrator, start a round from the task view, or take the pull request over. This item clears itself when a round starts.',
+      );
+    if (last?.unsubmitted)
+      add(
+        'review_not_submitted',
+        last.githubAt,
+        'A review is on GitHub but the reviewer did not submit it to the board',
+        `#${card.number}: a review by ${operator} on ${last.head} is on GitHub since ${clock(last.githubAt)}, and round ${last.n} has no verdict on the board.`,
+        'Open the review from the round in the task view. The round stays open on the board until the reviewer submits it, or you take the pull request over.',
+      );
+    if (last?.missing)
+      add(
+        'round_without_review',
+        last.endedAt,
+        'A round was submitted but no review is on GitHub',
+        `#${card.number}: round ${last.n} was submitted as ${VERDICT_WORDS[last.verdict]} on ${last.head} at ${clock(last.endedAt)}, and GitHub shows no review from ${operator} on that commit.`,
+        'The author does not see a verdict. Start a new round from the task view.',
+      );
+    if (card.cancelling && card.cancelUnconfirmed)
+      add(
+        'cancel_unconfirmed',
+        card.takenOverAt,
+        'Cancellation not confirmed',
+        `#${card.number}: you took the pull request over at ${clock(card.takenOverAt)} during round ${card.round}. The reviewer has not confirmed the stop, so a verdict may still go out.`,
+        'Check the reviewer session. Until the stop is confirmed no action is open in the task view.',
+      );
+  }
+  return alerts;
+}
+
 /** A stand-in for the app's inbox panel; every item here is of a proposed kind. */
 function InboxPanel({ items, now, onOpen, onClose }) {
   return (
     <DS.SidePanel open onClose={onClose} icon="inbox" title="Inbox" detail={` · ${items.length}`}>
+      {items.length === 0 && <p className="panel-none">Nothing needs you.</p>}
       <ul className="panel-list">
         {items.map((item) => (
           <li
@@ -715,32 +917,59 @@ function busyCards(fixture, now) {
     for (let k = 0; k < count; k += 1, i += 1) {
       const phase = kind === 'yours' ? 'queued' : kind;
       const again = kind === 'queued' && k % 2 === 1;
-      const changes = {
-        kind: 'changes_requested',
-        findings: { P1: k % 3 === 0 ? 1 : 0, P2: 1 + (k % 2) },
-      };
-      // Queued requests stay under the wait threshold: the busy board is a calm one.
       const minutes = kind === 'queued' ? 3 + k * 5 : 4 + ((i * 37) % 290);
+      // Queued requests stay under the wait threshold: the busy board is a calm one.
       const at = new Date(now - minutes * 60000).toISOString();
+      const head = (0x1a2b3c4 + i * 0x9e377).toString(16).padStart(7, '0').slice(-7);
+      const reason = phase === 'done' ? fixture.busyReasons[k % fixture.busyReasons.length] : null;
+      // How many rounds the card has had, and how the last one ended.
+      const moved = phase === 'author' && k % 4 === 3;
+      // The head is newer than the last round after a re-request or new commits.
+      const newer = again || kind === 'yours' || moved;
+      const total =
+        kind === 'queued' ? (again ? 1 : 0) : reason?.startsWith('skipped') ? 0 : 1 + (i % 3);
+      const good = phase === 'approved' || reason === 'merged';
+      const rounds = Array.from({ length: total }, (_, index) => {
+        const last = index === total - 1;
+        // The last round ends when the card entered its column; earlier ones an hour apart.
+        const end =
+          Date.parse(at) - (total - 1 - index) * 3600000 - (newer && !moved ? 1800000 : 0);
+        const running = last && phase === 'running';
+        return {
+          n: index + 1,
+          head: last && !newer ? head : (0x2c4d6e8 + i * 0x7f4a1 + index).toString(16).slice(-7),
+          verdict: running ? 'running' : last && good ? 'approved' : 'changes_requested',
+          findings: running
+            ? undefined
+            : last && good
+              ? {}
+              : { P1: (k + index) % 3 === 0 ? 1 : 0, P2: 1 + (k % 2) },
+          startedAt: new Date(running ? Date.parse(at) : end - 540000).toISOString(),
+          endedAt: running ? undefined : new Date(end).toISOString(),
+          startedBy: index === 0 ? 'request' : 're-request',
+          review: running
+            ? undefined
+            : `https://example.test/${fixture.repo}/pull/${560 - i * 3 - (i % 2)}#review-${index + 1}`,
+        };
+      });
+      const first = rounds[0] ? Date.parse(rounds[0].startedAt) - 120000 : Date.parse(at);
       cards.push({
         number: 560 - i * 3 - (i % 2),
         title: fixture.busyTitles[i % fixture.busyTitles.length],
         author: ['mira-k', 'tomasz-b'][i % 2],
         phase,
         owner: kind === 'yours' ? 'operator' : 'agent',
-        round: kind === 'queued' ? (again ? 1 : 0) : 1 + (i % 3),
-        head: (0x1a2b3c4 + i * 0x9e377).toString(16).padStart(7, '0').slice(-7),
-        requestedAt: at,
+        head,
+        requestedAt: new Date(first).toISOString(),
         enteredAt: at,
-        reRequested: again,
-        headMoved: phase === 'author' && k % 4 === 3,
-        verdict:
-          phase === 'approved'
-            ? { kind: 'approved' }
-            : phase === 'author' || kind === 'yours' || again
-              ? changes
-              : undefined,
-        reason: phase === 'done' ? fixture.busyReasons[k % fixture.busyReasons.length] : undefined,
+        rounds,
+        takenOverAt: kind === 'yours' ? new Date(Date.parse(at) - 600000).toISOString() : undefined,
+        takeOverReason: kind === 'yours' ? 'I review this one myself' : undefined,
+        reRequestedAt: again || kind === 'yours' ? at : undefined,
+        reRequested: again || kind === 'yours',
+        headMoved: moved,
+        headMovedAt: moved ? new Date(Date.parse(at) + 60000).toISOString() : undefined,
+        reason: reason ?? undefined,
       });
     }
   }
@@ -749,10 +978,11 @@ function busyCards(fixture, now) {
 
 function cardsFor(fixture, now) {
   if (state === 'empty') return [];
-  if (state === 'busy') return busyCards(fixture, now);
-  // The inbox lists the long wait, so its board shows the same card.
-  const { patch = {}, add = [] } = fixture.states[state === 'inbox' ? 'waiting-long' : state] ?? {};
-  return [...fixture.requests.map((card) => ({ ...card, ...patch[card.number] })), ...add];
+  if (state === 'busy') return busyCards(fixture, now).map(derive);
+  const { patch = {}, add = [], remove = [] } = fixture.states[state] ?? {};
+  return [...fixture.requests, ...add]
+    .filter((card) => !remove.includes(card.number))
+    .map((card) => derive({ ...card, ...patch[card.number] }));
 }
 
 const FLOW_LABEL = { dev: 'Dev', reviews: 'Reviews' };
@@ -807,6 +1037,24 @@ function Switcher({ projects, projectId, onChoose }) {
   );
 }
 
+/**
+ * The selected flow sits in the tab panel its tab points to, so it is named and reached by
+ * keyboard. A project with one flow has no tabs and no panel.
+ */
+function FlowPanel({ tabs, flow, children }) {
+  return (
+    <div className="board-flow">
+      {tabs ? (
+        <DS.TabPanel tabsId="flow" value={flow}>
+          {children}
+        </DS.TabPanel>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
+
 function Board({ fixture, now }) {
   const [projectId, setProjectId] = useState(state === 'one-flow' ? 'orbit-api' : 'acme-web');
   const [flow, setFlow] = useState('reviews');
@@ -820,15 +1068,14 @@ function Board({ fixture, now }) {
   const cards = cardsFor(fixture, now);
   const columns = COLUMNS;
   const blind = state === 'source-blind';
-  const inbox = fixture.inbox.filter(
-    (item) => state !== 'waiting-long' || item.kind === 'request_waiting',
-  );
+  const inbox = alertsOf(cards, now, fixture);
   const openedCard = cards.find((card) => card.number === opened);
   const firstColumn = columns.find((column) =>
     cards.some((card) => card.phase !== 'done' && columnOf(card) === column.id),
   );
   const reviews = project.flows.includes('reviews') && flow === 'reviews';
-  const waiting = cards.filter(waitsForUs).length;
+  const totals = figures(cards);
+  const waiting = totals.us;
   return (
     <Fragment>
       <div className="board-top">
@@ -856,54 +1103,55 @@ function Board({ fixture, now }) {
           <DS.IconButton icon="inbox" label="Inbox" onClick={() => setPanel(true)} />
         </span>
       </div>
-      {reviews && (
-        <p className="proposed-summary" data-proposed="summary" role="status">
-          <span>
-            <b>{waiting}</b> wait for us ·{' '}
-            <b>{cards.filter((card) => card.phase === 'author').length}</b> wait for the author
-          </span>
-          <Proposed />
-        </p>
-      )}
-      {reviews && blind && (
-        <DS.Banner
-          variant="warning"
-          icon="pulse"
-          detail={`${fixture.source.error}. Cards show what was known then; no round starts until the source is read again.`}
-        >
-          Review requests cannot be read since {clock(fixture.source.failingSince)}
-        </DS.Banner>
-      )}
-      <main className="board-main">
-        {!reviews ? (
-          <p className="board-empty">
-            <b>
-              {projectId} · {FLOW_LABEL.dev}
-            </b>
-            {project.flows.length > 1
-              ? 'The usual flow: a card is our pull request on its way to the merge. See the prototype board-v1-2.'
-              : 'This project has one flow, the usual one, so it shows no flow tabs. See the prototype board-v1-2.'}
+      <FlowPanel tabs={project.flows.length > 1} flow={flow}>
+        {reviews && (
+          <p className="proposed-summary" data-proposed="summary" role="status">
+            <span>
+              <b>{waiting}</b> wait for us · <b>{totals.author}</b> wait for the author
+            </span>
+            <Proposed />
           </p>
-        ) : cards.length === 0 ? (
-          <p className="board-empty" role="status">
-            <b>Nobody is waiting for your review</b>
-            Review requests for {fixture.operator} in {fixture.repo} appear here.
-          </p>
-        ) : (
-          columns.map((column) => (
-            <Column
-              key={column.id}
-              column={column}
-              cards={cards.filter((card) => columnOf(card) === column.id)}
-              now={now}
-              thresholdMin={fixture.waitThresholdMin}
-              first={column === firstColumn}
-              frozen={blind}
-              onOpen={setOpened}
-            />
-          ))
         )}
-      </main>
+        {reviews && blind && (
+          <DS.Banner
+            variant="warning"
+            icon="pulse"
+            detail={`${fixture.source.error}. Cards show what was known then; no round starts until the source is read again.`}
+          >
+            Review requests cannot be read since {clock(fixture.source.failingSince)}
+          </DS.Banner>
+        )}
+        <main className="board-main">
+          {!reviews ? (
+            <p className="board-empty">
+              <b>
+                {projectId} · {FLOW_LABEL.dev}
+              </b>
+              {project.flows.length > 1
+                ? 'The usual flow: a card is our pull request on its way to the merge. See the prototype board-v1-2.'
+                : 'This project has one flow, the usual one, so it shows no flow tabs. See the prototype board-v1-2.'}
+            </p>
+          ) : cards.length === 0 ? (
+            <p className="board-empty" role="status">
+              <b>Nobody is waiting for your review</b>
+              Review requests for {fixture.operator} in {fixture.repo} appear here.
+            </p>
+          ) : (
+            columns.map((column) => (
+              <Column
+                key={column.id}
+                column={column}
+                cards={cards.filter((card) => columnOf(card) === column.id)}
+                now={now}
+                thresholdMin={fixture.waitThresholdMin}
+                first={column === firstColumn}
+                frozen={blind}
+                onOpen={setOpened}
+              />
+            ))
+          )}
+        </main>
+      </FlowPanel>
       {reviews && openedCard && (
         <TaskView
           key={opened}
@@ -911,6 +1159,7 @@ function Board({ fixture, now }) {
           fixture={fixture}
           column={columns.find((column) => column.id === columnOf(openedCard))}
           now={now}
+          blind={blind}
           onClose={() => setOpened(null)}
         />
       )}
@@ -919,6 +1168,9 @@ function Board({ fixture, now }) {
           items={inbox}
           now={now}
           onOpen={(number) => {
+            // An alert opens its task wherever the operator is: its project and its flow first.
+            setProjectId('acme-web');
+            setFlow('reviews');
             setPanel(false);
             setOpened(number);
           }}
@@ -953,5 +1205,6 @@ applyTheme(initialTheme);
 fetch('fixture.json')
   .then((response) => response.json())
   .then((fixture) => {
+    today = fixture.now.slice(0, 10);
     DS.ReactDOM.createRoot(document.getElementById('root')).render(<App fixture={fixture} />);
   });
