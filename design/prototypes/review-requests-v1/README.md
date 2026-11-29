@@ -55,7 +55,7 @@ falls back to the first one listed.
 | Empty: "Nobody is waiting for your review"                         | `?state=empty`                   |
 | Forty requests, to judge the density                               | `?state=busy`                    |
 | The source cannot be read: the board as it was then, rounds paused | `?state=source-blind`            |
-| The Reviews flow in shadow mode: tracked, not reviewed             | `?state=flow-shadow`             |
+| The Reviews flow in shadow mode: the line under the header         | `?state=flow-shadow`             |
 | Task view, Overview: waiting for the author, two rounds            | `?state=task`                    |
 | Task view, History tab                                             | `?state=task-history`            |
 | Task view: a round is running, New round and Approve disabled      | `?state=task-running`            |
@@ -116,8 +116,8 @@ Operator decisions of 2026-11-29.
 - **Header figures.** One rule for both: a draft is in neither figure, wherever it sits; approved
   and closed requests are in neither, as finished work.
 - **Dispatcher mode is per flow.** The header has no dispatcher label. A flow that is not on says
-  so on its tab (`Reviews · shadow`); a flow that is on says nothing. In shadow mode a line under
-  the header reads "Shadow mode: cards are tracked, the agent does not review": requests still
+  so in a line under the header, and its tab stays as it is; a flow that is on says nothing. In
+  shadow mode the line reads "Shadow mode: cards are tracked, the agent does not review": requests still
   appear and follow GitHub, no round starts, no card reads `queued` or `round running`, no request
   counts as waiting too long, and `New round…` is disabled.
 - **Source not readable.** The board shows what was known at the last read and nothing later. No
@@ -196,15 +196,15 @@ A warning under the header gives the time of the last read and the cause; the ca
 
 ## Proposed parts
 
-| Part             | Class                      | Why proposed                                                                                                                                                                                 |
-| ---------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Header changes   | `proposed-header`          | Changes to the app's header: the dispatcher label is removed; the mode shows on a flow's tab only when it is not on; the search is narrower and centered; the flow tabs follow the switcher. |
-| Flow tabs        | `proposed-flow-tabs`       | A project with more than one flow shows its flows as tabs; a project with one flow shows none.                                                                                               |
-| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.                                                                                                                                    |
-| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                                                                                                                                               |
-| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note.                                                                                                                        |
-| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                                                                                                                                            |
-| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                                                                                                                                                      |
+| Part             | Class                      | Why proposed                                                                                                                                                                                                    |
+| ---------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header changes   | `proposed-header`          | Changes to the app's header: the dispatcher label is removed from the header; a flow that is not on says so in a line under the header; the search is narrower and centered; the flow tabs follow the switcher. |
+| Flow tabs        | `proposed-flow-tabs`       | A project with more than one flow shows its flows as tabs; a project with one flow shows none.                                                                                                                  |
+| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.                                                                                                                                                       |
+| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                                                                                                                                                                  |
+| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note.                                                                                                                                           |
+| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                                                                                                                                                               |
+| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                                                                                                                                                                         |
 
 Values with no token are declared at the top of `proto.css`: `--proposed-size-column-min` (four
 fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed-outline-dash`
@@ -216,8 +216,6 @@ header has no room for it.
 
 - A column narrows from `--size-column` down to `--proposed-size-column-min`, so five columns fit
   a 1440px window without a sideways scroll. The usual board keeps a fixed width.
-- The `shadow` marker is part of the tab's label, because `DS.Tabs` takes a text label and a
-  count only; a quiet marker needs a slot in `Tabs`.
 - Between 761px and 1180px the search follows the tabs instead of sitting in the middle, so the
   two do not touch.
 - "Open #N" in an inbox item is a plain underlined button; the app has its own link to a task.

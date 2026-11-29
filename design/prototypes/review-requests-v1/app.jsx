@@ -1120,8 +1120,7 @@ function Board({ fixture, now }) {
               label="Flow"
               tabs={project.flows.map((entry) => ({
                 value: entry,
-                // The dispatcher mode is the flow's own, and shows only when it is not on.
-                label: `${FLOW_LABEL[entry]}${entry === 'reviews' && shadow ? ' · shadow' : ''}`,
+                label: FLOW_LABEL[entry],
                 // The Reviews tab says how many requests wait for us, also from the Dev tab.
                 count: entry === 'reviews' ? waiting : undefined,
               }))}
