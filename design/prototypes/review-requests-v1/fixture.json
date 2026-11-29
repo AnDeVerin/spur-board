@@ -95,7 +95,33 @@
         "kind": "approved"
       },
       "requestedAt": "2026-11-19T15:10:00Z",
-      "enteredAt": "2026-11-20T14:01:00Z"
+      "enteredAt": "2026-11-20T14:01:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "19f4b6a",
+          "verdict": "changes_requested",
+          "findings": {
+            "P1": 1,
+            "P2": 1
+          },
+          "startedAt": "2026-11-19T15:12:00Z",
+          "endedAt": "2026-11-19T15:24:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/377#review-1"
+        },
+        {
+          "n": 2,
+          "head": "70d3e8b",
+          "verdict": "approved",
+          "findings": {},
+          "note": "the author declined 1 P1",
+          "startedAt": "2026-11-20T09:40:00Z",
+          "endedAt": "2026-11-20T09:51:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/377#review-2"
+        }
+      ]
     },
     {
       "number": 440,
@@ -152,7 +178,7 @@
           "endedAt": "2026-11-20T10:52:00Z",
           "startedBy": "re-request",
           "review": "https://example.test/acme/web/pull/419#review-2",
-          "note": "2 new P3 · 7 from round 1 still open (5 P2, 2 P3), the author has not replied"
+          "note": "3 findings from round 1 are still open, the author has not replied"
         }
       ],
       "history": [
@@ -226,7 +252,7 @@
           "endedAt": "2026-11-20T13:14:00Z",
           "startedBy": "re-request",
           "review": "https://example.test/acme/web/pull/412#review-2",
-          "note": "the retry fix is in; the test for the timeout path is still missing"
+          "note": "the author objected to 1 P2; 2 findings from round 1 are still open"
         }
       ],
       "history": [
@@ -547,7 +573,7 @@
               "endedAt": "2026-11-20T10:52:00Z",
               "startedBy": "re-request",
               "review": "https://example.test/acme/web/pull/419#review-2",
-              "note": "2 new P3 · 7 from round 1 still open (5 P2, 2 P3), the author has not replied"
+              "note": "3 findings from round 1 are still open, the author has not replied"
             },
             {
               "by": "operator",
@@ -627,7 +653,7 @@
               "endedAt": "2026-11-20T10:52:00Z",
               "startedBy": "re-request",
               "review": "https://example.test/acme/web/pull/419#review-2",
-              "note": "2 new P3 · 7 from round 1 still open (5 P2, 2 P3), the author has not replied"
+              "note": "3 findings from round 1 are still open, the author has not replied"
             },
             {
               "by": "operator",

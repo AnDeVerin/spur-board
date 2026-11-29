@@ -20,6 +20,9 @@ they are not proposals and the app keeps its own. Only the parts under "Proposed
 The header lists two projects: `acme-web` (the usual flow, a note only) and `acme-web-reviews`
 (this flow).
 
+The header shows the two projects side by side for the prototype only; how the app switches
+between a project's flows is an open question.
+
 ## Kit
 
 Built on the kit of commit `d83d7a1` (`BUILD.json`: `"dirty": true` only by the files of this
@@ -88,9 +91,10 @@ Operator decisions of 2026-11-29.
   `2 blockers: 1 P1, 1 P2 · 3 P3`; a clean one, `no findings`. The card chip is compact and has the
   blocking ones only, `changes requested · 1 P1 · 1 P2`; a round with P3 alone is an approval, so
   an approved card may read `approved · 3 P3`. History lines use the round wording.
-- **Reviewer's note.** The reviewer's note is optional: one line, only when there is something to
-  say, such as what changed since the previous round. It is under the findings of a round, never
-  on the card. First rounds usually have none.
+- **Reviewer's note.** The reviewer's note is optional and high-level: one line on what happened
+  to earlier findings (declined, disputed, still open, all closed). It never describes a finding;
+  the details are in the pull request. It is under the findings of a round, never on the card.
+  First rounds usually have none.
 - **A taken-over request follows GitHub.** The operator reviews on GitHub and writes nothing on the
   board; the board reads his review. His "request changes" moves the card from Yours to Author,
   his approval to Approved, both with the `yours` chip; a re-request brings it back to Yours, not
@@ -178,6 +182,8 @@ fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed
 
 ## Open questions the prototype does not answer
 
+- How the app switches between a project's flows: the app's header has a project switcher that
+  opens a list, not the tabs of this stand-in.
 - Whether the operator may force a round on a draft; here New round is disabled on one.
 
 ## Fixture
