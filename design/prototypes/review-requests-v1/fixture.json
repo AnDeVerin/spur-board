@@ -1,0 +1,427 @@
+{
+  "now": "2026-11-20T14:10:00Z",
+  "operator": "lena-o",
+  "repo": "acme/web",
+  "projects": [
+    { "id": "acme-web", "kind": "tasks" },
+    { "id": "acme-web-reviews", "kind": "review-requests" }
+  ],
+  "waitThresholdMin": 30,
+  "source": {
+    "failingSince": "2026-11-20T13:42:00Z",
+    "error": "GitHub answered 502 to the review-request search"
+  },
+  "requests": [
+    {
+      "number": 436,
+      "title": "Cache invalidation for the product list",
+      "author": "tomasz-b",
+      "phase": "queued",
+      "owner": "agent",
+      "round": 0,
+      "head": "4c1e9aa",
+      "requestedAt": "2026-11-20T14:06:00Z",
+      "enteredAt": "2026-11-20T14:06:00Z"
+    },
+    {
+      "number": 431,
+      "title": "Move checkout totals to the pricing service",
+      "author": "mira-k",
+      "phase": "running",
+      "owner": "agent",
+      "round": 1,
+      "head": "e07b2d4",
+      "requestedAt": "2026-11-20T13:55:00Z",
+      "enteredAt": "2026-11-20T13:55:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "e07b2d4",
+          "verdict": "running",
+          "startedAt": "2026-11-20T13:58:00Z",
+          "startedBy": "request"
+        }
+      ],
+      "history": [
+        {
+          "at": "2026-11-20T13:55:00Z",
+          "summary": "review requested from lena-o",
+          "actor": "mira-k",
+          "kind": "request"
+        },
+        {
+          "at": "2026-11-20T13:58:00Z",
+          "summary": "round 1 started on e07b2d4",
+          "actor": "review orchestrator",
+          "kind": "round"
+        }
+      ]
+    },
+    {
+      "number": 409,
+      "title": "Retry policy for the webhook sender",
+      "author": "tomasz-b",
+      "phase": "queued",
+      "owner": "agent",
+      "round": 1,
+      "head": "7ab03f1",
+      "reRequested": true,
+      "verdict": { "kind": "changes_requested", "findings": { "major": 2, "minor": 1 } },
+      "requestedAt": "2026-11-20T09:20:00Z",
+      "enteredAt": "2026-11-20T13:58:00Z"
+    },
+    {
+      "number": 377,
+      "title": "Paginate the audit log export",
+      "author": "mira-k",
+      "phase": "queued",
+      "owner": "agent",
+      "round": 2,
+      "head": "c95d0e2",
+      "afterApproval": true,
+      "verdict": { "kind": "approved" },
+      "requestedAt": "2026-11-19T15:10:00Z",
+      "enteredAt": "2026-11-20T14:01:00Z"
+    },
+    {
+      "number": 440,
+      "title": "New onboarding checklist",
+      "author": "tomasz-b",
+      "phase": "queued",
+      "owner": "agent",
+      "round": 0,
+      "head": "d18f6b3",
+      "draft": true,
+      "requestedAt": "2026-11-20T12:20:00Z",
+      "enteredAt": "2026-11-20T12:20:00Z"
+    },
+    {
+      "number": 419,
+      "title": "Rate limit for the public search API",
+      "author": "mira-k",
+      "phase": "queued",
+      "owner": "operator",
+      "round": 2,
+      "head": "2f6a8c0",
+      "verdict": { "kind": "changes_requested", "findings": { "blocker": 1, "major": 3 } },
+      "requestedAt": "2026-11-19T10:02:00Z",
+      "enteredAt": "2026-11-20T11:30:00Z"
+    },
+    {
+      "number": 412,
+      "title": "Fix the flaky retry in the upload queue",
+      "author": "mira-k",
+      "phase": "author",
+      "owner": "agent",
+      "round": 2,
+      "head": "a1b2c3d",
+      "verdict": { "kind": "changes_requested", "findings": { "major": 1, "minor": 1 } },
+      "requestedAt": "2026-11-20T11:42:00Z",
+      "enteredAt": "2026-11-20T13:14:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "5d7e1f2",
+          "verdict": "changes_requested",
+          "findings": { "blocker": 1, "major": 2, "minor": 1 },
+          "startedAt": "2026-11-20T11:44:00Z",
+          "endedAt": "2026-11-20T11:53:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/412#review-1"
+        },
+        {
+          "n": 2,
+          "head": "a1b2c3d",
+          "verdict": "changes_requested",
+          "findings": { "major": 1, "minor": 1 },
+          "startedAt": "2026-11-20T13:05:00Z",
+          "endedAt": "2026-11-20T13:14:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/412#review-2"
+        }
+      ],
+      "history": [
+        {
+          "at": "2026-11-20T11:42:00Z",
+          "summary": "review requested from lena-o",
+          "actor": "mira-k",
+          "kind": "request"
+        },
+        {
+          "at": "2026-11-20T11:44:00Z",
+          "summary": "round 1 started on 5d7e1f2",
+          "actor": "review orchestrator",
+          "kind": "round"
+        },
+        {
+          "at": "2026-11-20T11:53:00Z",
+          "summary": "changes requested, 4 findings; the review is on GitHub",
+          "actor": "reviewer",
+          "kind": "verdict"
+        },
+        {
+          "at": "2026-11-20T13:04:00Z",
+          "summary": "review re-requested on a1b2c3d",
+          "actor": "mira-k",
+          "kind": "re-request"
+        },
+        {
+          "at": "2026-11-20T13:05:00Z",
+          "summary": "round 2 started on a1b2c3d",
+          "actor": "review orchestrator",
+          "kind": "round"
+        },
+        {
+          "at": "2026-11-20T13:14:00Z",
+          "summary": "changes requested, 2 findings; the review is on GitHub",
+          "actor": "reviewer",
+          "kind": "verdict"
+        }
+      ]
+    },
+    {
+      "number": 405,
+      "title": "Split the invoice PDF renderer into layout and output",
+      "author": "tomasz-b",
+      "phase": "author",
+      "owner": "agent",
+      "round": 1,
+      "head": "0d4e7b9",
+      "headMoved": true,
+      "verdict": {
+        "kind": "changes_requested",
+        "findings": { "blocker": 1, "major": 2, "minor": 2 }
+      },
+      "requestedAt": "2026-11-19T16:20:00Z",
+      "enteredAt": "2026-11-19T16:40:00Z"
+    },
+    {
+      "number": 423,
+      "title": "Dark theme for the settings page",
+      "author": "tomasz-b",
+      "phase": "author",
+      "owner": "agent",
+      "round": 1,
+      "head": "8e2c5f1",
+      "verdict": { "kind": "changes_requested", "findings": { "minor": 1 } },
+      "requestedAt": "2026-11-20T11:50:00Z",
+      "enteredAt": "2026-11-20T12:02:00Z"
+    },
+    {
+      "number": 398,
+      "title": "Remove the legacy feature flag client",
+      "author": "mira-k",
+      "phase": "approved",
+      "owner": "agent",
+      "round": 2,
+      "head": "b3a9d17",
+      "verdict": { "kind": "approved" },
+      "requestedAt": "2026-11-19T14:00:00Z",
+      "enteredAt": "2026-11-20T10:15:00Z"
+    },
+    {
+      "number": 415,
+      "title": "Typed errors in the billing client",
+      "author": "tomasz-b",
+      "phase": "approved",
+      "owner": "agent",
+      "round": 1,
+      "head": "6f0c2ae",
+      "verdict": { "kind": "approved" },
+      "requestedAt": "2026-11-20T13:20:00Z",
+      "enteredAt": "2026-11-20T13:31:00Z"
+    },
+    {
+      "number": 388,
+      "title": "Index for the orders-by-customer query",
+      "author": "mira-k",
+      "phase": "done",
+      "owner": "agent",
+      "round": 1,
+      "head": "91c0a5e",
+      "reason": "merged",
+      "requestedAt": "2026-11-20T09:30:00Z",
+      "enteredAt": "2026-11-20T11:48:00Z"
+    },
+    {
+      "number": 391,
+      "title": "Bump the date library to 4.2",
+      "author": "dev-bot",
+      "phase": "done",
+      "owner": "agent",
+      "round": 0,
+      "head": "3b7d9e0",
+      "reason": "skipped: trivial change",
+      "requestedAt": "2026-11-20T09:05:00Z",
+      "enteredAt": "2026-11-20T09:05:00Z"
+    },
+    {
+      "number": 383,
+      "title": "Health endpoint for the worker pool",
+      "author": "tomasz-b",
+      "phase": "done",
+      "owner": "agent",
+      "round": 1,
+      "head": "f24a6c8",
+      "reason": "request withdrawn",
+      "requestedAt": "2026-11-19T11:00:00Z",
+      "enteredAt": "2026-11-19T17:25:00Z"
+    }
+  ],
+  "states": {
+    "waiting-long": {
+      "patch": {
+        "436": { "requestedAt": "2026-11-20T13:25:00Z", "enteredAt": "2026-11-20T13:25:00Z" }
+      }
+    },
+    "approved-head-moved": {
+      "patch": {
+        "398": {
+          "phase": "queued",
+          "afterApproval": true,
+          "head": "e5c81d0",
+          "enteredAt": "2026-11-20T14:07:00Z"
+        }
+      }
+    },
+    "approve-stale": {
+      "patch": { "412": { "head": "9f8e7d6", "formHead": "a1b2c3d", "headMoved": true } }
+    },
+    "cancelling": {
+      "patch": {
+        "431": {
+          "owner": "operator",
+          "cancelling": true,
+          "takenOverAt": "2026-11-20T14:08:00Z"
+        }
+      }
+    },
+    "cancelled-late": {
+      "patch": {
+        "431": {
+          "owner": "operator",
+          "phase": "queued",
+          "takenOverAt": "2026-11-20T14:08:00Z",
+          "verdict": { "kind": "changes_requested", "findings": { "major": 2 } },
+          "lateVerdict": {
+            "round": 1,
+            "at": "2026-11-20T14:08:20Z",
+            "review": "https://example.test/acme/web/pull/431#review-1"
+          },
+          "rounds": [
+            {
+              "n": 1,
+              "head": "e07b2d4",
+              "verdict": "changes_requested",
+              "findings": { "major": 2 },
+              "startedAt": "2026-11-20T13:58:00Z",
+              "endedAt": "2026-11-20T14:08:20Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/431#review-1"
+            }
+          ]
+        }
+      }
+    },
+    "done-reasons": {
+      "add": [
+        {
+          "number": 380,
+          "title": "Experiment: server-side cart rendering",
+          "author": "tomasz-b",
+          "phase": "done",
+          "owner": "agent",
+          "round": 1,
+          "head": "aa41c07",
+          "reason": "closed",
+          "requestedAt": "2026-11-19T09:00:00Z",
+          "enteredAt": "2026-11-19T15:02:00Z"
+        },
+        {
+          "number": 374,
+          "title": "Rename the tenants table columns",
+          "author": "mira-k",
+          "phase": "done",
+          "owner": "operator",
+          "round": 0,
+          "head": "c0d2e9b",
+          "reason": "declined by operator",
+          "requestedAt": "2026-11-19T08:40:00Z",
+          "enteredAt": "2026-11-19T13:30:00Z"
+        },
+        {
+          "number": 434,
+          "title": "Hotfix: null total in the order summary",
+          "author": "mira-k",
+          "phase": "done",
+          "owner": "agent",
+          "round": 0,
+          "head": "77b3f10",
+          "reason": "merged before review",
+          "requestedAt": "2026-11-20T13:36:00Z",
+          "enteredAt": "2026-11-20T13:49:00Z"
+        }
+      ]
+    }
+  },
+  "inbox": [
+    {
+      "id": "in-1",
+      "kind": "request_waiting",
+      "number": 436,
+      "at": "2026-11-20T13:25:00Z",
+      "title": "Review request waits 45 min without a round",
+      "text": "#436 by tomasz-b was requested at 13:25 and no round has started. The threshold is 30 min.",
+      "action": "Check the review orchestrator, start a round from the task view, or take the pull request over. This item clears itself when a round starts."
+    },
+    {
+      "id": "in-2",
+      "kind": "review_not_submitted",
+      "number": 423,
+      "at": "2026-11-20T12:02:00Z",
+      "title": "A review is on GitHub but the reviewer did not submit it to the board",
+      "text": "#423: lena-o requested changes on 8e2c5f1 at 12:02, and round 1 has no verdict on the board. The card shows what GitHub shows.",
+      "action": "Open the review on GitHub. If it is the reviewer's, nothing to do: this item is a record. If it is not, look at who posted under your account."
+    },
+    {
+      "id": "in-3",
+      "kind": "round_without_review",
+      "number": 415,
+      "at": "2026-11-20T13:31:00Z",
+      "title": "A round was submitted but no review is on GitHub",
+      "text": "#415: round 1 was submitted as approved on 6f0c2ae at 13:31, and GitHub shows no review from lena-o on that commit.",
+      "action": "The author does not see a verdict. Start a new round, or approve from the task view."
+    },
+    {
+      "id": "in-4",
+      "kind": "cancel_unconfirmed",
+      "number": 419,
+      "at": "2026-11-20T11:30:00Z",
+      "title": "Cancellation not confirmed",
+      "text": "#419: you took the pull request over at 11:30 during round 2. The reviewer has not confirmed the stop, so a verdict may still go out.",
+      "action": "Check the reviewer session. If a review appears on GitHub, the task view links it."
+    }
+  ],
+  "busyTitles": [
+    "Move the session store to the shared cache",
+    "Validate webhook signatures before parsing",
+    "Split the report builder by section",
+    "Stream large CSV exports",
+    "Drop the unused thumbnails bucket",
+    "Guard the price rounding against negative totals",
+    "Add tracing to the checkout saga",
+    "Unify date formatting in emails",
+    "Lazy-load the analytics panel",
+    "Tighten the upload size limits",
+    "Rework the retry backoff in the mailer",
+    "Remove dead routes from the admin app"
+  ],
+  "busyReasons": [
+    "merged",
+    "merged",
+    "closed",
+    "merged",
+    "request withdrawn",
+    "skipped: trivial change"
+  ]
+}
