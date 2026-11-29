@@ -1,6 +1,6 @@
 # Review requests V1 prototype
 
-A second kind of board project. In the usual flow a card is our pull request on its way to the
+A second flow of a project. In the usual flow a card is our pull request on its way to the
 merge. Here a card is a colleague's pull request where a review is requested from the operator's
 GitHub account:
 
@@ -11,17 +11,17 @@ GitHub account:
 3. The card closes on merge, close, a withdrawn request, or "skipped: trivial change".
 4. The operator watches and can act: take over, start a round, approve.
 
+A project holds flows; flows are tabs: operator decision, 2026-11-29. The project `acme-web` has
+two, Dev (the usual flow) and Reviews (this one).
+
 Columns by executor: operator decision, 2026-11-29. Review (the agent reviews), Yours (the
 operator reviews; the agent does not start), Author, Approved, Done.
 
-The board header, the column, the task view shell, the history and the inbox panel are simplified
-stand-ins for the app's own screen parts (`packages/web/src/board/`), copied from `board-v1-2`;
+The board header with its project switcher, the column, the task view shell, the history and the
+inbox panel are simplified stand-ins for the app's own screen parts (`packages/web/src/board/`);
 they are not proposals and the app keeps its own. Only the parts under "Proposed parts" are new.
-The header lists two projects: `acme-web` (the usual flow, a note only) and `acme-web-reviews`
-(this flow).
-
-The header shows the two projects side by side for the prototype only; how the app switches
-between a project's flows is an open question.
+The switcher is the app's: a button that opens a plain list; here each project names its flows.
+The Dev tab and the project `orbit-api` are not drawn in this slice: each shows a one-line note.
 
 ## Kit
 
@@ -70,6 +70,8 @@ falls back to the first one listed.
 | A request waits 45 min without a round: the card and its inbox row | `?state=waiting-long`            |
 | Inbox: the four new kinds of item                                  | `?state=inbox`                   |
 | Done: every reason                                                 | `?state=done-reasons`            |
+| The project list open: each project with its flows                 | `?state=project-menu`            |
+| A project with one flow, `orbit-api`: no flow tabs                 | `?state=one-flow`                |
 
 `draft-after-round`, `yours-changes-requested` and `yours-approved` show the board; add
 `&view=task` for the task view. `cancelling` and `cancelled-late` open the task view; add
@@ -107,6 +109,10 @@ Operator decisions of 2026-11-29.
 - **Cancellation.** While a cancellation is in progress all three actions are disabled, with the
   line "Wait until the round is cancelled."
 - **Header figures.** Approved requests are in neither figure: they are finished work.
+- **Flows.** A project with more than one flow shows its flows as tabs beside the project
+  switcher; a project with one flow shows none. The Reviews tab carries the count of requests that
+  wait for us, so it is seen from the Dev tab. The line "N wait for us · M wait for the author"
+  belongs to the Reviews tab.
 
 ## Behaviour
 
@@ -126,7 +132,8 @@ approval`, `waits 45m` (longer than the threshold without a round) and a cancell
 - A closed request is a row: an icon for the reason, the number, the title on one line, the time;
   under it the reason and the author. `merged before review` is the one reason in the attention
   tone.
-- Cards are sorted by the time in the column, longest first, paused drafts last in Review; Done, newest first.
+- Cards are sorted by the time in the column, longest first, paused drafts last in Review; Done,
+  newest first.
 
 ### Line under the header
 
@@ -161,16 +168,19 @@ round starts.
 
 ## Proposed parts
 
-| Part             | Class                      | Why proposed                                                          |
-| ---------------- | -------------------------- | --------------------------------------------------------------------- |
-| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.             |
-| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                        |
-| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note. |
-| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                     |
-| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                               |
+| Part             | Class                      | Why proposed                                                                                   |
+| ---------------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
+| Flow tabs        | `proposed-flow-tabs`       | A project with more than one flow shows its flows as tabs; a project with one flow shows none. |
+| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.                                      |
+| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                                                 |
+| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note.                          |
+| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                                              |
+| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                                                        |
 
 Values with no token are declared at the top of `proto.css`: `--proposed-size-column-min` (four
-fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed-outline-dash` draws the "proposed" labels only.
+fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed-outline-dash`
+draws the "proposed" labels only. At a narrow width the label of the flow tabs is hidden: the
+header has no room for it.
 
 ## Not as in the system, on purpose
 
@@ -182,8 +192,6 @@ fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed
 
 ## Open questions the prototype does not answer
 
-- How the app switches between a project's flows: the app's header has a project switcher that
-  opens a list, not the tabs of this stand-in.
 - Whether the operator may force a round on a draft; here New round is disabled on one.
 
 ## Fixture
@@ -195,13 +203,16 @@ fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed
   for none), `head`, `requestedAt`, `enteredAt` (the time in the column), `verdict`
   `{kind, findings{P1, P2, P3}}`, the flags `reRequested`, `afterApproval`, `headMoved`,
   `draft`, `cancelling`, `reason` for a closed one, `rounds[]`
-  `{n, head, verdict, findings, note, startedAt, endedAt, startedBy, review}` (`note` optional) and `history[]`. A review
+  `{n, head, verdict, findings, note, startedAt, endedAt, startedBy, review}` (`note` optional)
+  and `history[]`. A review
   of the operator's own is a `rounds[]` entry `{by: "operator", head, verdict, at, review}`, and
   the `verdict` it leaves has `by: "operator"` and no findings.
 - `states.<state>`: `patch` (fields laid over a request by number) and `add` (more requests).
 - `inbox[]`: `kind` (`request_waiting`, `review_not_submitted`, `round_without_review`,
   `cancel_unconfirmed`), `number`, `at` and the texts.
-- `waitThresholdMin`, `source`, `operator`, `repo`, `projects`.
+- `projects[]`: `{id, flows[]}`, the flows being `dev` and `reviews`; the requests belong to the
+  `reviews` flow of `acme-web`.
+- `waitThresholdMin`, `source`, `operator`, `repo`.
 - `busyTitles`, `busyReasons`: `app.jsx` makes the forty requests of `busy` from them.
 
 Writes the screen needs and the prototype only imitates: take over (number, reason), start a

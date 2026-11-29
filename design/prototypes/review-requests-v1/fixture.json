@@ -5,11 +5,11 @@
   "projects": [
     {
       "id": "acme-web",
-      "kind": "tasks"
+      "flows": ["dev", "reviews"]
     },
     {
-      "id": "acme-web-reviews",
-      "kind": "review-requests"
+      "id": "orbit-api",
+      "flows": ["dev"]
     }
   ],
   "waitThresholdMin": 30,

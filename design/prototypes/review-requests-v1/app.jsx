@@ -1,11 +1,11 @@
-// Review requests V1 prototype: a second kind of board project. A card is a colleague's pull
+// Review requests V1 prototype: a second flow of a project, a tab beside the usual one. A card is a colleague's pull
 // request where a review is requested from the operator's GitHub account. An agent reviewer posts
 // "request changes" or "approve"; the operator watches and can act.
 // Columns by executor: Review (the agent), Yours (the operator), Author, Approved, Done.
 // The board header, the column, the task view shell, the history and the inbox panel are
 // simplified stand-ins for the app's own parts; the proposed parts carry a `proposed-*` class and
 // a `data-proposed` attribute.
-const { useState, Fragment } = DS.React;
+const { useState, useEffect, useRef, Fragment } = DS.React;
 
 const params = new URLSearchParams(location.search);
 const pick = (name, allowed) => {
@@ -34,6 +34,8 @@ const state = pick('state', [
   'waiting-long',
   'inbox',
   'done-reasons',
+  'project-menu',
+  'one-flow',
 ]);
 const initialTheme = pick('theme', ['dark', 'light']);
 const marks = pick('marks', ['on', 'off']);
@@ -753,8 +755,62 @@ function cardsFor(fixture, now) {
   return [...fixture.requests.map((card) => ({ ...card, ...patch[card.number] })), ...add];
 }
 
+const FLOW_LABEL = { dev: 'Dev', reviews: 'Reviews' };
+
+/**
+ * A stand-in for the app's project switcher (`board/Header.tsx`): a button that opens a plain
+ * list. Here each project names its flows, quietly.
+ */
+function Switcher({ projects, projectId, onChoose }) {
+  const [open, setOpen] = useState(state === 'project-menu');
+  const wrapper = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (event) => !wrapper.current.contains(event.target) && setOpen(false);
+    const key = (event) => event.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  return (
+    <div className="switcher" ref={wrapper}>
+      <DS.Button expanded={open} controls="project-list" onClick={() => setOpen(!open)}>
+        <span className="switcher-label">
+          <span className="switcher-id">{projectId}</span>
+          <DS.Icon name="caret" />
+        </span>
+      </DS.Button>
+      <ul id="project-list" className="switcher-list" hidden={!open} aria-label="Projects">
+        {projects.map((project) => (
+          <li key={project.id} className="switcher-item">
+            <DS.Button
+              onClick={() => {
+                onChoose(project.id);
+                setOpen(false);
+              }}
+            >
+              <span className="switcher-label">
+                <span className="switcher-id">{project.id}</span>
+                <span className="switcher-flows">
+                  · {project.flows.map((flow) => FLOW_LABEL[flow]).join(', ')}
+                </span>
+                {project.id === projectId && <DS.Icon name="check" label="current" />}
+              </span>
+            </DS.Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Board({ fixture, now }) {
-  const [projectId, setProjectId] = useState('acme-web-reviews');
+  const [projectId, setProjectId] = useState(state === 'one-flow' ? 'orbit-api' : 'acme-web');
+  const [flow, setFlow] = useState('reviews');
+  const project = fixture.projects.find((entry) => entry.id === projectId);
   const [opened, setOpened] = useState(
     view === 'board' || (BOARD_FIRST.includes(state) && view !== 'task')
       ? null
@@ -771,18 +827,31 @@ function Board({ fixture, now }) {
   const firstColumn = columns.find((column) =>
     cards.some((card) => card.phase !== 'done' && columnOf(card) === column.id),
   );
-  const reviews = projectId === 'acme-web-reviews';
+  const reviews = project.flows.includes('reviews') && flow === 'reviews';
+  const waiting = cards.filter(waitsForUs).length;
   return (
     <Fragment>
       <div className="board-top">
         <DS.Logo />
-        <DS.Tabs
-          id="project"
-          label="Project"
-          tabs={fixture.projects.map((entry) => ({ value: entry.id, label: entry.id }))}
-          value={projectId}
-          onChange={setProjectId}
-        />
+        <Switcher projects={fixture.projects} projectId={projectId} onChoose={setProjectId} />
+        {/* Proposed: a project with more than one flow shows its flows as tabs; one flow, none. */}
+        {project.flows.length > 1 && (
+          <span className="proposed-flow-tabs" data-proposed="flow-tabs">
+            <DS.Tabs
+              id="flow"
+              label="Flow"
+              tabs={project.flows.map((entry) => ({
+                value: entry,
+                label: FLOW_LABEL[entry],
+                // The Reviews tab says how many requests wait for us, also from the Dev tab.
+                count: entry === 'reviews' ? waiting : undefined,
+              }))}
+              value={flow}
+              onChange={setFlow}
+            />
+            <Proposed />
+          </span>
+        )}
         <span className="board-tools">
           <DS.IconButton icon="inbox" label="Inbox" onClick={() => setPanel(true)} />
         </span>
@@ -790,7 +859,7 @@ function Board({ fixture, now }) {
       {reviews && (
         <p className="proposed-summary" data-proposed="summary" role="status">
           <span>
-            <b>{cards.filter(waitsForUs).length}</b> wait for us ·{' '}
+            <b>{waiting}</b> wait for us ·{' '}
             <b>{cards.filter((card) => card.phase === 'author').length}</b> wait for the author
           </span>
           <Proposed />
@@ -808,9 +877,12 @@ function Board({ fixture, now }) {
       <main className="board-main">
         {!reviews ? (
           <p className="board-empty">
-            <b>acme-web</b>
-            The usual flow: a card is our pull request on its way to the merge. See the prototype
-            board-v1-2.
+            <b>
+              {projectId} · {FLOW_LABEL.dev}
+            </b>
+            {project.flows.length > 1
+              ? 'The usual flow: a card is our pull request on its way to the merge. See the prototype board-v1-2.'
+              : 'This project has one flow, the usual one, so it shows no flow tabs. See the prototype board-v1-2.'}
           </p>
         ) : cards.length === 0 ? (
           <p className="board-empty" role="status">

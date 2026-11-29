@@ -26,6 +26,55 @@ body {
   padding: 0 var(--space-6);
   border-bottom: var(--size-hairline) solid var(--color-border-default);
 }
+/* The project switcher: a stand-in for the app's own (`board/Header.module.css`). */
+.switcher {
+  position: relative;
+  flex: none;
+}
+.switcher-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+.switcher-flows {
+  color: var(--color-text-tertiary);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: var(--tracking-body);
+}
+.switcher-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: var(--z-menu);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: var(--size-measure);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--color-bg-elevated);
+  border: var(--size-hairline) solid var(--color-border-default);
+}
+.switcher-list[hidden] {
+  display: none;
+}
+.switcher-item {
+  display: flex;
+  flex-direction: column;
+}
+/* Proposed: the flows of a project as tabs, beside the switcher. */
+.proposed-flow-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: stretch;
+  min-width: 0;
+}
 .board-tools {
   display: inline-flex;
   gap: var(--space-1);
@@ -582,6 +631,13 @@ body {
   .board-top,
   .proposed-summary {
     padding-inline: var(--space-3);
+  }
+  .board-top {
+    gap: var(--space-2);
+  }
+  /* No room for the label beside the tabs; the README lists the part. */
+  .proposed-flow-tabs .proposed-label {
+    display: none;
   }
   .board-main {
     justify-content: flex-start;
