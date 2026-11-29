@@ -5,6 +5,8 @@
   --proposed-size-column-min: calc(var(--size-column) * 0.8);
   /* A request title wraps to two lines, then is cut. */
   --proposed-lines-request-title: 2;
+  /* The header search: just wide enough for its placeholder. */
+  --proposed-size-search: 36ch;
 }
 
 body {
@@ -18,11 +20,13 @@ body {
   flex-direction: column;
 }
 .board-top {
+  position: relative;
+  box-sizing: border-box;
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  height: var(--size-header);
+  min-height: var(--size-header);
   padding: 0 var(--space-6);
   border-bottom: var(--size-hairline) solid var(--color-border-default);
 }
@@ -75,10 +79,29 @@ body {
   align-self: stretch;
   min-width: 0;
 }
-.board-tools {
+/* Proposed: the search is narrower and sits in the middle of the header. */
+.header-search {
+  position: absolute;
+  left: 50%;
+  width: var(--proposed-size-search);
+  max-width: 100%;
+  transform: translateX(-50%);
+}
+.header-right {
   display: inline-flex;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-3);
   margin-left: auto;
+}
+.header-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-bar);
+  white-space: nowrap;
 }
 .board-flow,
 .board-flow > [role='tabpanel'] {
@@ -650,8 +673,28 @@ body {
   .proposed-summary {
     padding-inline: var(--space-3);
   }
+  /* Logo, switcher, live and inbox on the first row; the tabs and the search on the second. */
   .board-top {
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    padding-block-start: var(--space-1-5);
+  }
+  .header-right {
+    order: 1;
+  }
+  .proposed-flow-tabs {
+    order: 2;
+    align-self: auto;
+    min-height: var(--size-header);
+  }
+  .header-search {
+    position: static;
+    order: 3;
+    /* Half a row: beside the tabs when there are tabs, on its own row when there are none. */
+    flex: 1 1 50%;
+    margin-block-end: var(--space-1-5);
+    min-width: 0;
+    transform: none;
   }
   /* No room for the label beside the tabs; the README lists the part. */
   .proposed-flow-tabs .proposed-label {
@@ -669,5 +712,15 @@ body {
   }
   .proto-bar-note {
     display: none;
+  }
+}
+
+/* Not wide enough to center the search without touching the tabs: it follows them. */
+@media (min-width: 761px) and (max-width: 1180px) {
+  .header-search {
+    position: static;
+    flex: 0 1 var(--proposed-size-search);
+    min-width: 0;
+    transform: none;
   }
 }

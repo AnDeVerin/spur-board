@@ -17,18 +17,20 @@ two, Dev (the usual flow) and Reviews (this one).
 Columns by executor: operator decision, 2026-11-29. Review (the agent reviews), Yours (the
 operator reviews; the agent does not start), Author, Approved, Done.
 
-The board header with its project switcher, the column, the task view shell, the history and the
-inbox panel are simplified stand-ins for the app's own screen parts (`packages/web/src/board/`);
-they are not proposals and the app keeps its own. Only the parts under "Proposed parts" are new.
-The switcher is the app's: a button that opens a plain list; here each project names its flows.
-The Dev tab and the project `orbit-api` are not drawn in this slice: each shows a one-line note.
+The board header, the column, the task view shell, the history and the inbox panel are simplified
+stand-ins for the app's own screen parts (`packages/web/src/board/`); they are not proposals and
+the app keeps its own. Only the parts under "Proposed parts" are new. The header is the app's
+(`board/Header.tsx`): the logo, the project switcher (a button that opens a plain list), the search
+field, the `live` word and the inbox button with its count; the changes proposed to it are listed
+under "Proposed parts". The search holds its text and filters nothing. The Dev tab and the
+project `orbit-api` are not drawn in this slice: each shows a one-line note.
 
 ## Kit
 
 Built on the kit of commit `d83d7a1` (`BUILD.json`: `"dirty": true` only by the files of this
 slice before their commit). Exports used: `Banner`, `Button`, `Chip`, `CollapsibleSection`,
-`FormRow`, `Icon`, `IconButton`, `KeyValueBox`, `Logo`, `Modal`, `React`, `ReactDOM`,
-`SidePanel`, `StatusDot`, `TabPanel`, `Tabs`, `TextArea`, `ThemeSwitch`, `focusRing`, `quiet`.
+`FormRow`, `Icon`, `KeyValueBox`, `Logo`, `Modal`, `React`, `ReactDOM`,
+`SidePanel`, `StatusDot`, `TabPanel`, `Tabs`, `TextArea`, `TextInput`, `ThemeSwitch`, `focusRing`, `quiet`.
 
 ## Run
 
@@ -53,6 +55,7 @@ falls back to the first one listed.
 | Empty: "Nobody is waiting for your review"                         | `?state=empty`                   |
 | Forty requests, to judge the density                               | `?state=busy`                    |
 | The source cannot be read: the board as it was then, rounds paused | `?state=source-blind`            |
+| The Reviews flow in shadow mode: tracked, not reviewed             | `?state=flow-shadow`             |
 | Task view, Overview: waiting for the author, two rounds            | `?state=task`                    |
 | Task view, History tab                                             | `?state=task-history`            |
 | Task view: a round is running, New round and Approve disabled      | `?state=task-running`            |
@@ -73,7 +76,8 @@ falls back to the first one listed.
 | The project list open: each project with its flows                 | `?state=project-menu`            |
 | A project with one flow, `orbit-api`: no flow tabs                 | `?state=one-flow`                |
 
-`draft-after-round`, `yours-changes-requested` and `yours-approved` show the board; add
+`source-blind`, `flow-shadow`, `draft-after-round`, `yours-changes-requested` and `yours-approved`
+show the board; add
 `&view=task` for the task view. `cancelling` and `cancelled-late` open the task view; add
 `&view=board` for the card. `waiting-long` opens the inbox over the board; close it at a narrow
 width to see the card. Narrow screen: the same URLs at 390px; the board scrolls sideways, as the
@@ -110,9 +114,15 @@ Operator decisions of 2026-11-29.
   line "Wait until the round is cancelled."
 - **Header figures.** One rule for both: a draft is in neither figure, wherever it sits; approved
   and closed requests are in neither, as finished work.
+- **Dispatcher mode is per flow.** The header has no dispatcher label. A flow that is not on says
+  so on its tab (`Reviews · shadow`); a flow that is on says nothing. In shadow mode a line under
+  the header reads "Shadow mode: cards are tracked, the agent does not review": requests still
+  appear and follow GitHub, no round starts, no card reads `queued` or `round running`, no request
+  counts as waiting too long, and `New round…` is disabled.
 - **Source not readable.** The board shows what was known at the last read and nothing later. No
   round starts: `New round…`, the hand-back included, is disabled; `Approve…` is disabled too,
-  because the head cannot be verified; `Take over…` stays open. A line under the actions says why.
+  because the head cannot be verified (`Approve…` is disabled while the request source is
+  unreadable: operator decision, 2026-11-29); `Take over…` stays open. A line under the actions says why.
 - **Alerts.** An inbox alert exists only for a task on the board, and the task shows what the
   alert says. "Open #N" opens that task from anywhere: it switches to the task's project and to
   the Reviews tab first.
@@ -184,24 +194,30 @@ A warning under the header gives the time of the last read and the cause; the ca
 
 ## Proposed parts
 
-| Part             | Class                      | Why proposed                                                                                   |
-| ---------------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
-| Flow tabs        | `proposed-flow-tabs`       | A project with more than one flow shows its flows as tabs; a project with one flow shows none. |
-| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.                                      |
-| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                                                 |
-| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note.                          |
-| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                                              |
-| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                                                        |
+| Part             | Class                      | Why proposed                                                                                                                                                                                 |
+| ---------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header changes   | `proposed-header`          | Changes to the app's header: the dispatcher label is removed; the mode shows on a flow's tab only when it is not on; the search is narrower and centered; the flow tabs follow the switcher. |
+| Flow tabs        | `proposed-flow-tabs`       | A project with more than one flow shows its flows as tabs; a project with one flow shows none.                                                                                               |
+| Request card     | `proposed-request-card`    | The app card shows our pull request: checks, turn, links.                                                                                                                                    |
+| One-glance line  | `proposed-summary`         | No line of totals under the header in the app.                                                                                                                                               |
+| Rounds list      | `proposed-rounds`          | New section of the task view; findings by priority, an optional note.                                                                                                                        |
+| Operator actions | `proposed-request-actions` | New actions; one of them posts outside the board.                                                                                                                                            |
+| Inbox items      | `proposed-inbox-item`      | Four new kinds of item.                                                                                                                                                                      |
 
 Values with no token are declared at the top of `proto.css`: `--proposed-size-column-min` (four
 fifths of `--size-column`) and `--proposed-lines-request-title` (2). `--proposed-outline-dash`
-draws the "proposed" labels only. At a narrow width the label of the flow tabs is hidden: the
+draws the "proposed" labels only. `--proposed-size-search` (36ch) is the width of the header
+search. At a narrow width the label of the flow tabs is hidden: the
 header has no room for it.
 
 ## Not as in the system, on purpose
 
 - A column narrows from `--size-column` down to `--proposed-size-column-min`, so five columns fit
   a 1440px window without a sideways scroll. The usual board keeps a fixed width.
+- The `shadow` marker is part of the tab's label, because `DS.Tabs` takes a text label and a
+  count only; a quiet marker needs a slot in `Tabs`.
+- Between 761px and 1180px the search follows the tabs instead of sitting in the middle, so the
+  two do not touch.
 - "Open #N" in an inbox item is a plain underlined button; the app has its own link to a task.
 - `proto.css` moves the `actions` of `DS.Modal` to the right by its class names, as `board-v1-2`
   does: that is its decision "tabs sit at the right, before Close", not a pattern to copy.
@@ -226,6 +242,7 @@ endedAt, startedBy, review}` (`note` optional; `verdict` is `running`, `changes_
   review of the operator's own is `{by: "operator", head, verdict, at, review}`.
 - Nothing is stored twice: the round number, the last verdict, the history, the header figures
   and the inbox alerts are all read from the requests and their rounds by `app.jsx`.
+- `states.flow-shadow.shadowSince`: when the Reviews flow went to shadow mode.
 - `states.<state>`: `patch` (fields laid over a request by number), `add` (more requests) and
   `remove` (numbers left out).
 - `projects[]`: `{id, flows[]}`, the flows being `dev` and `reviews`; the requests belong to the

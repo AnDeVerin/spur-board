@@ -17,6 +17,7 @@ const state = pick('state', [
   'empty',
   'busy',
   'source-blind',
+  'flow-shadow',
   'task',
   'task-history',
   'task-running',
@@ -39,10 +40,13 @@ const state = pick('state', [
 ]);
 const initialTheme = pick('theme', ['dark', 'light']);
 const marks = pick('marks', ['on', 'off']);
+/** `flow-shadow`: the Reviews flow tracks requests, and the agent does not review. */
+const shadow = state === 'flow-shadow';
 /** `view=board` keeps the task view of a state closed; `view=task` opens it where the board is first. */
 const view = params.get('view');
 const BOARD_FIRST = [
   'source-blind',
+  'flow-shadow',
   'draft-after-round',
   'yours-changes-requested',
   'yours-approved',
@@ -52,6 +56,7 @@ const BOARD_FIRST = [
 const TASK_OF = {
   task: 412,
   'source-blind': 419,
+  'flow-shadow': 436,
   'take-over': 412,
   'new-round': 412,
   approve: 412,
@@ -162,6 +167,8 @@ const waitsLong = (card, now, thresholdMin) =>
   card.owner === 'agent' &&
   !card.draft &&
   card.round === 0 &&
+  // In shadow mode no round is due, so none is late.
+  !shadow &&
   waitedMin(card, now) > thresholdMin;
 
 // ---- Card -----------------------------------------------------------------------------------
@@ -211,7 +218,7 @@ function cardMarks(card, columnId, now, thresholdMin) {
     chip('warn', `waits ${age(card.requestedAt, now)}`, `No round after ${thresholdMin} min`);
   if (card.draft) chip('ghost', 'draft', 'A draft gets no new round until it is ready');
   // `re-requested` and `new commit after approval` already say why the card is queued.
-  else if (card.phase === 'queued' && card.owner === 'agent' && !waits && !again)
+  else if (card.phase === 'queued' && card.owner === 'agent' && !waits && !again && !shadow)
     chip('ghost', 'queued');
   if (card.reRequested) chip('default', 're-requested', 'The author asked for another round');
   if (card.verdict)
@@ -389,7 +396,7 @@ function facts(card, operator) {
       : pausedDraft(card) && !yours
         ? 'Draft: rounds paused'
         : !yours
-          ? `${STATE_TEXT[card.phase]}${card.draft ? ' · draft' : ''}`
+          ? `${shadow && card.phase === 'queued' ? 'tracked: no round in shadow mode' : STATE_TEXT[card.phase]}${card.draft ? ' · draft' : ''}`
           : card.phase === 'queued' || card.phase === 'running'
             ? 'taken over: you review on GitHub'
             : card.verdict.by === 'operator'
@@ -419,7 +426,9 @@ function facts(card, operator) {
             ? `the author, ${card.author}`
             : yours && card.phase !== 'approved'
               ? `you (${operator})`
-              : BALL[card.phase],
+              : shadow && card.phase === 'queued'
+                ? 'nobody: the flow is in shadow mode'
+                : BALL[card.phase],
     },
     {
       key: 'Requested',
@@ -606,17 +615,19 @@ function Actions({ card, operator, initialForm, initialRefusal, blind }) {
     ? `Closed: ${card.reason}. Nothing to do here.`
     : cancelling
       ? 'Wait until the round is cancelled.'
-      : blind
-        ? 'The request source is unreadable: rounds are paused, and Approve is off because the head cannot be verified. Take over stays open.'
-        : running
-          ? 'A round is running: New round and Approve open when it ends. Take over stops it.'
-          : [
-              draft &&
-                'Draft: rounds paused. New round opens when the pull request is ready for review.',
-              approvedHere && 'Approved on this head already.',
-            ]
-              .filter(Boolean)
-              .join(' ') || null;
+      : shadow
+        ? 'Shadow mode: the agent does not review, so no round starts. Take over and Approve stay open.'
+        : blind
+          ? 'The request source is unreadable: rounds are paused, and Approve is off because the head cannot be verified. Take over stays open.'
+          : running
+            ? 'A round is running: New round and Approve open when it ends. Take over stops it.'
+            : [
+                draft &&
+                  'Draft: rounds paused. New round opens when the pull request is ready for review.',
+                approvedHere && 'Approved on this head already.',
+              ]
+                .filter(Boolean)
+                .join(' ') || null;
   const sha = <code className="task-sha">{card.head}</code>;
   const FORMS = {
     'take-over': {
@@ -668,7 +679,7 @@ function Actions({ card, operator, initialForm, initialRefusal, blind }) {
           <span className="actions-label">On the board</span>
           <span className="actions-buttons">
             {button('take-over', yours && !done ? 'Yours' : 'Take over…', off || yours)}
-            {button('new-round', 'New round…', off || running || blind || draft)}
+            {button('new-round', 'New round…', off || running || blind || draft || shadow)}
           </span>
         </span>
         <span className="actions-group" data-outside="">
@@ -1058,6 +1069,8 @@ function FlowPanel({ tabs, flow, children }) {
 function Board({ fixture, now }) {
   const [projectId, setProjectId] = useState(state === 'one-flow' ? 'orbit-api' : 'acme-web');
   const [flow, setFlow] = useState('reviews');
+  // The search is a stand-in: it holds its text and filters nothing.
+  const [filter, setFilter] = useState('');
   const project = fixture.projects.find((entry) => entry.id === projectId);
   const [opened, setOpened] = useState(
     view === 'board' || (BOARD_FIRST.includes(state) && view !== 'task')
@@ -1078,7 +1091,9 @@ function Board({ fixture, now }) {
   const waiting = totals.us;
   return (
     <Fragment>
-      <div className="board-top">
+      {/* A stand-in for the app's header (`board/Header.tsx`), with the proposed changes: flow
+          tabs after the switcher, no dispatcher label, the search narrower and centered. */}
+      <header className="board-top proposed-header" data-proposed="header">
         <DS.Logo />
         <Switcher projects={fixture.projects} projectId={projectId} onChoose={setProjectId} />
         {/* Proposed: a project with more than one flow shows its flows as tabs; one flow, none. */}
@@ -1089,7 +1104,8 @@ function Board({ fixture, now }) {
               label="Flow"
               tabs={project.flows.map((entry) => ({
                 value: entry,
-                label: FLOW_LABEL[entry],
+                // The dispatcher mode is the flow's own, and shows only when it is not on.
+                label: `${FLOW_LABEL[entry]}${entry === 'reviews' && shadow ? ' · shadow' : ''}`,
                 // The Reviews tab says how many requests wait for us, also from the Dev tab.
                 count: entry === 'reviews' ? waiting : undefined,
               }))}
@@ -1099,10 +1115,31 @@ function Board({ fixture, now }) {
             <Proposed />
           </span>
         )}
-        <span className="board-tools">
-          <DS.IconButton icon="inbox" label="Inbox" onClick={() => setPanel(true)} />
+        <div className="header-search">
+          <DS.TextInput
+            value={filter}
+            onChange={setFilter}
+            label="Filter tasks"
+            placeholder="Task key, session or block id"
+            icon="search"
+          />
+        </div>
+        <span className="header-right">
+          <span className="header-live" title="Live updates">
+            <DS.StatusDot tone="ok" />
+            live
+          </span>
+          <span className="header-inbox">
+            <DS.Button expanded={panel} onClick={() => setPanel(true)}>
+              <span className="switcher-label">
+                <DS.Icon name="inbox" />
+                inbox
+                <DS.Chip tone={inbox.length > 0 ? 'you' : 'default'}>{inbox.length}</DS.Chip>
+              </span>
+            </DS.Button>
+          </span>
         </span>
-      </div>
+      </header>
       <FlowPanel tabs={project.flows.length > 1} flow={flow}>
         {reviews && (
           <p className="proposed-summary" data-proposed="summary" role="status">
@@ -1111,6 +1148,15 @@ function Board({ fixture, now }) {
             </span>
             <Proposed />
           </p>
+        )}
+        {reviews && shadow && (
+          <DS.Banner
+            variant="info"
+            icon="shadow"
+            detail={`Since ${clock(fixture.states['flow-shadow'].shadowSince)}. No round starts; your own reviews on GitHub still move the cards.`}
+          >
+            Shadow mode: cards are tracked, the agent does not review
+          </DS.Banner>
         )}
         {reviews && blind && (
           <DS.Banner
