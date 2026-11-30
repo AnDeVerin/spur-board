@@ -18,14 +18,15 @@ export function deniedReference(error: GraphError): boolean {
     error.path?.includes('closingIssuesReferences') === true
   );
 }
-// A denied reviewer of a review request event (`timelineItems` at index 2 on a detail alias and
-// on a page) arrives as a null reviewer, and the event is dropped; it costs the PR nothing.
-export function deniedTimelineReviewer(error: GraphError): boolean {
-  return (
-    (error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND') &&
-    error.path?.[2] === 'timelineItems' &&
-    error.path.includes('requestedReviewer')
-  );
+// An error that only drops one review request event (`timelineItems` at index 2 on a detail
+// alias and on a page): a denied or missing reviewer arrives as a null reviewer, and a missing
+// event node or field below it as a null node. Either is dropped; it costs the PR nothing.
+export function droppedTimelineEvent(error: GraphError): boolean {
+  const path = error.path;
+  if (path?.[2] !== 'timelineItems') return false;
+  if (path.includes('requestedReviewer'))
+    return error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND';
+  return error.type === 'NOT_FOUND' && path[3] === 'nodes' && path.length > 4;
 }
 // A denied base branch rule of a PR (`baseRef` and below) leaves the PR's other fields readable.
 export function deniedBranchRule(error: GraphError): boolean {

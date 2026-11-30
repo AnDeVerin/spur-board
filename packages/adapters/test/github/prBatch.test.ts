@@ -5454,4 +5454,44 @@ describe('review request events', () => {
       { id: 'PRR_1', state: 'approved', commitSha: sha, submittedAt: time },
     ]);
   });
+  // Every class of scoped error under the timeline on the detail read: an error on one event
+  // drops that event, a refusal of the list or an event blinds the source, and a missing list
+  // falls to the per-PR rule.
+  const timeline = ['pr0', 'pullRequest', 'timelineItems'];
+  const event = [...timeline, 'nodes', 0];
+  it.each([
+    ['a missing event', 'NOT_FOUND', event, 'dropped'],
+    ['a missing field of an event', 'NOT_FOUND', [...event, 'createdAt'], 'dropped'],
+    ['a denied reviewer', 'FORBIDDEN', [...event, 'requestedReviewer'], 'dropped'],
+    ['a missing reviewer', 'NOT_FOUND', [...event, 'requestedReviewer'], 'dropped'],
+    ['a denied event', 'FORBIDDEN', event, 'auth'],
+    ['a denied event list', 'FORBIDDEN', timeline, 'auth'],
+    ['a missing event list', 'NOT_FOUND', timeline, 'no_access'],
+  ] as const)(
+    'a timeline error on %s: %s at the path gives %s',
+    async (_name, type, path, outcome) => {
+      const first = path.includes('requestedReviewer') ? requested(null, t1) : null;
+      const { batch } = poll(withEvents([first, requested('reviewer', t2)]), [
+        { message: 'Synthetic timeline error', type, path },
+      ]);
+      if (outcome === 'auth') {
+        await expect(batch).rejects.toMatchObject({
+          kind: 'auth',
+          message: 'GitHub token cannot read review request events',
+        });
+        return;
+      }
+      const result = await batch;
+      if (outcome === 'no_access') {
+        expect(result.complete).toBe(false);
+        expect(result.entities).toEqual([{ ref, status: 'no_access' }]);
+        return;
+      }
+      expect(result.complete).toBe(true);
+      expect(result.entities).toEqual([{ ref, status: 'ok' }]);
+      expect(factsOf(result)['requestEvents']).toEqual([
+        { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t2 },
+      ]);
+    },
+  );
 });

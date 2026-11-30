@@ -25,7 +25,7 @@ import {
   deniedBranchRule,
   deniedReference,
   deniedSuites,
-  deniedTimelineReviewer,
+  droppedTimelineEvent,
   detailQuery,
   discoveryQuery,
   indexQuery,
@@ -237,7 +237,7 @@ function requireCheckAccess(errors: readonly GraphError[]): void {
     throw new AdapterError('auth', 'GitHub token lacks Checks read permission');
 }
 // A denied review request event list or event blinds the source; a denied reviewer of one event
-// only drops that event (`deniedTimelineReviewer`).
+// only drops that event, as a missing event does (`droppedTimelineEvent`).
 function requireTimelineAccess(errors: readonly GraphError[]): void {
   if (timelineAccessDenied(errors))
     throw new AdapterError('auth', 'GitHub token cannot read review request events');
@@ -360,8 +360,7 @@ async function olderEvents(
     budget(response.budget);
     rejectUnscoped(response.errors, ['repository']);
     requireTimelineAccess(response.errors);
-    if (response.errors.some((error) => !deniedTimelineReviewer(error)))
-      return { status: 'denied' };
+    if (response.errors.some((error) => !droppedTimelineEvent(error))) return { status: 'denied' };
     const root = content(() =>
       parseWire(pageRootWire, response.data.repository, MALFORMED, ['data', 'repository']),
     );
@@ -555,7 +554,7 @@ async function processPr(
   // A denied head commit, suite list or suite leaves a partial list: the PR folds no check.
   const suitesDenied = scopedErrors.some(deniedSuites);
   const errors = withoutDeniedReferences(scopedErrors).filter(
-    (entry) => !deniedBranchRule(entry) && !deniedSuites(entry) && !deniedTimelineReviewer(entry),
+    (entry) => !deniedBranchRule(entry) && !deniedSuites(entry) && !droppedTimelineEvent(entry),
   );
   requireCheckAccess(errors);
   requireTimelineAccess(errors);
