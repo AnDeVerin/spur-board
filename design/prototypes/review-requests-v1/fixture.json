@@ -1,0 +1,719 @@
+{
+  "now": "2026-11-20T14:10:00Z",
+  "operator": "lena-o",
+  "repo": "acme/web",
+  "projects": [
+    {
+      "id": "acme-web",
+      "flows": ["dev", "reviews"]
+    },
+    {
+      "id": "orbit-api",
+      "flows": ["dev"]
+    }
+  ],
+  "waitThresholdMin": 30,
+  "source": {
+    "failingSince": "2026-11-20T13:42:00Z",
+    "error": "GitHub answered 502 to the review-request search"
+  },
+  "requests": [
+    {
+      "number": 436,
+      "title": "Cache invalidation for the product list",
+      "author": "tomasz-b",
+      "phase": "queued",
+      "owner": "agent",
+      "head": "4c1e9aa",
+      "requestedAt": "2026-11-20T14:06:00Z",
+      "enteredAt": "2026-11-20T14:06:00Z",
+      "rounds": []
+    },
+    {
+      "number": 431,
+      "title": "Move checkout totals to the pricing service",
+      "author": "mira-k",
+      "phase": "running",
+      "owner": "agent",
+      "head": "e07b2d4",
+      "requestedAt": "2026-11-20T13:55:00Z",
+      "enteredAt": "2026-11-20T13:55:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "e07b2d4",
+          "verdict": "running",
+          "startedAt": "2026-11-20T13:58:00Z",
+          "startedBy": "request"
+        }
+      ]
+    },
+    {
+      "number": 409,
+      "title": "Retry policy for the webhook sender",
+      "author": "tomasz-b",
+      "phase": "queued",
+      "owner": "agent",
+      "head": "7ab03f1",
+      "requestedAt": "2026-11-20T09:20:00Z",
+      "enteredAt": "2026-11-20T13:58:00Z",
+      "reRequested": true,
+      "reRequestedAt": "2026-11-20T13:58:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "3c9d2e1",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 2,
+            "P3": 1
+          },
+          "startedAt": "2026-11-20T09:22:00Z",
+          "endedAt": "2026-11-20T09:33:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/409#review-1"
+        }
+      ]
+    },
+    {
+      "number": 377,
+      "title": "Paginate the audit log export",
+      "author": "mira-k",
+      "phase": "queued",
+      "owner": "agent",
+      "head": "c95d0e2",
+      "requestedAt": "2026-11-19T15:10:00Z",
+      "enteredAt": "2026-11-20T14:01:00Z",
+      "afterApproval": true,
+      "rounds": [
+        {
+          "n": 1,
+          "head": "19f4b6a",
+          "verdict": "changes_requested",
+          "findings": {
+            "P1": 1,
+            "P2": 1
+          },
+          "startedAt": "2026-11-19T15:12:00Z",
+          "endedAt": "2026-11-19T15:24:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/377#review-1"
+        },
+        {
+          "n": 2,
+          "head": "70d3e8b",
+          "verdict": "approved",
+          "findings": {},
+          "note": "the author declined 1 P1",
+          "startedAt": "2026-11-20T09:40:00Z",
+          "endedAt": "2026-11-20T09:51:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/377#review-2"
+        }
+      ]
+    },
+    {
+      "number": 440,
+      "title": "New onboarding checklist",
+      "author": "tomasz-b",
+      "phase": "queued",
+      "owner": "agent",
+      "head": "d18f6b3",
+      "requestedAt": "2026-11-20T12:20:00Z",
+      "enteredAt": "2026-11-20T12:20:00Z",
+      "draft": true,
+      "rounds": []
+    },
+    {
+      "number": 419,
+      "title": "Rate limit for the public search API",
+      "author": "mira-k",
+      "phase": "queued",
+      "owner": "operator",
+      "head": "2f6a8c0",
+      "requestedAt": "2026-11-19T10:02:00Z",
+      "enteredAt": "2026-11-20T11:30:00Z",
+      "takenOverAt": "2026-11-20T11:05:00Z",
+      "takeOverReason": "the limits are a product call, I review this one",
+      "reRequested": true,
+      "reRequestedAt": "2026-11-20T11:30:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "b70c3e5",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 5,
+            "P3": 2
+          },
+          "startedAt": "2026-11-19T10:04:00Z",
+          "endedAt": "2026-11-19T10:15:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/419#review-1"
+        },
+        {
+          "n": 2,
+          "head": "8d1c4f7",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 5,
+            "P3": 4
+          },
+          "note": "3 findings from round 1 are still open, the author has not replied",
+          "startedAt": "2026-11-20T10:40:00Z",
+          "endedAt": "2026-11-20T10:52:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/419#review-2"
+        }
+      ]
+    },
+    {
+      "number": 412,
+      "title": "Fix the flaky retry in the upload queue",
+      "author": "mira-k",
+      "phase": "author",
+      "owner": "agent",
+      "head": "a1b2c3d",
+      "requestedAt": "2026-11-20T11:42:00Z",
+      "enteredAt": "2026-11-20T13:14:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "5d7e1f2",
+          "verdict": "changes_requested",
+          "findings": {
+            "P1": 1,
+            "P2": 2,
+            "P3": 1
+          },
+          "startedAt": "2026-11-20T11:44:00Z",
+          "endedAt": "2026-11-20T11:53:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/412#review-1"
+        },
+        {
+          "n": 2,
+          "head": "a1b2c3d",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 1,
+            "P3": 1
+          },
+          "note": "the author objected to 1 P2; 2 findings from round 1 are still open",
+          "startedAt": "2026-11-20T13:05:00Z",
+          "endedAt": "2026-11-20T13:14:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/412#review-2"
+        }
+      ]
+    },
+    {
+      "number": 405,
+      "title": "Split the invoice PDF renderer into layout and output",
+      "author": "tomasz-b",
+      "phase": "author",
+      "owner": "agent",
+      "head": "0d4e7b9",
+      "requestedAt": "2026-11-19T16:20:00Z",
+      "enteredAt": "2026-11-19T16:40:00Z",
+      "headMoved": true,
+      "headMovedAt": "2026-11-20T09:15:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "6a1f0c3",
+          "verdict": "changes_requested",
+          "findings": {
+            "P1": 1,
+            "P2": 2,
+            "P3": 2
+          },
+          "startedAt": "2026-11-19T16:28:00Z",
+          "endedAt": "2026-11-19T16:40:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/405#review-1"
+        }
+      ]
+    },
+    {
+      "number": 423,
+      "title": "Dark theme for the settings page",
+      "author": "tomasz-b",
+      "phase": "author",
+      "owner": "agent",
+      "head": "8e2c5f1",
+      "requestedAt": "2026-11-20T11:50:00Z",
+      "enteredAt": "2026-11-20T12:02:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "8e2c5f1",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 1
+          },
+          "startedAt": "2026-11-20T11:52:00Z",
+          "endedAt": "2026-11-20T12:02:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/423#review-1"
+        }
+      ]
+    },
+    {
+      "number": 398,
+      "title": "Remove the legacy feature flag client",
+      "author": "mira-k",
+      "phase": "approved",
+      "owner": "agent",
+      "head": "b3a9d17",
+      "requestedAt": "2026-11-19T14:00:00Z",
+      "enteredAt": "2026-11-20T10:15:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "4e8a0c2",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 2,
+            "P3": 1
+          },
+          "startedAt": "2026-11-19T14:02:00Z",
+          "endedAt": "2026-11-19T14:12:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/398#review-1"
+        },
+        {
+          "n": 2,
+          "head": "b3a9d17",
+          "verdict": "approved",
+          "findings": {
+            "P3": 1
+          },
+          "note": "all threads closed (1 declined by the author)",
+          "startedAt": "2026-11-20T10:06:00Z",
+          "endedAt": "2026-11-20T10:15:00Z",
+          "startedBy": "re-request",
+          "review": "https://example.test/acme/web/pull/398#review-2"
+        }
+      ]
+    },
+    {
+      "number": 415,
+      "title": "Typed errors in the billing client",
+      "author": "tomasz-b",
+      "phase": "approved",
+      "owner": "agent",
+      "head": "6f0c2ae",
+      "requestedAt": "2026-11-20T13:20:00Z",
+      "enteredAt": "2026-11-20T13:31:00Z",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "6f0c2ae",
+          "verdict": "approved",
+          "findings": {},
+          "startedAt": "2026-11-20T13:22:00Z",
+          "endedAt": "2026-11-20T13:31:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/415#review-1"
+        }
+      ]
+    },
+    {
+      "number": 388,
+      "title": "Index for the orders-by-customer query",
+      "author": "mira-k",
+      "phase": "done",
+      "owner": "agent",
+      "head": "91c0a5e",
+      "requestedAt": "2026-11-20T09:30:00Z",
+      "enteredAt": "2026-11-20T11:48:00Z",
+      "reason": "merged",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "91c0a5e",
+          "verdict": "approved",
+          "findings": {},
+          "startedAt": "2026-11-20T09:32:00Z",
+          "endedAt": "2026-11-20T09:41:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/388#review-1"
+        }
+      ]
+    },
+    {
+      "number": 391,
+      "title": "Bump the date library to 4.2",
+      "author": "dev-bot",
+      "phase": "done",
+      "owner": "agent",
+      "head": "3b7d9e0",
+      "requestedAt": "2026-11-20T09:05:00Z",
+      "enteredAt": "2026-11-20T09:05:00Z",
+      "reason": "skipped: trivial change",
+      "rounds": []
+    },
+    {
+      "number": 383,
+      "title": "Health endpoint for the worker pool",
+      "author": "tomasz-b",
+      "phase": "done",
+      "owner": "agent",
+      "head": "f24a6c8",
+      "requestedAt": "2026-11-19T11:00:00Z",
+      "enteredAt": "2026-11-19T17:25:00Z",
+      "reason": "request withdrawn",
+      "rounds": [
+        {
+          "n": 1,
+          "head": "f24a6c8",
+          "verdict": "changes_requested",
+          "findings": {
+            "P2": 1
+          },
+          "startedAt": "2026-11-19T11:02:00Z",
+          "endedAt": "2026-11-19T11:14:00Z",
+          "startedBy": "request",
+          "review": "https://example.test/acme/web/pull/383#review-1"
+        }
+      ]
+    }
+  ],
+  "states": {
+    "waiting-long": {
+      "patch": {
+        "436": {
+          "requestedAt": "2026-11-20T13:25:00Z",
+          "enteredAt": "2026-11-20T13:25:00Z"
+        }
+      }
+    },
+    "inbox": {
+      "patch": {
+        "436": {
+          "requestedAt": "2026-11-20T13:25:00Z",
+          "enteredAt": "2026-11-20T13:25:00Z"
+        },
+        "423": {
+          "phase": "running",
+          "enteredAt": "2026-11-20T11:50:00Z",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "8e2c5f1",
+              "verdict": "running",
+              "startedAt": "2026-11-20T11:52:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/423#review-1",
+              "githubAt": "2026-11-20T12:02:00Z",
+              "unsubmitted": true
+            }
+          ]
+        },
+        "415": {
+          "rounds": [
+            {
+              "n": 1,
+              "head": "6f0c2ae",
+              "verdict": "approved",
+              "findings": {},
+              "startedAt": "2026-11-20T13:22:00Z",
+              "endedAt": "2026-11-20T13:31:00Z",
+              "startedBy": "request",
+              "missing": true
+            }
+          ]
+        },
+        "431": {
+          "owner": "operator",
+          "cancelling": true,
+          "cancelUnconfirmed": true,
+          "takenOverAt": "2026-11-20T13:59:00Z",
+          "takeOverReason": "pricing changes need my own look"
+        }
+      }
+    },
+    "approved-head-moved": {
+      "patch": {
+        "398": {
+          "phase": "queued",
+          "afterApproval": true,
+          "head": "e5c81d0",
+          "enteredAt": "2026-11-20T14:07:00Z"
+        }
+      }
+    },
+    "approve-stale": {
+      "patch": {
+        "412": {
+          "head": "9f8e7d6",
+          "headMoved": true,
+          "headMovedAt": "2026-11-20T14:09:00Z",
+          "refusedHead": "a1b2c3d"
+        }
+      }
+    },
+    "cancelling": {
+      "patch": {
+        "431": {
+          "owner": "operator",
+          "takenOverAt": "2026-11-20T14:08:00Z",
+          "takeOverReason": "pricing changes need my own look",
+          "cancelling": true
+        }
+      }
+    },
+    "cancelled-late": {
+      "patch": {
+        "431": {
+          "owner": "operator",
+          "takenOverAt": "2026-11-20T14:08:00Z",
+          "takeOverReason": "pricing changes need my own look",
+          "phase": "author",
+          "enteredAt": "2026-11-20T14:08:20Z",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "e07b2d4",
+              "verdict": "changes_requested",
+              "findings": {
+                "P2": 2
+              },
+              "startedAt": "2026-11-20T13:58:00Z",
+              "endedAt": "2026-11-20T14:08:20Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/431#review-1",
+              "late": true
+            }
+          ]
+        }
+      }
+    },
+    "draft-after-round": {
+      "patch": {
+        "431": {
+          "phase": "author",
+          "draft": true,
+          "draftAt": "2026-11-20T14:03:00Z",
+          "enteredAt": "2026-11-20T14:07:00Z",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "e07b2d4",
+              "verdict": "changes_requested",
+              "findings": {
+                "P2": 2
+              },
+              "startedAt": "2026-11-20T13:58:00Z",
+              "endedAt": "2026-11-20T14:07:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/431#review-1"
+            }
+          ]
+        }
+      }
+    },
+    "yours-changes-requested": {
+      "patch": {
+        "419": {
+          "phase": "author",
+          "reRequested": false,
+          "enteredAt": "2026-11-20T13:40:00Z",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "b70c3e5",
+              "verdict": "changes_requested",
+              "findings": {
+                "P2": 5,
+                "P3": 2
+              },
+              "startedAt": "2026-11-19T10:04:00Z",
+              "endedAt": "2026-11-19T10:15:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/419#review-1"
+            },
+            {
+              "n": 2,
+              "head": "8d1c4f7",
+              "verdict": "changes_requested",
+              "findings": {
+                "P2": 5,
+                "P3": 4
+              },
+              "note": "3 findings from round 1 are still open, the author has not replied",
+              "startedAt": "2026-11-20T10:40:00Z",
+              "endedAt": "2026-11-20T10:52:00Z",
+              "startedBy": "re-request",
+              "review": "https://example.test/acme/web/pull/419#review-2"
+            },
+            {
+              "by": "operator",
+              "head": "2f6a8c0",
+              "verdict": "changes_requested",
+              "at": "2026-11-20T13:40:00Z",
+              "review": "https://example.test/acme/web/pull/419#review-3"
+            }
+          ]
+        }
+      }
+    },
+    "yours-approved": {
+      "patch": {
+        "419": {
+          "phase": "approved",
+          "reRequested": false,
+          "enteredAt": "2026-11-20T13:40:00Z",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "b70c3e5",
+              "verdict": "changes_requested",
+              "findings": {
+                "P2": 5,
+                "P3": 2
+              },
+              "startedAt": "2026-11-19T10:04:00Z",
+              "endedAt": "2026-11-19T10:15:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/419#review-1"
+            },
+            {
+              "n": 2,
+              "head": "8d1c4f7",
+              "verdict": "changes_requested",
+              "findings": {
+                "P2": 5,
+                "P3": 4
+              },
+              "note": "3 findings from round 1 are still open, the author has not replied",
+              "startedAt": "2026-11-20T10:40:00Z",
+              "endedAt": "2026-11-20T10:52:00Z",
+              "startedBy": "re-request",
+              "review": "https://example.test/acme/web/pull/419#review-2"
+            },
+            {
+              "by": "operator",
+              "head": "2f6a8c0",
+              "verdict": "approved",
+              "at": "2026-11-20T13:40:00Z",
+              "review": "https://example.test/acme/web/pull/419#review-3"
+            }
+          ]
+        }
+      }
+    },
+    "source-blind": {
+      "remove": [436, 431],
+      "patch": {
+        "409": {
+          "phase": "author",
+          "reRequested": false,
+          "reRequestedAt": null,
+          "head": "3c9d2e1",
+          "enteredAt": "2026-11-20T09:33:00Z"
+        },
+        "377": {
+          "phase": "approved",
+          "afterApproval": false,
+          "head": "70d3e8b",
+          "enteredAt": "2026-11-20T09:51:00Z"
+        }
+      }
+    },
+    "done-reasons": {
+      "add": [
+        {
+          "number": 380,
+          "title": "Experiment: server-side cart rendering",
+          "author": "tomasz-b",
+          "phase": "done",
+          "owner": "agent",
+          "head": "aa41c07",
+          "requestedAt": "2026-11-19T09:00:00Z",
+          "enteredAt": "2026-11-19T15:02:00Z",
+          "reason": "closed",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "aa41c07",
+              "verdict": "changes_requested",
+              "findings": {
+                "P1": 1
+              },
+              "startedAt": "2026-11-19T09:03:00Z",
+              "endedAt": "2026-11-19T09:15:00Z",
+              "startedBy": "request",
+              "review": "https://example.test/acme/web/pull/380#review-1"
+            }
+          ]
+        },
+        {
+          "number": 434,
+          "title": "Hotfix: null total in the order summary",
+          "author": "mira-k",
+          "phase": "done",
+          "owner": "agent",
+          "head": "77b3f10",
+          "requestedAt": "2026-11-20T13:36:00Z",
+          "enteredAt": "2026-11-20T13:49:00Z",
+          "reason": "merged before review",
+          "rounds": []
+        }
+      ]
+    },
+    "flow-shadow": {
+      "shadowSince": "2026-11-20T13:50:00Z",
+      "patch": {
+        "431": {
+          "phase": "queued",
+          "rounds": []
+        }
+      }
+    },
+    "cancelled": {
+      "patch": {
+        "431": {
+          "owner": "operator",
+          "phase": "queued",
+          "enteredAt": "2026-11-20T14:02:00Z",
+          "takenOverAt": "2026-11-20T14:02:00Z",
+          "takeOverReason": "pricing changes need my own look",
+          "rounds": [
+            {
+              "n": 1,
+              "head": "e07b2d4",
+              "verdict": "cancelled",
+              "startedAt": "2026-11-20T13:58:00Z",
+              "endedAt": "2026-11-20T14:03:00Z",
+              "startedBy": "request"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "busyTitles": [
+    "Move the session store to the shared cache",
+    "Validate webhook signatures before parsing",
+    "Split the report builder by section",
+    "Stream large CSV exports",
+    "Drop the unused thumbnails bucket",
+    "Guard the price rounding against negative totals",
+    "Add tracing to the checkout saga",
+    "Unify date formatting in emails",
+    "Lazy-load the analytics panel",
+    "Tighten the upload size limits",
+    "Rework the retry backoff in the mailer",
+    "Remove dead routes from the admin app"
+  ],
+  "busyReasons": [
+    "merged",
+    "merged",
+    "closed",
+    "merged",
+    "request withdrawn",
+    "skipped: trivial change"
+  ]
+}
