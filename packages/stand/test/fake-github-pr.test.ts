@@ -114,6 +114,7 @@ describe('adapter queries', () => {
 
   it.each(booleans)('knows PrBatch for bootstrap %s', (bootstrap) => {
     expect(isKnownShape(discoveryQuery(bootstrap))).toBe(true);
+    expect(isKnownShape(discoveryQuery(bootstrap, false))).toBe(true);
   });
 
   it('knows the identity/state-only probe', () => {

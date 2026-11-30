@@ -34,6 +34,8 @@ import {
   type SessionTransition,
   type SourceState,
   type TicketFacts,
+  repoSlugs,
+  repoSettings,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { sql } from 'kysely';
@@ -131,7 +133,7 @@ async function updateTerminal(
   // A done ticket without a merged PR trusts `!hasOpen` only once every repo polled completely,
   // unblind, since the task's last change; before that a newly opened PR may be missing from
   // pr_snapshot. Only the repos count: they are where an open PR would show.
-  const githubComplete = project.repos.every((repo) => {
+  const githubComplete = repoSlugs(project).every((repo) => {
     const source = prSourceId(project.id, repo);
     const complete = completeSince.get(source);
     return (
@@ -166,14 +168,16 @@ async function blindReason(trx: Trx, source: string): Promise<string | null> {
 /**
  * The default-branch colour to store, or undefined to keep the stored one: a batch without a fact
  * says nothing, and the same colour on the same branch keeps the first commit, check and run and
- * only moves `confirmedAt`.
+ * only moves `confirmedAt`. A null fact (the repo set to watchDefaultBranch: false) clears it, so
+ * a later watch starts a new episode.
  */
 async function nextDefaultBranch(
   trx: Trx,
   source: string,
-  fact: Batch['defaultBranch'],
+  fact: Batch['defaultBranch'] | null,
   at: string | undefined,
-): Promise<string | undefined> {
+): Promise<string | null | undefined> {
+  if (fact === null) return null;
   if (fact === undefined || at === undefined) return undefined;
   const row = await trx
     .selectFrom('source_state')
@@ -194,6 +198,16 @@ async function nextDefaultBranch(
   });
 }
 
+/** Whether `source` is the PR source of a repo set to `watchDefaultBranch: false`. */
+function unwatchedBranch(config: Config, source: string): boolean {
+  return config.projects.some((project) =>
+    repoSettings(project).some(
+      ({ repo, watchDefaultBranch }) =>
+        !watchDefaultBranch && prSourceId(project.id, repo) === source,
+    ),
+  );
+}
+
 async function sourceState(
   trx: Trx,
   source: string,
@@ -201,7 +215,7 @@ async function sourceState(
   observedAt?: string,
   cursor?: string,
   budget?: Batch['budget'],
-  defaultBranch?: Batch['defaultBranch'],
+  defaultBranch?: Batch['defaultBranch'] | null,
   projectTitle?: string,
 ) {
   const branch = await nextDefaultBranch(trx, source, defaultBranch, observedAt);
@@ -241,7 +255,7 @@ async function sourceState(
           budget === undefined ? eb.ref('source_state.budget_limit') : (budget.limit ?? null),
         budget_reset_at:
           budget === undefined ? eb.ref('source_state.budget_reset_at') : budget.resetAt,
-        default_branch: branch ?? eb.ref('source_state.default_branch'),
+        default_branch: branch === undefined ? eb.ref('source_state.default_branch') : branch,
         // Each report states the source's failure now; none clears the stored one.
         failure_code: state.failure?.code ?? null,
         failure_message: state.failure?.message ?? null,
@@ -1457,7 +1471,7 @@ export function createObservationCore(deps: {
           batch.observedAt,
           batch.cursor,
           batch.budget,
-          batch.defaultBranch,
+          unwatchedBranch(config, source) ? null : batch.defaultBranch,
           batch.mirror?.title,
         );
         await recordUsage(trx, source, batch.usage, now);

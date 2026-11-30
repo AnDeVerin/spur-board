@@ -1,5 +1,5 @@
 {
-  "version": "39007cf92ce0c2ae4e9c68d71ccda62dcbac10163dee4f9a69d932b70de7fd7a",
+  "version": "1705a72fa8a2a096319d95acc0e15a1c83f808b8f6a509c38e81079e7ef70bc8",
   "grants": [
     "operator",
     "project-agent",
@@ -1846,7 +1846,7 @@
                   "description": "Whether this source needs a complete poll in this daemon run."
                 },
                 "defaultBranch": {
-                  "description": "GitHub pull request sources only. The stored default-branch colour from the newest checked commit in the poll window, or null until a poll reads a settled result.",
+                  "description": "GitHub pull request sources only. The stored default-branch colour from the newest checked commit in the poll window, or null until a poll reads a settled result. Null for a repository with watchDefaultBranch: false, cleared on its next poll.",
                   "anyOf": [
                     {
                       "type": "object",
@@ -6188,6 +6188,11 @@
                               { "type": "null" }
                             ],
                             "description": "The gate reason a failed or waiting condition reports; null otherwise."
+                          },
+                          "note": {
+                            "description": "Set on a met checks_green or checks_not_red of a PR in a repository with ignoreChecks: true; absent otherwise.",
+                            "type": "string",
+                            "const": "checks ignored for this repository"
                           }
                         },
                         "required": ["condition", "state", "reason"],

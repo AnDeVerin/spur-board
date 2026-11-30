@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startAdapters, type PollFailure } from '@spur-board/adapters';
 import { createFakeCore, type FakeCore } from '@spur-board/adapters/testing';
-import { configSchema, type Batch, type Config } from '@spur-board/contracts';
+import { configSchema, type Batch, type Config, repoSlugs } from '@spur-board/contracts';
 import { parse, visit } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { createFakeSpur } from '../src/fake-spur.ts';
@@ -281,7 +281,10 @@ function seededFakes() {
     now,
     modules: [
       (clock) =>
-        createGithubPrFake({ now: clock, repos: config.projects.flatMap(({ repos }) => repos) }),
+        createGithubPrFake({
+          now: clock,
+          repos: config.projects.flatMap((project) => repoSlugs(project)),
+        }),
       (clock) =>
         createGithubIssuesFake({
           now: clock,
@@ -630,7 +633,10 @@ describe('stand fakes against the recorded live responses', () => {
       now,
       modules: [
         (clock) =>
-          createGithubPrFake({ now: clock, repos: config.projects.flatMap(({ repos }) => repos) }),
+          createGithubPrFake({
+            now: clock,
+            repos: config.projects.flatMap((project) => repoSlugs(project)),
+          }),
       ],
     });
     let count = 0;

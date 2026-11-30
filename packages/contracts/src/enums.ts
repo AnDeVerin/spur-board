@@ -354,6 +354,9 @@ export type GateCondition = (typeof GATE_CONDITIONS)[number];
 export const GATE_CONDITION_STATES = ['met', 'failed', 'waiting', 'unchecked'] as const;
 export type GateConditionState = (typeof GATE_CONDITION_STATES)[number];
 
+/** The note on a met check condition of a PR in a repository with `ignoreChecks: true`. */
+export const CHECKS_IGNORED_NOTE = 'checks ignored for this repository';
+
 /** What holds the dispatcher from acting on a task. */
 export const TASK_HOLDS = [
   'pr_snapshot_missing',

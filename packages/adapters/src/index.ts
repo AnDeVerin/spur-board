@@ -9,6 +9,7 @@ import {
   type AdapterCore,
   type Config,
   type MirrorFailureCode,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { githubSources } from './github/index.ts';
 import { createGithubIssuesAdapter } from './github/issues.ts';
@@ -146,7 +147,7 @@ export function startAdapters(
     );
   } else {
     for (const project of config.projects) {
-      for (const repo of project.repos) {
+      for (const repo of repoSlugs(project)) {
         entries.push({
           adapter: blindSource(
             prSourceId(project.id, repo),

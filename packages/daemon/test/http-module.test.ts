@@ -63,7 +63,7 @@ function doctorContext(
     secrets?: Readonly<Record<string, string>>;
     // A github-issues project tracking example/board instead of the Jira project.
     issues?: boolean;
-    repos?: readonly string[];
+    repos?: readonly ConfigInput['projects'][number]['repos'][number][];
     // Board projects and their Spur projects in place of the single `board` project.
     projects?: readonly {
       id: string;
@@ -1391,6 +1391,51 @@ describe('doctor and adapter GitHub classification', () => {
       expect(checkAccessDenied(errors)).toBe(true);
     } else expect(classified).toMatchObject(failure);
     expect(errors.some((error) => teamScopeDenied(error, query))).toBe(team);
+  });
+
+  // GitHub denies the default branch's check runs: only a probe that reads them fails.
+  it.each<[string, ConfigInput['projects'][number]['repos'], boolean]>([
+    ['a watched repo', ['example/board'], true],
+    [
+      'a repo with watchDefaultBranch false',
+      [{ repo: 'example/board', watchDefaultBranch: false }],
+      false,
+    ],
+  ])('probes the default branch of %s', async (_case, repos, branch) => {
+    const passing = doctorFetch();
+    const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(
+        input instanceof URL ? input.href : input instanceof Request ? input.url : input,
+      );
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (
+        url.host === 'api.github.com' &&
+        url.pathname === '/graphql' &&
+        !isLinkSample(init) &&
+        body.includes('defaultBranchRef')
+      )
+        return Promise.resolve(
+          errorsResponse([
+            {
+              type: 'FORBIDDEN',
+              message: 'Resource not accessible by personal access token',
+              path: ['repository', 'defaultBranchRef', 'target', 'statusCheckRollup', 'contexts'],
+            },
+          ]),
+        );
+      return passing(input, init);
+    });
+    const report = await runDaemonDoctor(
+      doctorContext({ operator: true, slack: false, repos }),
+      '1.2.3',
+      fetcher,
+    );
+    expect(sentProbeQuery(fetcher).includes('defaultBranchRef')).toBe(branch);
+    expect(report.checks.find((entry) => entry.id === 'github.credentials')).toMatchObject(
+      branch
+        ? { status: 'fail', fix: expect.stringContaining('SSO') as string }
+        : { status: 'pass' },
+    );
   });
 });
 

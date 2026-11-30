@@ -11,6 +11,8 @@ import {
   type ColumnId,
   type Config,
   type SessionFacts,
+  repoSettings,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { sql } from 'kysely';
@@ -346,9 +348,11 @@ export async function reconcileItems(
       priority: source.blind_reason === 'auth' || source.blind_reason === 'config' ? 2 : 4,
     });
   }
-  // A configured repository whose default-branch head is red; a repo dropped from config clears.
+  // A configured repository whose default-branch head is red; a repo dropped from config, or one
+  // set to watchDefaultBranch: false, clears.
   for (const project of config.projects)
-    for (const repo of project.repos) {
+    for (const { repo, watchDefaultBranch } of repoSettings(project)) {
+      if (!watchDefaultBranch) continue;
       const source = prSourceId(project.id, repo);
       const branch = parseDefaultBranch(sourceById.get(source)?.default_branch);
       if (branch?.state !== 'red') continue;
@@ -1301,7 +1305,7 @@ function prCompleteAt(
 ): number | null {
   if (project === undefined) return null;
   let oldest = Infinity;
-  for (const repo of project.repos) {
+  for (const repo of repoSlugs(project)) {
     const source = sourceById.get(prSourceId(project.id, repo));
     if (source === undefined || source.blind_reason !== null || source.last_complete_at === null)
       return null;

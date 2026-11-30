@@ -40,8 +40,9 @@ const DEFAULT_BRANCH_ANCESTORS = Array.from(
     `defaultBranchParent${String(index + 1)}: defaultBranchRef { target { ... on Commit { oid ${'parents(first: 1) { nodes { '.repeat(index + 1)}${BRANCH_COMMIT}${' } }'.repeat(index + 1)} } } }`,
 ).join(' ');
 const DEFAULT_BRANCH = `${DEFAULT_BRANCH_HEAD} ${DEFAULT_BRANCH_ANCESTORS}`;
-const prBatch = (states: string, baseline: string): string =>
-  `query PrBatch($owner: String!, $repo: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], ${ORDER}) { ${DISCOVERY_FIELDS} }${baseline} ${DEFAULT_BRANCH} } }`;
+// `branch` false is the discovery of a repository set to watchDefaultBranch: false.
+const prBatch = (states: string, baseline: string, branch = true): string =>
+  `query PrBatch($owner: String!, $repo: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], ${ORDER}) { ${DISCOVERY_FIELDS} }${baseline}${branch ? ` ${DEFAULT_BRANCH}` : ''} } }`;
 const prIndex = (timeline = false): string =>
   `query PrIndex($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number updatedAt state isDraft mergeable mergeStateStatus headRefOid statusCheckRollup { state contexts(first: 100) { totalCount nodes { ... on CheckRun { __typename name status conclusion completedAt } ... on StatusContext { __typename context state } } } } reviews(first: 100) { totalCount nodes { id state lastEditedAt } } reviewThreads(first: 100) { totalCount nodes { isResolved } } reviewRequests(first: 100) { totalCount nodes { ${REVIEWER_FIELDS} } } comments(last: 1) { totalCount nodes { id } } edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } }${timeline ? ` ${INDEX_TIMELINE}` : ''} } } }`;
 const prDetails = (closing: boolean, timeline = false): string =>
@@ -59,6 +60,8 @@ const BASELINE = ` mergedBaseline: pullRequests(first: 1, states: [MERGED, CLOSE
 const KNOWN_DOCUMENTS = [
   prBatch('OPEN, MERGED, CLOSED', ''),
   prBatch('OPEN', BASELINE),
+  prBatch('OPEN, MERGED, CLOSED', '', false),
+  prBatch('OPEN', BASELINE, false),
   prIndex(),
   `query PrStates($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number state } } }`,
   prDetails(false),

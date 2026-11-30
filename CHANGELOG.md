@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.5.0](https://github.com/AnDeVerin/spur-board/compare/v1.4.0...v1.5.0) (2026-11-30)
+
+### Features
+
+* **web:** [#963](https://github.com/AnDeVerin/spur-board/issues/963) show flow tabs in the header and center the search ([#977](https://github.com/AnDeVerin/spur-board/issues/977)) ([f78f0e5](https://github.com/AnDeVerin/spur-board/commit/f78f0e5ed25402b418b61b8d5787fe321ef4775c))
+
 ## [1.4.0](https://github.com/AnDeVerin/spur-board/compare/v1.3.0...v1.4.0) (2026-11-30)
 
 ### Features

@@ -30,6 +30,7 @@ import {
   userIdSchema,
   type Config,
   type MessageRef,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { migrationsDir, openStore, readMigrations } from '@spur-board/core';
 import {
@@ -242,7 +243,7 @@ export function requiredSources(config: Pick<Config, 'projects'>): string[] {
     'spur',
     ...config.projects.flatMap((project) => [
       trackerSourceId(project),
-      ...project.repos.map((repo) => prSourceId(project.id, repo)),
+      ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
     ]),
   ];
 }
@@ -679,7 +680,8 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       (now) =>
         createGithubPrFake({
           now,
-          repos: options.githubRepos ?? parsedConfig.projects.flatMap(({ repos }) => repos),
+          repos:
+            options.githubRepos ?? parsedConfig.projects.flatMap((project) => repoSlugs(project)),
           issueProjects: (owner, name) => issues?.issueProjects(owner, name) ?? [],
         }),
       (now) =>

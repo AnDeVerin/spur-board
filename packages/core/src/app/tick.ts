@@ -1,5 +1,5 @@
 import { scanTransaction } from './secrets.ts';
-import { prSourceId, type Config } from '@spur-board/contracts';
+import { prSourceId, type Config, repoSlugs } from '@spur-board/contracts';
 import type { Store } from '../store/store.ts';
 import type { WarnSkipped } from '../store/json.ts';
 import { archiveTask } from './archive.ts';
@@ -52,7 +52,7 @@ export async function tickBoard(deps: {
         // Spur and the tracker are not checked: they cannot show an open PR.
         if (
           project === undefined ||
-          project.repos.some((repo) => {
+          repoSlugs(project).some((repo) => {
             const source = prSourceId(project.id, repo);
             const complete = completeSince.get(source);
             return (

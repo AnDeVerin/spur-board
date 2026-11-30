@@ -94,8 +94,8 @@ for listed repos, never failed/skipped required ones.
 
 Review and Product Review need current-head internal review marks, separate from
 External Review's external approval. QA: current-head submit; Ready to Merge: merge. A submit counts only in its own column. After a submit, an operator Ready to Merge waits for the merge with no new turn unless the submit fails. Gate rules have no switch
-except enabled columns, no-CI, checks gate, resolved threads and review rule
-(`approvalRule: github-rules`). External Review's
+except enabled columns, per-repo CI keys, checks gate, resolved threads and review rule
+(`github-rules`). External Review's
 `quietAfterMs` only raises an `external-quiet:` item.
 
 `projects[].checksGate` (default `dev`; `review`, `product-review` or
