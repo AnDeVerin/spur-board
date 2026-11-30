@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.7.0](https://github.com/AnDeVerin/spur-board/compare/v1.6.0...v1.7.0) (2026-11-30)
+
+### Features
+
+* **adapters:** [#954](https://github.com/AnDeVerin/spur-board/issues/954) read review request events and own reviews on reviews-flow repositories ([#975](https://github.com/AnDeVerin/spur-board/issues/975)) ([4d23232](https://github.com/AnDeVerin/spur-board/commit/4d23232af66c956a1c95e9b71ba508d3ea7f4f68))
+
 ## [1.6.0](https://github.com/AnDeVerin/spur-board/compare/v1.5.0...v1.6.0) (2026-11-30)
 
 ### Features
