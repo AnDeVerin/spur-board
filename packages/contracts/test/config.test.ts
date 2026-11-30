@@ -18,6 +18,8 @@ import {
   defaultAddressee,
   mirrorSourceId,
   readyMirrorOf,
+  repoSettings,
+  repoSlugs,
   requiredSecretKeys,
   slackConfigured,
 } from '../src/index.ts';
@@ -138,7 +140,7 @@ describe('fixtures', () => {
   });
 
   it('reads every YAML fixture', () => {
-    expect(yamlFixtures).toHaveLength(8);
+    expect(yamlFixtures).toHaveLength(9);
   });
 
   it.each(yamlFixtures)('parses %s without a flows block', (name) => {
@@ -285,6 +287,26 @@ describe('fixtures', () => {
   it('parses the checks gate fixture with External Review as the green checks column', () => {
     const config = configSchema.parse(readFixture('checks-gate-project.yaml'));
     expect(config.projects[0]?.checksGate).toBe('external-review');
+  });
+
+  it('repos: keeps plain entries as strings and fills the object defaults', () => {
+    const contributor = configSchema.parse(readFixture('contributor-repo-project.yaml'));
+    expect(contributor.projects[0]?.repos).toEqual([
+      { repo: 'example-org/upstream', watchDefaultBranch: false, ignoreChecks: true },
+    ]);
+    const project = configSchema.parse(
+      validConfig({ repos: ['example-org/web', { repo: 'example-org/api' }] }),
+    ).projects[0];
+    expect(project?.repos).toEqual([
+      'example-org/web',
+      { repo: 'example-org/api', watchDefaultBranch: true, ignoreChecks: false },
+    ]);
+    if (project === undefined) throw new Error('no project');
+    expect(repoSlugs(project)).toEqual(['example-org/web', 'example-org/api']);
+    expect(repoSettings(project)).toEqual([
+      { repo: 'example-org/web', watchDefaultBranch: true, ignoreChecks: false },
+      { repo: 'example-org/api', watchDefaultBranch: true, ignoreChecks: false },
+    ]);
   });
 
   it('approvalWatch: parses approvalWatch from the example fixture and leaves it out when absent', () => {
@@ -533,6 +555,16 @@ describe('fixtures', () => {
       }),
     );
     expect(config.projects[0]?.reposWithoutCi).toEqual(['Example-Org/API']);
+  });
+
+  it('accepts a repo without CI given in object form in repos, in any letter case', () => {
+    const config = configSchema.parse(
+      validConfig({
+        repos: [{ repo: 'example-org/web', ignoreChecks: true }],
+        reposWithoutCi: ['Example-Org/Web'],
+      }),
+    );
+    expect(config.projects[0]?.reposWithoutCi).toEqual(['Example-Org/Web']);
   });
 
   it('accepts configured Slack channel IDs', () => {
@@ -1388,6 +1420,30 @@ describe('invalid configs', () => {
       validConfig({ reposWithoutCi: ['o/x'] }),
       'Repository "o/x" is not in repos',
       'projects[0].reposWithoutCi[0]',
+    ],
+    [
+      'a repo without CI not among object-form repos',
+      validConfig({ repos: [{ repo: 'o/r' }], reposWithoutCi: ['o/x'] }),
+      'Repository "o/x" is not in repos',
+      'projects[0].reposWithoutCi[0]',
+    ],
+    [
+      'an unknown key in a repos object',
+      validConfig({ repos: [{ repo: 'o/r', ignoreCheck: true }] }),
+      'Unrecognized key: "ignoreCheck"',
+      'projects[0].repos[0]',
+    ],
+    [
+      'an invalid repo in a repos object',
+      validConfig({ repos: [{ repo: 'web' }] }),
+      'Expected owner/name',
+      'projects[0].repos[0].repo',
+    ],
+    [
+      'a repos object without repo',
+      validConfig({ repos: [{ ignoreChecks: true }] }),
+      'Expected owner/name or an object with repo as owner/name',
+      'projects[0].repos[0]',
     ],
     [
       'an invalid repo without CI',

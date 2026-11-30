@@ -14,6 +14,7 @@ import {
   type PrReviewRule,
   type SessionFacts,
   type TicketFacts,
+  CHECKS_IGNORED_NOTE,
 } from '@spur-board/contracts';
 import { Kysely, sql, SqliteDialect, type CompiledQuery } from 'kysely';
 import { readFileSync } from 'node:fs';
@@ -92,6 +93,8 @@ type Options = {
   projectRemoved?: boolean;
   /** The project also tracks the repo `o/b`. */
   secondRepo?: boolean;
+  /** `o/r` is given in object form with `ignoreChecks: true`. */
+  ignoreChecks?: boolean;
   unrelatedProject?: boolean;
   movingClock?: boolean;
   frozenClock?: boolean;
@@ -135,7 +138,11 @@ function boardConfig(options: Options = {}) {
           label: 'board',
         },
         repos: [
-          options.projectRemoved === true ? 'o/other' : 'o/r',
+          options.projectRemoved === true
+            ? 'o/other'
+            : options.ignoreChecks === true
+              ? { repo: 'o/r', ignoreChecks: true }
+              : 'o/r',
           ...(options.secondRepo === true ? ['o/b'] : []),
         ],
         operatorGithubLogin: 'agent-bot',
@@ -1426,6 +1433,21 @@ describe('flow tables', () => {
       requiredChecks: [{ name: 'ci', state: 'failure', completedAt: '2026-11-04T08:00:00.000Z' }],
     });
     expect(await ctx.openTurn()).toEqual(turnOf('dev', 'worker', 'dev: checks_red'));
+  });
+
+  it('red CI in a repo with ignoreChecks passes Dev and shows the note in why', async () => {
+    const ctx = await inDev({ ignoreChecks: true });
+    await ctx.pr({ requiredChecks: [{ name: 'ci', state: 'failure', completedAt: null }] });
+    await ctx.submit(WORKER, 'T1', A);
+    expect((await ctx.task()).column).toBe('review');
+    const why = await ctx.why();
+    expect(why.checksWaivedBy).toBeNull();
+    expect(why.gates.find((gate) => gate.column === 'dev')?.conditions).toContainEqual({
+      condition: 'checks_green',
+      state: 'met',
+      reason: null,
+      note: CHECKS_IGNORED_NOTE,
+    });
   });
 
   it('a required check folded to pending by a newer run reads pending in History and opens no checks_red turn', async () => {

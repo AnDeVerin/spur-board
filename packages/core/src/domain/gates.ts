@@ -16,6 +16,7 @@ import {
   type MarkColumnId,
   type PrFacts,
   type TodoGroupColumnId,
+  CHECKS_IGNORED_NOTE,
 } from '@spur-board/contracts';
 
 /**
@@ -76,12 +77,14 @@ type GateColumn = Pick<
 >;
 
 /**
- * What the gates read about the task's project: its board, its repos without CI and the column
- * whose exit requires green checks.
+ * What the gates read about the task's project: its board, its repos without CI, its repos whose
+ * checks the gates ignore (`ignoreChecks`, none when absent) and the column whose exit requires
+ * green checks.
  */
 export type GateProject = {
   columns: readonly GateColumn[];
   reposWithoutCi: readonly string[];
+  reposIgnoringChecks?: readonly string[];
   checksGate: CheckGateColumn;
 };
 
@@ -158,6 +161,16 @@ function noCiWaives(pr: TaskGateFacts['pr'], project: GateProject): boolean {
 }
 
 /**
+ * Whether the gates ignore the PR's checks: its repo sets `ignoreChecks: true` (listed in
+ * `reposIgnoringChecks` in any letter case). Unlike `noCiWaives`, any checks pass.
+ */
+function checksIgnored(pr: TaskGateFacts['pr'], project: GateProject): boolean {
+  if (pr === null) return false;
+  const repo = pr.repo.toLowerCase();
+  return (project.reposIgnoringChecks ?? []).some((listed) => listed.toLowerCase() === repo);
+}
+
+/**
  * The checks the gate and History count: the required checks on head, or, when none is required,
  * every check on head except skipped ones.
  */
@@ -172,7 +185,7 @@ export function countedChecks<T extends { state: CheckState }>(pr: {
 
 /**
  * The verdict over the counted checks (`countedChecks`). No check gives pending, and red wins over
- * pending. `waived` (from `noCiWaives`, so the head has no checks) gives green.
+ * pending. `waived` (from `noCiWaives`, so the head has no checks, or `checksIgnored`) gives green.
  */
 function checksVerdict(pr: NonNullable<TaskGateFacts['pr']>, waived: boolean): Verdict {
   if (waived) return 'green';
@@ -304,11 +317,11 @@ const CONDITION_DEFINITIONS: Record<GateCondition, ConditionDefinition> = {
     reasons: ({ pr }) => (pr?.draft ? ['pr_draft'] : []),
   },
   checks_green: {
-    text: 'Required checks, or all non-skipped checks when none are required, are green. For an open PR, reposWithoutCi additionally waives absent checks only when there are no checks and no required checks.',
+    text: 'Required checks, or all non-skipped checks when none are required, are green. For an open PR, reposWithoutCi additionally waives absent checks only when there are no checks and no required checks. In a repo with ignoreChecks: true it passes whatever the checks read.',
     reasons: (facts, _project, _column, waived) => gateCheckReasons(facts, waived),
   },
   checks_not_red: {
-    text: 'Checks are not red; pending checks may continue until checksGate. reposWithoutCi never waives failed, pending or required checks.',
+    text: 'Checks are not red; pending checks may continue until checksGate. reposWithoutCi never waives failed, pending or required checks. In a repo with ignoreChecks: true it passes whatever the checks read.',
     reasons: ({ pr }, _project, _column, waived) =>
       pr !== null && checksVerdict(pr, waived) === 'red' ? ['checks_red'] : [],
   },
@@ -354,7 +367,7 @@ const CONDITION_DEFINITIONS: Record<GateCondition, ConditionDefinition> = {
           : ['not_approved'],
   },
   review_rule_satisfied: {
-    text: "GitHub's review rule for the base branch, from branch protection and rulesets, is satisfied on the current PR head: a required check completed, or, when none is required, every check except skipped ones green and at least one (no checks at all also counts); no changes requested, GitHub's review decision counting only once the merge state is computed; and the merge not blocked. A required check, one GitHub marks required or a context the rule lists, that is pending or missing holds the head on CI unless the merge state is clean, unstable or has hooks; only a run GitHub marks required completes a listed context.",
+    text: "GitHub's review rule for the base branch, from branch protection and rulesets, is satisfied on the current PR head: a required check completed, or, when none is required, every check except skipped ones green and at least one (no checks at all also counts); no changes requested, GitHub's review decision counting only once the merge state is computed; and the merge not blocked. A required check, one GitHub marks required or a context the rule lists, that is pending or missing holds the head on CI unless the merge state is clean, unstable or has hooks; only a run GitHub marks required completes a listed context. ignoreChecks does not apply here: GitHub's required checks still hold the head.",
     reasons: ({ reviewRule }) =>
       reviewRule === undefined || reviewRule.changesRequested
         ? []
@@ -411,7 +424,8 @@ export function describeConditions(
  * request passes every column. Dev's resolved-threads condition counts when `column` is at or right
  * of the leftmost column requiring resolved threads (`threadsFrom`).
  * Once Dev is evaluated with its check condition passed by `reposWithoutCi`, the result carries
- * `checksWaivedBy`.
+ * `checksWaivedBy`. In a repo with `ignoreChecks: true` the check conditions pass (`checksIgnored`)
+ * without that marker.
  */
 export function evaluateGate(
   column: ColumnId,
@@ -420,6 +434,7 @@ export function evaluateGate(
 ): GateResult {
   if (facts.pr?.state === 'merged') return { ok: true };
   const waived = noCiWaives(facts.pr, project);
+  const passed = waived || checksIgnored(facts.pr, project);
   const ids: readonly AnyColumnId[] = FLOW_COLUMN_IDS[facts.flow ?? 'dev'];
   const from = threadsFrom(project, facts);
   const threads =
@@ -429,7 +444,7 @@ export function evaluateGate(
     const id = project.columns.find((c) => c.id === flowId && c.enabled)?.id;
     if (id === undefined) continue;
     if (id === 'dev' && waived) marker = { checksWaivedBy: 'reposWithoutCi' };
-    const [first, ...rest] = columnCondition(id, facts, project, waived, threads);
+    const [first, ...rest] = columnCondition(id, facts, project, passed, threads);
     if (first !== undefined) return { ok: false, column: id, reasons: [first, ...rest], ...marker };
   }
   return { ok: true, ...marker };
@@ -530,7 +545,11 @@ interface ConditionExplanation {
   condition: GateCondition;
   state: GateConditionState;
   reason: GateReason | null;
+  /** Set on a met check condition whose checks the gates ignore (`checksIgnored`). */
+  note?: typeof CHECKS_IGNORED_NOTE;
 }
+
+const CHECK_CONDITIONS: ReadonlySet<GateCondition> = new Set(['checks_green', 'checks_not_red']);
 
 interface GateExplanation {
   column: ColumnId;
@@ -547,7 +566,8 @@ interface GateExplanation {
  * `evaluateGate` decides it for each column of the task's flow (dev when `facts.flow` is absent)
  * that a board can hold. Dev's own conditions count resolved threads once a column requires them
  * (`threadsGated`). A merged pull request passes every column and every condition.
- * `checksWaivedBy` is the marker `evaluateGate('done')` carries, or null.
+ * `checksWaivedBy` is the marker `evaluateGate('done')` carries, or null. A met check condition
+ * of an open PR whose checks the gates ignore carries `note`.
  */
 export function explainGates(
   facts: TaskGateFacts,
@@ -555,12 +575,15 @@ export function explainGates(
 ): { gates: GateExplanation[]; checksWaivedBy: ChecksWaiver | null } {
   const merged = facts.pr?.state === 'merged';
   const waived = noCiWaives(facts.pr, project);
+  const ignored = checksIgnored(facts.pr, project);
+  const passed = waived || ignored;
+  const noted = ignored && facts.pr?.state === 'open';
   const threads = threadsGated(project, facts);
   let checksWaivedBy: ChecksWaiver | null = null;
   const ids: readonly AnyColumnId[] = FLOW_COLUMN_IDS[facts.flow ?? 'dev'];
   const gates = ids.filter(isColumnId).map((column): GateExplanation => {
     const enabled = project.columns.find((c) => c.id === column)?.enabled === true;
-    const reasons = merged ? [] : columnCondition(column, facts, project, waived, threads);
+    const reasons = merged ? [] : columnCondition(column, facts, project, passed, threads);
     if (enabled && !merged && column === 'dev' && waived) checksWaivedBy = 'reposWithoutCi';
     const gate = evaluateGate(column, facts, project);
     const blockedIn = gate.ok ? null : gate.column;
@@ -571,12 +594,14 @@ export function explainGates(
     const direct = own.includes('review_rule_satisfied');
     const conditions = own.map((condition): ConditionExplanation => {
       const mine = direct
-        ? CONDITION_DEFINITIONS[condition].reasons(facts, project, column, waived)
+        ? CONDITION_DEFINITIONS[condition].reasons(facts, project, column, passed)
         : [];
       const reason =
         reasons.find((r) =>
           direct ? mine.includes(r) : conditionOf(r, column, project.checksGate) === condition,
         ) ?? null;
+      if (reason === null && !stopped && noted && CHECK_CONDITIONS.has(condition))
+        return { condition, state: 'met', reason: null, note: CHECKS_IGNORED_NOTE };
       if (reason === null) return { condition, state: stopped ? 'unchecked' : 'met', reason: null };
       return { condition, state: HOLD_ONLY.has(reason) ? 'waiting' : 'failed', reason };
     });

@@ -20,6 +20,7 @@ import {
   type MoveReason,
   type PrFacts,
   type Via,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql, type Kysely, type Selectable } from 'kysely';
@@ -37,10 +38,10 @@ export function taskChangeAt(at: string) {
   const { config, clock } = taskChangeContext();
   const acceptedAt = new Date(clock.now()).toISOString();
   const scopes = config.projects.flatMap((project) =>
-    project.repos.length === 0
+    repoSlugs(project).length === 0
       ? []
       : [
-          sql`(task.project = ${project.id} AND source IN (${sql.join(project.repos.map((repo) => prSourceId(project.id, repo)))}))`,
+          sql`(task.project = ${project.id} AND source IN (${sql.join(repoSlugs(project).map((repo) => prSourceId(project.id, repo)))}))`,
         ],
   );
   const sources = sql.join([sql`source = 'spur'`, ...scopes], sql` OR `);
@@ -247,7 +248,7 @@ export function projectForSource(config: Config, source: string) {
     (project) =>
       source === trackerSourceId(project) ||
       source === mirrorSourceId(project) ||
-      project.repos.some((repo) => source === prSourceId(project.id, repo)),
+      repoSlugs(project).some((repo) => source === prSourceId(project.id, repo)),
   );
 }
 

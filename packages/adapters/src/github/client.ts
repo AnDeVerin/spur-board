@@ -147,12 +147,13 @@ export const DEFAULT_BRANCH_FIELDS = DEFAULT_BRANCH_READS.map((alias, depth) => 
   return `${alias}: defaultBranchRef { target { ... on Commit { ${parents} } } }`;
 }).join(' ');
 // The trailing double space keeps the recorded request text.
-export function discoveryQuery(bootstrap = false): string {
+// `defaultBranch` false leaves out the default-branch fields, for a repo that does not watch it.
+export function discoveryQuery(bootstrap = false, defaultBranch = true): string {
   const states = discoveryStates(bootstrap);
   const baseline = bootstrap
     ? ' mergedBaseline: pullRequests(first: 1, states: [MERGED, CLOSED], orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { updatedAt } }'
     : '';
-  return `query PrBatch($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], orderBy: {field: UPDATED_AT, direction: DESC}) { ${DISCOVERY_FIELDS} }${baseline} ${DEFAULT_BRANCH_FIELDS} }  }`;
+  return `query PrBatch($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], orderBy: {field: UPDATED_AT, direction: DESC}) { ${DISCOVERY_FIELDS} }${baseline}${defaultBranch ? ` ${DEFAULT_BRANCH_FIELDS}` : ''} }  }`;
 }
 export function stateQuery(numbers: readonly number[]): string {
   return `query PrStates($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } ${aliases(numbers, () => 'number state')} }`;

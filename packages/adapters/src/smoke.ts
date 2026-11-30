@@ -5,6 +5,7 @@ import {
   type SessionEntityRef,
   type TicketEntityRef,
   trackerSourceId,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { startAdapters } from './index.ts';
 
@@ -130,7 +131,7 @@ export async function runSmoke(
 ): Promise<number> {
   const probes = options.probes ?? emptyProbes;
   const repos = new Set(
-    config.projects.flatMap((project) => project.repos.map((repo) => repo.toLowerCase())),
+    config.projects.flatMap((project) => repoSlugs(project).map((repo) => repo.toLowerCase())),
   );
   const trackers = new Set(config.projects.map((project) => trackerSourceId(project)));
   if (probes.prs.some((ref) => !repos.has(ref.repo.toLowerCase())))

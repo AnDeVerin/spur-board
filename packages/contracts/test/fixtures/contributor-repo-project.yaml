@@ -1,0 +1,14 @@
+projects:
+  - id: upstream
+    tracker:
+      type: github-issues
+      repo: example-org/upstream
+    repos:
+      - repo: example-org/upstream
+        watchDefaultBranch: false
+        ignoreChecks: true
+    operatorGithubLogin: octocat
+operator:
+  slack: U0000000000
+digest:
+  tz: UTC

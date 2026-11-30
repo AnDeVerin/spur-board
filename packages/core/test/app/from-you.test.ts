@@ -886,6 +886,74 @@ describe('default branch item', () => {
   const outbox = (store: Store, kind: string) =>
     store.db.selectFrom('outbox').selectAll().where('kind', '=', kind).execute();
 
+  const optedOut = configSchema.parse({
+    ...config,
+    projects: config.projects.map((project) => ({
+      ...project,
+      repos: [{ repo: 'o/r', watchDefaultBranch: false }],
+    })),
+  });
+
+  it('raises no item for a repo with watchDefaultBranch false, and clears one raised before', async () => {
+    const fresh = openTempStore('board-items-').store;
+    stores.push(fresh);
+    const quiet = createObservationCore({ store: fresh, config: optedOut, clock });
+    await observeBranch(quiet, redFact(first));
+    expect(await openItems(fresh)).toEqual([]);
+
+    const { store, core } = setup();
+    await observeBranch(core, redFact(first));
+    expect(await openItems(store)).toHaveLength(1);
+    now += 60_000;
+    const switched = createObservationCore({ store, config: optedOut, clock });
+    await observeBranch(switched);
+    expect(await openItems(store)).toEqual([]);
+  });
+
+  it.each([
+    ['opting out clears the stored colour', false, false, null, 0],
+    [
+      'a fresh red after opting back in raises a new item past the old dismissal',
+      true,
+      true,
+      'red',
+      1,
+    ],
+    ['opting back in without a fresh fact raises nothing', true, false, null, 0],
+  ] as const)('%s', async (_name, rewatch, fresh, stored, open) => {
+    const { store, core } = setup();
+    await observeBranch(core, redFact(first));
+    const [raised] = await openItems(store);
+    if (raised?.fingerprint == null) throw new Error('Missing item');
+    await store.db
+      .insertInto('dismissal')
+      .values({
+        item_key: key,
+        fingerprint: raised.fingerprint,
+        dismissed_by: 'operator',
+        dismissed_at: new Date(now).toISOString(),
+      })
+      .execute();
+    now += 60_000;
+    await observeBranch(createObservationCore({ store, config: optedOut, clock }));
+    if (rewatch) {
+      now += 60_000;
+      const watched = createObservationCore({ store, config, clock });
+      await observeBranch(watched, fresh ? redFact(first) : undefined);
+    }
+    const row = await store.db
+      .selectFrom('source_state')
+      .select('default_branch')
+      .where('source', '=', prSource)
+      .executeTakeFirstOrThrow();
+    expect(
+      row.default_branch === null
+        ? null
+        : (JSON.parse(row.default_branch) as { state: string }).state,
+    ).toBe(stored);
+    expect(await openItems(store)).toHaveLength(open);
+  });
+
   it('raises one failure item for a red head and keeps it while the branch stays red', async () => {
     const { store, core } = setup();
     await observeBranch(core, redFact(first));

@@ -5,6 +5,7 @@ import {
   trackerSourceId,
   type ColumnBindingSource,
   type Config,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { curatorProject } from './authorize.ts';
@@ -20,7 +21,7 @@ function doctorSources(config: Config): ReadonlySet<string> {
     'spur',
     ...config.projects.flatMap((project) => [
       trackerSourceId(project),
-      ...project.repos.map((repo) => prSourceId(project.id, repo)),
+      ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
     ]),
   ]);
 }

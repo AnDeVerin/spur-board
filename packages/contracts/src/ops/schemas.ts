@@ -6,8 +6,6 @@ import {
   BLOCK_TYPES,
   COLUMN_IDS,
   DISPATCHER_MODES,
-  GATE_CONDITIONS,
-  GATE_CONDITION_STATES,
   MEMBERSHIPS,
   TASK_HOLDS,
   VIAS,
@@ -29,6 +27,7 @@ import {
   sessionFactsSchema,
   ticketFactsSchema,
 } from '../facts.ts';
+import { gateConditionSchema } from './gate-condition-schema.ts';
 import * as turns from './turn-schemas.ts';
 
 // Shapes several operations return. Every object is strict and every field is described, so the
@@ -157,21 +156,6 @@ export const moveViewSchema = z
       ),
   })
   .describe('A column move of a task.');
-
-const gateConditionSchema = z
-  .strictObject({
-    condition: z.enum(GATE_CONDITIONS).describe('Exit condition of the column.'),
-    state: z
-      .enum(GATE_CONDITION_STATES)
-      .describe(
-        'met; failed; waiting (fails on a fact not known yet); unchecked (an earlier condition failed first).',
-      ),
-    reason: z
-      .enum(GATE_REASONS)
-      .nullable()
-      .describe('The gate reason a failed or waiting condition reports; null otherwise.'),
-  })
-  .describe('One exit condition of a column and its state.');
 
 /** Why a task is where it is, from the dispatcher's point of view. */
 export const taskWhySchema = z

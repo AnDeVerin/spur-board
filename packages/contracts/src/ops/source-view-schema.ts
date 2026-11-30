@@ -92,7 +92,7 @@ export const sourceViewSchema = z
       .nullable()
       .optional()
       .describe(
-        'GitHub pull request sources only. The stored default-branch colour from the newest checked commit in the poll window, or null until a poll reads a settled result.',
+        'GitHub pull request sources only. The stored default-branch colour from the newest checked commit in the poll window, or null until a poll reads a settled result. Null for a repository with watchDefaultBranch: false, cleared on its next poll.',
       ),
   })
   .describe('Freshness and availability of one source.');
