@@ -1085,9 +1085,9 @@ describe('snapshot', () => {
     // archived), the optional gates[].waitsFor and the cli.view binding, and rewords the task.get
     // guidance, why and gates descriptions. #926 describes the default-branch lookback and
     // confirmation time in status.get, including push suites before their first check run.
-    // #952 adds projects[].flows to config.get.
+    // #952 adds the optional projects[].flows to config.get (absent from an older daemon).
     expect(await catalogVersion(baseline)).toBe(
-      'e59a7180bf44f41050da83a460d03778f9c5fea39fe1fae1901a20c1e5ff51cd',
+      'c4057738169c616b84789fd64cdc2c32cc7800dac5dc3ccbc3b1c57dd7e6111d',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

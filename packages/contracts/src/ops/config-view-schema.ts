@@ -123,8 +123,9 @@ export const configViewSchema = z
                 mode: z.enum(DISPATCHER_MODES).describe('Effective dispatcher mode of the flow.'),
               }),
             )
+            .optional()
             .describe(
-              'Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews.',
+              'Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews; absent only from an older daemon, whose projects have only the dev flow with its mode in dispatcher.mode.',
             ),
           spurProjects: z
             .array(

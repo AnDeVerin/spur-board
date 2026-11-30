@@ -1,5 +1,5 @@
 {
-  "version": "7618d521474bc431977149d0e7e03b3920a86a92e728ee1720fa7dd9a20891bb",
+  "version": "21eead49d89f66f678ed5155443cf986d6adca9e013f39d2e45d8d3f852a12e1",
   "grants": [
     "operator",
     "project-agent",
@@ -13145,6 +13145,7 @@
                   "description": "Dispatcher configuration."
                 },
                 "flows": {
+                  "description": "Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews; absent only from an older daemon, whose projects have only the dev flow with its mode in dispatcher.mode.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -13162,8 +13163,7 @@
                     },
                     "required": ["id", "mode"],
                     "additionalProperties": false
-                  },
-                  "description": "Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews."
+                  }
                 },
                 "spurProjects": {
                   "type": "array",
@@ -13205,7 +13205,6 @@
                 "id",
                 "columns",
                 "dispatcher",
-                "flows",
                 "spurProjects",
                 "ticketBrowseBase",
                 "checksGate"
