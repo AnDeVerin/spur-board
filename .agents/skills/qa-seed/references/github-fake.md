@@ -6,8 +6,10 @@
   `--threads <n>` also opens n unresolved review threads; `fake github pr <n> resolve` resolves
   them all, or one with `--thread PRRT_<n>_<i>`.
 - `fake github pr <n> request-review <login|org/team>` adds a pending review request and a
-  `ReviewRequestedEvent` at the stand clock; `remove-review-request` drops it and adds a
-  `ReviewRequestRemovedEvent` naming the removed entry. `org/team` is a Team by slug. A reviewer
+  `ReviewRequestedEvent`; `remove-review-request` drops it and adds a
+  `ReviewRequestRemovedEvent` naming the removed entry. Each event takes the PR's new
+  `updatedAt`: the stand clock, or 1 ms after the PR's last update, so two verbs in one tick
+  still differ. `org/team` is a Team by slug. A reviewer
   already pending answers 409, one not pending 404, and neither changes the PR. A review drops
   its author's pending request, so the same login can be requested again after reviewing; a
   user's review never drops a team request.
