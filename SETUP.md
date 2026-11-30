@@ -128,8 +128,9 @@ a filter is removed from a running config.
 `tracker.author` is optional too: set it to your GitHub login when you contribute to a shared
 repository and only the issues you opened should become tasks. It combines with a label or a
 milestone. Adding it moves issues by other authors out of the filter: their tasks are flagged out
-of filter while they have an open PR or a live session and are archived otherwise; a task added or
-removed by hand is left alone.
+of filter while they have an open PR or a live session and are archived otherwise, once Spur, the
+tracker and every repo have a complete poll since their last change and none of them is blind; a
+task added or removed by hand is left alone.
 
 A Jira project links a PR in any of its repos by a `tracker.projectKeys` key (such as PROJ-12) in
 its title or head branch, and sets `projects[].link` only when its repos name keys another way.
