@@ -762,7 +762,7 @@ const projectSchema = z
       })
       .optional()
       .describe(
-        'Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. Remove the key before board rollback to a version without it.',
+        'Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. For now the board only records the reviews mode and journals its changes: it does not yet pick up review requests, raise the reviews operator items or run reviews tasks. Remove the key before board rollback to a version without it.',
       ),
   })
   .superRefine((project, ctx) => {
