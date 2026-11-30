@@ -120,6 +120,7 @@ describe('examples/minimal shape', () => {
     if (project.tracker.type !== 'github-issues') return;
     expect(project.repos).toContain(project.tracker.repo);
     expect(project.dispatcher.mode).toBe('on');
+    expect(project.flows).toBeUndefined();
     expect(project.columns.map(({ id, enabled }) => [id, enabled])).toEqual([
       ['todo', true],
       ['dev', true],

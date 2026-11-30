@@ -540,6 +540,66 @@ function checkBoard(items: readonly ColumnConfig[], ctx: z.RefinementCtx): void 
 /** One path segment with an optional trailing `/`: a top-level directory or root file name. */
 const APPROVAL_WATCH_ENTRY = /^[^/\s]+\/?$/;
 
+/** How the reviews flow picks the verdict of a review; `auto` is the only level for now. */
+const REVIEW_VERDICT_LEVELS = ['auto'] as const;
+
+/** The reviews flow of a project: review requests to the operator, not the project's own PRs. */
+const reviewsFlow = z.strictObject({
+  mode: z
+    .enum(DISPATCHER_MODES)
+    .default('shadow')
+    .describe(
+      'The dispatcher mode of the reviews flow, apart from dispatcher.mode, which stays the mode of the dev flow. shadow, the default: the board records where each reviews task would go and opens no turn. on: the board moves reviews tasks and hands out their turns. The daemon reads the mode at start, so a change takes effect after a restart.',
+    ),
+  reviewerLogin: githubLogin
+    .optional()
+    .describe(
+      'The GitHub login whose review requests and reviews belong to the reviews flow. Without this key, operatorGithubLogin.',
+    ),
+  teams: z
+    .array(
+      z
+        .string()
+        .regex(
+          /^[^\s/]+$/,
+          'Expected a team slug without the organization: drop the org/ prefix, as in core',
+        )
+        .describe('A GitHub team slug, such as core, without the organization.'),
+    )
+    .default([])
+    .describe(
+      'GitHub team slugs whose review requests also belong to the reviews flow. Without this key, none.',
+    ),
+  waitAfterMs: z
+    .int()
+    .min(0)
+    .default(900_000)
+    .describe(
+      'How long a review request may wait without a review round before the board raises an operator item for it, in milliseconds. 0 turns it off.',
+    ),
+  cancelAfterMs: durationMs(
+    300_000,
+    'How long a cancellation stays unconfirmed before the board raises an operator item for it,',
+  ),
+  roundOnNewHeadAfterApprove: z
+    .boolean()
+    .default(true)
+    .describe(
+      'true, the default: a new PR head after reviewerLogin approved starts a new review round. false: a new head after the approval starts none.',
+    ),
+  verdictLevel: z
+    .enum(REVIEW_VERDICT_LEVELS, {
+      error: (issue) =>
+        typeof issue.input === 'string'
+          ? `verdictLevel ${JSON.stringify(issue.input)} is not allowed: use one of ${REVIEW_VERDICT_LEVELS.join(', ')}`
+          : `verdictLevel must be one of ${REVIEW_VERDICT_LEVELS.join(', ')}`,
+    })
+    .default('auto')
+    .describe(
+      'How much the reviewer agent decides about the verdict of its review. auto is the default and the only value for now.',
+    ),
+});
+
 const projectSchema = z
   .strictObject({
     id: z
@@ -691,6 +751,18 @@ const projectSchema = z
       .prefault({})
       .describe(
         'How the board moves tasks between columns. The board records the mode it last ran with. The daemon reads the mode at start, so a change takes effect after a restart; a switch from shadow to on copies the shadow column of each task into its column, and a switch back to shadow closes the open turns and starts the shadow column from the column again.',
+      ),
+    flows: z
+      .strictObject({
+        reviews: reviewsFlow
+          .optional()
+          .describe(
+            'The reviews flow: pull requests by other authors whose review is requested from reviewerLogin or one of teams. Without this key, the project has no reviews flow.',
+          ),
+      })
+      .optional()
+      .describe(
+        'Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. For now the board only records the reviews mode and journals its changes: it does not yet pick up review requests, raise the reviews operator items or run reviews tasks. Remove the key before board rollback to a version without it.',
       ),
   })
   .superRefine((project, ctx) => {

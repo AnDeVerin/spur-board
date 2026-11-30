@@ -120,6 +120,8 @@ type Options = {
   unbound?: 'review' | 'product-review' | 'qa' | 'ready-to-merge';
   /** `health.hostLoad.sessions`: how many sessions in error keep a host-load episode. */
   hostLoadSessions?: number;
+  /** Gives `proj` a `flows.reviews` block with this mode; no block when unset. */
+  reviewsMode?: 'on' | 'shadow';
 };
 
 function boardConfig(options: Options = {}) {
@@ -180,6 +182,9 @@ function boardConfig(options: Options = {}) {
                 : { columns: columnsOf(options) }),
         ...(options.checksGate === undefined ? {} : { checksGate: options.checksGate }),
         dispatcher: { mode: options.mode ?? 'on' },
+        ...(options.reviewsMode === undefined
+          ? {}
+          : { flows: { reviews: { mode: options.reviewsMode } } }),
       },
       ...(options.unrelatedProject === true
         ? [
@@ -6153,7 +6158,7 @@ describe('mode switch', () => {
     });
     expect(await ctx.moves()).toEqual([{ from: 'todo', to: 'review', reason: 'mode_changed' }]);
     expect((await ctx.events('dispatcher_mode_changed')).map((event) => event.payload)).toEqual([
-      { from: 'shadow', to: 'on' },
+      { from: 'shadow', to: 'on', flow: 'dev' },
     ]);
     expect(await mode()).toEqual({ value: '"on"' });
     expect(await ctx.store.db.selectFrom('submission').select('voided_at').execute()).toEqual([
@@ -6301,13 +6306,66 @@ describe('mode switch', () => {
     ).toBe('mode_changed');
     expect(await unackedTurnBells()).toEqual([]);
     expect((await ctx.events('dispatcher_mode_changed')).map((event) => event.payload)).toEqual([
-      { from: 'shadow', to: 'on' },
-      { from: 'on', to: 'shadow' },
+      { from: 'shadow', to: 'on', flow: 'dev' },
+      { from: 'on', to: 'shadow', flow: 'dev' },
     ]);
     // The shadow continues from the column.
     await ctx.github();
     await ctx.submit(REV, KEY, A);
     expect(await ctx.task()).toMatchObject({ column: 'review', shadow_column: 'product-review' });
+  });
+
+  describe('the reviews flow', () => {
+    const modeRow = (ctx: Board, key: string) =>
+      ctx.store.db.selectFrom('meta').select('value').where('key', '=', key).executeTakeFirst();
+
+    it('journals a reviews mode switch with its flow and leaves dev untouched', async () => {
+      const ctx = await started({ mode: 'shadow', reviewsMode: 'shadow' });
+      expect(await modeRow(ctx, 'dispatcher_mode:proj:reviews')).toEqual({ value: '"shadow"' });
+      expect(await modeRow(ctx, 'dispatcher_mode:proj')).toEqual({ value: '"shadow"' });
+      expect(await ctx.events('dispatcher_mode_changed')).toEqual([]);
+      await ctx.pr();
+      await ctx.submit(WORKER, KEY, A);
+      const before = { column: 'todo', shadow_column: 'review', column_epoch: 0 };
+      expect(await ctx.task()).toMatchObject(before);
+
+      ctx.restart({ mode: 'shadow', reviewsMode: 'on' });
+      await ctx.tick();
+      expect((await ctx.events('dispatcher_mode_changed')).map((event) => event.payload)).toEqual([
+        { from: 'shadow', to: 'on', flow: 'reviews' },
+      ]);
+      expect(await ctx.task()).toMatchObject(before);
+      expect(await ctx.moves()).toEqual([]);
+      expect(await modeRow(ctx, 'dispatcher_mode:proj:reviews')).toEqual({ value: '"on"' });
+      expect(await modeRow(ctx, 'dispatcher_mode:proj')).toEqual({ value: '"shadow"' });
+    });
+
+    it('keeps the open dev turn on a reviews switch to shadow', async () => {
+      const ctx = await started({ mode: 'shadow', reviewsMode: 'on' });
+      await ctx.pr();
+      await ctx.submit(WORKER, KEY, A);
+      ctx.restart({ mode: 'on', reviewsMode: 'on' });
+      await ctx.tick();
+      await ctx.github();
+      const task = await ctx.task();
+      expect(task.column).toBe('review');
+      const turn = await ctx.openTurn();
+      expect(turn).not.toBeNull();
+
+      ctx.restart({ mode: 'on', reviewsMode: 'shadow' });
+      await ctx.tick();
+      expect(await ctx.openTurn()).toEqual(turn);
+      expect(await ctx.task()).toMatchObject({
+        column: task.column,
+        shadow_column: task.shadow_column,
+        column_epoch: task.column_epoch,
+      });
+      expect((await ctx.events('dispatcher_mode_changed')).map((event) => event.payload)).toEqual([
+        { from: 'shadow', to: 'on', flow: 'dev' },
+        { from: 'on', to: 'shadow', flow: 'reviews' },
+      ]);
+      expect(await modeRow(ctx, 'dispatcher_mode:proj')).toEqual({ value: '"on"' });
+    });
   });
 });
 
@@ -6606,7 +6664,7 @@ describe('task.move', () => {
     );
     expect(events).toEqual([
       { kind: 'task_moved', payload: { from: 'todo', to: 'review', reason: 'mode_changed' } },
-      { kind: 'dispatcher_mode_changed', payload: { from: 'shadow', to: 'on' } },
+      { kind: 'dispatcher_mode_changed', payload: { from: 'shadow', to: 'on', flow: 'dev' } },
       {
         kind: 'task_corrected',
         payload: {

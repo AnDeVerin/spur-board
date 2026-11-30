@@ -59,6 +59,7 @@ const project = (id: string, mode: 'on' | 'shadow', columns: ReturnType<typeof c
   id,
   columns,
   dispatcher: { mode },
+  flows: [{ id: 'dev' as const, mode }],
   spurProjects: [],
   ticketBrowseBase: null as string | null,
   checksGate: 'dev' as const,

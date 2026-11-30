@@ -1,5 +1,5 @@
 {
-  "version": "29dfe9f393b51f6c09c8b65314e3900202eeea20afdeb15b74f96698a5bf3c06",
+  "version": "21eead49d89f66f678ed5155443cf986d6adca9e013f39d2e45d8d3f852a12e1",
   "grants": [
     "operator",
     "project-agent",
@@ -12926,6 +12926,7 @@
                 "id": "web",
                 "columns": [{ "id": "dev", "executor": { "kind": "worker", "name": null } }],
                 "dispatcher": { "mode": "on" },
+                "flows": [{ "id": "dev", "mode": "on" }],
                 "spurProjects": [
                   { "name": "web-worker", "role": "worker", "displayName": "web-worker" }
                 ],
@@ -13142,6 +13143,27 @@
                   "required": ["mode"],
                   "additionalProperties": false,
                   "description": "Dispatcher configuration."
+                },
+                "flows": {
+                  "description": "Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews; absent only from an older daemon, whose projects have only the dev flow with its mode in dispatcher.mode.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "enum": ["dev", "reviews"],
+                        "description": "Flow of the project."
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": ["shadow", "on"],
+                        "description": "Effective dispatcher mode of the flow."
+                      }
+                    },
+                    "required": ["id", "mode"],
+                    "additionalProperties": false
+                  }
                 },
                 "spurProjects": {
                   "type": "array",

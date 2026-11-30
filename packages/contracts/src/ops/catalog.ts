@@ -1686,6 +1686,7 @@ export const OPERATIONS = [
               id: 'web',
               columns: [{ id: 'dev', executor: { kind: 'worker', name: null } }],
               dispatcher: { mode: 'on' },
+              flows: [{ id: 'dev', mode: 'on' }],
               spurProjects: [{ name: 'web-worker', role: 'worker', displayName: 'web-worker' }],
               ticketBrowseBase: 'https://jira.example.com/browse/',
               checksGate: 'dev',

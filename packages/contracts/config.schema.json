@@ -424,6 +424,66 @@
               }
             },
             "additionalProperties": false
+          },
+          "flows": {
+            "description": "Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. For now the board only records the reviews mode and journals its changes: it does not yet pick up review requests, raise the reviews operator items or run reviews tasks. Remove the key before board rollback to a version without it.",
+            "type": "object",
+            "properties": {
+              "reviews": {
+                "description": "The reviews flow: pull requests by other authors whose review is requested from reviewerLogin or one of teams. Without this key, the project has no reviews flow.",
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "default": "shadow",
+                    "description": "The dispatcher mode of the reviews flow, apart from dispatcher.mode, which stays the mode of the dev flow. shadow, the default: the board records where each reviews task would go and opens no turn. on: the board moves reviews tasks and hands out their turns. The daemon reads the mode at start, so a change takes effect after a restart.",
+                    "type": "string",
+                    "enum": ["shadow", "on"]
+                  },
+                  "reviewerLogin": {
+                    "description": "The GitHub login whose review requests and reviews belong to the reviews flow. Without this key, operatorGithubLogin.",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9-]{1,39}$"
+                  },
+                  "teams": {
+                    "default": [],
+                    "description": "GitHub team slugs whose review requests also belong to the reviews flow. Without this key, none.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\\s/]+$",
+                      "description": "A GitHub team slug, such as core, without the organization."
+                    }
+                  },
+                  "waitAfterMs": {
+                    "default": 900000,
+                    "description": "How long a review request may wait without a review round before the board raises an operator item for it, in milliseconds. 0 turns it off.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "cancelAfterMs": {
+                    "default": 300000,
+                    "description": "How long a cancellation stays unconfirmed before the board raises an operator item for it, in milliseconds.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "roundOnNewHeadAfterApprove": {
+                    "default": true,
+                    "description": "true, the default: a new PR head after reviewerLogin approved starts a new review round. false: a new head after the approval starts none.",
+                    "type": "boolean"
+                  },
+                  "verdictLevel": {
+                    "default": "auto",
+                    "description": "How much the reviewer agent decides about the verdict of its review. auto is the default and the only value for now.",
+                    "type": "string",
+                    "enum": ["auto"]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": ["id", "tracker", "repos", "operatorGithubLogin"],
