@@ -8,9 +8,16 @@ type ColumnWrite = Omit<RowUpdate<'task'>, 'id' | 'flow' | 'last_change_at'> & {
 };
 
 /**
- * The only writer that sets a task's `column` or `shadow_column` to a column: it refuses a column
- * outside the task's flow before the update, so a refused write leaves the row unchanged. Returns
- * the updated row.
+ * The only path that UPDATEs a task's `column` or `shadow_column`: it refuses a column outside the
+ * task's flow before the update, so a refused write leaves the row unchanged.
+ *
+ * A task's first column on insert does not pass through here: `membership.ts` and `observe.ts`
+ * insert with `column: 'todo'`, valid today only because the DB default flow is `dev`. A future
+ * flow that creates tasks must check its initial column itself.
+ *
+ * Returns SQLite's RETURNING snapshot of the row, taken before the AFTER UPDATE trigger
+ * `task_position_update` (migration 0029) renumbers `position`: after a column move the returned
+ * `position` is the old value. Re-select the row when the new position is needed.
  */
 export async function writeTaskColumn(
   trx: Trx,
