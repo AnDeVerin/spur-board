@@ -144,10 +144,20 @@ it('places the flow tabs and the search in the header: centered wide, after the 
     height: 'auto',
   });
   expect(declarations(header, '.lead', true)).toMatchObject({ display: 'contents' });
-  expect(declarations(header, '.right', true)).toMatchObject({ order: '1' });
+  // Row 1: the switcher takes the room left, so a long id truncates instead of wrapping.
+  expect(declarations(header, '.switcher', true)).toMatchObject({
+    flex: '1 1 0',
+    'justify-content': 'start',
+  });
+  expect(declarations(header, '.right', true)).toMatchObject({ order: '1', flex: 'none' });
+  // A full-width break after the inbox puts the tabs on row 2 even when they would fit on row 1.
+  expect(declarations(header, '.header::after', true)).toMatchObject({
+    order: '1',
+    'flex-basis': '100%',
+  });
   expect(declarations(header, '.tabs', true)).toMatchObject({ order: '2' });
   const search = declarations(header, '.search', true);
-  expect(search).toMatchObject({ order: '3', flex: '1 1 50%' });
+  expect(search).toMatchObject({ order: '3', flex: '1 1 0', 'min-width': '0' });
   // The search shows on narrow, unlike before.
   expect(search).not.toHaveProperty('display');
   expect(
