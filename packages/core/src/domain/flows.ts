@@ -38,7 +38,7 @@ interface FlowColumn {
 }
 
 /** A flow: its columns in order and what reads the facts its gates take. */
-export interface FlowSpec {
+interface FlowSpec {
   id: FlowId;
   columns: readonly FlowColumn[];
   /** `task-pr`: the task's linked pull request, as `readInput` reads it. */

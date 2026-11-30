@@ -7,7 +7,6 @@ import {
   COLUMN_IDS,
   DISPATCHER_MODES,
   FLOW_COLUMN_IDS,
-  isColumnId,
   REQUIRED_COLUMN_IDS,
   TODO_GROUP_COLUMN_IDS,
   type AddresseeSource,
@@ -261,8 +260,7 @@ const DEFAULT_COURSE_CHECK = 3;
 
 /** The message for a string that is no dev column: another flow's column, or unknown. */
 function columnIdError(input: string): string {
-  const other = ALL_COLUMNS.find((column) => column.id === input && !isColumnId(column.id));
-  const flow = other?.flows.find((id) => id !== 'dev');
+  const flow = ALL_COLUMNS.find((column) => column.id === input)?.flows.find((id) => id !== 'dev');
   return flow === undefined
     ? `Unknown column ${JSON.stringify(input)}: custom columns arrive with custom matchers and are not supported yet. Built-in columns: ${COLUMN_IDS.join(', ')}`
     : `Column ${JSON.stringify(input)} belongs to the ${flow} flow, which no project enables yet. Dev flow columns: ${COLUMN_IDS.join(', ')}`;

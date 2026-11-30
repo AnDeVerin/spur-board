@@ -407,9 +407,9 @@ export function describeConditions(
 /**
  * Evaluates the exit conditions of every enabled column of the task's flow (`facts.flow`, dev when
  * absent) from its first column up to and including `column`, and returns the leftmost one that
- * fails. A column absent from the project's columns or disabled passes through. A merged pull request passes every column. Dev's resolved-threads condition
- * counts when `column` is at or right of the leftmost column requiring resolved threads
- * (`threadsFrom`).
+ * fails. A column absent from the project's columns or disabled passes through. A merged pull
+ * request passes every column. Dev's resolved-threads condition counts when `column` is at or right
+ * of the leftmost column requiring resolved threads (`threadsFrom`).
  * Once Dev is evaluated with its check condition passed by `reposWithoutCi`, the result carries
  * `checksWaivedBy`.
  */
@@ -545,9 +545,8 @@ interface GateExplanation {
 /**
  * Every column's own exit conditions with their state, and where its cumulative gate blocks, as
  * `evaluateGate` decides it for each column of the task's flow (dev when `facts.flow` is absent)
- * that a board can hold. Dev's own conditions count resolved threads once a
- * column requires them (`threadsGated`). A merged pull request passes every column and every
- * condition.
+ * that a board can hold. Dev's own conditions count resolved threads once a column requires them
+ * (`threadsGated`). A merged pull request passes every column and every condition.
  * `checksWaivedBy` is the marker `evaluateGate('done')` carries, or null.
  */
 export function explainGates(
