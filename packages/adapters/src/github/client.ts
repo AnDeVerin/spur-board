@@ -126,6 +126,13 @@ const prFields = (
  reviewThreads(first: 100) { nodes { ${THREAD_FIELDS} } pageInfo { hasNextPage endCursor } }
  reviewRequests(first: 100) { nodes { ${REVIEWER_FIELDS} } pageInfo { hasNextPage endCursor } }${closing ? `\n closingIssuesReferences(first: 100) { ${CLOSING_FIELDS} }` : ''}${requestEvents ? `\n timelineItems(last: 50, ${TIMELINE_TYPES}) { ${TIMELINE_FIELDS} }` : ''}`;
 const DISCOVERY_FIELDS = `nodes { number updatedAt author { login } state } pageInfo { hasNextPage endCursor }`;
+// A reviews-flow source's listing also reads each PR's pending review requests and whether the
+// reviewer submitted a review, so discovery can keep other authors' PRs for review
+// (`selectPr` in discovery.ts). `$login` is the reviewer, so the text is the same for every one.
+const REVIEW_DISCOVERY_FIELDS = `nodes { number updatedAt author { login } state reviewRequests(first: 100) { nodes { ${REQUESTED_REVIEWER} } pageInfo { hasNextPage } } reviews(first: 1, author: $login, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes { state } } } pageInfo { hasNextPage endCursor }`;
+const discoveryFields = (reviews: boolean): string =>
+  reviews ? REVIEW_DISCOVERY_FIELDS : DISCOVERY_FIELDS;
+const loginVariable = (reviews: boolean): string => (reviews ? ', $login: String!' : '');
 // The fields the index compares to tell whether a PR changed since its last full read. Each
 // check is listed without `isRequired`, the costly field: GitHub's SUCCESS rollup also covers
 // skipped checks, so only the checks themselves show a skipped required check that reran.
@@ -168,12 +175,13 @@ export const DEFAULT_BRANCH_FIELDS = DEFAULT_BRANCH_READS.map((alias, depth) => 
 }).join(' ');
 // The trailing double space keeps the recorded request text.
 // `defaultBranch` false leaves out the default-branch fields, for a repo that does not watch it.
-export function discoveryQuery(bootstrap = false, defaultBranch = true): string {
+// `reviews` reads the review fields of a reviews-flow source and takes the reviewer as `$login`.
+export function discoveryQuery(bootstrap = false, defaultBranch = true, reviews = false): string {
   const states = discoveryStates(bootstrap);
   const baseline = bootstrap
     ? ' mergedBaseline: pullRequests(first: 1, states: [MERGED, CLOSED], orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { updatedAt } }'
     : '';
-  return `query PrBatch($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], orderBy: {field: UPDATED_AT, direction: DESC}) { ${DISCOVERY_FIELDS} }${baseline}${defaultBranch ? ` ${DEFAULT_BRANCH_FIELDS}` : ''} }  }`;
+  return `query PrBatch($owner: String!, $repo: String!${loginVariable(reviews)}) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], orderBy: {field: UPDATED_AT, direction: DESC}) { ${discoveryFields(reviews)} }${baseline}${defaultBranch ? ` ${DEFAULT_BRANCH_FIELDS}` : ''} }  }`;
 }
 export function stateQuery(numbers: readonly number[]): string {
   return `query PrStates($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } ${aliases(numbers, () => 'number state')} }`;
@@ -207,6 +215,7 @@ export function pageQuery(
     | 'comments'
     | 'timelineItems',
   bootstrap = false,
+  reviews = false,
 ): string {
   if (connection === 'timelineItems')
     return `query PrPage($owner: String!, $repo: String!, $number: Int!, $before: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequest(number: $number) { timelineItems(last: 50, before: $before, ${TIMELINE_TYPES}) { ${TIMELINE_FIELDS} } } } }`;
@@ -214,7 +223,7 @@ export function pageQuery(
     return `query PrPage($owner: String!, $repo: String!, $number: Int!, $before: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequest(number: $number) { comments(last: 100, before: $before) { ${COMMENT_FIELDS} } } } }`;
   if (connection === 'pullRequests') {
     const states = discoveryStates(bootstrap);
-    return `query DiscoveryPage($owner: String!, $repo: String!, $after: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequests(first: 100, after: $after, states: [${states}], orderBy: {field: UPDATED_AT, direction: DESC}) { ${DISCOVERY_FIELDS} } } }`;
+    return `query DiscoveryPage($owner: String!, $repo: String!${loginVariable(reviews)}, $after: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequests(first: 100, after: $after, states: [${states}], orderBy: {field: UPDATED_AT, direction: DESC}) { ${discoveryFields(reviews)} } } }`;
   }
   const field =
     connection === 'closingIssuesReferences'
