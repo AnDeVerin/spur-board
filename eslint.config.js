@@ -294,6 +294,14 @@ export default defineConfig(
   },
   { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
   {
+    // The rule overflows the stack on a value of one recursive type assigned to another
+    // (`Json` to `Draft` in record.ts):
+    // https://github.com/typescript-eslint/typescript-eslint/issues/13220. Remove this block
+    // once a typescript-eslint release fixes it: delete it and lint the file without a crash.
+    files: ['packages/stand/src/record.ts'],
+    rules: { '@typescript-eslint/no-unsafe-class-instance-assignment': 'off' },
+  },
+  {
     // Counted lines; files already over the limit are listed in the baseline.
     ignores: [...maxLinesBaseline],
     rules: { 'max-lines': ['error', { max: 500, skipBlankLines: true, skipComments: true }] },
