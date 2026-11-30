@@ -321,6 +321,64 @@ describe('accepted observation', () => {
     expect(status.items.map((item) => item.summary)).toContain('o/r#9: tracker returned not_found');
   });
 
+  it.each([
+    ['an unmarked read of a hand-linked review PR', () => prFact(), 0],
+    [
+      'the same facts with keys in another order',
+      () => Object.fromEntries(Object.entries({ ...prFact(), foundBy: 'review' }).reverse()),
+      0,
+    ],
+    ['a moved head', () => prFact('b'.repeat(40)), 1],
+  ] as const)('journals PR facts only on a real change: %s', async (_name, next, changes) => {
+    const { store, core, apply, mutations } = setup();
+    await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+    const github = 'github:board:o/r';
+    const observe = (facts: PrFacts) =>
+      core.observe(github, {
+        batch: {
+          source: github,
+          observedAt: new Date(now).toISOString(),
+          complete: true,
+          items: [{ kind: 'pr', facts }],
+          entities: [],
+        },
+        effectiveComplete: true,
+        state: { lastCompleteAt: new Date(now).toISOString(), gone: [] },
+        outcomes: [],
+      });
+    const journaled = async () =>
+      (
+        await store.db
+          .selectFrom('event')
+          .select('id')
+          .where('kind', '=', 'pr_facts_changed')
+          .execute()
+      ).length;
+    await observe({ ...prFact(), foundBy: 'review' });
+    await store.db
+      .insertInto('link')
+      .values({
+        task_id: 1,
+        entity: 'pr',
+        repo: 'o/r',
+        number: 7,
+        pr_state: 'active',
+        pr_open: 1,
+        session_id: null,
+        role: null,
+        source: 'manual',
+        ticket_key: null,
+        created_at: at,
+      })
+      .execute();
+    now += 1_000;
+    await observe({ ...prFact(), foundBy: 'review' });
+    const before = await journaled();
+    now += 1_000;
+    await observe(next() as PrFacts);
+    expect((await journaled()) - before).toBe(changes);
+  });
+
   it('journals changed PR facts once and replay includes the latest linked facts', async () => {
     const { store, core, apply, mutations } = setup();
     await apply(mutations.add, { task: 'o/r#9' }, 'operator');

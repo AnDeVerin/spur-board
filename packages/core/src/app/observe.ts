@@ -8,6 +8,7 @@ import {
   savePrPolling,
 } from './pr-associations.ts';
 import { scanTransaction } from './secrets.ts';
+import { canonical } from './commands.ts';
 import {
   JIRA_PROJECT_KEY,
   REF_NUMBER,
@@ -569,14 +570,15 @@ async function ticket(
     await reconcileTaskPrs(trx, config, task.id, at);
 }
 
-/** Only these top-level refresh timestamps are immaterial to the journal. */
+/**
+ * Only these top-level refresh timestamps are immaterial to the journal. Key order is too: a
+ * stored fact and a rebuilt one (a carried review mark) differ only in it.
+ */
 function comparableFacts(
   facts: TicketFacts | PrFacts | SessionFacts,
   timestamp: 'updatedAt' | 'lastActivityAt',
 ): string {
-  return JSON.stringify(
-    Object.fromEntries(Object.entries(facts).filter(([key]) => key !== timestamp)),
-  );
+  return canonical(Object.fromEntries(Object.entries(facts).filter(([key]) => key !== timestamp)));
 }
 
 /**
