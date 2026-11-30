@@ -15,8 +15,8 @@ const request = (requestedReviewer: object) => ({ requestedReviewer, asCodeOwner
  * The reviews flow turned on after a poll: the PR source's cursor is a plain time written after
  * five PRs last changed, so only the re-list that a new reviewer selection starts finds them.
  * Colleague PRs #1-#3 ask stand-reviewer for a review (#1 by name, #2 through team Stand-Team,
- * #3 by its own review); #4 asks someone else. #1 holds the key of task #1 but never links to it;
- * the operator's #5 links to task #2.
+ * #3 by its own review); #4 asks someone else. #1's branch names task #1, but no link pattern runs
+ * on another author's PR, so it has no keys and no link; the operator's #5 links to task #2.
  */
 export const reviewDiscovery: Scenario = {
   name: 'review-discovery',

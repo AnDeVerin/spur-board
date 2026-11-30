@@ -44,6 +44,7 @@ import {
   discoveryNodeWire,
   isAuthor,
   latestUpdatedAt,
+  listingCutoff,
   nextPage,
   pastCursor,
   readCursor,
@@ -645,6 +646,7 @@ async function processPr(
       feedback.complete,
       feedback.held,
       scope.reviewsLogin,
+      scope.reviewsLogin === undefined ? undefined : scope.login,
     ),
   );
   if (normalized instanceof AdapterError) {
@@ -802,9 +804,11 @@ async function readDiscovery(
   const { at, token } = readCursor(ctx.cursor);
   const bootstrap = at === undefined;
   const relist = !bootstrap && reviewer !== undefined && token !== selectionToken(reviewer);
-  // Bootstrap and relist list open PRs with no cutoff; incremental stops past `since`.
+  // Bootstrap and relist list open PRs with no cutoff; incremental stops past `since`, or a
+  // lookback window before it on a reviews-flow source.
   const since = bootstrap || relist ? undefined : at;
   const reviews = reviewer !== undefined;
+  const cutoff = since === undefined ? undefined : listingCutoff(since, reviews);
   const variables: Record<string, string> = reviews ? { login: reviewer.login } : {};
   const rootWire = reviews ? reviewDiscoveryRootWire : discoveryRootWire;
   const response = await attempt(
@@ -831,7 +835,7 @@ async function readDiscovery(
     : undefined;
   const nodes: z.output<typeof rootWire>['pullRequests']['nodes'] =
     first === undefined ? [] : [...first.nodes];
-  let cursor = first === undefined || pastCursor(nodes, since) ? undefined : nextPage(first);
+  let cursor = first === undefined || pastCursor(nodes, cutoff) ? undefined : nextPage(first);
   const seenPages = new Set<string>();
   while (cursor !== undefined && ok) {
     if (seenPages.has(cursor)) throw new AdapterError('transient', 'Malformed GitHub pagination');
@@ -855,9 +859,9 @@ async function readDiscovery(
       'repository',
     ]).pullRequests;
     nodes.push(...connection.nodes);
-    cursor = pastCursor(connection.nodes, since) ? undefined : nextPage(connection);
+    cursor = pastCursor(connection.nodes, cutoff) ? undefined : nextPage(connection);
   }
-  const found = discover(nodes, since, login, reviewer);
+  const found = discover(nodes, cutoff, login, reviewer);
   const next = relist
     ? at
     : bootstrap
@@ -868,7 +872,8 @@ async function readDiscovery(
             found.cursor,
           ) ?? sourceCursorSchema.parse('1970-01-01T00:00:00.000Z'))
         : undefined
-      : found.cursor;
+      : // The cursor still advances from `since`, never back to the lookback cutoff.
+        latestUpdatedAt(nodes, since);
   return { ok, found, cursor: next, defaultBranch };
 }
 /** Reads the light index of `numbers`; a PR left out of the map is read in full. */

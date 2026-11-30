@@ -5331,6 +5331,65 @@ describe('review request events', () => {
     expect(factsOf(batch)).not.toHaveProperty('ownReviews');
     expect(factsOf(batch)).not.toHaveProperty('foundBy');
   });
+  it("runs no link pattern on another author's PR on a reviews-flow source", async () => {
+    const branch = /^[A-Za-z]+-([1-9][0-9]*)/;
+    const title = /^#([1-9][0-9]*)/;
+    const rule: KeyRule = {
+      type: 'issues',
+      repo: 'demo/widgets',
+      sources: ['branch', 'title'],
+      branch,
+      title,
+    };
+    const branchExec = vi.spyOn(branch, 'exec');
+    const titleExec = vi.spyOn(title, 'exec');
+    const pr = (login: string) => ({
+      ...wire(),
+      author: { login },
+      headRefName: 'stand-12',
+      timelineItems: back([]),
+    });
+    const colleague = normalizePr(
+      'demo/widgets',
+      pr('colleague'),
+      rule,
+      true,
+      [],
+      'reviewer',
+      'operator',
+    );
+    expect(colleague.ticketKeys).toEqual([]);
+    expect(branchExec).not.toHaveBeenCalled();
+    expect(titleExec).not.toHaveBeenCalled();
+    const own = normalizePr('demo/widgets', pr('Operator'), rule, true, [], 'reviewer', 'operator');
+    expect(own.ticketKeys).toEqual(['demo/widgets#12']);
+    expect(branchExec).toHaveBeenCalledWith('stand-12');
+    // Without the flow, every PR's keys are read as before.
+    expect(normalizePr('demo/widgets', pr('colleague'), rule, true).ticketKeys).toEqual([
+      'demo/widgets#12',
+    ]);
+
+    // Through the poll: the colleague's PR keeps its matching title out of its keys.
+    const fetcher = byOperation((operation, numbers) => {
+      if (operation === 'PrBatch') return discoveryAnswer();
+      if (operation === 'PrDetails')
+        return response(
+          aliased(numbers, (n) => ({
+            pullRequest: {
+              ...wire(n),
+              author: { login: n === 8 ? 'colleague' : 'operator' },
+              timelineItems: back([]),
+            },
+          })),
+        );
+      return failure();
+    });
+    const batch = await adapter(fetcher, reviewsConfig('reviewer')).poll(
+      context([refOf(7), refOf(8)], time),
+    );
+    expect(factsFor(batch, 7)).toMatchObject({ foundBy: 'author', ticketKeys: ['DEMO-42'] });
+    expect(factsFor(batch, 8)).toMatchObject({ foundBy: 'review', ticketKeys: [] });
+  });
   it('marks own PRs author and others review on a reviews-flow source', async () => {
     const authorOf = (n: number) => (n === 8 ? 'colleague' : 'Operator');
     const fetcher = byOperation((operation, numbers) => {

@@ -132,6 +132,40 @@ function flowFetcher(listings: object[]) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     sent.push({ url, ...body });
     const operation = /^query (\w+)/.exec(body.query)?.[1];
+    if (operation === 'PrIndex') {
+      // An unchanged PR as the index reads it, so its cached facts are reused.
+      const numbers = [...body.query.matchAll(/pullRequest\(number: (\d+)\)/g)].map((match) =>
+        Number(match[1]),
+      );
+      const none = { totalCount: 0, nodes: [] };
+      return Promise.resolve(
+        response(
+          Object.fromEntries(
+            numbers.map((number, i) => [
+              `pr${String(i)}`,
+              {
+                pullRequest: {
+                  number,
+                  updatedAt: newer,
+                  state: 'OPEN',
+                  isDraft: false,
+                  mergeable: 'UNKNOWN',
+                  mergeStateStatus: 'BLOCKED',
+                  headRefOid: 'a'.repeat(40),
+                  statusCheckRollup: null,
+                  reviews: none,
+                  reviewThreads: none,
+                  reviewRequests: none,
+                  comments: none,
+                  edited: { nodes: [] },
+                  timelineItems: { nodes: [] },
+                },
+              },
+            ]),
+          ),
+        ),
+      );
+    }
     if (operation === 'PrDetails') {
       const numbers = [...body.query.matchAll(/pullRequest\(number: (\d+)\)/g)].map((match) =>
         Number(match[1]),
@@ -261,6 +295,49 @@ describe('GitHub review discovery', () => {
     const next = flowFetcher([listing([])]);
     await adapter(next.fetcher).poll({ ...context, cursor: batch.cursor });
     expect(next.sent[0]?.query).toBe(discoveryQuery(true, true, true));
+  });
+  it('reads a lookback window before the cursor on a reviews-flow source only', async () => {
+    const at = Date.parse(old);
+    const before = (ms: number) => new Date(at - ms).toISOString();
+    const nodes = () => [
+      flowNode(2, before(30_000), 'colleague', [user('reviewer')]),
+      flowNode(4, before(30_000), 'operator'),
+      flowNode(3, before(300_000), 'someone'),
+    ];
+    const stored = sourceCursorSchema.parse(`${old}|${tokenOf()}`);
+    const { fetcher, sent } = flowFetcher(
+      Array.from({ length: 3 }, () => listing(nodes(), 'unused')),
+    );
+    const source = adapter(fetcher);
+    const operations = () => sent.map(({ query }) => /^query (\w+)/.exec(query)?.[1]);
+    const details = () =>
+      sent
+        .filter(({ query }) => query.startsWith('query PrDetails'))
+        .flatMap(({ query }) =>
+          [...query.matchAll(/pullRequest\(number: (\d+)\)/g)].map((match) => Number(match[1])),
+        );
+    const batch = await source.poll({ ...context, cursor: stored });
+    expect(sent[0]?.query).toBe(discoveryQuery(false, true, true));
+    // The page past the window ends the listing; the cursor does not move back.
+    expect(operations()).toEqual(['PrBatch', 'PrDetails']);
+    expect(details()).toEqual([2, 4]);
+    expect(factsOf(batch, 2)?.foundBy).toBe('review');
+    expect(batch.cursor).toBe(stored);
+    // Read again inside the window, unchanged PRs are indexed, then reused with no full read.
+    await source.poll({ ...context, cursor: stored });
+    sent.length = 0;
+    const third = await source.poll({ ...context, cursor: stored });
+    expect(operations()).toEqual(['PrBatch', 'PrIndex']);
+    expect(third.items.map((item) => item.kind === 'pr' && item.facts.number)).toEqual([2, 4]);
+
+    // A flow-less source keeps its cutoff at the cursor: the operator's PR 30 s before it is not
+    // listed again, and the colleague's PR is never its own.
+    const plain = flowFetcher([listing(nodes(), 'unused')]);
+    const flowless = await adapter(plain.fetcher, config()).poll(context);
+    expect(plain.sent.map(({ query }) => query)).toEqual([discoveryQuery()]);
+    expect(flowless.items).toEqual([]);
+    expect(flowless.cursor).toBe(old);
+    expect(discover(nodes(), sourceCursorSchema.parse(old), 'operator').numbers).toEqual([]);
   });
   it('tags the bootstrap cursor of a reviews-flow source', async () => {
     const { fetcher, sent } = flowFetcher([listing([], null, [{ updatedAt: newer }])]);

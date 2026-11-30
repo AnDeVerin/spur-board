@@ -3997,10 +3997,11 @@ it('review-discovery: a request older than a pre-flow cursor is found by the re-
   ]);
   expect(facts.get(3)?.reviewRequests).toEqual([]);
   expect(facts.get(3)?.ownReviews).toHaveLength(1);
-  // #1 holds the key of task #1 and still has no link; the author PR #5 links to task #2.
+  // #1's branch names task #1, but no link pattern runs on another author's PR, so it has no keys
+  // and no link; the author PR #5 links to task #2.
   const { tasks } = await status(current());
   expect(tasks.map(({ key }) => key)).toContain(`${repo}#1`);
-  expect(facts.get(1)?.ticketKeys).toContain(`${repo}#1`);
+  expect(facts.get(1)?.ticketKeys).toEqual([]);
   expect(links.filter(({ number }) => number === 1)).toEqual([]);
   expect(links).toContainEqual({ number: 5, key: `${repo}#2` });
   // The re-list kept the time the seed wrote, an hour after the PRs last changed, and tagged it

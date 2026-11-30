@@ -71,6 +71,18 @@ export function selectPr(
   return requested ? 'review' : undefined;
 }
 
+/**
+ * How far before its cursor a reviews-flow source's incremental listing reads. A submitted review
+ * moves the PR's `updatedAt` some seconds later, so another PR's newer time may already have
+ * moved the cursor past it. PRs read again inside the window reuse their cached facts.
+ */
+export const REVIEW_LOOKBACK_MS = 120_000;
+/** The cutoff of an incremental listing: `REVIEW_LOOKBACK_MS` before `at` on a reviews flow. */
+export function listingCutoff(at: SourceCursor, reviews: boolean): SourceCursor {
+  const ms = Date.parse(at);
+  if (!reviews || Number.isNaN(ms)) return at;
+  return sourceCursorSchema.parse(new Date(ms - REVIEW_LOOKBACK_MS).toISOString());
+}
 // A reviews-flow source's cursor carries a token of its reviewer and teams after `|`: a cursor
 // without it, or with another one, lists the open PRs again once. The token is never parsed.
 const TOKEN_SEPARATOR = '|';
