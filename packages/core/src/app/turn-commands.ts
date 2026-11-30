@@ -9,6 +9,7 @@ import {
   type PrPoller,
 } from '@spur-board/contracts';
 import { sql, type Selectable } from 'kysely';
+import { modeOf } from '../domain/flows.ts';
 import type { TaskTable, TurnTable } from '../store/schema.ts';
 import { isOperator, type ResolvedTarget } from './authorize.ts';
 import { queueBlockOpen } from './block-thread.ts';
@@ -73,7 +74,7 @@ async function shadowTask(db: Trx, key: string, config: Config): Promise<Task | 
   const task = await db.selectFrom('task').selectAll().where('key', '=', stored).executeTakeFirst();
   if (task === undefined) return undefined;
   const project = config.projects.find((entry) => entry.id === task.project);
-  if (project?.dispatcher.mode !== 'shadow') {
+  if (project === undefined || modeOf(project, task.flow) !== 'shadow') {
     throw new CommandError(
       'wrong_id_kind',
       "Submit the turn ID from `board inbox`; the project's dispatcher is on.",

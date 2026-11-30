@@ -3,6 +3,7 @@ import {
   isTodoGroupColumn,
   type AddresseeRole,
   type ColumnId,
+  type FlowId,
   type GateReason,
   type PrState,
   type TaskHold,
@@ -61,6 +62,8 @@ export type WaitsForFacts =
       archived: boolean;
       gate: ReturnType<typeof evaluateGate>;
       column: ColumnId;
+      /** The task's flow, whose order `nextColumn` reads; absent means dev. */
+      flow?: FlowId;
       holds: readonly TaskHold[];
       /** Blocks of the open cycle-limit and course-check items, in item order. */
       heldBlocks: readonly { id: string; addressee: AddresseeRole }[];
@@ -201,7 +204,7 @@ export function waitsFor(facts: WaitsForFacts): WaitsFor {
   if (holds.includes('work_not_started')) return wait(...workToStart(facts.work));
   if (column === 'done') return wait('done', 'nothing, the task is done');
   if (gate.ok) {
-    const next = nextColumn(project, column);
+    const next = nextColumn(project, column, facts.flow);
     if (next === undefined || next === 'done')
       return pr?.state === 'open'
         ? wait('merge', `merge of ${refOf(pr)}`, 'human')

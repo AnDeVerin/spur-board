@@ -1,6 +1,7 @@
 import {
   COLUMNS,
   COLUMN_IDS,
+  FLOW_COLUMN_IDS,
   columnTurnTimings,
   encodeActorId,
   externalQuietAfterMs,
@@ -11,6 +12,7 @@ import {
 } from '@spur-board/contracts';
 import { blockAddressee, escalateBlock, parseAddressee } from '../domain/blocks/blocks.ts';
 import { nextColumn, operatorWhenUnbound } from '../domain/dispatch.ts';
+import { modeOf } from '../domain/flows.ts';
 import { describeConditions, threadsFrom } from '../domain/gates.ts';
 import { curatorProject } from './authorize.ts';
 import type { Trx } from './board-utils.ts';
@@ -114,9 +116,10 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
   }
   const mirror = readyMirrorOf(project);
   const columns = [];
-  for (const metadata of COLUMNS) {
-    const column = project.columns.find((entry) => entry.id === metadata.id && entry.enabled);
-    if (column === undefined) continue;
+  for (const id of FLOW_COLUMN_IDS.dev) {
+    const metadata = COLUMNS.find((entry) => entry.id === id);
+    const column = project.columns.find((entry) => entry.id === id && entry.enabled);
+    if (metadata === undefined || column === undefined) continue;
     const named =
       column.orchestrator === 'none' || column.orchestrator === 'operator'
         ? undefined
@@ -199,7 +202,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
       from,
       externalRule(project, column.id),
     );
-    const next = nextColumn(project, column.id);
+    const next = nextColumn(project, column.id, 'dev');
     const timings = columnTurnTimings(config, project.id, column.id);
     const quietAfterMs = stuckTurnAfterMs(config, project.id, {
       column: column.id,
@@ -286,7 +289,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
   }
   return {
     id: project.id,
-    dispatcher: { mode: project.dispatcher.mode },
+    dispatcher: { mode: modeOf(project, 'dev') },
     checksGate: project.checksGate,
     reposWithoutCi: [...project.reposWithoutCi],
     resolvedThreadsFrom: from ?? null,

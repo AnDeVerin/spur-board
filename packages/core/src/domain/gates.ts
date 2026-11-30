@@ -1,11 +1,15 @@
 import {
   COLUMN_IDS,
+  FLOW_COLUMN_IDS,
   approvalRuleOf,
+  isColumnId,
   isTodoGroupColumn,
+  type AnyColumnId,
   type CheckGateColumn,
   type CheckState,
   type ColumnId,
   type Config,
+  type FlowId,
   type GateCondition,
   type GateConditionState,
   type GateReason,
@@ -62,6 +66,8 @@ export interface TaskGateFacts {
    * every mark. Only those on the current head count.
    */
   marks: readonly GateMark[];
+  /** The task's flow, whose columns the gates walk; absent means dev. */
+  flow?: FlowId;
 }
 
 type GateColumn = Pick<
@@ -399,9 +405,9 @@ export function describeConditions(
 }
 
 /**
- * Evaluates the exit conditions of every enabled column from To Do up to and including `column`,
- * and returns the leftmost one that fails. A column absent from the project's columns or disabled
- * passes through. A merged pull request passes every column. Dev's resolved-threads condition
+ * Evaluates the exit conditions of every enabled column of the task's flow (`facts.flow`, dev when
+ * absent) from its first column up to and including `column`, and returns the leftmost one that
+ * fails. A column absent from the project's columns or disabled passes through. A merged pull request passes every column. Dev's resolved-threads condition
  * counts when `column` is at or right of the leftmost column requiring resolved threads
  * (`threadsFrom`).
  * Once Dev is evaluated with its check condition passed by `reposWithoutCi`, the result carries
@@ -414,11 +420,14 @@ export function evaluateGate(
 ): GateResult {
   if (facts.pr?.state === 'merged') return { ok: true };
   const waived = noCiWaives(facts.pr, project);
+  const ids: readonly AnyColumnId[] = FLOW_COLUMN_IDS[facts.flow ?? 'dev'];
   const from = threadsFrom(project, facts);
-  const threads = from !== undefined && COLUMN_IDS.indexOf(from) <= COLUMN_IDS.indexOf(column);
+  const threads =
+    from !== undefined && ids.includes(from) && ids.indexOf(from) <= ids.indexOf(column);
   let marker: { checksWaivedBy?: ChecksWaiver } = {};
-  for (const id of COLUMN_IDS.slice(0, COLUMN_IDS.indexOf(column) + 1)) {
-    if (project.columns.find((c) => c.id === id)?.enabled !== true) continue;
+  for (const flowId of ids.slice(0, ids.indexOf(column) + 1)) {
+    const id = project.columns.find((c) => c.id === flowId && c.enabled)?.id;
+    if (id === undefined) continue;
     if (id === 'dev' && waived) marker = { checksWaivedBy: 'reposWithoutCi' };
     const [first, ...rest] = columnCondition(id, facts, project, waived, threads);
     if (first !== undefined) return { ok: false, column: id, reasons: [first, ...rest], ...marker };
@@ -430,7 +439,7 @@ export function evaluateGate(
  * The exit conditions of each column outside the Todo group, which has none, in the order the
  * gates report their reasons, with checks green at Dev.
  */
-const COLUMN_CONDITIONS = {
+export const COLUMN_CONDITIONS = {
   dev: [
     'pr_open',
     'not_draft',
@@ -535,7 +544,8 @@ interface GateExplanation {
 
 /**
  * Every column's own exit conditions with their state, and where its cumulative gate blocks, as
- * `evaluateGate` decides it for each column. Dev's own conditions count resolved threads once a
+ * `evaluateGate` decides it for each column of the task's flow (dev when `facts.flow` is absent)
+ * that a board can hold. Dev's own conditions count resolved threads once a
  * column requires them (`threadsGated`). A merged pull request passes every column and every
  * condition.
  * `checksWaivedBy` is the marker `evaluateGate('done')` carries, or null.
@@ -548,7 +558,8 @@ export function explainGates(
   const waived = noCiWaives(facts.pr, project);
   const threads = threadsGated(project, facts);
   let checksWaivedBy: ChecksWaiver | null = null;
-  const gates = COLUMN_IDS.map((column): GateExplanation => {
+  const ids: readonly AnyColumnId[] = FLOW_COLUMN_IDS[facts.flow ?? 'dev'];
+  const gates = ids.filter(isColumnId).map((column): GateExplanation => {
     const enabled = project.columns.find((c) => c.id === column)?.enabled === true;
     const reasons = merged ? [] : columnCondition(column, facts, project, waived, threads);
     if (enabled && !merged && column === 'dev' && waived) checksWaivedBy = 'reposWithoutCi';

@@ -14,6 +14,7 @@ import {
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import { sql } from 'kysely';
 import type { z } from 'zod';
+import { modeOf } from '../domain/flows.ts';
 import { parseJson } from '../store/json.ts';
 import type { Store } from '../store/store.ts';
 import { approvalViews } from './approval-watch.ts';
@@ -258,7 +259,7 @@ export async function getStatus(
       position: task.position,
       columnEnteredAt: columnEntries.get(task.id) ?? task.created_at,
       membership: task.membership,
-      ...(project?.dispatcher.mode === 'shadow'
+      ...(project !== undefined && modeOf(project, task.flow) === 'shadow'
         ? {
             shadowColumn: task.shadow_column ?? task.column,
             shadowDiffers: (task.shadow_column ?? task.column) !== task.column,
