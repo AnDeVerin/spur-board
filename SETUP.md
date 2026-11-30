@@ -122,8 +122,8 @@ rules and the actual PR names differ, PRs stay unlinked. `board doctor` compares
 with your recent PRs in the tracker repository and names the PRs they miss.
 
 `tracker.label` and `tracker.milestone` are optional, and at most one may be set. With neither,
-every open issue of `tracker.repo` becomes a task, including after a filter is removed from a
-running config.
+every open issue of `tracker.repo` (by `tracker.author` when set) becomes a task, including after
+a filter is removed from a running config.
 
 `tracker.author` is optional too: set it to your GitHub login when you contribute to a shared
 repository and only the issues you opened should become tasks. It combines with a label or a
