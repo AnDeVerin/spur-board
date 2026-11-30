@@ -568,7 +568,7 @@ const reviewsFlow = z.strictObject({
     )
     .default([])
     .describe(
-      'GitHub team slugs whose review requests also belong to the reviews flow. Without this key, none.',
+      'GitHub team slugs whose review requests also belong to the reviews flow, matched without case against the slug of a pending team or enterprise-team request. Without this key, none.',
     ),
   waitAfterMs: z
     .int()
@@ -743,7 +743,7 @@ const projectSchema = z
         "How a project links a PR to its task. A github-issues project reads an issue number from PRs in tracker.repo; a Jira project reads an issue key with one of tracker.projectKeys from PRs in repos. Left at the defaults, a Jira project links every tracker.projectKeys key (such as PROJ-12, any letter case) in the PR title or head branch. Set the sources and patterns to the branch and PR title naming rules of the repos. The board does not enforce those rules; the repo enforces them through its CI title check and its agents' skills. board doctor compares these rules with recent PRs by operatorGithubLogin.",
       ),
     operatorGithubLogin: githubLogin.describe(
-      "The GitHub account agents open PRs under. PR discovery in repos keeps only PRs whose author is this login. It is not necessarily the maintainer's own account: when agents push as one account and a maintainer approves as another, set the agents' account, or no PR is discovered. Comments, reviews and approvals by this login or by a bot (GitHub App) are not external: they never return a task to Dev, approve External Review or block its approval. Every other account is external, the repo owner's and the human operator's included.",
+      "The GitHub account agents open PRs under. Only PRs whose author is this login link to dev tasks; with flows.reviews, PR discovery also finds PRs of other authors for review. It is not necessarily the maintainer's own account: when agents push as one account and a maintainer approves as another, set the agents' account, or no PR is discovered. Comments, reviews and approvals by this login or by a bot (GitHub App) are not external: they never return a task to Dev, approve External Review or block its approval. Every other account is external, the repo owner's and the human operator's included.",
     ),
     spurProjects: z
       .array(spurProject)
@@ -808,7 +808,7 @@ const projectSchema = z
       })
       .optional()
       .describe(
-        'Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. With the reviews flow, the pull request reads of the project repos also read review request events and the reviews by reviewerLogin, which costs more GitHub points; when those repos have team review requests, removed ones included, the GitHub token needs read:org, or their sources go blind. For now the board does not yet turn review requests into tasks, raise the reviews operator items or run reviews tasks. Remove the key before board rollback to a version without it.',
+        "Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. With the reviews flow, PR discovery in the project repos also keeps other authors' PRs requested from reviewerLogin or a team in teams, or reviewed by reviewerLogin, and reads their requests and reviewerLogin's review in the listing. Enabling the flow or changing reviewerLogin or teams lists the repos' open PRs again once, after a restart. The pull request reads of the project repos also read review request events and the reviews by reviewerLogin, which costs more GitHub points; when those repos have team review requests, removed ones included, the GitHub token needs read:org, or their sources go blind. For now the board does not yet turn review requests into tasks, raise the reviews operator items or run reviews tasks. Before board rollback to a version without review discovery, remove the key, restart and wait for one complete poll of each of the project's repos, so their stored cursors are plain timestamps again. That version still cannot read the pull request facts this version stored for the reviews flow (foundBy, review request events, the reviewer's own reviews): a poll without the flow rewrites only the linked pull requests and the project's own pull requests that changed, so board status on that version fails while any other such pull request is stored.",
       ),
   })
   .superRefine((project, ctx) => {

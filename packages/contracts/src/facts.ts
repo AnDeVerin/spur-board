@@ -2,7 +2,7 @@
 // values, not decisions; core decides what they mean. No wire format of any source appears here.
 import { z } from 'zod';
 import { repoSlugSchema } from './config.ts';
-import { SESSION_END_REASONS } from './enums.ts';
+import { PR_FOUND_BY, SESSION_END_REASONS } from './enums.ts';
 import { actorPartSchema, taskKeySchema } from './ids.ts';
 
 export const PR_STATES = ['open', 'closed', 'merged'] as const;
@@ -279,6 +279,10 @@ export const prFactsSchema = z
       .describe(
         'Submitted reviews by the reviews flow reviewer, oldest first; missing without it.',
       ),
+    foundBy: z
+      .enum(PR_FOUND_BY)
+      .optional()
+      .describe('How a reviews-flow source found the PR (author or review); missing without one.'),
     ticketKeys: z
       .array(taskKeySchema)
       .describe('Ticket keys found in the head branch name and the title.'),

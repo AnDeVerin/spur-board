@@ -295,6 +295,12 @@ export type PrLinkState = (typeof PR_LINK_STATES)[number];
 export const SESSION_END_REASONS = ['complete', 'kill', 'vanished', 'unknown'] as const;
 export type SessionEndReason = (typeof SESSION_END_REASONS)[number];
 
+/**
+ * How a reviews-flow source's PR discovery found a PR: `author`, the operator's own PR, or
+ * `review`, another author's PR that asks the flow's reviewer for a review.
+ */
+export const PR_FOUND_BY = ['author', 'review'] as const;
+
 /** How a project's dispatcher runs: `shadow` records moves only, `on` moves tasks and opens turns. */
 export const DISPATCHER_MODES = ['shadow', 'on'] as const;
 export type DispatcherMode = (typeof DISPATCHER_MODES)[number];
