@@ -55,3 +55,8 @@
   `stand-reviewer` is requested, reviews it `COMMENTED` on the head, and is requested again. The
   board does not discover another author's PR before #955, so no task or item appears; read the
   request events only through the fake's GraphQL `timelineItems` (`references/github-fake.md`).
+- `review-request-events` turns `flows.reviews` on for project `stand` (reviewer
+  `stand-reviewer`): the operator's PR `stand-org/board#1`, green, is requested from
+  `stand-reviewer`, reviewed `COMMENTED` on the head and requested again. It stays unlinked;
+  read `requestEvents` and `ownReviews` with `pnpm stand board status --detail --json`
+  (`unlinkedPrs`).
