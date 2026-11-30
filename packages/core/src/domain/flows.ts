@@ -31,7 +31,7 @@ export interface FlowCondition {
 }
 
 /** A column of a flow; `executor` is who runs its turn when the column has no orchestrator. */
-export interface FlowColumn {
+interface FlowColumn {
   id: AnyColumnId;
   conditions: readonly FlowCondition[];
   executor: { whenUnbound: 'operator' | 'worker' } | null;
