@@ -13,19 +13,20 @@ To Do, Dev, Done stay enabled. `triage` is off unless `columns` lists it.
 The Todo group is `todo`, `triage` and `ready-for-dev`: the dispatcher never moves a task between them.
 Open PR/live worker skips the group.
 
-Manual: operator-only; enabled Todo-group endpoints, else
-`move_outside_todo_group`; eligible unbanned open PRs (conflicts too) or live linked
-workers give `work_started`. CLI default `--manual`; MCP `task_move`; web API.
-Both modes: real column, new visit (same column too).
-Idle stays until a later reopen; work/completion follow facts. Ties: journal
-order; saved sorts win. Need non-blank literal reason
-(max 20,000 UTF-16 units), explicit non-blank key; retry identical input/key.
-Exact reason in events; one line in history.
+A task has one flow, today always `dev` (above). Flow `reviews` has `agent-review`
+(shown as Review), `yours`, `author`, `approved` and `done`; no project enables it yet, so
+`projects[].columns` takes `dev` ids only. Ids are unique across flows; `done` is in both.
 
-`--correct` repairs enabled non-Done columns then settles gates. When the gates would send the
-task straight back to Done on a merged PR, a conflict-linked one included, it is refused and
-changes nothing: unlink that PR first. Dev return:
-`board return <turn> <reason>`. QA: `board submit <turn> <sha>` records evidence.
+Manual (operator-only): enabled Todo-group endpoints, else `move_outside_todo_group`;
+eligible unbanned open PRs (conflicts too) or live linked workers give `work_started`.
+CLI default `--manual`; MCP `task_move`; web API. Both modes: real column, new visit
+(same column too). Idle stays until reopened; work/completion follow facts. Ties:
+journal order; saved sorts win. Literal non-blank reason (max 20,000 UTF-16 units),
+exact in events, one line in history; explicit non-blank key; retry identical input/key.
+
+`--correct` repairs enabled non-Done columns then settles gates; refused, changing nothing,
+if gates would send the task straight back to Done on a merged PR (conflict-linked too):
+unlink that PR first.
 
 <!-- prettier-ignore-start -->
 | Column | Position source | Who moves | Command |
@@ -42,9 +43,8 @@ changes nothing: unlink that PR first. Dev return:
 | `done` | Completion: PR/ticket facts | Dispatcher | None (automatic) |
 <!-- prettier-ignore-end -->
 
-Order: one per column, board-wide; arrivals go last. Operator:
-`board order <task> --before <task> --key <key>` (`--after`, `--top`, `--bottom`);
-`board status` shows `position`.
+Operator order: `board order <task> --before <task> --key <key>` (`--after`, `--top`,
+`--bottom`); `board status` shows `position`.
 
 Mirror: `source` on `ready-for-dev`; `column_mirrored` refuses manual moves there.
 Each complete read moves idle tasks between it and `todo`, overriding `--correct`.
@@ -84,19 +84,19 @@ The repo owner's and the human operator's own accounts count too, unless one is
 that login: a PR comment is a change request; talk to agents in Slack
 (`@shortName`) or the Board. A review-thread reply is a new review. An approval
 hides its inline comments; thread resolution and the head a comment was left on
-change nothing for feedback. Bots (GitHub Apps) neither return a task, approve it nor block
+change nothing. Bots (GitHub Apps) neither return a task, approve it nor block
 an approval; their threads still count. Handled means handed by ID to a Dev turn, not answered; in shadow
 mode, a later submit in Dev or an executor `none` column handles it.
 An edit after the hand makes it unhandled again, returning a task right of Dev.
 A status comment whose last line is a hidden `board-reviewer-progress` or
-`board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count. `projects[].reposWithoutCi` waives absent checks
-for listed repos; never failed/skipped required ones.
+`board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count; `projects[].reposWithoutCi` waives absent ones
+for listed repos, never failed/skipped required ones.
 
 Review and Product Review need current-head internal review marks, separate from
 External Review's external approval. QA: current-head submit; Ready to Merge: merge. A submit counts only in its own column. After a submit, an operator Ready to Merge waits for the merge with no new turn unless the submit fails. Gate rules have no switch
 except enabled columns, no-CI, checks gate, resolved threads and review rule
-(`approvalRule: github-rules`, `docs/configuration.md`). External Review's
-`quietAfterMs` (default off) only raises an `external-quiet:` item.
+(`approvalRule: github-rules`). External Review's
+`quietAfterMs` only raises an `external-quiet:` item.
 
 `projects[].checksGate` (default `dev`; `review`, `product-review` or
 `external-review`, enabled) moves the pending-CI wait to that column's exit. Red
