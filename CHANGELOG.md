@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.6.0](https://github.com/AnDeVerin/spur-board/compare/v1.5.0...v1.6.0) (2026-11-30)
+
+### Features
+
+* **core:** [#968](https://github.com/AnDeVerin/spur-board/issues/968) let repos we do not own skip the default-branch watch and their CI ([#976](https://github.com/AnDeVerin/spur-board/issues/976)) ([b247f71](https://github.com/AnDeVerin/spur-board/commit/b247f715d1fd0b85aa7314055240c7148fa09af6))
+
 ## [1.5.0](https://github.com/AnDeVerin/spur-board/compare/v1.4.0...v1.5.0) (2026-11-30)
 
 ### Features
