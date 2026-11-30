@@ -815,7 +815,7 @@ async function readDiscovery(
   if (response === undefined)
     return {
       ok: false,
-      found: discover([], since, login, reviewer),
+      found: discover([], since, login),
       cursor: undefined,
       defaultBranch: undefined,
     };

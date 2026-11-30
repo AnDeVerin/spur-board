@@ -37,7 +37,7 @@ type ReviewDiscoveryNode = z.output<typeof reviewDiscoveryNodeWire>;
 type ListedNode = DiscoveryNode & Partial<Pick<ReviewDiscoveryNode, 'reviewRequests' | 'reviews'>>;
 type BaselineNode = z.output<typeof baselineNodeWire>;
 
-export type FoundBy = NonNullable<PrFacts['foundBy']>;
+type FoundBy = NonNullable<PrFacts['foundBy']>;
 /** The reviewer of a reviews-flow source: `reviewerLogin` (or the operator) and its teams. */
 export interface ReviewSelection {
   login: string;
