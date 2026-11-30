@@ -56,10 +56,13 @@ describe('writeTaskColumn', () => {
   ] as const)('refuses a %s outside the task flow and leaves the row', async (_field, set) => {
     const store = await seeded();
     const before = await taskRow(store, 2);
-    await expect(store.transaction((trx) => writeTaskColumn(trx, before, set))).rejects.toThrow(
-      /not in the reviews flow/,
-    );
-    expect(await taskRow(store, 2)).toEqual(before);
+    // Read the row inside the transaction: a rejected transaction rolls back, which would hide an
+    // update made before the refusal.
+    const after = await store.transaction(async (trx) => {
+      await expect(writeTaskColumn(trx, before, set)).rejects.toThrow(/not in the reviews flow/);
+      return trx.selectFrom('task').selectAll().where('id', '=', 2).executeTakeFirstOrThrow();
+    });
+    expect(after).toEqual(before);
   });
 
   it('writes a column of the task flow', async () => {
