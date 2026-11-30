@@ -8,6 +8,7 @@ import type {
   BlockType,
   ColumnId,
   Config,
+  FlowId,
   LinkSource,
   Membership,
   PrLinkState,
@@ -68,6 +69,8 @@ export interface TaskTable {
   reopened_at: string | null;
   /** 1-based place among live tasks of the (project, column), kept dense by migration 0029 triggers. */
   position: Generated<number>;
+  /** The task's flow (migration 0033); every task is `dev` until #950. */
+  flow: Generated<FlowId>;
 }
 
 export interface PrSnapshotTable {

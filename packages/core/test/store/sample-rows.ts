@@ -5,6 +5,7 @@ import {
   BLOCK_STATES,
   BLOCK_TYPES,
   COLUMN_IDS,
+  FLOW_IDS,
   LINK_SOURCES,
   MEMBERSHIPS,
   SESSION_END_REASONS,
@@ -46,6 +47,7 @@ export const sampleRows: SampleRows = {
     archive_slot_at: null,
     reopened_at: at,
     position: 1,
+    flow: first(FLOW_IDS),
   },
   source_cost: { id: 1, source: 'github', at, points: 3 },
   pr_snapshot: {
