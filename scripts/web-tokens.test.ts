@@ -58,7 +58,8 @@ describe('web design assets and policy', () => {
       expect(dark[token]).toBe(value);
       original = original.replace(`  ${token}: ${value};\n`, '');
     }
-    // Curator C1196 on B1166 authorizes only this addition (#963, prototype review-requests-v1 --proposed-size-search).
+    // Issue 963 authorizes only this addition: prototype review-requests-v1
+    // --proposed-size-search: 36ch.
     expect(tokens.match(/--size-search:/g)).toHaveLength(1);
     expect(dark['--size-search']).toBe('36ch');
     original = original.replace('  --size-search: 36ch;\n', '');
