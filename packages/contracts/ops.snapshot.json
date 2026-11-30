@@ -1,5 +1,5 @@
 {
-  "version": "21eead49d89f66f678ed5155443cf986d6adca9e013f39d2e45d8d3f852a12e1",
+  "version": "458be64c69045ce430b5c110e033cb73cb092ecb04242ba7ce056f47775c714d",
   "grants": [
     "operator",
     "project-agent",
@@ -2599,6 +2599,83 @@
                         },
                         "description": "Pending review requests."
                       },
+                      "requestEvents": {
+                        "description": "Review requests made and removed, oldest first; missing when the project has no reviews flow.",
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": ["requested", "removed"],
+                              "description": "Whether a review was requested or the request was removed."
+                            },
+                            "reviewer": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["user", "team", "bot"],
+                                  "description": "Kind of reviewer."
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "Login of the user or bot, or the slug of the team."
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "additionalProperties": false,
+                              "description": "Who the request named."
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "description": "When the request was made or removed."
+                            }
+                          },
+                          "required": ["type", "reviewer", "at"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "ownReviews": {
+                        "description": "Every submitted review by the reviews flow's reviewer, oldest first; missing when the project has no reviews flow.",
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Stable id of the review in the source."
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["approved", "changes_requested", "commented", "dismissed"],
+                              "description": "State of the review."
+                            },
+                            "commitSha": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{40,64}$",
+                              "description": "Commit the review was given on."
+                            },
+                            "submittedAt": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "description": "When the review was submitted."
+                            },
+                            "url": {
+                              "description": "Web URL of the review; missing when the source has none.",
+                              "type": "string",
+                              "format": "uri"
+                            }
+                          },
+                          "required": ["id", "state", "commitSha", "submittedAt"],
+                          "additionalProperties": false
+                        }
+                      },
                       "ticketKeys": {
                         "type": "array",
                         "items": {
@@ -3730,6 +3807,83 @@
                     "additionalProperties": false
                   },
                   "description": "Pending review requests."
+                },
+                "requestEvents": {
+                  "description": "Review requests made and removed, oldest first; missing when the project has no reviews flow.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["requested", "removed"],
+                        "description": "Whether a review was requested or the request was removed."
+                      },
+                      "reviewer": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["user", "team", "bot"],
+                            "description": "Kind of reviewer."
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Login of the user or bot, or the slug of the team."
+                          }
+                        },
+                        "required": ["kind", "id"],
+                        "additionalProperties": false,
+                        "description": "Who the request named."
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                        "description": "When the request was made or removed."
+                      }
+                    },
+                    "required": ["type", "reviewer", "at"],
+                    "additionalProperties": false
+                  }
+                },
+                "ownReviews": {
+                  "description": "Every submitted review by the reviews flow's reviewer, oldest first; missing when the project has no reviews flow.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Stable id of the review in the source."
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": ["approved", "changes_requested", "commented", "dismissed"],
+                        "description": "State of the review."
+                      },
+                      "commitSha": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40,64}$",
+                        "description": "Commit the review was given on."
+                      },
+                      "submittedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                        "description": "When the review was submitted."
+                      },
+                      "url": {
+                        "description": "Web URL of the review; missing when the source has none.",
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    },
+                    "required": ["id", "state", "commitSha", "submittedAt"],
+                    "additionalProperties": false
+                  }
                 },
                 "ticketKeys": {
                   "type": "array",
