@@ -235,6 +235,16 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
     { kind: 'board', text: 'the next dispatcher pass to move it to review', actor: null },
   ],
   [
+    'gate ok, next column forward, no flow',
+    facts({ project: project([...MINIMAL, 'product-review']) }),
+    { kind: 'board', text: 'the next dispatcher pass to move it to product-review', actor: null },
+  ],
+  [
+    'gate ok, a column outside the task flow',
+    facts({ project: project([...MINIMAL, 'product-review']), flow: 'reviews' }),
+    { kind: 'merge', text: 'merge of o/r#7 (a human)', actor: 'human' },
+  ],
+  [
     'Ready to Merge fails on not_merged only',
     facts({
       project: project([...MINIMAL, 'ready-to-merge']),

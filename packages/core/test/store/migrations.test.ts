@@ -166,7 +166,7 @@ function insertRaw(raw: Database.Database, table: string, row: Record<string, un
 }
 
 /** Task columns added after 0028, left out of every old-shape `sampleRows.task` insert. */
-const POST_0028_TASK = ['position'];
+const POST_0028_TASK = ['position', 'flow'];
 const POST_0029_TURN = [
   'wait_reason',
   'wait_since',
@@ -1129,7 +1129,7 @@ describe('migrate', () => {
     const pr = without(sampleRows.pr_snapshot, ['merged_seen_at']);
     const ticket = without(sampleRows.ticket_snapshot, ['last_read_at']);
     const miss = without(sampleRows.source_miss, ['confirmed_missing_at']);
-    insertRaw(raw, 'task', sampleRows.task);
+    insertRaw(raw, 'task', without(sampleRows.task, ['flow']));
     insertRaw(raw, 'pr_snapshot', pr);
     insertRaw(raw, 'ticket_snapshot', ticket);
     insertRaw(raw, 'source_state', sampleRows.source_state);
@@ -1138,11 +1138,34 @@ describe('migrate', () => {
     expect(migrate(raw, real).applied).toEqual([
       '0031_merge_observation',
       '0032_confirmed_issue_miss',
+      '0033_task_flow',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
     expect(rows(raw, 'source_miss')).toEqual([{ ...miss, confirmed_missing_at: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('backfills flow dev on task rows written before 0033', () => {
+    const { raw } = rawDb(join(tempDir(), 'board.db'));
+    migrate(raw, real.slice(0, 32));
+    const review = { ...without(sampleRows.task, ['flow']), column: 'review' };
+    const todo = {
+      ...without(sampleRows.task, ['flow']),
+      id: 2,
+      tracker_id: '102',
+      key: 'o/r#102',
+      column: 'todo',
+      shadow_column: null,
+    };
+    insertRaw(raw, 'task', review);
+    insertRaw(raw, 'task', todo);
+
+    expect(migrate(raw, real).applied).toEqual(['0033_task_flow']);
+    expect(rows(raw, 'task')).toEqual([
+      { ...review, flow: 'dev' },
+      { ...todo, flow: 'dev' },
+    ]);
   });
 
   it('rebuilds block, comment and notification for a project-level block', () => {
@@ -1378,6 +1401,7 @@ describe('migration pins', () => {
       '7582eaa9a04cca11ac22ede9b35289a0b6c7a1b508b9f69efcea210ae28557c0',
     '0032_confirmed_issue_miss.sql':
       '38855964960391ee7a4ac4cd5e57b6952752be6ce8f1455776721663af7dd706',
+    '0033_task_flow.sql': 'c67b4a545a69ed5db86cc9532967f263305dec18c250b460bd6d6b0b76c457ec',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',
     '0002_delivery.sql': '52180cad0a4577d8ad6a60eca748116f4ccd61142115581a3c9ea3a72d2cfa1d',

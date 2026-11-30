@@ -12,6 +12,7 @@ import {
   dispatch,
   dispatchHolds,
   mirrorPlacement,
+  nextColumn,
   returnCauses,
   turnReason,
 } from '../../src/domain/dispatch.ts';
@@ -1140,4 +1141,18 @@ describe('mirrorPlacement', () => {
       expect(mirrorPlacement(cell)).toEqual(expected);
     },
   );
+});
+
+describe('nextColumn', () => {
+  const project = { columns: ALL, reposWithoutCi: [], checksGate: 'dev' as const };
+
+  it('orders by the dev flow by default and by the given flow', () => {
+    expect(nextColumn(project, 'dev')).toBe('review');
+    expect(nextColumn(project, 'dev', 'dev')).toBe('review');
+    expect(nextColumn(project, 'todo', 'dev')).toBe('dev');
+  });
+
+  it('gives no next column for a column outside the flow', () => {
+    expect(nextColumn(project, 'dev', 'reviews')).toBeUndefined();
+  });
 });

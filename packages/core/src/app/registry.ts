@@ -14,6 +14,7 @@ import {
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import type { z } from 'zod';
 import { operatorWhenUnbound } from '../domain/dispatch.ts';
+import { modeOf } from '../domain/flows.ts';
 import { authorize, projectTarget } from './authorize.ts';
 import { createBlockMutations } from './blocks.ts';
 import { createColumnsQuery } from './columns.ts';
@@ -248,7 +249,7 @@ export function createOperationRegistry(deps: {
                   : { quietAfterMs: externalQuietAfterMs(project) }),
               };
             }),
-          dispatcher: { mode: project.dispatcher.mode },
+          dispatcher: { mode: modeOf(project, 'dev') },
           spurProjects: project.spurProjects.map((spur) => ({
             name: spur.name,
             role: spur.role,

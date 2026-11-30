@@ -731,6 +731,21 @@ describe('evaluateGate', () => {
       expect(facts, name).toEqual(before);
     }
   });
+
+  it('walks the columns of the task flow', () => {
+    const facts = ready({ pr: { draft: true } });
+    expect(gate('done', facts, DEFAULT)).toMatchObject({ ok: false, column: 'dev' });
+    expect(gate('done', { ...facts, flow: 'dev' }, DEFAULT)).toMatchObject({
+      ok: false,
+      column: 'dev',
+    });
+    expect(gate('done', { ...facts, flow: 'reviews' }, DEFAULT)).toEqual(ok);
+    const project = { columns: DEFAULT, reposWithoutCi: [], checksGate: 'dev' as const };
+    expect(explainGates({ ...facts, flow: 'reviews' }, project).gates.map((g) => g.column)).toEqual(
+      ['done'],
+    );
+    expect(explainGates(facts, project).gates.map((g) => g.column)).toEqual(COLUMN_IDS);
+  });
 });
 
 describe('check verdict', () => {

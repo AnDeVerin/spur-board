@@ -1,6 +1,7 @@
 import { COLUMN_IDS, GATE_REASONS, prSourceId, type Config } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { returnCauses } from '../domain/dispatch.ts';
+import { modeOf } from '../domain/flows.ts';
 import { countCycles } from '../domain/gates.ts';
 import type { Row } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
@@ -123,7 +124,7 @@ export async function mayCount(trx: Trx, taskId: number): Promise<boolean> {
 function counting(task: Task, project: Project): boolean {
   const external = externalColumn(project);
   return (
-    project.dispatcher.mode === 'on' &&
+    modeOf(project, task.flow) === 'on' &&
     task.column === 'dev' &&
     external !== undefined &&
     external.courseCheck > 0

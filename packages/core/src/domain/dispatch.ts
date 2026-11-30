@@ -1,10 +1,13 @@
 import {
   COLUMNS,
   COLUMN_IDS,
+  FLOW_COLUMN_IDS,
   GATE_REASONS,
   isTodoGroupColumn,
   type AddresseeRole,
+  type AnyColumnId,
   type ColumnId,
+  type FlowId,
   type GateReason,
   type MoveReason,
   type ReadinessState,
@@ -159,14 +162,21 @@ function workerExecutes(project: GateProject, column: ColumnId): boolean {
 const groupOf = (column: ColumnId) => COLUMNS.find((c) => c.id === column)?.group ?? null;
 
 /**
- * The next enabled column of the project right of `column`, if any. From a column of a group it
- * skips the rest of that group, so a task leaves the group in one move.
+ * The next enabled column of the project right of `column` in the order of `flow` (dev by
+ * default), if any; undefined when `column` is not in the flow. From a column of a group it skips
+ * the rest of that group, so a task leaves the group in one move.
  */
-export function nextColumn(project: GateProject, column: ColumnId): ColumnId | undefined {
+export function nextColumn(
+  project: GateProject,
+  column: ColumnId,
+  flow: FlowId = 'dev',
+): ColumnId | undefined {
+  const ids: readonly AnyColumnId[] = FLOW_COLUMN_IDS[flow];
+  const at = ids.indexOf(column);
+  if (at === -1) return undefined;
   const group = groupOf(column);
   return project.columns.find(
-    (c) =>
-      c.enabled && indexOf(c.id) > indexOf(column) && (group === null || groupOf(c.id) !== group),
+    (c) => c.enabled && ids.indexOf(c.id) > at && (group === null || groupOf(c.id) !== group),
   )?.id;
 }
 
@@ -360,7 +370,7 @@ export function dispatch(input: DispatchInput): DispatchResult {
     const gate = evaluateGate(column, facts, project);
     if (gate.ok) {
       if (isTodoGroupColumn(column) && !started) return result(null);
-      const next = nextColumn(project, column);
+      const next = nextColumn(project, column, facts.flow);
       if (cycleHeld || next === undefined || next === 'done') return result(null);
       move(next, 'gate_passed');
       continue;

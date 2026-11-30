@@ -959,6 +959,12 @@ describe('invalid configs', () => {
       'projects[0].columns[1].id',
     ],
     [
+      'a reviews flow column',
+      validConfig({ columns: columns('todo', 'dev', 'yours', 'done') }),
+      'Column "yours" belongs to the reviews flow, which no project enables yet. Dev flow columns: todo, triage, ready-for-dev, dev, review, product-review, external-review, qa, ready-to-merge, done',
+      'projects[0].columns[2].id',
+    ],
+    [
       'duplicate project id',
       { ...validConfig(), projects: [jiraProject(), jiraProject()] },
       'Duplicate project id: "web"',

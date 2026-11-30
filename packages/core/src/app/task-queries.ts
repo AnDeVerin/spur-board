@@ -8,6 +8,7 @@ import {
 } from '@spur-board/contracts';
 import { sql, type Selectable } from 'kysely';
 import { dispatchHolds } from '../domain/dispatch.ts';
+import { modeOf } from '../domain/flows.ts';
 import { evaluateGate, explainGates, HOLD_ONLY, type HoldOnlyReason } from '../domain/gates.ts';
 import { gateWaitsFor, waitsFor } from '../domain/waits-for.ts';
 import type { CommentTable, TaskTable } from '../store/schema.ts';
@@ -163,7 +164,7 @@ export function createTaskQueries(deps: {
         gates: [],
         checksWaivedBy: null,
       };
-    const mode = project.dispatcher.mode;
+    const mode = modeOf(project, task.flow);
     const archived = task.membership === 'archived';
     const read = await readInput(
       trx,
@@ -236,6 +237,7 @@ export function createTaskQueries(deps: {
       pendingSha: pending?.sha,
       waiting,
       pr: read.prRef,
+      flow: task.flow,
       work: read.input,
       turn: shared.turn && {
         ...shared.turn,

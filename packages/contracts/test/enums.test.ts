@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   ACTORS,
   ADDRESSEE_ROLES,
+  ALL_COLUMNS,
   ARCHIVE_REASONS,
   BLOCK_OUTCOMES,
   BLOCK_STATES,
@@ -11,10 +12,13 @@ import {
   COLUMNS,
   COLUMN_IDS,
   DISPATCHER_MODES,
+  FLOW_COLUMN_IDS,
+  FLOW_IDS,
   GATE_CONDITIONS,
   GATE_CONDITION_STATES,
   INBOX_KINDS,
   INBOX_SEVERITIES,
+  isColumnId,
   isTodoGroupColumn,
   ITEM_KINDS,
   LINK_SOURCES,
@@ -109,6 +113,45 @@ it('lists addressee roles: operator, curator, one orchestrator per column id, wo
     'orchestrator:done',
     'worker',
   ]);
+});
+
+it('lists the flows and every column of each flow, with Done shared and last', () => {
+  expect(FLOW_IDS).toEqual(['dev', 'reviews']);
+  expect(ALL_COLUMNS.map(({ id, name, flows }) => ({ id, name, flows }))).toEqual([
+    { id: 'todo', name: 'To Do', flows: ['dev'] },
+    { id: 'triage', name: 'Triage', flows: ['dev'] },
+    { id: 'ready-for-dev', name: 'Ready for Dev', flows: ['dev'] },
+    { id: 'dev', name: 'Dev', flows: ['dev'] },
+    { id: 'review', name: 'Review', flows: ['dev'] },
+    { id: 'product-review', name: 'Product Review', flows: ['dev'] },
+    { id: 'external-review', name: 'External Review', flows: ['dev'] },
+    { id: 'qa', name: 'QA', flows: ['dev'] },
+    { id: 'ready-to-merge', name: 'Ready to Merge', flows: ['dev'] },
+    { id: 'agent-review', name: 'Review', flows: ['reviews'] },
+    { id: 'yours', name: 'Yours', flows: ['reviews'] },
+    { id: 'author', name: 'Author', flows: ['reviews'] },
+    { id: 'approved', name: 'Approved', flows: ['reviews'] },
+    { id: 'done', name: 'Done', flows: ['dev', 'reviews'] },
+  ]);
+  expect(FLOW_COLUMN_IDS).toEqual({
+    dev: COLUMN_IDS,
+    reviews: ['agent-review', 'yours', 'author', 'approved', 'done'],
+  });
+  expect(ALL_COLUMNS.filter((c) => c.flows.includes('dev')).map((c) => c.id)).toEqual(COLUMN_IDS);
+  expect(ALL_COLUMNS.filter(({ id }) => isColumnId(id)).map((c) => c.id)).toEqual(COLUMN_IDS);
+});
+
+it('keeps column ids and orchestrator roles distinct across flows', () => {
+  expect(new Set(ALL_COLUMNS.map((c) => c.id)).size).toBe(ALL_COLUMNS.length);
+  expect(new Set(ALL_COLUMNS.map((c) => `orchestrator:${c.id}`)).size).toBe(ALL_COLUMNS.length);
+});
+
+it('keeps the reviews-only columns off every board', () => {
+  const reviewsOnly = ALL_COLUMNS.filter((c) => !c.flows.includes('dev'));
+  expect(reviewsOnly).toHaveLength(4);
+  for (const column of reviewsOnly) {
+    expect(column).toMatchObject({ required: false, defaultEnabled: false });
+  }
 });
 
 it('lists session link roles', () => {

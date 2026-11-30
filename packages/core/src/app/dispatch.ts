@@ -31,6 +31,7 @@ import {
   returnCauses,
   turnReason,
 } from '../domain/dispatch.ts';
+import { modeOf } from '../domain/flows.ts';
 import { countCycles, type GateMark } from '../domain/gates.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
@@ -66,6 +67,7 @@ import { storedReviewRule } from './review-rule.ts';
 import { linkedSession } from './doorbells.ts';
 import { CommandError } from './commands.ts';
 import { raiseCycleLimit } from './fromYou.ts';
+import { writeTaskColumn } from './task-column.ts';
 import {
   carriedFeedback,
   closeTurns,
@@ -226,17 +228,12 @@ export async function moveLeft(
   },
 ): Promise<{ task: Task; limitReached: boolean }> {
   const { task, to, at, actor, config, turn, block, reason, gate, findings, closedBy } = input;
-  const moved = await trx
-    .updateTable('task')
-    .set({
-      column: to,
-      column_epoch: task.column_epoch + 1,
-      left_moves: task.left_moves + 1,
-      last_change_at: taskChangeAt(at.toISOString()),
-    })
-    .where('id', '=', task.id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
+  const moved = await writeTaskColumn(trx, task, {
+    column: to,
+    column_epoch: task.column_epoch + 1,
+    left_moves: task.left_moves + 1,
+    last_change_at: taskChangeAt(at.toISOString()),
+  });
   await voidSubmits(trx, task.id, to, at);
   await closeTurns(trx, {
     taskId: task.id,
@@ -263,7 +260,12 @@ export async function moveLeft(
   );
   const project = config.projects.find((entry) => entry.id === task.project);
   const column = project?.columns.find((entry) => entry.id === task.column);
-  if (project?.dispatcher.mode !== 'on' || column === undefined || uncounted(reason))
+  if (
+    project === undefined ||
+    modeOf(project, task.flow) !== 'on' ||
+    column === undefined ||
+    uncounted(reason)
+  )
     return { task: moved, limitReached: false };
   // The cycle limit counts returns alone. Its replay bounds the course count from above, so PR
   // history is read only for a course count that may reach its check.
@@ -300,7 +302,7 @@ export async function moveLeft(
  */
 async function syncModes(trx: Trx, config: Config, at: Date): Promise<void> {
   for (const project of config.projects) {
-    const mode = project.dispatcher.mode;
+    const mode = modeOf(project, 'dev');
     const row = await trx
       .selectFrom('meta')
       .select('value')
@@ -327,15 +329,11 @@ async function syncModes(trx: Trx, config: Config, at: Date): Promise<void> {
         .execute();
       for (const task of tasks) {
         if (task.shadow_column === null) continue;
-        await trx
-          .updateTable('task')
-          .set({
-            column: task.shadow_column,
-            column_epoch: task.column_epoch + 1,
-            last_change_at: taskChangeAt(at.toISOString()),
-          })
-          .where('id', '=', task.id)
-          .execute();
+        await writeTaskColumn(trx, task, {
+          column: task.shadow_column,
+          column_epoch: task.column_epoch + 1,
+          last_change_at: taskChangeAt(at.toISOString()),
+        });
         await closeTurns(trx, { taskId: task.id, reason: 'mode_changed', at });
         await emit(trx, 'task_moved', task.project, task.id, at.toISOString(), {
           from: task.column,
@@ -392,17 +390,13 @@ async function placeInTodoGroup(
   to: ColumnId,
   at: Date,
 ): Promise<void> {
-  await trx
-    .updateTable('task')
-    .set({
-      column: to,
-      shadow_column:
-        task.shadow_column === null && project?.dispatcher.mode !== 'shadow' ? null : to,
-      column_epoch: task.column_epoch + 1,
-      last_change_at: taskChangeAt(at.toISOString()),
-    })
-    .where('id', '=', task.id)
-    .execute();
+  const shadow = project !== undefined && modeOf(project, task.flow) === 'shadow';
+  await writeTaskColumn(trx, task, {
+    column: to,
+    shadow_column: task.shadow_column === null && !shadow ? null : to,
+    column_epoch: task.column_epoch + 1,
+    last_change_at: taskChangeAt(at.toISOString()),
+  });
   await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
 }
 
@@ -486,21 +480,17 @@ export async function applyMirror(
     const placement = mirrorPlacement({
       column: task.column,
       shadowColumn: task.shadow_column,
-      shadowMode: project.dispatcher.mode === 'shadow',
+      shadowMode: modeOf(project, task.flow) === 'shadow',
       workStarted: await workStartedOn(trx, task.id),
       readiness: state,
     });
     if (placement === null) continue;
     const moved = placement.column !== task.column;
-    await trx
-      .updateTable('task')
-      .set({
-        shadow_column: placement.shadowColumn,
-        last_change_at: taskChangeAt(at.toISOString()),
-        ...(moved ? { column: placement.column, column_epoch: task.column_epoch + 1 } : {}),
-      })
-      .where('id', '=', task.id)
-      .execute();
+    await writeTaskColumn(trx, task, {
+      shadow_column: placement.shadowColumn,
+      last_change_at: taskChangeAt(at.toISOString()),
+      ...(moved ? { column: placement.column, column_epoch: task.column_epoch + 1 } : {}),
+    });
     if (moved) await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
     await emit(
       trx,
@@ -543,22 +533,20 @@ export async function correctColumn(
     .selectAll()
     .where('id', '=', taskId)
     .executeTakeFirstOrThrow();
-  const shadow =
-    config.projects.find((project) => project.id === task.project)?.dispatcher.mode === 'shadow';
+  const project = config.projects.find((entry) => entry.id === task.project);
+  const shadow = project !== undefined && modeOf(project, task.flow) === 'shadow';
   const from = task.shadow_column ?? task.column;
-  await trx
-    .updateTable('task')
-    .set(
-      shadow
-        ? { shadow_column: to, last_change_at: taskChangeAt(at.toISOString()) }
-        : {
-            column: to,
-            column_epoch: task.column_epoch + 1,
-            last_change_at: taskChangeAt(at.toISOString()),
-          },
-    )
-    .where('id', '=', task.id)
-    .execute();
+  await writeTaskColumn(
+    trx,
+    task,
+    shadow
+      ? { shadow_column: to, last_change_at: taskChangeAt(at.toISOString()) }
+      : {
+          column: to,
+          column_epoch: task.column_epoch + 1,
+          last_change_at: taskChangeAt(at.toISOString()),
+        },
+  );
   await voidSubmits(trx, task.id, to, at);
   if (to === 'qa') {
     // An explicit retest also cancels pending QA so it cannot confirm after the correction.
@@ -697,7 +685,7 @@ async function handlingSubmits(db: Trx, taskIds: readonly number[], projects: re
       ({ project, column }) =>
         project.id === row.project &&
         column === row.column &&
-        (project.dispatcher.mode === 'shadow' || row.turned === 0),
+        (modeOf(project, 'dev') === 'shadow' || row.turned === 0),
     ),
   );
 }
@@ -1184,6 +1172,7 @@ export async function readInput(
         unresolvedThreads:
           pr === null ? 0 : pr.reviewThreads.filter((thread) => !thread.resolved).length,
         marks,
+        flow: task.flow,
       },
       reopened:
         mergedOpen === undefined &&
@@ -1255,7 +1244,7 @@ async function applyShadow(
       ...(courseCheck ? { courseCheck } : {}),
     });
   }
-  await trx.updateTable('task').set({ shadow_column: last.to }).where('id', '=', task.id).execute();
+  await writeTaskColumn(trx, task, { shadow_column: last.to });
 }
 
 async function applyOn(
@@ -1293,12 +1282,10 @@ async function applyOn(
       if (left.limitReached) return;
       continue;
     }
-    current = await trx
-      .updateTable('task')
-      .set({ column: move.to, last_change_at: taskChangeAt(at.toISOString()) })
-      .where('id', '=', current.id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    current = await writeTaskColumn(trx, current, {
+      column: move.to,
+      last_change_at: taskChangeAt(at.toISOString()),
+    });
     await closeTurns(trx, { taskId: current.id, reason: 'moved', at });
     const merged = move.reason === 'merged' ? read.mergedPr : undefined;
     await emit(trx, 'task_moved', current.project, current.id, at.toISOString(), {
@@ -1417,7 +1404,7 @@ export async function dispatchTasks(
     if (task === undefined || task.membership === 'archived') continue;
     const project = ctx.config.projects.find((entry) => entry.id === task.project);
     if (project === undefined) continue;
-    const mode = project.dispatcher.mode;
+    const mode = modeOf(project, task.flow);
     // One replay of the task's course journal serves the recording, the dedupe and the threshold.
     const replay = replayOnce(trx, task.id, project);
     if (mode === 'on')
@@ -1504,7 +1491,7 @@ export async function dispatchJournaled(trx: Trx, ctx: DispatchContext): Promise
  */
 export async function dispatchPendingSubmits(trx: Trx, ctx: DispatchContext): Promise<void> {
   const projects = ctx.config.projects
-    .filter((project) => project.dispatcher.mode === 'on')
+    .filter((project) => modeOf(project, 'dev') === 'on')
     .map((project) => project.id);
   if (projects.length === 0) return;
   const tasks = await trx
@@ -1575,7 +1562,7 @@ export async function dispatchDoneTickets(
       .where('task.project', '=', project.id)
       .where('task.membership', '!=', 'archived')
       .where(
-        project.dispatcher.mode === 'shadow'
+        modeOf(project, 'dev') === 'shadow'
           ? sql<string>`coalesce(task.shadow_column, task.column)`
           : sql<string>`task.column`,
         '!=',
