@@ -12,7 +12,7 @@ Header, left to right; narrow screens put the tabs and filter on a second row:
   click closes it. The browser keeps the choice, else the first project. Long ids end in `…`.
 - `Dev`/`Reviews` tabs for a two-flow project; `?flow=reviews` keeps Reviews for Back until a
   project without it. Reviews is empty for now.
-- The centered, placeholder-wide filter matches full/short keys (`#12`), session or
+- The filter, centered on wide screens, matches full/short keys (`#12`), session or
   block ids, ignoring case. Misses dim, stay visible and accept Tab; Clear resets the filter.
 - The live indicator: `connecting` until the stream answers, then `live`, `reconnecting` or
   `offline`.
