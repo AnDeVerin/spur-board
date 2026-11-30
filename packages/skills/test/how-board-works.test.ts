@@ -72,7 +72,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /Retained QA cannot supply Dev's submit\s*requirement/,
         /Taken turns hold until submit, return or a new head/,
         /Gate rules have no switch/,
-        /Gate rules have no switch\s*except enabled columns, no-CI, checks gate, resolved threads and review rule/,
+        /Gate rules have no switch\s*except enabled columns, per-repo CI keys, checks gate, resolved threads and review rule/,
         /`projects\[\]\.checksGate` \(default `dev`/,
         /Red\s*checks return the task to Dev from any column, after the submit of a taken turn/,
         /If a check still reads cancelled after workflow run\s+selection, `dev` treats it as red immediately\./,
