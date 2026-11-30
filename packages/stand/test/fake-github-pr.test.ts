@@ -46,9 +46,10 @@ const CONNECTIONS = {
   contexts: true,
   closingIssuesReferences: true,
   comments: true,
+  timelineItems: true,
 } satisfies Record<Parameters<typeof pageQuery>[0], true>;
 const FIELDS = Object.keys(CONNECTIONS) as (keyof typeof CONNECTIONS)[];
-// The review request timeline as #954 states it, written out here: no adapter query selects it yet.
+// The review request timeline written out here, apart from the adapter's builders.
 const ITEM_TYPES = 'itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]';
 const REQUESTED =
   'requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } }';
@@ -1129,6 +1130,17 @@ describe('review requests', () => {
     it('knows the timeline PrPage before-page', () => {
       expect(isKnownShape(TIMELINE_PAGE)).toBe(true);
     });
+
+    it.each([false, true])(
+      'knows the reviews-flow reads of the adapter for closing %s',
+      (closing) => {
+        for (const numbers of [[1], [7, 8, 9]]) {
+          expect(isKnownShape(detailQuery(numbers, closing, false, true))).toBe(true);
+          expect(isKnownShape(indexQuery(numbers, false, true))).toBe(true);
+        }
+        expect(isKnownShape(pageQuery('timelineItems'))).toBe(true);
+      },
+    );
 
     it('knows no legacy form of a timeline document', () => {
       const recording = JSON.parse(

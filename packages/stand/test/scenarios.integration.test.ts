@@ -277,6 +277,7 @@ describe('scenarios', () => {
       'dispatch-close-after-merge',
       'pr-finality',
       'review-requests',
+      'review-request-events',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -3829,6 +3830,88 @@ it('review-requests: the colleague PR settles with no task, and a third request 
   expect(again.status, JSON.stringify(again.body)).toBe(409);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
+
+it('review-request-events: two requests and an own review reach the facts, and a remove and re-add is read in full', async () => {
+  const repo = 'stand-org/board';
+  await up();
+  const { scenario } = await seed('review-request-events');
+  expect(scenario.prs).toEqual({ reviewed: `${repo}#1` });
+  interface RequestRecord {
+    seq: number;
+    operation: string;
+    repo: string;
+    numbers: number[];
+  }
+  const requests = async () =>
+    (
+      (await ok(current(), '/fake', { system: 'github', verb: 'inspect', args: {} })) as {
+        requests: RequestRecord[];
+      }
+    ).requests.filter((request) => request.repo === repo);
+  const lastSeq = async () => (await requests()).at(-1)?.seq ?? 0;
+  interface Facts {
+    headSha: string;
+    requestEvents?: { type: string; reviewer: { kind: string; id: string }; at: string }[];
+    ownReviews?: { id: string; state: string; commitSha: string }[];
+  }
+  const facts = () =>
+    withStoreAt(current(), async (store) => {
+      const row = await store.db
+        .selectFrom('pr_snapshot')
+        .select('detail')
+        .where('repo', '=', repo)
+        .where('number', '=', 1)
+        .executeTakeFirstOrThrow();
+      return JSON.parse(row.detail) as Facts;
+    });
+  const reviewer = { kind: 'user', id: 'stand-reviewer' };
+  const seeded = await facts();
+  expect(seeded.requestEvents?.map(({ type, reviewer }) => ({ type, reviewer }))).toEqual([
+    { type: 'requested', reviewer },
+    { type: 'requested', reviewer },
+  ]);
+  expect(seeded.ownReviews).toEqual([
+    expect.objectContaining({ id: 'PRR_1_0', state: 'commented', commitSha: seeded.headSha }),
+  ]);
+
+  // The seed's `/poll` restarted the adapters; wait for a scheduled poll that reuses PR 1: its
+  // index alias goes out and no detail read follows before the next poll starts.
+  const restarted = await lastSeq();
+  const has = (request: RequestRecord, operation: string) =>
+    request.operation === operation && request.numbers.includes(1);
+  await vi.waitFor(
+    async () => {
+      const after = (await requests()).filter(({ seq }) => seq > restarted);
+      const starts = after.filter(({ operation }) => operation === 'PrBatch').map(({ seq }) => seq);
+      const reused = starts.slice(0, -1).some((start, i) => {
+        const window = after.filter(({ seq }) => seq > start && seq < (starts[i + 1] ?? 0));
+        return window.some((r) => has(r, 'PrIndex')) && !window.some((r) => has(r, 'PrDetails'));
+      });
+      if (!reused) throw new Error('no scheduled poll reused PR 1 yet');
+    },
+    { timeout: 40_000, interval: 250 },
+  );
+
+  for (const verb of ['remove-review-request', 'request-review'])
+    await ok(current(), '/fake', {
+      system: 'github',
+      verb,
+      args: { repo, number: 1, reviewer: 'stand-reviewer' },
+    });
+  const changed = await lastSeq();
+  await vi.waitFor(
+    async () => {
+      const read = (await requests()).some(
+        (request) => request.seq > changed && has(request, 'PrDetails'),
+      );
+      if (!read) throw new Error('no detail read of PR 1 after the change yet');
+      const events = (await facts()).requestEvents ?? [];
+      expect(events.slice(-2).map(({ type }) => type)).toEqual(['removed', 'requested']);
+    },
+    { timeout: 20_000, interval: 250 },
+  );
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 90_000);
 
 describe('card scenario', () => {
   it('card-long: one row carries a long title, the operator and code blocks, returned findings and two PRs', async () => {

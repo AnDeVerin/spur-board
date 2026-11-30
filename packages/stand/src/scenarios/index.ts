@@ -74,6 +74,7 @@ import {
 import { questionToOperator } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
 import { readyMirror } from './ready-mirror.ts';
+import { reviewRequestEvents } from './review-request-events.ts';
 import { reviewRequests } from './review-requests.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
@@ -183,8 +184,8 @@ export interface Scenario {
   summary: string;
   /**
    * Merged into the stand's config: `thresholds`, `adapters` and `slack` deep-merge, and `stand`
-   * replaces the `columns`, `dispatcher`, `spurProjects` and `approvalWatch` of the `stand`
-   * project. Nothing else may change.
+   * replaces the `columns`, `dispatcher`, `spurProjects`, `approvalWatch` and `flows` of the
+   * `stand` project. Nothing else may change.
    */
   config?: {
     thresholds?: Partial<Config['thresholds']>;
@@ -198,6 +199,8 @@ export interface Scenario {
       spurProjects?: Config['projects'][number]['spurProjects'];
       /** The approval freshness scenarios watch `back/` and `front/`. */
       approvalWatch?: Config['projects'][number]['approvalWatch'];
+      /** The review request events scenario turns the reviews flow on. */
+      flows?: { reviews: { reviewerLogin: string } };
     };
   };
   seed(board: Board, fakes: ScenarioFakes, clock: { now(): number }): Promise<ScenarioEntities>;
@@ -234,6 +237,7 @@ export const SCENARIOS: readonly Scenario[] = [
   dispatchCloseAfterMerge,
   prFinality,
   reviewRequests,
+  reviewRequestEvents,
   dispatchReviewLoop,
   dispatchOrchestratorRole,
   dispatchCiRedAfterSubmit,
