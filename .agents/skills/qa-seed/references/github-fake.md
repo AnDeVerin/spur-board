@@ -5,6 +5,21 @@
   with `--bot`; keep bots off `stand-reviewer`, or its approvals stop counting. `review` with
   `--threads <n>` also opens n unresolved review threads; `fake github pr <n> resolve` resolves
   them all, or one with `--thread PRRT_<n>_<i>`.
+- `fake github pr <n> request-review <login|org/team>` adds a pending review request and a
+  `ReviewRequestedEvent`; `remove-review-request` drops it and adds a
+  `ReviewRequestRemovedEvent` naming the removed entry. Each event takes the PR's new
+  `updatedAt`: the stand clock, or 1 ms after the PR's last update, so two verbs in one tick
+  still differ. `org/team` is a Team by slug. A reviewer
+  already pending answers 409, one not pending 404, and neither changes the PR. A review drops
+  its author's pending request, so the same login can be requested again after reviewing; a
+  user's review never drops a team request.
+- `create --seed` takes `requestEvents` (`[{__typename, requestedReviewer, createdAt}]`,
+  oldest first, `requestedReviewer` may be null); without it each seeded or default pending
+  request gets one `ReviewRequestedEvent` at the PR's `updatedAt`. `create --author <login>`
+  sets the PR author. The adapter does not read the events yet (#954): read them with the
+  detail query plus `timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT,
+  REVIEW_REQUEST_REMOVED_EVENT])`, newest last, ids `RRE_<n>_<i>` and `RRRE_<n>_<i>`, older
+  ones through a `PrPage` with `before:`.
 - `fake github pr <n> merge` changes only the PR: issues in its `closingIssuesReferences` stay
   open. A scenario closes them with `fakes.github('issue-close', ...)`, by hand
   `fake github issue <n> close`.

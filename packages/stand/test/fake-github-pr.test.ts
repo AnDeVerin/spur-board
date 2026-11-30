@@ -17,6 +17,8 @@ import {
 } from '../../adapters/src/github/projectMirror.ts';
 import type { Fakes } from '../src/fakes/fetch.ts';
 import { isKnownShape } from '../src/fakes/github-pr-shapes.ts';
+import { createScenarioFakes, type Board } from '../src/scenarios/index.ts';
+import { reviewRequests } from '../src/scenarios/review-requests.ts';
 import {
   BOARD,
   fakeFetch,
@@ -46,6 +48,19 @@ const CONNECTIONS = {
   comments: true,
 } satisfies Record<Parameters<typeof pageQuery>[0], true>;
 const FIELDS = Object.keys(CONNECTIONS) as (keyof typeof CONNECTIONS)[];
+// The review request timeline as #954 states it, written out here: no adapter query selects it yet.
+const ITEM_TYPES = 'itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]';
+const REQUESTED =
+  'requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } }';
+const TIMELINE_NODES = `nodes { __typename ... on ReviewRequestedEvent { id createdAt ${REQUESTED} } ... on ReviewRequestRemovedEvent { id createdAt ${REQUESTED} } } pageInfo { hasPreviousPage startCursor }`;
+const TIMELINE = `timelineItems(last: 50, ${ITEM_TYPES}) { ${TIMELINE_NODES} }`;
+/** The detail read with the timeline in every alias. */
+const timelineDetail = (numbers: readonly number[], closing = false): string =>
+  detailQuery(numbers, closing).replaceAll(
+    '\n reviewRequests(first: 100)',
+    ` ${TIMELINE}\n reviewRequests(first: 100)`,
+  );
+const TIMELINE_PAGE = `query PrPage($owner: String!, $repo: String!, $number: Int!, $before: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequest(number: $number) { timelineItems(last: 50, before: $before, ${ITEM_TYPES}) { ${TIMELINE_NODES} } } } }`;
 
 let fakes: Fakes;
 
@@ -173,6 +188,42 @@ describe('matching', () => {
     ['directive on a variable', batch.replace('$repo: String!', '$repo: String! @deprecated')],
     ['variable default', batch.replace('$repo: String!', '$repo: String! = "x"')],
     ['syntax error', 'query {'],
+    [
+      'timeline read with first',
+      timelineDetail([1]).replace('timelineItems(last: 50', 'timelineItems(first: 50'),
+    ],
+    [
+      'timeline read with since',
+      timelineDetail([1]).replace(
+        'timelineItems(last: 50,',
+        'timelineItems(last: 50, since: "2026-01-01T00:00:00Z",',
+      ),
+    ],
+    [
+      'timeline read with an actor',
+      timelineDetail([1]).replace(
+        '... on ReviewRequestedEvent { id createdAt',
+        '... on ReviewRequestedEvent { id createdAt actor { login }',
+      ),
+    ],
+    [
+      'timeline read with PULL_REQUEST_REVIEW',
+      timelineDetail([1]).replace(
+        ITEM_TYPES,
+        'itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT, PULL_REQUEST_REVIEW]',
+      ),
+    ],
+    [
+      'timeline read with reversed item types',
+      timelineDetail([1]).replace(
+        ITEM_TYPES,
+        'itemTypes: [REVIEW_REQUEST_REMOVED_EVENT, REVIEW_REQUESTED_EVENT]',
+      ),
+    ],
+    [
+      'timeline in PrIndex',
+      indexQuery([1]).replace(' edited: comments', ` ${TIMELINE} edited: comments`),
+    ],
   ])('logs one violation and refuses: %s', async (_name, query, variables) => {
     created(1, {
       reviews: [
@@ -842,6 +893,322 @@ describe('review thread verbs', () => {
     created(1);
     expect(pr(fakes, 1, 'merge').status).toBe(200);
     expect(pr(fakes, 1, 'resolve').status).toBe(409);
+  });
+});
+
+describe('review requests', () => {
+  interface Event {
+    __typename: string;
+    id: string;
+    createdAt: string;
+    requestedReviewer: unknown;
+  }
+  interface Timeline {
+    nodes: Event[];
+    pageInfo: { hasPreviousPage: boolean; startCursor: string | null };
+  }
+  interface Detail {
+    updatedAt: string;
+    headRefOid: string;
+    author: { login: string } | null;
+    reviews: { nodes: Record<string, unknown>[] };
+    reviewRequests: { nodes: unknown[] };
+    timelineItems: Timeline;
+  }
+  interface Answer {
+    data: {
+      pr0?: { pullRequest: Detail | null };
+      repository?: { pullRequest: { timelineItems: Timeline } | null };
+    };
+    errors?: { type: string; path: unknown[] }[];
+  }
+  const REVIEWER = 'stand-reviewer';
+  const user = (login: string) => ({ __typename: 'User', login });
+  const pending = (reviewer: object) => ({ requestedReviewer: reviewer, asCodeOwner: false });
+  const read = async (
+    query: string,
+    variables?: Record<string, unknown>,
+    from: Fakes = fakes,
+  ): Promise<Answer> => {
+    const response = await postQuery(fakeFetch(from), query, variables);
+    expect(response.status).toBe(200);
+    return (await response.json()) as Answer;
+  };
+  const detail = async (from: Fakes = fakes): Promise<Detail> => {
+    const answer = await read(timelineDetail([1]), undefined, from);
+    expect(answer.errors).toBeUndefined();
+    const found = answer.data.pr0?.pullRequest;
+    if (found == null) throw new Error('PR 1 was not answered');
+    return found;
+  };
+  const request = (verb: string, reviewer: unknown) =>
+    pr(fakes, 1, verb, reviewer === undefined ? {} : { reviewer });
+
+  it('adds and removes a user request, each with its event at the new updatedAt', async () => {
+    created(1, { reviewRequests: [] });
+    const added = request('request-review', 'dave');
+    expect(added.status).toBe(200);
+    const first = await detail();
+    expect(first.reviewRequests.nodes).toEqual([pending(user('dave'))]);
+    const requested = {
+      __typename: 'ReviewRequestedEvent',
+      id: 'RRE_1_0',
+      createdAt: first.updatedAt,
+      requestedReviewer: user('dave'),
+    };
+    expect(first.timelineItems.nodes).toEqual([requested]);
+    expect(added.body).toEqual({ pr: `${BOARD}#1`, updatedAt: first.updatedAt });
+
+    expect(request('remove-review-request', 'dave').status).toBe(200);
+    const second = await detail();
+    expect(Date.parse(second.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt));
+    expect(second.reviewRequests.nodes).toEqual([]);
+    expect(second.timelineItems.nodes).toEqual([
+      requested,
+      {
+        __typename: 'ReviewRequestRemovedEvent',
+        id: 'RRRE_1_1',
+        createdAt: second.updatedAt,
+        requestedReviewer: user('dave'),
+      },
+    ]);
+  });
+
+  it('requests a team by org/slug, which no user review drops', async () => {
+    created(1, { reviewRequests: [] });
+    expect(request('request-review', 'stand-org/reviewers').status).toBe(200);
+    const team = { __typename: 'Team', slug: 'reviewers' };
+    expect(pr(fakes, 1, 'review', { state: 'APPROVED', author: 'reviewers' }).status).toBe(200);
+    const after = await detail();
+    expect(after.reviewRequests.nodes).toEqual([pending(team)]);
+    expect(after.timelineItems.nodes.map((event) => event.requestedReviewer)).toEqual([team]);
+    expect(request('remove-review-request', 'stand-org/reviewers').status).toBe(200);
+    expect((await detail()).reviewRequests.nodes).toEqual([]);
+  });
+
+  it('names the removed entry with its own type in the removed event', async () => {
+    const mannequin = { __typename: 'Mannequin', login: 'ghost' };
+    created(1, { reviewRequests: [pending(mannequin)] });
+    expect(request('remove-review-request', 'ghost').status).toBe(200);
+    expect((await detail()).timelineItems.nodes.at(-1)).toMatchObject({
+      __typename: 'ReviewRequestRemovedEvent',
+      requestedReviewer: mannequin,
+    });
+  });
+
+  it.each<[number, string, string]>([
+    [409, 'request-review', REVIEWER],
+    [404, 'remove-review-request', 'dave'],
+    [404, 'remove-review-request', 'stand-org/reviewers'],
+  ])('answers %i to %s %s and changes nothing', async (status, verb, reviewer) => {
+    created(1);
+    const before = await detail();
+    expect(request(verb, reviewer).status).toBe(status);
+    expect(await detail()).toEqual(before);
+  });
+
+  it.each<[string, string, unknown]>(
+    ['request-review', 'remove-review-request'].flatMap((verb) => [
+      [verb, 'an empty reviewer', ''],
+      [verb, 'a nested team', 'a/b/c'],
+      [verb, 'a space', 'a b'],
+      [verb, 'no reviewer', undefined],
+    ]),
+  )('answers 400 to %s with %s and changes nothing', async (verb, _name, reviewer) => {
+    created(1);
+    const before = await detail();
+    expect(request(verb, reviewer).status).toBe(400);
+    expect(await detail()).toEqual(before);
+  });
+
+  it('drops the pending request of any reviewer who reviews, on the head', async () => {
+    created(1, { reviewRequests: [] });
+    expect(request('request-review', 'dave').status).toBe(200);
+    expect(request('request-review', REVIEWER).status).toBe(200);
+    expect(pr(fakes, 1, 'review', { state: 'COMMENTED', author: 'dave' }).status).toBe(200);
+    const answer = await read(detailQuery([1]));
+    const found = answer.data.pr0?.pullRequest;
+    expect(found?.reviewRequests.nodes).toEqual([pending(user(REVIEWER))]);
+    expect(found?.reviews.nodes).toHaveLength(1);
+    expect(found?.reviews.nodes[0]).toMatchObject({
+      id: 'PRR_1_0',
+      author: user('dave'),
+      state: 'COMMENTED',
+      commit: { oid: found?.headRefOid },
+      submittedAt: found?.updatedAt,
+    });
+  });
+
+  it('pages the timeline back from the newest 50 events, with a null reviewer answered null', async () => {
+    const requestEvents = Array.from({ length: 51 }, (_, i) => ({
+      __typename: 'ReviewRequestedEvent',
+      requestedReviewer: i === 50 ? null : user(`r${String(i)}`),
+      createdAt: new Date(NOW - (51 - i) * 1_000).toISOString(),
+    }));
+    created(1, { requestEvents });
+    const newest = (await detail()).timelineItems;
+    expect(newest.nodes).toHaveLength(50);
+    expect(newest.nodes.map(({ id }) => id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => `RRE_1_${String(i + 1)}`),
+    );
+    expect(newest.nodes.at(-1)).toEqual({ id: 'RRE_1_50', ...requestEvents[50] });
+    expect(newest.pageInfo).toEqual({ hasPreviousPage: true, startCursor: 'fake:timelineItems:1' });
+
+    const older = await read(TIMELINE_PAGE, {
+      owner: 'stand-org',
+      repo: 'board',
+      number: 1,
+      before: newest.pageInfo.startCursor,
+    });
+    expect(older.errors).toBeUndefined();
+    expect(older.data.repository?.pullRequest?.timelineItems).toEqual({
+      nodes: [{ id: 'RRE_1_0', ...requestEvents[0] }],
+      pageInfo: { hasPreviousPage: false, startCursor: 'fake:timelineItems:0' },
+    });
+  });
+
+  it('answers a missing PR with null and NOT_FOUND on both timeline reads', async () => {
+    const aliased = await read(timelineDetail([999]));
+    expect(aliased.data.pr0).toEqual({ pullRequest: null });
+    expect(aliased.errors).toHaveLength(1);
+    expect(aliased.errors?.[0]).toMatchObject({ type: 'NOT_FOUND', path: ['pr0', 'pullRequest'] });
+    const paged = await read(TIMELINE_PAGE, {
+      owner: 'stand-org',
+      repo: 'board',
+      number: 999,
+      before: 'fake:timelineItems:0',
+    });
+    expect(paged.data.repository).toEqual({ pullRequest: null });
+    expect(paged.errors).toHaveLength(1);
+    expect(paged.errors?.[0]).toMatchObject({
+      type: 'NOT_FOUND',
+      path: ['repository', 'pullRequest'],
+    });
+  });
+
+  it('gives a default create one request event at its updatedAt, unless events are seeded', async () => {
+    created(1);
+    const fresh = await detail();
+    expect(fresh.timelineItems.nodes).toEqual([
+      {
+        __typename: 'ReviewRequestedEvent',
+        id: 'RRE_1_0',
+        createdAt: fresh.updatedAt,
+        requestedReviewer: user(REVIEWER),
+      },
+    ]);
+    expect(fresh.updatedAt).toBe(new Date(NOW).toISOString());
+    fakes.reset();
+    created(1, { requestEvents: [] });
+    expect((await detail()).timelineItems.nodes).toEqual([]);
+  });
+
+  it('keeps the events through state and restore', async () => {
+    created(1);
+    expect(request('request-review', 'dave').status).toBe(200);
+    const before = await detail();
+    expect(before.timelineItems.nodes).toHaveLength(2);
+    const restored = githubFakes();
+    restored.restore(fakes.state());
+    expect(await detail(restored)).toEqual(before);
+    expect(violations(restored)).toEqual([]);
+  });
+
+  it('answers the PR author that create seeds', async () => {
+    created(1, { author: { login: 'stand-colleague' } });
+    expect((await detail()).author).toEqual({ login: 'stand-colleague' });
+  });
+
+  describe('timeline shapes', () => {
+    it.each([false, true])('knows the timeline PrDetails for closing %s', (closing) => {
+      for (const numbers of [[1], [7, 8, 9]])
+        expect(isKnownShape(timelineDetail(numbers, closing))).toBe(true);
+      expect(timelineDetail([7, 8, 9], closing).split('timelineItems(')).toHaveLength(4);
+    });
+
+    it('knows the timeline PrPage before-page', () => {
+      expect(isKnownShape(TIMELINE_PAGE)).toBe(true);
+    });
+
+    it('knows no legacy form of a timeline document', () => {
+      const recording = JSON.parse(
+        readFileSync(
+          new URL('../recordings/github-pr/stand-org-board.json', import.meta.url),
+          'utf8',
+        ),
+      ) as { exchanges: { request: { body: { query: string } } }[] };
+      const recorded = recording.exchanges[1]?.request.body.query ?? '';
+      // The legacy marker; a re-record in the current form must fail here, not as a leak.
+      expect(recorded).toContain('query PrDetails');
+      expect(recorded).toContain('rateLimit { remaining resetAt }');
+      const noClosing = recorded.replaceAll(
+        '\n closingIssuesReferences(first: 100) { nodes { number repository { nameWithOwner } } pageInfo { hasNextPage endCursor } }',
+        '',
+      );
+      expect(noClosing).not.toBe(recorded);
+      expect(noClosing).not.toContain('closingIssuesReferences');
+      expect(isKnownShape(recorded)).toBe(true);
+      expect(isKnownShape(noClosing)).toBe(true);
+
+      const spliced = recorded.replaceAll(
+        '\n closingIssuesReferences(first: 100)',
+        ` ${TIMELINE}\n closingIssuesReferences(first: 100)`,
+      );
+      const splicedNoClosing = noClosing.replaceAll(
+        '\n reviewRequests(first: 100)',
+        ` ${TIMELINE}\n reviewRequests(first: 100)`,
+      );
+      expect(spliced).toContain('timelineItems(');
+      expect(splicedNoClosing).toContain('timelineItems(');
+      expect(isKnownShape(spliced)).toBe(false);
+      expect(isKnownShape(splicedNoClosing)).toBe(false);
+
+      // Swapping the rate limit alone is the legacy form of a page with no edited fields.
+      expect(
+        isKnownShape(pageQuery('reviewRequests').replace('cost limit remaining', 'remaining')),
+      ).toBe(true);
+      expect(isKnownShape(TIMELINE_PAGE.replace('cost limit remaining', 'remaining'))).toBe(false);
+    });
+  });
+
+  it('review-requests seed answers two request events and one review', async () => {
+    const refuse = () => Promise.reject(new Error('The seed reached Slack.'));
+    const scenarioFakes = createScenarioFakes({
+      fake: (body) => Promise.resolve(fakes.control(body)),
+      slackOutbox: refuse,
+      slackClick: refuse,
+      slackCommand: refuse,
+    });
+    const board = { poll: () => Promise.resolve({}) } as unknown as Board;
+    const entities = await reviewRequests.seed(board, scenarioFakes, { now: () => NOW });
+    expect(entities).toEqual({ prs: { colleague: `${BOARD}#1` } });
+
+    const answer = await detail();
+    expect(answer.author).toEqual({ login: 'stand-colleague' });
+    const [first, second] = answer.timelineItems.nodes;
+    expect(answer.timelineItems.nodes).toEqual([
+      {
+        __typename: 'ReviewRequestedEvent',
+        id: 'RRE_1_0',
+        createdAt: first?.createdAt,
+        requestedReviewer: user(REVIEWER),
+      },
+      {
+        __typename: 'ReviewRequestedEvent',
+        id: 'RRE_1_1',
+        createdAt: second?.createdAt,
+        requestedReviewer: user(REVIEWER),
+      },
+    ]);
+    expect(Date.parse(second?.createdAt ?? '')).toBeGreaterThan(Date.parse(first?.createdAt ?? ''));
+    expect(answer.reviews.nodes).toHaveLength(1);
+    expect(answer.reviews.nodes[0]).toMatchObject({
+      id: 'PRR_1_0',
+      author: user(REVIEWER),
+      state: 'COMMENTED',
+      commit: { oid: answer.headRefOid },
+    });
+    expect(answer.reviewRequests.nodes).toEqual([pending(user(REVIEWER))]);
   });
 });
 

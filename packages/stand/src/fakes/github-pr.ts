@@ -13,6 +13,13 @@ import {
   type Verb,
 } from './github-pr-control.ts';
 import type { IssueProject } from './github-issues.ts';
+import { page, pageBack } from './github-pr-paging.ts';
+import {
+  applyRequest,
+  createdRequestEvents,
+  requestRefusal,
+  timelineView,
+} from './github-pr-requests.ts';
 import { branchCheckRun, rollupState } from './github-pr-rollup.ts';
 import { KNOWN_SHAPES } from './github-pr-shapes.ts';
 import { projectIssuesView, projectOwnerView } from './github-project.ts';
@@ -23,7 +30,6 @@ import {
   parseGraphqlRequest,
   project,
   type Args,
-  type Wire,
   type WireObject,
 } from './graphql.ts';
 
@@ -34,49 +40,6 @@ const BOT = 'stand-bot';
 interface BranchCommit {
   sha: string;
   contexts: ReturnType<typeof branchCheckRun>[];
-}
-
-function page(connection: string, items: readonly Wire[], args: Args): WireObject {
-  // The variable check has already made a given `after` a string.
-  const after = args['after'] as string | undefined;
-  let offset = 0;
-  if (after !== undefined) {
-    const match = new RegExp(`^fake:${connection}:([1-9][0-9]*)$`).exec(after);
-    offset = Number(match?.[1] ?? Number.NaN);
-    if (!(offset <= items.length))
-      throw new FakeViolation(`Unknown ${connection} cursor ${after}.`);
-  }
-  const end = offset + Number(args['first']);
-  const nodes = items.slice(offset, end);
-  return {
-    totalCount: items.length,
-    nodes,
-    pageInfo: {
-      hasNextPage: end < items.length,
-      endCursor: nodes.length === 0 ? null : `fake:${connection}:${String(offset + nodes.length)}`,
-    },
-  };
-}
-// GitHub's backward paging: the `last` items before the `before` cursor, newest page first.
-function pageBack(connection: string, items: readonly Wire[], args: Args): WireObject {
-  // The variable check has already made a given `before` a string.
-  const before = args['before'] as string | undefined;
-  let end = items.length;
-  if (before !== undefined) {
-    const match = new RegExp(`^fake:${connection}:(0|[1-9][0-9]*)$`).exec(before);
-    end = Number(match?.[1] ?? Number.NaN);
-    if (!(end <= items.length)) throw new FakeViolation(`Unknown ${connection} cursor ${before}.`);
-  }
-  const start = Math.max(0, end - Number(args['last']));
-  const nodes = items.slice(start, end);
-  return {
-    totalCount: items.length,
-    nodes,
-    pageInfo: {
-      hasPreviousPage: start > 0,
-      startCursor: nodes.length === 0 ? null : `fake:${connection}:${String(start)}`,
-    },
-  };
 }
 
 /** Pull requests of the configured repositories, with the verbs that change them. */
@@ -108,7 +71,7 @@ export function createGithubPrFake(options: {
   function create(repo: string, number: number, seed: Seed): Pr {
     const at = iso(now());
     const head = seed.headRefOid ?? createHash('sha1').update(keyOf(repo, number)).digest('hex');
-    return {
+    const pr = {
       repo,
       number,
       title: `Stand PR ${String(number)}`,
@@ -153,6 +116,7 @@ export function createGithubPrFake(options: {
       commits: [{ oid: head, parents: [BASE_SHA], changed: [] }],
       ...seed,
     } as Pr;
+    return { ...pr, requestEvents: seed.requestEvents ?? createdRequestEvents(pr) };
   }
 
   type Context = Pr['contexts'][number];
@@ -266,6 +230,10 @@ export function createGithubPrFake(options: {
         pr.state = 'CLOSED';
         pr.closedAt = at;
         break;
+      case 'request-review':
+      case 'remove-review-request':
+        applyRequest(pr, command, at);
+        break;
     }
   }
 
@@ -346,6 +314,7 @@ export function createGithubPrFake(options: {
       closingIssuesReferences:
         closing === null ? null : (args: Args) => page('closingIssuesReferences', closing, args),
       commits: (args: Args) => commitsView(pr.commits, args),
+      timelineItems: (args: Args) => timelineView(pr, args),
     };
   }
 
@@ -464,6 +433,8 @@ export function createGithubPrFake(options: {
       !existing.reviewThreads.some((_, i) => threadId(existing, i) === command.thread)
     )
       return { status: 404, body: { error: `No review thread ${command.thread} on ${name}.` } };
+    const refused = requestRefusal(existing, command, name);
+    if (refused !== undefined) return refused;
     apply(existing, command);
     return { status: 200, body: { pr: name, updatedAt: existing.updatedAt } };
   }

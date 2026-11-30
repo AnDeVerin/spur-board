@@ -134,9 +134,14 @@ const USAGE = `Usage: pnpm stand <command>
                                   for n requests with --times
   fake github inspect             print the GraphQL requests the fake answered
   fake github pr <n> <verb> [--repo owner/name]
-                                  create [--seed '<json>'], approve, ci-red, ci-green, merge,
-                                  close, reopen, conflict or push <sha>; reopen requires CLOSED;
+                                  create [--seed '<json>'] [--author login], approve, ci-red,
+                                  ci-green, merge, close, reopen, conflict or push <sha>; reopen
+                                  requires CLOSED; create --author sets the PR author;
                                   --repo defaults to ${DEFAULT_FAKE_REPO}
+  fake github pr <n> request-review|remove-review-request <login|org/team>
+                                  add or remove a pending review request with its timeline event
+                                  at the PR's new updatedAt (the stand clock, or 1 ms after the
+                                  PR's last update); 409 if already requested, 404 if not
   fake github pr <n> comment [--author login] [--bot]
   fake github pr <n> review <approved|changes-requested|commented> [--author login] [--bot]
                                   [--threads n]
@@ -218,6 +223,8 @@ const FAKE_PR_VERBS = [
   'review',
   'resolve',
   'edit',
+  'request-review',
+  'remove-review-request',
 ];
 const REVIEW_STATES = new Map([
   ['approved', 'APPROVED'],
@@ -782,7 +789,8 @@ function prBody(
   if (verb === undefined) throw new UsageError('pr needs a verb');
   if (!FAKE_PR_VERBS.includes(verb))
     throw new UsageError(`pr verb must be one of ${FAKE_PR_VERBS.join(', ')}`);
-  const takesValue = verb === 'push' || verb === 'review' || verb === 'edit';
+  const request = verb === 'request-review' || verb === 'remove-review-request';
+  const takesValue = verb === 'push' || verb === 'review' || verb === 'edit' || request;
   if (extra.length > 0 || takesValue !== (value !== undefined))
     throw new UsageError(
       verb === 'push'
@@ -791,7 +799,9 @@ function prBody(
           ? `review needs one state: ${[...REVIEW_STATES.keys()].join(', ')}`
           : verb === 'edit'
             ? 'edit needs one comment index'
-            : `${verb} takes no value`,
+            : request
+              ? `${verb} needs one reviewer: a login or org/team`
+              : `${verb} takes no value`,
     );
   if (verb === 'edit' && !/^(0|[1-9]\d*)$/.test(value ?? ''))
     throw new UsageError('edit needs a comment index: 0 or a positive integer');
@@ -801,8 +811,21 @@ function prBody(
   if (values.seed !== undefined && verb !== 'create')
     throw new UsageError('--seed goes only with create');
   const feedback = verb === 'comment' || verb === 'review';
-  if (!feedback && (values.author !== undefined || values.bot !== undefined))
-    throw new UsageError('--author and --bot go only with comment or review');
+  if (!feedback && values.bot !== undefined)
+    throw new UsageError('--bot goes only with comment or review');
+  if (!feedback && verb !== 'create' && values.author !== undefined)
+    throw new UsageError('--author goes only with create, comment or review');
+  // `create --author` sets the PR author in the seed.
+  const prAuthor = verb === 'create' ? values.author : undefined;
+  let seed = values.seed === undefined ? undefined : seedOf(values.seed);
+  if (prAuthor !== undefined) {
+    if (seed !== undefined && (typeof seed !== 'object' || seed === null || Array.isArray(seed)))
+      throw new UsageError('--seed must be a JSON object with --author');
+    if (seed !== undefined && 'author' in seed)
+      throw new UsageError('--author and a seeded author do not go together');
+    seed = { ...seed, author: { login: prAuthor } };
+  }
+  const author = verb === 'create' ? undefined : values.author;
   if (values.threads !== undefined && verb !== 'review')
     throw new UsageError('--threads goes only with review');
   if (values.threads !== undefined && !/^(0|[1-9]\d*)$/.test(values.threads))
@@ -817,12 +840,13 @@ function prBody(
       number: Number(number),
       ...(verb === 'push' ? { sha: value } : {}),
       ...(verb === 'edit' ? { index: Number(value) } : {}),
+      ...(request ? { reviewer: value } : {}),
       ...(state === undefined ? {} : { state }),
-      ...(values.author === undefined ? {} : { author: values.author }),
+      ...(author === undefined ? {} : { author }),
       ...(values.bot === true ? { bot: true } : {}),
       ...(values.threads === undefined ? {} : { threads: Number(values.threads) }),
       ...(values.thread === undefined ? {} : { thread: values.thread }),
-      ...(values.seed === undefined ? {} : { seed: seedOf(values.seed) }),
+      ...(seed === undefined ? {} : { seed }),
     },
   };
 }
