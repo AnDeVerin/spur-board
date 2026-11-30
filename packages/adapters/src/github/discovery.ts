@@ -76,7 +76,7 @@ export function selectPr(
  * moves the PR's `updatedAt` some seconds later, so another PR's newer time may already have
  * moved the cursor past it. PRs read again inside the window reuse their cached facts.
  */
-export const REVIEW_LOOKBACK_MS = 120_000;
+const REVIEW_LOOKBACK_MS = 120_000;
 /** The cutoff of an incremental listing: `REVIEW_LOOKBACK_MS` before `at` on a reviews flow. */
 export function listingCutoff(at: SourceCursor, reviews: boolean): SourceCursor {
   const ms = Date.parse(at);
