@@ -79,6 +79,56 @@ describe('writeTaskColumn', () => {
     );
     expect(written).toEqual({ ...dev, column: 'review' });
   });
+
+  // Task 1 sits first in Dev; the test adds task 3 first in Review and task 4 second in Dev.
+  it.each([
+    ['into a column that holds a task', 1, { column: 'review' }, 1, 2],
+    ['into an empty column', 4, { column: 'todo' }, 2, 1],
+    ['without a column change', 4, { shadow_column: 'review' }, 2, 2],
+  ] as const)(
+    'returns the position before the trigger renumbers it, moving %s',
+    async (_case, id, set, returned, stored) => {
+      const store = await seeded();
+      await store.transaction((trx) =>
+        trx
+          .insertInto('task')
+          .values(
+            (
+              [
+                [3, 'review'],
+                [4, 'dev'],
+              ] as const
+            ).map(([taskId, column]) => ({
+              ...sampleRows.task,
+              id: taskId,
+              key: `o/r#${String(taskId)}`,
+              tracker_id: String(taskId),
+              membership: 'active' as const,
+              archive_reason: null,
+              column,
+              shadow_column: null,
+              reopened_at: null,
+              flow: 'dev' as const,
+            })),
+          )
+          .execute(),
+      );
+      const task = await taskRow(store, id);
+      const written = await store.transaction((trx) => writeTaskColumn(trx, task, set));
+      expect(written.position).toBe(returned);
+      expect((await taskRow(store, id)).position).toBe(stored);
+    },
+  );
+
+  it('does not take a position', async () => {
+    const store = await seeded();
+    const dev = await taskRow(store, 1);
+    await store.transaction((trx) =>
+      // @ts-expect-error -- the migration 0029 triggers own position
+      writeTaskColumn(trx, dev, { column: 'review', position: 5 }),
+    );
+    expect((await taskRow(store, 1)).position).toBe(1);
+  });
 });
 
 describe('readInput', () => {
