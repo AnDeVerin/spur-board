@@ -68,8 +68,11 @@ describe('Skeleton', () => {
 });
 
 describe('breakpoints', () => {
-  it('breakpoints lists narrow first', () => {
-    expect(Object.entries(breakpoints)).toEqual([['narrow', '(max-width: 760px)']]);
+  it('breakpoints lists narrow first, then medium', () => {
+    expect(Object.entries(breakpoints)).toEqual([
+      ['narrow', '(max-width: 760px)'],
+      ['medium', '(max-width: 1180px)'],
+    ]);
   });
 });
 

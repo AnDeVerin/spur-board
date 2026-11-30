@@ -18,18 +18,28 @@
 .match {
   color: var(--color-status-ready);
 }
-.wide {
+.no {
   display: inline;
 }
-.narrow {
+.yes {
   display: none;
+}
+/* Each entry has its own match rule, under its own query. */
+/* breakpoints.medium */
+@media (max-width: 1180px) {
+  .row[data-name='medium'] .no {
+    display: none;
+  }
+  .row[data-name='medium'] .yes {
+    display: inline;
+  }
 }
 /* breakpoints.narrow */
 @media (max-width: 760px) {
-  .wide {
+  .row[data-name='narrow'] .no {
     display: none;
   }
-  .narrow {
+  .row[data-name='narrow'] .yes {
     display: inline;
   }
 }
