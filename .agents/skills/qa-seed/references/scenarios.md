@@ -51,3 +51,7 @@
 - `walkthrough` is `showcase` plus issue 440 in Todo. Each `pnpm stand demo next` runs one of its
   15 steps and returns once the board shows it; a failed step refuses `next` until
   `pnpm stand demo reset`, which seeds again. Guide: `docs/contributing/demo-walkthrough.md`.
+- `review-requests` creates colleague PR `stand-org/board#1` (author `stand-colleague`):
+  `stand-reviewer` is requested, reviews it `COMMENTED` on the head, and is requested again. The
+  board does not discover another author's PR before #955, so no task or item appears; read the
+  request events only through the fake's GraphQL `timelineItems` (`references/github-fake.md`).
