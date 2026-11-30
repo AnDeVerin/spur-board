@@ -463,6 +463,9 @@ describe('GitHub Issues source', () => {
     });
   });
 
+  /** An issue with both the label and the milestone the table rows configure. */
+  const matching = (number: number) => ({ ...issue(number), milestone: { title: 'M1' } });
+
   it.each([
     ['a label', { label: 'on-board' }, 'labels', 'on-board'],
     ['a milestone', { milestone: 'M1' }, 'milestone', '3'],
@@ -474,6 +477,10 @@ describe('GitHub Issues source', () => {
         '/repos/acme/board/issues': () => Response.json([]),
         '/repos/acme/board/issues/9': () =>
           Response.json({ ...issue(9, 'other'), user: { login: 'octocat' } }),
+        '/repos/acme/board/issues/10': () =>
+          Response.json({ ...matching(10), user: { login: 'someone-else' } }),
+        '/repos/acme/board/issues/11': () =>
+          Response.json({ ...matching(11), user: { login: 'octocat' } }),
       });
       const adapter = createGithubIssuesAdapter({
         id,
@@ -483,13 +490,20 @@ describe('GitHub Issues source', () => {
         now,
         fetch: fetcher,
       });
-      const ref = { kind: 'ticket', trackerId: id, key: 'acme/board#9' } as const;
-      const batch = await adapter.poll(context([ref]));
+      const refs = [9, 10, 11].map(
+        (n) => ({ kind: 'ticket', trackerId: id, key: `acme/board#${String(n)}` }) as const,
+      );
+      const batch = await adapter.poll(context(refs));
       expect(batchSchema.safeParse(batch).success).toBe(true);
       const listing = urls.find((url) => url.pathname === '/repos/acme/board/issues');
       expect(listing?.searchParams.get('creator')).toBe('octocat');
       expect(listing?.searchParams.get(key)).toBe(value);
-      expect(batch.items).toMatchObject([{ kind: 'ticket', facts: { inFilter: false } }]);
+      // 9: the author without the filter value; 10: the filter value by another author.
+      expect(batch.items).toMatchObject([
+        { kind: 'ticket', facts: { key: 'acme/board#9', inFilter: false } },
+        { kind: 'ticket', facts: { key: 'acme/board#10', inFilter: false } },
+        { kind: 'ticket', facts: { key: 'acme/board#11', inFilter: true } },
+      ]);
     },
   );
 
