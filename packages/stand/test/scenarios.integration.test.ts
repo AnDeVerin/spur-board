@@ -3892,13 +3892,15 @@ it('review-request-events: two requests and an own review reach the facts, and a
     { timeout: 40_000, interval: 250 },
   );
 
+  // Take the cutoff before the change: a scheduled poll can read the new timeline between the
+  // verbs and a later `lastSeq()`, and then reuse it.
+  const changed = await lastSeq();
   for (const verb of ['remove-review-request', 'request-review'])
     await ok(current(), '/fake', {
       system: 'github',
       verb,
       args: { repo, number: 1, reviewer: 'stand-reviewer' },
     });
-  const changed = await lastSeq();
   await vi.waitFor(
     async () => {
       const read = (await requests()).some(
