@@ -3,8 +3,12 @@ import { canonicalizeQuery } from './graphql.ts';
 
 // The request shapes the adapter may send, written out here on purpose: a change to an adapter
 // query must fail until this list is updated, so these never come from the adapter's builders.
-const REVIEWER_FIELDS =
-  'requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } } asCodeOwner';
+const REQUESTED_REVIEWER =
+  'requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } }';
+const REVIEWER_FIELDS = `${REQUESTED_REVIEWER} asCodeOwner`;
+// The review request events, newest last; the order of `itemTypes` is part of the shape.
+const ITEM_TYPES = 'itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]';
+const TIMELINE_FIELDS = `nodes { __typename ... on ReviewRequestedEvent { id createdAt ${REQUESTED_REVIEWER} } ... on ReviewRequestRemovedEvent { id createdAt ${REQUESTED_REVIEWER} } } pageInfo { hasPreviousPage startCursor }`;
 const REVIEW_FIELDS =
   'id author { __typename login } state commit { oid } submittedAt url lastEditedAt';
 const PAGE_INFO = 'pageInfo { hasNextPage endCursor }';
@@ -23,8 +27,8 @@ const contextNodes = (number: string): string =>
 // The head commit's check suites, read only by the detail query; no recording selects them.
 const SUITES =
   ' commit { checkSuites(first: 100) { nodes { id status createdAt workflowRun { event runNumber runAttempt workflow { id } } } pageInfo { hasNextPage } } }';
-const prAlias = (closing: boolean): string =>
-  `pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { id number url title updatedAt mergedAt closedAt state isDraft mergeable mergeStateStatus author { login } headRefName headRefOid statusCheckRollup { contexts(first: 100) { ${contextNodes('1')} ${PAGE_INFO} }${SUITES} } reviews(first: 100) { nodes { ${REVIEW_FIELDS} } ${PAGE_INFO} } comments(last: 100) { ${COMMENT_FIELDS} } reviewThreads(first: 100) { nodes { ${THREAD_FIELDS} } ${PAGE_INFO} } reviewRequests(first: 100) { nodes { ${REVIEWER_FIELDS} } ${PAGE_INFO} }${closing ? ` closingIssuesReferences(first: 100) { ${CLOSING_FIELDS} }` : ''} } }`;
+const prAlias = (closing: boolean, timeline = false): string =>
+  `pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { id number url title updatedAt mergedAt closedAt state isDraft mergeable mergeStateStatus author { login } headRefName headRefOid statusCheckRollup { contexts(first: 100) { ${contextNodes('1')} ${PAGE_INFO} }${SUITES} } reviews(first: 100) { nodes { ${REVIEW_FIELDS} } ${PAGE_INFO} } comments(last: 100) { ${COMMENT_FIELDS} } reviewThreads(first: 100) { nodes { ${THREAD_FIELDS} } ${PAGE_INFO} } reviewRequests(first: 100) { nodes { ${REVIEWER_FIELDS} } ${PAGE_INFO} }${closing ? ` closingIssuesReferences(first: 100) { ${CLOSING_FIELDS} }` : ''}${timeline ? ` timelineItems(last: 50, ${ITEM_TYPES}) { ${TIMELINE_FIELDS} }` : ''} } }`;
 const BRANCH_COMMIT =
   'oid statusCheckRollup { contexts(first: 100) { nodes { ... on CheckRun { __typename name status conclusion startedAt completedAt detailsUrl checkSuite { createdAt workflowRun { event workflow { id } } } } ... on StatusContext { __typename context state createdAt targetUrl } } pageInfo { hasNextPage } } } checkSuites(first: 100) { nodes { workflowRun { event } } pageInfo { hasNextPage } }';
 const DEFAULT_BRANCH_HEAD = `defaultBranchRef { name target { __typename ... on Commit { ${BRANCH_COMMIT} } } }`;
@@ -37,8 +41,8 @@ const DEFAULT_BRANCH = `${DEFAULT_BRANCH_HEAD} ${DEFAULT_BRANCH_ANCESTORS}`;
 const prBatch = (states: string, baseline: string): string =>
   `query PrBatch($owner: String!, $repo: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], ${ORDER}) { ${DISCOVERY_FIELDS} }${baseline} ${DEFAULT_BRANCH} } }`;
 const PR_INDEX = `query PrIndex($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number updatedAt state isDraft mergeable mergeStateStatus headRefOid statusCheckRollup { state contexts(first: 100) { totalCount nodes { ... on CheckRun { __typename name status conclusion completedAt } ... on StatusContext { __typename context state } } } } reviews(first: 100) { totalCount nodes { id state lastEditedAt } } reviewThreads(first: 100) { totalCount nodes { isResolved } } reviewRequests(first: 100) { totalCount nodes { ${REVIEWER_FIELDS} } } comments(last: 1) { totalCount nodes { id } } edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } } } } }`;
-const prDetails = (closing: boolean): string =>
-  `query PrDetails($owner: String!, $repo: String!) { ${RATE_LIMIT} ${prAlias(closing)} }`;
+const prDetails = (closing: boolean, timeline = false): string =>
+  `query PrDetails($owner: String!, $repo: String!) { ${RATE_LIMIT} ${prAlias(closing, timeline)} }`;
 const prPage = (field: string, cursor = 'after'): string =>
   `query PrPage($owner: String!, $repo: String!, $number: Int!, $${cursor}: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequest(number: $number) { ${field} } } }`;
 const discoveryPage = (states: string): string =>
@@ -85,9 +89,24 @@ const legacy = (query: string): string =>
     .replaceAll(THREAD_FIELDS, 'isResolved')
     .replace('nodes { id state lastEditedAt }', 'nodes { id state }')
     .replace(` edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } }`, '');
-export const KNOWN_SHAPES = new Set(
-  KNOWN_DOCUMENTS.flatMap((query) => [canonicalizeQuery(query), canonicalizeQuery(legacy(query))]),
-);
+// The detail read with the PR's review request timeline, and its older page. They run ahead of
+// the adapter, which does not send them yet (#954 replaces them with its own documents); no
+// recording has them, so they have no legacy form.
+const TIMELINE_DOCUMENTS = [
+  prDetails(false, true),
+  prDetails(true, true),
+  prPage(
+    `timelineItems(last: 50, before: $before, ${ITEM_TYPES}) { ${TIMELINE_FIELDS} }`,
+    'before',
+  ),
+];
+export const KNOWN_SHAPES = new Set([
+  ...KNOWN_DOCUMENTS.flatMap((query) => [
+    canonicalizeQuery(query),
+    canonicalizeQuery(legacy(query)),
+  ]),
+  ...TIMELINE_DOCUMENTS.map(canonicalizeQuery),
+]);
 
 /** Whether a query text is one of the shapes this fake answers. */
 export function isKnownShape(query: string): boolean {

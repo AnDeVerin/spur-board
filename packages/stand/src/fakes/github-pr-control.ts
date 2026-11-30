@@ -116,6 +116,15 @@ const fieldsSchema = z.strictObject({
   reviewRequests: z.array(
     z.strictObject({ requestedReviewer: reviewerSchema.nullable(), asCodeOwner: z.boolean() }),
   ),
+  // The PR's review request events, oldest first, answered by `timelineItems`; `create` writes
+  // one `ReviewRequestedEvent` per pending request at the PR's updatedAt unless seeded.
+  requestEvents: z.array(
+    z.strictObject({
+      __typename: z.enum(['ReviewRequestedEvent', 'ReviewRequestRemovedEvent']),
+      requestedReviewer: reviewerSchema.nullable(),
+      createdAt: z.iso.datetime(),
+    }),
+  ),
   closingIssuesReferences: z
     .array(
       z
@@ -149,6 +158,8 @@ const target = {
 // An omitted author is `stand-bot` for a bot and `stand-reviewer` otherwise, so a bot entry never
 // shares the reviewer's login: the dispatcher drops every approval of a login with bot feedback.
 const feedbackAuthor = { author: z.string().min(1).optional(), bot: z.boolean().default(false) };
+// A user's login, or `org/slug` for a team.
+const reviewer = { reviewer: z.string().regex(/^[^/\s]+(\/[^/\s]+)?$/) };
 export const prControlSchema = z.discriminatedUnion('verb', [
   z.strictObject({ ...target, verb: z.literal('create'), seed: seedSchema.default({}) }),
   z.strictObject({ ...target, verb: z.literal('approve') }),
@@ -177,6 +188,9 @@ export const prControlSchema = z.discriminatedUnion('verb', [
   }),
   // Resolves the thread with this id, or every thread when omitted.
   z.strictObject({ ...target, verb: z.literal('resolve'), thread: z.string().min(1).optional() }),
+  // Adds a pending review request, or removes one, each with its timeline event.
+  z.strictObject({ ...target, verb: z.literal('request-review'), ...reviewer }),
+  z.strictObject({ ...target, verb: z.literal('remove-review-request'), ...reviewer }),
 ]);
 // Sets a new head: one failed or passed push check (red or green), or none (unchecked).
 // A failed scheduled run is added when `scheduledFailure` is given.
