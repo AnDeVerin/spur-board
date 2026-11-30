@@ -125,6 +125,10 @@ with your recent PRs in the tracker repository and names the PRs they miss.
 every open issue of `tracker.repo` becomes a task, including after a filter is removed from a
 running config.
 
+`tracker.author` is optional too: set it to your GitHub login when you contribute to a shared
+repository and only the issues you opened should become tasks. It combines with a label or a
+milestone, and adding it moves the tasks of issues by other authors out of the filter.
+
 A Jira project links a PR in any of its repos by a `tracker.projectKeys` key (such as PROJ-12) in
 its title or head branch, and sets `projects[].link` only when its repos name keys another way.
 

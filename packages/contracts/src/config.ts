@@ -42,6 +42,7 @@ export const WEEKDAYS = [
 ] as const;
 
 const nonEmpty = z.string().min(1);
+const githubLogin = z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'Expected a GitHub login');
 /** A GitHub repository as `owner/name`. */
 export const repoSlugSchema = z
   .string()
@@ -193,19 +194,24 @@ const githubIssuesTracker = z
     type: z
       .literal('github-issues')
       .describe(
-        'github-issues: tasks come from the open issues of tracker.repo, narrowed by label or milestone when set, read with GITHUB_TOKEN.',
+        'github-issues: tasks come from the open issues of tracker.repo, narrowed by label or milestone and by author when set, read with GITHUB_TOKEN.',
       ),
     repo: repoSlugSchema.describe(
       'Repository as owner/name whose open issues become tasks. PRs link to its issues only in this repository, so list it in repos too.',
     ),
     label: nonEmpty
       .describe(
-        'Only open issues with this label become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo becomes a task.',
+        'Only open issues with this label become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo (by tracker.author when set) becomes a task.',
       )
       .optional(),
     milestone: nonEmpty
       .describe(
-        'Only open issues in the milestone with this title become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo becomes a task.',
+        'Only open issues in the milestone with this title become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo (by tracker.author when set) becomes a task.',
+      )
+      .optional(),
+    author: githubLogin
+      .describe(
+        'Only open issues opened by this GitHub login become tasks, read with the creator filter of the issues listing; the login matches in any letter case. Combines with label or milestone: an issue must match both. Set it when the board reads a shared repository as a contributor and only your own issues should be tasks. An issue opened by another login leaves the filter, so its task does too. Remove the key before board rollback to a release without it.',
       )
       .optional(),
   })
@@ -620,12 +626,9 @@ const projectSchema = z
       .describe(
         "How a project links a PR to its task. A github-issues project reads an issue number from PRs in tracker.repo; a Jira project reads an issue key with one of tracker.projectKeys from PRs in repos. Left at the defaults, a Jira project links every tracker.projectKeys key (such as PROJ-12, any letter case) in the PR title or head branch. Set the sources and patterns to the branch and PR title naming rules of the repos. The board does not enforce those rules; the repo enforces them through its CI title check and its agents' skills. board doctor compares these rules with recent PRs by operatorGithubLogin.",
       ),
-    operatorGithubLogin: z
-      .string()
-      .regex(/^[A-Za-z0-9-]{1,39}$/, 'Expected a GitHub login')
-      .describe(
-        "The GitHub account agents open PRs under. PR discovery in repos keeps only PRs whose author is this login. It is not necessarily the maintainer's own account: when agents push as one account and a maintainer approves as another, set the agents' account, or no PR is discovered. Comments, reviews and approvals by this login or by a bot (GitHub App) are not external: they never return a task to Dev, approve External Review or block its approval. Every other account is external, the repo owner's and the human operator's included.",
-      ),
+    operatorGithubLogin: githubLogin.describe(
+      "The GitHub account agents open PRs under. PR discovery in repos keeps only PRs whose author is this login. It is not necessarily the maintainer's own account: when agents push as one account and a maintainer approves as another, set the agents' account, or no PR is discovered. Comments, reviews and approvals by this login or by a bot (GitHub App) are not external: they never return a task to Dev, approve External Review or block its approval. Every other account is external, the repo owner's and the human operator's included.",
+    ),
     spurProjects: z
       .array(spurProject)
       .superRefine((items, ctx) => {

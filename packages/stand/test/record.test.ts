@@ -469,6 +469,12 @@ describe('record:fakes', () => {
         },
       ],
       [
+        'no author filter',
+        (config) => {
+          (projects(config)[1]?.['tracker'] as Raw)['author'] = 'acme';
+        },
+      ],
+      [
         'exactly one Jira project',
         (config) => {
           projects(config).push({

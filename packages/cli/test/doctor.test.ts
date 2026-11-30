@@ -602,6 +602,10 @@ describe('board doctor', () => {
   it.each([
     ['a label filter', yaml],
     ['no filter', yaml.replace('\n      label: board', '')],
+    [
+      'an author filter',
+      yaml.replace('\n      label: board', '\n      label: board\n      author: octocat'),
+    ],
     ['configured UI origin', `${yaml}web:\n  spurUiOrigin: http://ui.example.test\n`],
   ])(
     'uses only config validation offline and does not call any other port (%s)',
@@ -720,6 +724,20 @@ describe('board doctor', () => {
         status: 'fail',
         blocking: true,
         fix: `Correct ${path} in config.yaml using the configuration schema.`,
+      },
+    ]);
+  });
+
+  it('rejects an empty tracker author offline', async () => {
+    const config = yaml.replace('\n      label: board', "\n      label: board\n      author: ''");
+    const value = await run(['doctor', '--offline', '--json'], ports({ readText: () => config }));
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: 'Correct projects.0.tracker.author in config.yaml using the configuration schema.',
       },
     ]);
   });
