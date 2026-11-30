@@ -79,10 +79,13 @@
 .live[data-tone='error'] {
   color: var(--color-status-error);
 }
-/* A project's flows in the switcher list: muted, brightened by the item's quiet class. */
+/*
+ * A project's flows in the switcher list: muted, brightened by the item's quiet class, at the
+ * body text's weight (the keyword `normal`, not the button's bold).
+ */
 .flows {
   color: var(--color-text-tertiary);
-  font-weight: 400;
+  font-weight: normal;
   text-transform: none;
   letter-spacing: var(--tracking-body);
 }
