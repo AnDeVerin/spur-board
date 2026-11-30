@@ -48,7 +48,7 @@ are unavailable, the forms are disabled with a reason and retain their drafts.
 Archived tasks also disable the writes while keeping drafts. If a question closes or is
 reassigned, newer unsent answer text stays selectable, read-only.
 The header holds the project switcher,
-dispatcher mode, a key, session and block filter that dims and never hides cards, the live
+the Dev and Reviews flow tabs of a project with both flows, a key, session and block filter that dims and never hides cards, the live
 indicator and the inbox count; columns follow configuration order, empty ones collapse,
 adjacent Todo-group columns show under one Backlog band that folds into one column, and
 `done` lists every done task. The status bar holds one health button per service (daemon,

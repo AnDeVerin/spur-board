@@ -5,19 +5,19 @@ Backlog group.
 
 ## What it shows
 
-Header, left to right:
+Header, left to right; narrow screens put the tabs and filter on a second row:
 
 - The logo.
-- The project switcher lists `<id> · dispatcher <mode>`, checking the current project. Escape or
-  an outside click closes it. The browser keeps the choice, else the first project. Long ids end
-  in `…`.
-- Dispatcher mode: `dispatcher on` or `dispatcher shadow`.
-- The filter matches full/short keys (`#12`), session or block ids, ignoring case. Misses dim,
-  stay visible and accept Tab; Clear resets the filter.
+- The project switcher lists `<id> · <flows>`, checking the current project. Escape or an outside
+  click closes it. The browser keeps the choice, else the first project. Long ids end in `…`.
+- `Dev`/`Reviews` tabs for a two-flow project; `?flow=reviews` keeps Reviews for Back until a
+  project without it. Reviews is empty for now.
+- The centered, placeholder-wide filter matches full/short keys (`#12`), session or
+  block ids, ignoring case. Misses dim, stay visible and accept Tab; Clear resets the filter.
 - The live indicator: `connecting` until the stream answers, then `live`, `reconnecting` or
   `offline`.
 - The inbox button highlights nonzero active counts; `–` means no successful read yet. It opens the
-  right panel at `?open=inbox`, also opened directly. All/configured project/system filters apply to
+  right panel at `?open=inbox`. All/configured project/system filters apply to
   active and handled entries; counts include only active ones. Failures precede attention, newest
   first within severity. Handled entries keep query order, marked handled with their answer channel
   if supplied. Supplied actions show apart; an exact trailing `: <action>` leaves the description. A
@@ -46,7 +46,7 @@ Header, left to right:
 Columns follow configuration order:
 
 - Fitting rows centre; wider rows scroll sideways from the left.
-- Columns are 320px wide, 248px at 760px or narrower. Card accent rails are 2px.
+- Columns are 320px wide, 248px at 760px or narrower.
 - A column header shows name, task count and executor (kind, then name), then a sort letter
   menu: Time, Key or [Manual](web-ui-board-move.md#manual-order); `↑`/`↓` reverses `T`/`K`.
   `T ↑`, the default, puts the longest in the column first; `K ↑` the lowest key, by number.
@@ -101,5 +101,3 @@ Columns follow configuration order:
     2: clock `wakes <hh:mm> · <reason>` (UTC), reason cut when narrow, full on hover; stall wins.
 - Unconfigured columns: a trailing count opens a list of task keys, titles and original columns.
   Rows open the task view and keep status order. At zero, both are absent.
-
-On a narrow screen columns scroll sideways; the mode and filter are hidden.

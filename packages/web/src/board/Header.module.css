@@ -63,7 +63,6 @@
 .list[hidden] {
   display: none;
 }
-.mode,
 .live {
   display: inline-flex;
   align-items: center;
@@ -74,28 +73,91 @@
   letter-spacing: var(--tracking-bar);
   white-space: nowrap;
 }
-.mode[data-mode='shadow'],
 .live[data-tone='warn'] {
   color: var(--color-status-attention);
 }
 .live[data-tone='error'] {
   color: var(--color-status-error);
 }
-.filter {
-  flex: 1;
+/* A project's flows in the switcher list: muted, brightened by the item's quiet class. */
+.flows {
+  color: var(--color-text-tertiary);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: var(--tracking-body);
+}
+/*
+ * Three groups. The lead (logo, switcher, flow tabs) and the right (live, inbox) take equal
+ * halves of the room left, so the fixed-width search sits in the middle of the header. The lead
+ * may shrink below its content: a long project id truncates instead of running under the search.
+ */
+.lead {
+  display: flex;
+  flex: 1 1 0;
+  align-self: stretch;
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
-  max-width: var(--size-measure);
 }
-.spacer {
-  flex: 1;
+.tabs {
+  display: flex;
+  flex: none;
+  align-self: stretch;
 }
-/* breakpoints.narrow: the mode and the filter hide, as in the prototype; the live word stays. */
+.search {
+  flex: none;
+  width: var(--size-search);
+}
+.right {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+/* breakpoints.medium: no room to center the search clear of the tabs; it follows them. */
+@media (max-width: 1180px) {
+  .lead {
+    flex: 0 1 auto;
+  }
+  .search {
+    flex: 0 1 var(--size-search);
+    min-width: 0;
+  }
+}
+/*
+ * breakpoints.narrow: two rows. Logo, switcher, live and inbox on the first; the flow tabs and
+ * the search on the second, the search alone when there are no tabs.
+ */
 @media (max-width: 760px) {
   .header {
     position: relative;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    height: auto;
+    min-height: calc(var(--size-header) + env(safe-area-inset-top, 0px));
     padding: env(safe-area-inset-top, 0px) max(var(--space-3), env(safe-area-inset-right, 0px)) 0
       max(var(--space-3), env(safe-area-inset-left, 0px));
+    padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-1-5));
+  }
+  .lead {
+    display: contents;
+  }
+  .right {
+    order: 1;
+    flex: none;
+    margin-left: auto;
+  }
+  .tabs {
+    order: 2;
+    align-self: auto;
+    min-height: var(--size-header);
+  }
+  .search {
+    order: 3;
+    flex: 1 1 50%;
+    min-width: 0;
+    margin-bottom: var(--space-1-5);
   }
   /* The list hangs from the header, inside its padding (the safe-area insets included), so it
      never widens the page. */
@@ -107,9 +169,5 @@
     right: max(var(--space-3), env(safe-area-inset-right, 0px));
     width: auto;
     max-width: none;
-  }
-  .mode,
-  .filter {
-    display: none;
   }
 }

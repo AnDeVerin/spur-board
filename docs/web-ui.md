@@ -69,7 +69,9 @@ Screen times are UTC, `hh:mm dd/mm/yy`.
   warming-up sources are omitted. It also names a GitHub Project mirror that is blind or whose last
   read failed and says its part is frozen: tasks stay where they were until the mirror reads
   again. Its Backlog part shows the frozen notice too.
-- **Shadow**: an info banner says the dispatcher computes columns and turns but does not act.
+- **Shadow**: an info banner for the selected flow when its mode is shadow. Dev says the board
+  computes columns and turns but does not act; Reviews says cards are tracked and the agent does
+  not review.
 
 Banners order errors, warnings, info. Data time means this browser's last good status read.
 
