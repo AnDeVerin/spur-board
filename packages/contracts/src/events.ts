@@ -7,6 +7,7 @@ import {
   BLOCK_TYPES,
   COLUMN_IDS,
   DISPATCHER_MODES,
+  FLOW_IDS,
   LINK_SOURCES,
   PR_LINK_STATES,
   SESSION_END_REASONS,
@@ -236,9 +237,11 @@ export const eventPayloadSchemas = {
     reason: S,
     shadow: z.boolean(),
   }),
+  /** `flow` is the flow whose mode switched; a line without it, written before flows, is dev. */
   dispatcher_mode_changed: z.looseObject({
     from: z.enum(DISPATCHER_MODES),
     to: z.enum(DISPATCHER_MODES),
+    flow: z.enum(FLOW_IDS).optional(),
   }),
   /** `addressee` is the turn's executor; an empty `reason` is kept rather than refused. */
   turn_opened: z.looseObject({

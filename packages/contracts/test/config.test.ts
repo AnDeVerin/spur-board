@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { z } from 'zod';
@@ -128,9 +128,58 @@ function adapterKeys(config: Config): Pick<Config, 'adapters' | 'sources' | 'git
   return { adapters, sources, github, health };
 }
 
+const yamlFixtures = readdirSync(new URL('fixtures/', import.meta.url)).filter((name) =>
+  name.endsWith('.yaml'),
+);
+
 describe('fixtures', () => {
   it('pins the default HTTP port', () => {
     expect(DEFAULT_HTTP_PORT).toBe(4777);
+  });
+
+  it('reads every YAML fixture', () => {
+    expect(yamlFixtures).toHaveLength(8);
+  });
+
+  it.each(yamlFixtures)('parses %s without a flows block', (name) => {
+    const config = configSchema.parse(readFixture(name));
+    expect(config.projects.map((project) => project.flows)).toEqual(
+      config.projects.map(() => undefined),
+    );
+  });
+
+  it('leaves flows out of a project without the block', () => {
+    expect(configSchema.parse(validConfig()).projects[0]).not.toHaveProperty('flows');
+  });
+
+  it('fills the reviews flow defaults', () => {
+    const project = configSchema.parse(validConfig({ flows: { reviews: {} } })).projects[0];
+    expect(project?.flows).toEqual({
+      reviews: {
+        mode: 'shadow',
+        teams: [],
+        waitAfterMs: 900_000,
+        cancelAfterMs: 300_000,
+        roundOnNewHeadAfterApprove: true,
+        verdictLevel: 'auto',
+      },
+    });
+    expect(project?.flows?.reviews).not.toHaveProperty('reviewerLogin');
+    expect(project?.dispatcher.mode).toBe('shadow');
+  });
+
+  it('keeps a reviews flow set in full, with waitAfterMs 0', () => {
+    const reviews = {
+      mode: 'on',
+      reviewerLogin: 'octo-reviewer',
+      teams: ['core', 'web-platform'],
+      waitAfterMs: 0,
+      cancelAfterMs: 60_000,
+      roundOnNewHeadAfterApprove: false,
+      verdictLevel: 'auto',
+    };
+    const project = configSchema.parse(validConfig({ flows: { reviews } })).projects[0];
+    expect(project?.flows).toEqual({ reviews });
   });
 
   it('parses the Jira project and fills the defaults', () => {
@@ -1293,6 +1342,42 @@ describe('invalid configs', () => {
       'projects[0].dispatcher.mode',
     ],
     [
+      'an unknown reviews verdictLevel',
+      validConfig({ flows: { reviews: { verdictLevel: 'strict' } } }),
+      'verdictLevel "strict" is not allowed: use one of auto',
+      'projects[0].flows.reviews.verdictLevel',
+    ],
+    [
+      'an unknown reviews flow key',
+      validConfig({ flows: { reviews: { foo: 1 } } }),
+      'Unrecognized key: "foo"',
+      'projects[0].flows.reviews',
+    ],
+    [
+      'a dev flow block',
+      validConfig({ flows: { dev: {} } }),
+      'Unrecognized key: "dev"',
+      'projects[0].flows',
+    ],
+    [
+      'a negative reviews waitAfterMs',
+      validConfig({ flows: { reviews: { waitAfterMs: -1 } } }),
+      'Too small: expected number to be >=0',
+      'projects[0].flows.reviews.waitAfterMs',
+    ],
+    [
+      'a zero reviews cancelAfterMs',
+      validConfig({ flows: { reviews: { cancelAfterMs: 0 } } }),
+      'Too small: expected number to be >=1',
+      'projects[0].flows.reviews.cancelAfterMs',
+    ],
+    [
+      'a reviews team with its organization',
+      validConfig({ flows: { reviews: { teams: ['org/core'] } } }),
+      'Expected a team slug without the organization: drop the org/ prefix',
+      'projects[0].flows.reviews.teams[0]',
+    ],
+    [
       'a zero submit confirmation bound',
       validConfig({ dispatcher: { submitConfirmMs: 0 } }),
       'Too small: expected number to be >=1',
@@ -1960,6 +2045,8 @@ describe('JSON Schema', () => {
       '.projects[].columns[].quietAfterMs',
       '.projects[].columns[].quietTurnAfterMs',
       '.projects[].dispatcher.submitConfirmMs',
+      '.projects[].flows.reviews.cancelAfterMs',
+      '.projects[].flows.reviews.waitAfterMs',
       '.sources.authRetryMs',
       '.thresholds.blockOpenMs',
     ]);
