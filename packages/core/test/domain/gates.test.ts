@@ -1394,16 +1394,17 @@ describe('repositories ignoring checks', () => {
     },
   );
 
-  it('puts no note on a merged PR', () => {
+  it.each(['merged', 'closed'] as const)('puts no note on a %s PR', (state) => {
+    // External Review as the checks gate: its checks_green is evaluated even when Dev stops.
     const project = {
       columns: ORCH,
       reposWithoutCi: [],
       reposIgnoringChecks: ['o/r'],
-      checksGate: 'dev' as const,
+      checksGate: 'external-review' as const,
     };
     const facts = {
       ...marked,
-      pr: { ...readyPr, state: 'merged' as const, checks: [check('failure')] },
+      pr: { ...readyPr, state, checks: [check('failure')] },
     };
     expect(
       explainGates(facts, project)

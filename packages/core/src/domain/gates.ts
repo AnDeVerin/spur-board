@@ -567,7 +567,7 @@ interface GateExplanation {
  * that a board can hold. Dev's own conditions count resolved threads once a column requires them
  * (`threadsGated`). A merged pull request passes every column and every condition.
  * `checksWaivedBy` is the marker `evaluateGate('done')` carries, or null. A met check condition
- * of an unmerged PR whose checks the gates ignore carries `note`.
+ * of an open PR whose checks the gates ignore carries `note`.
  */
 export function explainGates(
   facts: TaskGateFacts,
@@ -575,8 +575,9 @@ export function explainGates(
 ): { gates: GateExplanation[]; checksWaivedBy: ChecksWaiver | null } {
   const merged = facts.pr?.state === 'merged';
   const waived = noCiWaives(facts.pr, project);
-  const ignored = !merged && checksIgnored(facts.pr, project);
+  const ignored = checksIgnored(facts.pr, project);
   const passed = waived || ignored;
+  const noted = ignored && facts.pr?.state === 'open';
   const threads = threadsGated(project, facts);
   let checksWaivedBy: ChecksWaiver | null = null;
   const ids: readonly AnyColumnId[] = FLOW_COLUMN_IDS[facts.flow ?? 'dev'];
@@ -599,7 +600,7 @@ export function explainGates(
         reasons.find((r) =>
           direct ? mine.includes(r) : conditionOf(r, column, project.checksGate) === condition,
         ) ?? null;
-      if (reason === null && !stopped && ignored && CHECK_CONDITIONS.has(condition))
+      if (reason === null && !stopped && noted && CHECK_CONDITIONS.has(condition))
         return { condition, state: 'met', reason: null, note: CHECKS_IGNORED_NOTE };
       if (reason === null) return { condition, state: stopped ? 'unchecked' : 'met', reason: null };
       return { condition, state: HOLD_ONLY.has(reason) ? 'waiting' : 'failed', reason };
