@@ -6593,6 +6593,20 @@ describe('source-specific terminal PR processing', () => {
     await b.apply(b.mutations.add, { task: 'WEBDEV-1' }, 'operator');
     return b;
   }
+  it('requests an open unlinked PR this source found for review, and no other unlinked PR', async () => {
+    const { core } = await board();
+    const requested = async (src: string) => (await core.context(src)).observe.prs;
+    await observe(core, first, 'open', [], 'review');
+    expect(await requested(first)).toEqual([ref]);
+    // Another project's source never reads it, so it never rewrites the mark.
+    expect(await requested(second)).toEqual([]);
+    await observe(core, first, 'closed', [], 'review');
+    expect(await requested(first)).toEqual([]);
+    for (const foundBy of ['author', undefined] as const) {
+      await observe(core, first, 'open', [], foundBy);
+      expect(await requested(first)).toEqual([]);
+    }
+  });
   // One repo in two projects shares one snapshot row: the mark of the last writer decides.
   it('lets a later source of another project link a PR one source marked review', async () => {
     const { store, core } = await board();

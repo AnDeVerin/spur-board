@@ -1346,6 +1346,9 @@ export function createObservationCore(deps: {
       const linkedKeys = new Set(linked.map(refKey));
       const terminalPrs: NonNullable<PollContext['terminalPrs']>[number][] = [];
       const prRechecks: PrEntityRef[] = [];
+      // Open PRs this source found for review: read each poll, so a removed request or a close
+      // reaches the snapshot even when discovery no longer selects the PR.
+      const forReview: PrEntityRef[] = [];
       for (const row of snapshots) {
         let value: unknown;
         try {
@@ -1354,9 +1357,16 @@ export function createObservationCore(deps: {
           continue;
         }
         const parsed = prFactsSchema.safeParse(value);
-        if (!parsed.success || (parsed.data.state !== 'merged' && parsed.data.state !== 'closed'))
-          continue;
+        if (!parsed.success) continue;
         const ref: PrEntityRef = { kind: 'pr', repo: row.repo, number: row.number };
+        if (
+          row.source === source &&
+          parsed.data.foundBy === 'review' &&
+          parsed.data.state === 'open' &&
+          !linkedKeys.has(refKey(ref))
+        )
+          forReview.push(ref);
+        if (parsed.data.state !== 'merged' && parsed.data.state !== 'closed') continue;
         const processed =
           row.source === source
             ? {
@@ -1380,7 +1390,7 @@ export function createObservationCore(deps: {
           prRechecks.push(ref);
       }
       const terminal = new Set(terminalPrs.map(({ ref }) => refKey(ref)));
-      const requested = linked.filter((ref) => !terminal.has(refKey(ref)));
+      const requested = [...linked, ...forReview].filter((ref) => !terminal.has(refKey(ref)));
       const sessions =
         source === 'spur'
           ? (
