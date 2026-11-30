@@ -242,6 +242,26 @@ describe('GitHub review discovery', () => {
     expect(next.sent[0]?.query).toBe(discoveryQuery(false, true, true));
     expect(later.cursor).toBe(`${old}|${tokenOf()}`);
   });
+  it('keeps a plain cursor when a re-list fails, so the next poll lists again', async () => {
+    const pages = flowFetcher([
+      listing([flowNode(1, newer, 'colleague', [user('reviewer')])], 'next'),
+    ]);
+    // The second listing page fails as GitHub's 502 does; every other request goes through.
+    const fetcher = vi.fn<typeof fetch>((input, init) =>
+      /^query DiscoveryPage/.test((JSON.parse(init?.body as string) as { query: string }).query)
+        ? Promise.resolve(new Response('bad gateway', { status: 502 }))
+        : pages.fetcher(input, init),
+    );
+    const batch = await adapter(fetcher).poll(context);
+    expect(pages.sent[0]?.query).toBe(discoveryQuery(true, true, true));
+    expect(fetcher.mock.results.length).toBeGreaterThan(pages.sent.length);
+    expect(batch.complete).toBe(false);
+    expect(batch.cursor).toBe(old);
+
+    const next = flowFetcher([listing([])]);
+    await adapter(next.fetcher).poll({ ...context, cursor: batch.cursor });
+    expect(next.sent[0]?.query).toBe(discoveryQuery(true, true, true));
+  });
   it('tags the bootstrap cursor of a reviews-flow source', async () => {
     const { fetcher, sent } = flowFetcher([listing([], null, [{ updatedAt: newer }])]);
     const batch = await adapter(fetcher).poll({
