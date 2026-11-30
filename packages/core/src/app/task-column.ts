@@ -8,8 +8,10 @@ type ColumnWrite = Omit<RowUpdate<'task'>, 'id' | 'flow' | 'last_change_at'> & {
 };
 
 /**
- * The only path that UPDATEs a task's `column` or `shadow_column`: it refuses a column outside the
- * task's flow before the update, so a refused write leaves the row unchanged.
+ * The only path that UPDATEs a task's `column`, or sets its `shadow_column` to a column; the
+ * mode-change reset of `shadow_column` to null in `dispatch.ts` skips it, since a null needs no
+ * flow check. It refuses a column outside the task's flow before the update, so a refused write
+ * leaves the row unchanged.
  *
  * A task's first column on insert does not pass through here: `membership.ts` and `observe.ts`
  * insert with `column: 'todo'`, valid today only because the DB default flow is `dev`. A future
