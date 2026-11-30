@@ -51,7 +51,8 @@ export function isAuthor(author: string | undefined, login: string): boolean {
  * Whether discovery keeps a listed PR, and how it found it: `author` for the operator's own PR,
  * first; with a `reviewer`, `review` for a PR with a pending request to the reviewer's login or
  * one of its teams, with more requests than the listing read, or with a review by the reviewer.
- * A null reviewer (a team the token cannot see) names nobody.
+ * A null reviewer (a team the token cannot see) names nobody. A PR of a deleted account (no
+ * author login) is never kept: its detail read could not give the required `author` fact.
  */
 export function selectPr(
   node: ListedNode,
@@ -59,7 +60,8 @@ export function selectPr(
   reviewer?: ReviewSelection,
 ): FoundBy | undefined {
   if (isAuthor(node.author?.login, login)) return 'author';
-  if (reviewer === undefined || node.reviewRequests === undefined) return undefined;
+  if (reviewer === undefined || node.reviewRequests === undefined || !node.author?.login)
+    return undefined;
   if (node.reviewRequests.pageInfo.hasNextPage || (node.reviews?.nodes.length ?? 0) > 0)
     return 'review';
   const teams = new Set(reviewer.teams.map((team) => team.toLowerCase()));

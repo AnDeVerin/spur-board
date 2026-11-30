@@ -184,8 +184,9 @@ function flowFetcher(listings: object[]) {
     const next = listings.shift();
     if (next === undefined) throw new Error(`Unexpected ${String(operation)} request`);
     const listed = (next as { repository?: { pullRequests?: { nodes?: unknown[] } } }).repository
-      ?.pullRequests?.nodes as { number: number; author: { login: string } }[] | undefined;
-    for (const item of listed ?? []) authors.set(item.number, item.author.login);
+      ?.pullRequests?.nodes as { number: number; author: { login: string } | null }[] | undefined;
+    for (const item of listed ?? [])
+      if (item.author !== null) authors.set(item.number, item.author.login);
     return Promise.resolve(response(next));
   });
   return { fetcher, sent };
@@ -338,6 +339,23 @@ describe('GitHub review discovery', () => {
     expect(flowless.items).toEqual([]);
     expect(flowless.cursor).toBe(old);
     expect(discover(nodes(), sourceCursorSchema.parse(old), 'operator').numbers).toEqual([]);
+  });
+  it("skips a deleted account's PR that asks the reviewer, and the poll completes", async () => {
+    const deleted = {
+      ...flowNode(7, newer, 'ghost', [user('reviewer')], { reviews: [{ state: 'COMMENTED' }] }),
+      author: null,
+    };
+    expect(selectPr(deleted, 'operator', { login: 'reviewer', teams: [] })).toBeUndefined();
+    expect(
+      selectPr({ ...deleted, author: { login: '' } }, 'operator', { login: 'reviewer', teams: [] }),
+    ).toBeUndefined();
+    const stored = sourceCursorSchema.parse(`${old}|${tokenOf()}`);
+    const { fetcher, sent } = flowFetcher([listing([deleted])]);
+    const batch = await adapter(fetcher).poll({ ...context, cursor: stored });
+    expect(sent.map(({ query }) => /^query (\w+)/.exec(query)?.[1])).toEqual(['PrBatch']);
+    expect(batch.complete).toBe(true);
+    expect(batch.items).toEqual([]);
+    expect(batch.cursor).toBe(`${newer}|${tokenOf()}`);
   });
   it('tags the bootstrap cursor of a reviews-flow source', async () => {
     const { fetcher, sent } = flowFetcher([listing([], null, [{ updatedAt: newer }])]);
