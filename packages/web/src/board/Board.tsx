@@ -148,12 +148,17 @@ export function Board({ data }: { data: BoardData }) {
     };
   }, []);
   const { config } = snapshot;
-  // A project change adds no history entry. Leaving for a project without the `?flow=` flow
-  // drops the param from the current entry, so coming back does not jump to that flow.
+  // A project change adds no history entry. Leaving for a configured project without the
+  // `?flow=` flow drops the param from the current entry, so coming back does not jump to that
+  // flow. An id no project has (a System `_board` block) changes no project and keeps the flow.
   const choose = useCallback(
     (id: string) => {
       const target = config?.projects.find((candidate) => candidate.id === id);
-      if (flowParam !== null && !(target && projectFlows(target).some((f) => f.id === flowParam))) {
+      if (
+        flowParam !== null &&
+        target !== undefined &&
+        !projectFlows(target).some((f) => f.id === flowParam)
+      ) {
         history.replaceState(history.state, '', withFlow(location.search, null));
         setFlowParam(null);
       }

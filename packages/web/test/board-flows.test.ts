@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { quiet } from '../src/ds/index.ts';
-import { config, daemon, deferred, envelope, failure, never } from './board-fixtures.ts';
+import { config, daemon, deferred, envelope, failure, inbox, never } from './board-fixtures.ts';
 import { all, container, mount, mountEachTest, one, press, settle } from './board-harness.ts';
 
 mountEachTest();
@@ -195,6 +195,41 @@ describe('flow tabs', () => {
     expect(location.search).toBe('');
     expect(pushed).not.toHaveBeenCalled();
     pushed.mockRestore();
+  });
+
+  it('a System block from the inbox keeps the flow: its project is not a configured one', async () => {
+    const d = withTwoFlows();
+    const system = inbox(1);
+    d.routes['inbox.operator'] = () =>
+      Promise.resolve(
+        envelope({
+          ...system,
+          items: system.items.map((item) => ({ ...item, project: '_board' })),
+        }),
+      );
+    const storage = mount(d);
+    await settle();
+    press(tab('Reviews'), 'click');
+    press(button('inbox'), 'click');
+    await settle();
+    const row = document.querySelector('[data-inbox-id="B1"]');
+    if (!row) throw new Error('no inbox row');
+    press(row, 'click');
+    await settle();
+    expect(location.search).toBe('?flow=reviews&open=block%3AB1');
+    const closes = () => [...document.querySelectorAll('[role="dialog"] [aria-label="Close"]')];
+    const last = closes().at(-1);
+    if (!last) throw new Error('no block close');
+    press(last, 'click');
+    await settle();
+    expect(location.search).toBe('?flow=reviews&open=inbox');
+    const close = closes().at(-1);
+    if (!close) throw new Error('no inbox close');
+    press(close, 'click');
+    await settle();
+    expect(location.search).toBe('?flow=reviews');
+    expect(tab('Reviews').getAttribute('aria-selected')).toBe('true');
+    expect(storage.get('board-project')).toBeUndefined();
   });
 
   it('deep link waits for the config', async () => {
