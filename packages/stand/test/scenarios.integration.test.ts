@@ -277,6 +277,7 @@ describe('scenarios', () => {
       'dispatch-close-after-merge',
       'pr-finality',
       'review-requests',
+      'review-requests-shadow',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -3814,6 +3815,12 @@ it('pr-finality: final PRs cost discovery only, closed probes honor persisted de
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 90_000);
 
+/** The flows of each stand project, as `config.get` gives them to the web. */
+async function flows(): Promise<Record<string, unknown>> {
+  const config = await op<{ projects: { id: string; flows?: unknown }[] }>(current(), 'config.get');
+  return Object.fromEntries(config.projects.map(({ id, flows }) => [id, flows]));
+}
+
 it('review-requests: the colleague PR settles with no task, and a third request answers 409', async () => {
   await up();
   const { scenario } = await seed('review-requests');
@@ -3826,8 +3833,29 @@ it('review-requests: the colleague PR settles with no task, and a third request 
     verb: 'request-review',
     args: { repo: 'stand-org/board', number: 1, reviewer: 'stand-reviewer' },
   });
+  // The stand project has both flows, so the web shows the flow tabs; stand-jira has one.
+  expect(await flows()).toEqual({
+    stand: [
+      { id: 'dev', mode: 'shadow' },
+      { id: 'reviews', mode: 'on' },
+    ],
+    'stand-jira': [{ id: 'dev', mode: 'shadow' }],
+  });
   expect(again.status, JSON.stringify(again.body)).toBe(409);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+it('review-requests-shadow: the stand project has the reviews flow in shadow mode', async () => {
+  await up();
+  const { scenario } = await seed('review-requests-shadow');
+  expect(scenario.prs).toEqual({ colleague: 'stand-org/board#1' });
+  expect(await flows()).toEqual({
+    stand: [
+      { id: 'dev', mode: 'shadow' },
+      { id: 'reviews', mode: 'shadow' },
+    ],
+    'stand-jira': [{ id: 'dev', mode: 'shadow' }],
+  });
 }, 60_000);
 
 describe('card scenario', () => {
