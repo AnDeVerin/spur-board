@@ -608,7 +608,7 @@ const repoObject = z
       .boolean()
       .default(true)
       .describe(
-        "Whether the board reads the default branch's checks in this repository and raises a default-branch item when they turn red. true is the default. Set false for a repository whose default branch you do not maintain, such as one you contribute to.",
+        "Whether the board reads the default branch's checks in this repository and raises a default-branch item when they turn red. true is the default. Set false for a repository whose default branch you do not maintain, such as one you contribute to: the next poll clears its stored colour, so a later switch back to true starts a new episode, and board doctor does not read its default branch.",
       ),
     ignoreChecks: z
       .boolean()

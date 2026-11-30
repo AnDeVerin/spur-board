@@ -1,5 +1,5 @@
 {
-  "version": "eb70385a02e56845bfc6a4958b7be3cdce3a5e2a6e32438470bfdde8662f3b2e",
+  "version": "942da2a2afd41dcbd52b85288082120b4e27018406ff38c998376818b1fb2bea",
   "grants": [
     "operator",
     "project-agent",
@@ -1846,7 +1846,7 @@
                   "description": "Whether this source needs a complete poll in this daemon run."
                 },
                 "defaultBranch": {
-                  "description": "GitHub pull request sources only. The stored default-branch colour from the newest checked commit in the poll window, or null until a poll reads a settled result.",
+                  "description": "GitHub pull request sources only. The stored default-branch colour from the newest checked commit in the poll window, or null until a poll reads a settled result. Null for a repository with watchDefaultBranch: false, cleared on its next poll.",
                   "anyOf": [
                     {
                       "type": "object",

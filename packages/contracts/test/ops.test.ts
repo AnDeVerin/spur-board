@@ -1086,9 +1086,10 @@ describe('snapshot', () => {
     // guidance, why and gates descriptions. #926 describes the default-branch lookback and
     // confirmation time in status.get, including push suites before their first check run.
     // #952 adds the optional projects[].flows to config.get (absent from an older daemon).
-    // #968 adds the optional note of task.get why.gates[].conditions[] for ignoreChecks.
+    // #968 adds the optional note of task.get why.gates[].conditions[] for ignoreChecks, and
+    // says status.get sources[].defaultBranch is null for a repo with watchDefaultBranch false.
     expect(await catalogVersion(baseline)).toBe(
-      '47994dba5b3446ffe286471692a502b7f67d748c0550fdbedefaedba06ed30a7',
+      'c055cb2aea2e94270e6db7aa196c6e017a67c1edea033c52ea96a91f5c192087',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

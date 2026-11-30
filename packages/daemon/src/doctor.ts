@@ -28,6 +28,7 @@ import {
   type DoctorCheck as Check,
   type DoctorReport,
   repoSlugs,
+  repoSettings,
 } from '@spur-board/contracts';
 import {
   curatorSessions,
@@ -62,17 +63,22 @@ const GITHUB_THROTTLED_FIX =
   'GitHub is rate limiting this token, so access was not checked; rerun board doctor after the limit resets.';
 // GitHub normalizes granted scopes: write:org and admin:org include read:org.
 const GITHUB_ORG_READ_SCOPES = new Set(['read:org', 'write:org', 'admin:org']);
-const GITHUB_PROBE = `query DoctorGithubPermissions($owner: String!, $repo: String!) {
+const GITHUB_PROBE_BRANCH = `
+    defaultBranchRef { target { ... on Commit {
+      statusCheckRollup { contexts(first: 100) { nodes { ... on CheckRun { name } } } }
+    } } }`;
+// The permission probe; `branch` false leaves out the default branch, for a repo no project
+// watches (`watchDefaultBranch: false`).
+const githubProbe = (
+  branch: boolean,
+): string => `query DoctorGithubPermissions($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
     pullRequests(first: 10, states: [OPEN], orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes {
         statusCheckRollup { contexts(first: 100) { nodes { ... on CheckRun { name } } } }
         reviewRequests(first: 100) { nodes { requestedReviewer { ... on Team { slug } } } }
       }
-    }
-    defaultBranchRef { target { ... on Commit {
-      statusCheckRollup { contexts(first: 100) { nodes { ... on CheckRun { name } } } }
-    } } }
+    }${branch ? GITHUB_PROBE_BRANCH : ''}
   }
 }`;
 
@@ -162,6 +168,7 @@ function githubGraphql(
   deadlineMs: number,
   token: string,
   repo: string,
+  query: string,
 ): Promise<GithubReply | null> {
   const [owner, name] = repo.split('/');
   if (!owner || !name) return Promise.resolve(null);
@@ -172,7 +179,7 @@ function githubGraphql(
       fetcher('https://api.github.com/graphql', {
         method: 'POST',
         headers: { ...githubHeaders(token), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: GITHUB_PROBE, variables: { owner, repo: name } }),
+        body: JSON.stringify({ query, variables: { owner, repo: name } }),
         signal,
       }),
     true,
@@ -197,7 +204,9 @@ async function githubRepoFinding(
   deadlineMs: number,
   token: string,
   repo: string,
+  branch: boolean,
 ): Promise<GithubFinding> {
+  const query = githubProbe(branch);
   const rest = await githubCall(
     ctx,
     deadlineMs,
@@ -207,17 +216,17 @@ async function githubRepoFinding(
   );
   if (rest === null) return githubFail(GITHUB_FIX);
   if (rest.failure !== null) return githubHttpFinding(rest.failure);
-  const probe = await githubGraphql(ctx, fetcher, deadlineMs, token, repo);
+  const probe = await githubGraphql(ctx, fetcher, deadlineMs, token, repo, query);
   if (probe === null) return githubFail(GITHUB_FIX);
   if (probe.failure !== null) return githubHttpFinding(probe.failure);
   const envelope = graphEnvelopeWire.safeParse(probe.body);
   if (!envelope.success) return githubFail(GITHUB_FIX);
   const errors = envelope.data.errors ?? [];
-  const failure = graphqlFailure(errors, GITHUB_PROBE, probe.response.headers, ctx.clock.now());
+  const failure = graphqlFailure(errors, query, probe.response.headers, ctx.clock.now());
   if (failure?.kind === 'throttled') return githubHttpFinding(failure);
   if (failure !== null)
     return githubFail(
-      errors.some((error) => teamScopeDenied(error, GITHUB_PROBE)) ? GITHUB_TEAMS_FIX : GITHUB_FIX,
+      errors.some((error) => teamScopeDenied(error, query)) ? GITHUB_TEAMS_FIX : GITHUB_FIX,
     );
   if (checkAccessDenied(errors)) return githubFail(GITHUB_CHECKS_FIX);
   if (errors.length > 0) return githubFail(GITHUB_FIX);
@@ -1006,13 +1015,17 @@ export async function runDaemonDoctor(
   );
 
   const githubToken = secrets['GITHUB_TOKEN'];
-  const githubRepos = new Set(config.projects.flatMap((project) => repoSlugs(project)));
+  // Each repo once; its default branch is probed when any project watches it.
+  const githubRepos = new Map<string, boolean>();
+  for (const project of config.projects)
+    for (const { repo, watchDefaultBranch } of repoSettings(project))
+      githubRepos.set(repo, (githubRepos.get(repo) ?? false) || watchDefaultBranch);
   const githubFindings =
     githubToken === undefined
       ? [githubFail(GITHUB_FIX)]
       : await Promise.all(
-          [...githubRepos].map((repo) =>
-            githubRepoFinding(ctx, fetcher, deadlineMs, githubToken, repo),
+          [...githubRepos].map(([repo, branch]) =>
+            githubRepoFinding(ctx, fetcher, deadlineMs, githubToken, repo, branch),
           ),
         );
   checks.push(githubCheck(githubFindings));
