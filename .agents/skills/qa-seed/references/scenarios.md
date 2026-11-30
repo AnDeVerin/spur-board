@@ -67,5 +67,5 @@
 - `review-discovery` turns `flows.reviews` on for project `stand` (reviewer `stand-reviewer`,
   team `stand-team`) after a poll, with a plain cursor newer than its PRs, so the poll re-lists
   them. Colleague PRs #1-#3 (by name, team, own review) are found for review and stay unlinked,
-  #1 despite task #1's key; #4 asks someone else and is not found; the operator's #5 links to
-  task #2. Read `foundBy` in `unlinkedPrs` of `pnpm stand board status --detail --json`.
+  #1 with no keys though its branch names task #1; #4 asks someone else and is not found; the
+  operator's #5 links to task #2. Read `foundBy` in `unlinkedPrs` of `pnpm stand board status --detail --json`.
