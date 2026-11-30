@@ -93,7 +93,7 @@
                   "author": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9-]{1,39}$",
-                    "description": "Only open issues opened by this GitHub login become tasks, read with the creator filter of the issues listing; the login matches in any letter case. Combines with label or milestone: an issue must match both. Set it when the board reads a shared repository as a contributor and only your own issues should be tasks. An issue opened by another login leaves the filter, so its task does too. Remove the key before board rollback to a release without it."
+                    "description": "Only open issues opened by this GitHub login become tasks, read with the creator filter of the issues listing; the login matches in any letter case. Combines with label or milestone: an issue must match both. Set it when the board reads a shared repository as a contributor and only your own issues should be tasks. An issue opened by another login leaves the filter: its task is flagged out of filter while it has an open PR or a live session, and is archived otherwise; a task added or removed by hand is left alone. Remove the key before board rollback to a release without it."
                   }
                 },
                 "required": ["type", "repo"],
