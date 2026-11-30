@@ -25,11 +25,13 @@ import {
   deniedBranchRule,
   deniedReference,
   deniedSuites,
+  deniedTimelineReviewer,
   detailQuery,
   discoveryQuery,
   indexQuery,
   pageQuery,
   stateQuery,
+  timelineAccessDenied,
   type GraphError,
   type ResponseData,
 } from './client.ts';
@@ -66,6 +68,11 @@ const backPagingWire = z.object({
   nodes: z.array(commentWire),
   pageInfo: z.object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() }),
 });
+// Review request events page back from the newest; normalizePr parses their nodes once merged.
+const timelinePagingWire = z.object({
+  nodes: z.array(z.unknown()),
+  pageInfo: z.object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() }),
+});
 const prPagingWire = z.looseObject({
   reviews: pagingWire,
   comments: backPagingWire,
@@ -73,6 +80,7 @@ const prPagingWire = z.looseObject({
   reviewRequests: pagingWire,
   statusCheckRollup: z.looseObject({ contexts: pagingWire }).nullish(),
   closingIssuesReferences: pagingWire.nullish(),
+  timelineItems: timelinePagingWire.optional(),
 });
 const aliasWire = z.object({ pullRequest: prPagingWire.nullish() }).nullish();
 const pageRootWire = z.object({ pullRequest: prPagingWire.partial() });
@@ -143,6 +151,11 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
       const keys = projectKeyRule(project.tracker, project.link, repo);
       // Only a github-rules project's sources read the review rule; others send the same queries.
       const reviewRule = approvalRuleOf(project) === 'github-rules';
+      // Only a reviews-flow project's sources read review request events and the reviewer's own
+      // reviews; others send the same queries.
+      const reviews = project.flows?.reviews;
+      const reviewsLogin =
+        reviews === undefined ? undefined : (reviews.reviewerLogin ?? project.operatorGithubLogin);
       // Per source: the facts of each requested or discovered PR's last full read, keyed by
       // number. Kept in memory only. A discovered PR core does not request, also each one at the
       // cursor tie after a restart, gets two full reads (the first without a fingerprint, the
@@ -192,11 +205,23 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
                 pairCache,
                 pairPause,
                 reviewRule,
+                reviewsLogin,
               }),
             ),
           pollPr: (ref, ctx) =>
             withUsage(ctx.signal, () =>
-              pollOnePr({ id, repo, keys, client, now: options.now, ref, ctx, cache, reviewRule }),
+              pollOnePr({
+                id,
+                repo,
+                keys,
+                client,
+                now: options.now,
+                ref,
+                ctx,
+                cache,
+                reviewRule,
+                reviewsLogin,
+              }),
             ),
         },
       });
@@ -210,6 +235,12 @@ function scoped(errors: readonly GraphError[], root: string): GraphError[] {
 function requireCheckAccess(errors: readonly GraphError[]): void {
   if (checkAccessDenied(errors))
     throw new AdapterError('auth', 'GitHub token lacks Checks read permission');
+}
+// A denied review request event list or event blinds the source; a denied reviewer of one event
+// only drops that event (`deniedTimelineReviewer`).
+function requireTimelineAccess(errors: readonly GraphError[]): void {
+  if (timelineAccessDenied(errors))
+    throw new AdapterError('auth', 'GitHub token cannot read review request events');
 }
 function unscoped(errors: readonly GraphError[], roots: readonly string[]): boolean {
   return errors.some((error) => error.path === undefined || !roots.includes(String(error.path[0])));
@@ -302,7 +333,44 @@ async function fullPr(
       if (cursor === null) return malformedPaging();
     }
   }
-  return { status: 'ok', pr };
+  return olderEvents(client, pr, owner, name, number, signal, budget);
+}
+/** Pages the review request events back to the first one, older events first. */
+async function olderEvents(
+  client: GithubClient,
+  pr: PrPaging,
+  owner: string,
+  name: string,
+  number: number,
+  signal: AbortSignal,
+  budget: (value: NonNullable<Batch['budget']>) => void,
+): Promise<FullPr> {
+  let events = pr.timelineItems;
+  if (events === undefined) return { status: 'ok', pr };
+  const seen = new Set<string>();
+  while (events.pageInfo.hasPreviousPage) {
+    const before = events.pageInfo.startCursor;
+    if (!before || seen.has(before)) return malformedPaging();
+    seen.add(before);
+    const response = await client.query(
+      pageQuery('timelineItems'),
+      { owner, repo: name, number, before },
+      signal,
+    );
+    budget(response.budget);
+    rejectUnscoped(response.errors, ['repository']);
+    requireTimelineAccess(response.errors);
+    if (response.errors.some((error) => !deniedTimelineReviewer(error)))
+      return { status: 'denied' };
+    const root = content(() =>
+      parseWire(pageRootWire, response.data.repository, MALFORMED, ['data', 'repository']),
+    );
+    if (root instanceof AdapterError) return { status: 'malformed', error: root };
+    const page = root.pullRequest.timelineItems;
+    if (page === undefined) return malformedPaging();
+    events = { nodes: [...page.nodes, ...events.nodes], pageInfo: page.pageInfo };
+  }
+  return { status: 'ok', pr: { ...pr, timelineItems: events } };
 }
 const at = (time: string): number => Date.parse(time);
 type CommentNode = { id: string; createdAt: string };
@@ -462,6 +530,8 @@ interface PrScope {
   states: boolean;
   /** Whether items carry the review rule: the source of a github-rules project. */
   reviewRule: boolean;
+  /** The reviewer of a reviews-flow source, whose own reviews items carry; undefined otherwise. */
+  reviewsLogin: string | undefined;
 }
 function malformed(acc: Accumulator, error: AdapterError, ref?: PrEntityRef): void {
   acc.parseError ??= error;
@@ -485,9 +555,10 @@ async function processPr(
   // A denied head commit, suite list or suite leaves a partial list: the PR folds no check.
   const suitesDenied = scopedErrors.some(deniedSuites);
   const errors = withoutDeniedReferences(scopedErrors).filter(
-    (entry) => !deniedBranchRule(entry) && !deniedSuites(entry),
+    (entry) => !deniedBranchRule(entry) && !deniedSuites(entry) && !deniedTimelineReviewer(entry),
   );
   requireCheckAccess(errors);
+  requireTimelineAccess(errors);
   const error = errors[0];
   if (error !== undefined) {
     const direct = error.path === undefined || error.path.length <= 2;
@@ -543,7 +614,14 @@ async function processPr(
     ...(suitesDenied && rollup ? { statusCheckRollup: { ...rollup, commit: null } } : {}),
   };
   const facts = content(() =>
-    normalizePr(ref?.repo ?? scope.repo, pr, scope.keys, feedback.complete, feedback.held),
+    normalizePr(
+      ref?.repo ?? scope.repo,
+      pr,
+      scope.keys,
+      feedback.complete,
+      feedback.held,
+      scope.reviewsLogin,
+    ),
   );
   if (facts instanceof AdapterError) {
     malformed(acc, facts, ref);
@@ -741,11 +819,12 @@ async function readIndex(
   acc: Accumulator,
   numbers: readonly number[],
   reviewRule: boolean,
+  requestEvents: boolean,
 ): Promise<Map<number, IndexEntry>> {
   const entries = new Map<number, IndexEntry>();
   for (const chunk of chunks(numbers, INDEX_CHUNK)) {
     for (const { numbers: sent, response } of await sendChunk(scope, chunk, (part) =>
-      indexQuery(part, reviewRule),
+      indexQuery(part, reviewRule, requestEvents),
     )) {
       if (response === undefined) continue;
       acc.budget = response.budget;
@@ -774,6 +853,7 @@ interface PollArgs {
   pairCache: Map<number, CachedPairs>;
   pairPause: PairPause;
   reviewRule: boolean;
+  reviewsLogin: string | undefined;
 }
 async function pollRepository({
   id,
@@ -788,6 +868,7 @@ async function pollRepository({
   pairCache,
   pairPause,
   reviewRule,
+  reviewsLogin,
 }: PollArgs): Promise<Batch> {
   const observedAt = sourceCursorSchema.parse(new Date(now()).toISOString());
   const bootstrap = ctx.cursor === undefined;
@@ -866,7 +947,8 @@ async function pollRepository({
   for (const number of cache.keys())
     if (!byNumber.has(number) && discovery.ok && !found.numbers.includes(number))
       cache.delete(number);
-  const entries = await readIndex(request, acc, numbers, reviewRule);
+  const requestEvents = reviewsLogin !== undefined;
+  const entries = await readIndex(request, acc, numbers, reviewRule, requestEvents);
   // A changed feedback cursor or held history forces a full read.
   const cursorKey = (number: number): string =>
     JSON.stringify([
@@ -900,6 +982,7 @@ async function pollRepository({
     ...(ctx.continuations === undefined ? {} : { continuations: ctx.continuations }),
     states: true,
     reviewRule,
+    reviewsLogin,
   };
   let discoveredOk = true;
   // A chunk given up, deferred for budget or never sent: its PRs are unread, not missing.
@@ -923,7 +1006,7 @@ async function pollRepository({
       continue;
     }
     const segments = await sendChunk(request, chunk, (sent) =>
-      detailQuery(sent, closing, reviewRule),
+      detailQuery(sent, closing, reviewRule, requestEvents),
     );
     // Every segment was answered before any PR pages, so their budgets come first, in order.
     for (const { response } of segments) if (response !== undefined) acc.budget = response.budget;
@@ -1151,6 +1234,7 @@ interface PrArgs {
   ctx: Parameters<NonNullable<Adapter['pollPr']>>[1];
   cache: Map<number, CachedPr>;
   reviewRule: boolean;
+  reviewsLogin: string | undefined;
 }
 // Reads one requested PR without discovery (A9): never complete, no cursor, no continuation; it
 // merges the held history but leaves it to the next poll to state. It drops the PR's cached
@@ -1165,6 +1249,7 @@ async function pollOnePr({
   ctx,
   cache,
   reviewRule,
+  reviewsLogin,
 }: PrArgs): Promise<Batch> {
   const { signal } = ctx;
   const observedAt = new Date(now()).toISOString();
@@ -1172,7 +1257,7 @@ async function pollOnePr({
   if (!owner || !name) throw new AdapterError('config', 'Invalid repository');
   cache.delete(ref.number);
   const response = await client.query(
-    detailQuery([ref.number], closingSelected(keys), reviewRule),
+    detailQuery([ref.number], closingSelected(keys), reviewRule, reviewsLogin !== undefined),
     { owner, repo: name },
     signal,
   );
@@ -1189,6 +1274,7 @@ async function pollOnePr({
     ...(ctx.continuations === undefined ? {} : { continuations: ctx.continuations }),
     states: false,
     reviewRule,
+    reviewsLogin,
   };
   await processPr(
     scope,

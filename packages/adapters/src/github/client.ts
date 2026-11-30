@@ -18,6 +18,15 @@ export function deniedReference(error: GraphError): boolean {
     error.path?.includes('closingIssuesReferences') === true
   );
 }
+// A denied reviewer of a review request event (`timelineItems` at index 2 on a detail alias and
+// on a page) arrives as a null reviewer, and the event is dropped; it costs the PR nothing.
+export function deniedTimelineReviewer(error: GraphError): boolean {
+  return (
+    (error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND') &&
+    error.path?.[2] === 'timelineItems' &&
+    error.path.includes('requestedReviewer')
+  );
+}
 // A denied base branch rule of a PR (`baseRef` and below) leaves the PR's other fields readable.
 export function deniedBranchRule(error: GraphError): boolean {
   return (
@@ -55,7 +64,7 @@ export function teamScopeDenied(error: GraphError, query: string): boolean {
   if (error.type !== 'INSUFFICIENT_SCOPES' || !query.includes('... on Team { slug }')) return false;
   if (error.path !== undefined)
     return (
-      error.path.includes('reviewRequests') &&
+      (error.path.includes('reviewRequests') || error.path.includes('timelineItems')) &&
       error.path.includes('requestedReviewer') &&
       error.path.at(-1) === 'slug'
     );
@@ -66,8 +75,16 @@ export function teamScopeDenied(error: GraphError, query: string): boolean {
 }
 
 // Every member of the RequestedReviewer union, so none arrives as an empty object.
-const REVIEWER_FIELDS =
-  'requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } } asCodeOwner';
+const REQUESTED_REVIEWER =
+  'requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } }';
+const REVIEWER_FIELDS = `${REQUESTED_REVIEWER} asCodeOwner`;
+// Review requests made and removed, newest last; read only for a source of a project with the
+// reviews flow. The order of `itemTypes` is part of the shape the stand's fake checks.
+const TIMELINE_TYPES = 'itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]';
+const TIMELINE_FIELDS = `nodes { __typename ... on ReviewRequestedEvent { id createdAt ${REQUESTED_REVIEWER} } ... on ReviewRequestRemovedEvent { id createdAt ${REQUESTED_REVIEWER} } } pageInfo { hasPreviousPage startCursor }`;
+// The index reads the latest event only: a request removed and made again changes it even when
+// the pending requests look the same.
+const INDEX_TIMELINE = `timelineItems(last: 1, ${TIMELINE_TYPES}) { nodes { __typename ... on ReviewRequestedEvent { createdAt } ... on ReviewRequestRemovedEvent { createdAt } } }`;
 const REVIEW_FIELDS =
   'id author { __typename login } state commit { oid } submittedAt url lastEditedAt';
 // Comments are read newest first, back from the end of the PR. The body is read only to tell a
@@ -90,11 +107,13 @@ export const BRANCH_RULE_FIELDS =
 // `closing` adds the issues a PR closes; only the tracker repo of a github-issues project
 // whose `link.sources` lists `closing` selects them. `reviewRule` adds GitHub's review decision
 // and the base branch's review rule; only a source of a project whose External Review sets
-// `approvalRule: github-rules` selects them.
+// `approvalRule: github-rules` selects them. `requestEvents` adds the last 50 review request
+// events; only a source of a project with `flows.reviews` selects them.
 const prFields = (
   number: number,
   closing = false,
   reviewRule = false,
+  requestEvents = false,
 ): string => `id number url title updatedAt mergedAt closedAt state isDraft mergeable mergeStateStatus
  author { login } headRefName headRefOid${reviewRule ? `\n reviewDecision baseRef { ${BRANCH_RULE_FIELDS} }` : ''}
  statusCheckRollup { contexts(first: 100) { nodes {
@@ -104,7 +123,7 @@ const prFields = (
  reviews(first: 100) { nodes { ${REVIEW_FIELDS} } pageInfo { hasNextPage endCursor } }
  comments(last: 100) { ${COMMENT_FIELDS} }
  reviewThreads(first: 100) { nodes { ${THREAD_FIELDS} } pageInfo { hasNextPage endCursor } }
- reviewRequests(first: 100) { nodes { ${REVIEWER_FIELDS} } pageInfo { hasNextPage endCursor } }${closing ? `\n closingIssuesReferences(first: 100) { ${CLOSING_FIELDS} }` : ''}`;
+ reviewRequests(first: 100) { nodes { ${REVIEWER_FIELDS} } pageInfo { hasNextPage endCursor } }${closing ? `\n closingIssuesReferences(first: 100) { ${CLOSING_FIELDS} }` : ''}${requestEvents ? `\n timelineItems(last: 50, ${TIMELINE_TYPES}) { ${TIMELINE_FIELDS} }` : ''}`;
 const DISCOVERY_FIELDS = `nodes { number updatedAt author { login } state } pageInfo { hasNextPage endCursor }`;
 // The fields the index compares to tell whether a PR changed since its last full read. Each
 // check is listed without `isRequired`, the costly field: GitHub's SUCCESS rollup also covers
@@ -157,17 +176,23 @@ export function discoveryQuery(bootstrap = false): string {
 export function stateQuery(numbers: readonly number[]): string {
   return `query PrStates($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } ${aliases(numbers, () => 'number state')} }`;
 }
-// `reviewRule` adds GitHub's review decision to the index, so a change of it forces a full read.
-export function indexQuery(numbers: readonly number[], reviewRule = false): string {
-  const fields = reviewRule ? `${INDEX_FIELDS} reviewDecision` : INDEX_FIELDS;
+// `reviewRule` adds GitHub's review decision to the index, so a change of it forces a full read;
+// `requestEvents` adds the latest review request event, so a new one does too.
+export function indexQuery(
+  numbers: readonly number[],
+  reviewRule = false,
+  requestEvents = false,
+): string {
+  const fields = `${INDEX_FIELDS}${reviewRule ? ' reviewDecision' : ''}${requestEvents ? ` ${INDEX_TIMELINE}` : ''}`;
   return `query PrIndex($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } ${aliases(numbers, () => fields)} }`;
 }
 export function detailQuery(
   numbers: readonly number[],
   closing = false,
   reviewRule = false,
+  requestEvents = false,
 ): string {
-  return `query PrDetails($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } ${aliases(numbers, (number) => prFields(number, closing, reviewRule))} }`;
+  return `query PrDetails($owner: String!, $repo: String!) { rateLimit { cost limit remaining resetAt } ${aliases(numbers, (number) => prFields(number, closing, reviewRule, requestEvents))} }`;
 }
 export function pageQuery(
   connection:
@@ -177,9 +202,12 @@ export function pageQuery(
     | 'reviewRequests'
     | 'contexts'
     | 'closingIssuesReferences'
-    | 'comments',
+    | 'comments'
+    | 'timelineItems',
   bootstrap = false,
 ): string {
+  if (connection === 'timelineItems')
+    return `query PrPage($owner: String!, $repo: String!, $number: Int!, $before: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequest(number: $number) { timelineItems(last: 50, before: $before, ${TIMELINE_TYPES}) { ${TIMELINE_FIELDS} } } } }`;
   if (connection === 'comments')
     return `query PrPage($owner: String!, $repo: String!, $number: Int!, $before: String!) { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $repo) { pullRequest(number: $number) { comments(last: 100, before: $before) { ${COMMENT_FIELDS} } } } }`;
   if (connection === 'pullRequests') {
@@ -235,6 +263,15 @@ export function checkAccessDenied(errors: readonly GraphError[]): boolean {
       error.type === 'FORBIDDEN' &&
       error.path?.includes('statusCheckRollup') === true &&
       error.path.includes('contexts'),
+  );
+}
+/** Whether the token was denied the review request events or one of their nodes. */
+export function timelineAccessDenied(errors: readonly GraphError[]): boolean {
+  return errors.some(
+    (error) =>
+      error.type === 'FORBIDDEN' &&
+      error.path?.[2] === 'timelineItems' &&
+      !error.path.includes('requestedReviewer'),
   );
 }
 

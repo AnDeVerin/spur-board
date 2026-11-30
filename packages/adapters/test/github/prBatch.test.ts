@@ -131,6 +131,28 @@ function config(repos = ['demo/widgets'], link?: Record<string, unknown>) {
     digest: { tz: 'UTC' },
   });
 }
+/** `config()` with a reviews flow, whose reviewer is `reviewerLogin` or the operator. */
+function reviewsConfig(reviewerLogin?: string) {
+  const base = config();
+  return configSchema.parse({
+    ...base,
+    projects: base.projects.map((project) => ({
+      ...project,
+      flows: { reviews: reviewerLogin === undefined ? {} : { reviewerLogin } },
+    })),
+  });
+}
+/** A review request event as the timeline reads it; a null `login` is a reviewer read as null. */
+const requestEvent = (
+  type: 'ReviewRequestedEvent' | 'ReviewRequestRemovedEvent',
+  login: string | null,
+  createdAt: string,
+) => ({
+  __typename: type,
+  id: `${type === 'ReviewRequestedEvent' ? 'RRE' : 'RRRE'}_${createdAt}`,
+  createdAt,
+  requestedReviewer: login === null ? null : { __typename: 'User', login },
+});
 const response = (data: unknown, errors?: unknown[]) => {
   const repository = (data as { repository?: object }).repository;
   return new Response(
@@ -306,6 +328,66 @@ describe('GitHub PR batch', () => {
       'e121c5963592c0e3562950f0b7cb0525bf165bdaf3e062e828ee5e929f29b716',
     );
     expect(issuesQuery).toContain('closingIssuesReferences(first: 100)');
+    // A source without the reviews flow sends these texts byte for byte.
+    for (const [name, query, hash] of [
+      ['detail', details, '58eb5fe35c32d19204c7111ffd8ca2572656f95fb7a69f0b1e74e973332cedcb'],
+      [
+        'detail github-rules',
+        detailQuery([7], false, true),
+        '322e4a1c48e6ccbb2875f236e8bcd0ee81765fee8e022dd667691642096e79e1',
+      ],
+      [
+        'index',
+        indexQuery([7]),
+        '9f7b2c4b4f71aa0af2d469d7ed92cc2483520aaa48adfea21d2a9cfc151e0ea7',
+      ],
+      [
+        'index github-rules',
+        indexQuery([7], true),
+        '2fad31b0fc76145895a8ef65bbfb0e5bf4ccdb6969c6c245a4d4499639513d10',
+      ],
+      [
+        'reviews page',
+        pageQuery('reviews'),
+        '35cc8679123719ddca587fdd23dfd3f9c0681298a79d29c3e59af11b91137b1b',
+      ],
+      [
+        'reviewThreads page',
+        pageQuery('reviewThreads'),
+        'a10f2b09a72c91af3cd109b5e862d8268790993850eead663677a79596f0bb9f',
+      ],
+      [
+        'reviewRequests page',
+        pageQuery('reviewRequests'),
+        '6830171345cb83ddb431b4161dfd2c7d6dfecb15877c0b89928f7c726886312d',
+      ],
+      [
+        'contexts page',
+        pageQuery('contexts'),
+        '845c613827168cc24c09be2f7c6c5536a2ceaf0a65880fec939b6e1120dd6f85',
+      ],
+      [
+        'closingIssuesReferences page',
+        pageQuery('closingIssuesReferences'),
+        '38a24133f7f75d6a9cdafb9b8df3d04eacf1eb7cdc3776170e39955f58edda35',
+      ],
+      [
+        'comments page',
+        pageQuery('comments'),
+        '98e71dfef487c98ba1f81e0a58f97618d5573c7efb3c72a15c291a68d10562da',
+      ],
+      [
+        'discovery page',
+        pageQuery('pullRequests'),
+        '331e61239370762155e2a3b7f54d8a7e1af123889b632a1cbb20f07f512acb22',
+      ],
+      [
+        'bootstrap discovery page',
+        pageQuery('pullRequests', true),
+        'd6f895bf77feb513ecd1d190726bbdfe51854e9bfecda86fe9b5f43d38f76f97',
+      ],
+    ] as const)
+      expect(createHash('sha256').update(query).digest('hex'), name).toBe(hash);
     for (const selection of [details, pageQuery('reviewRequests')]) {
       expect(selection).toContain('requestedReviewer { __typename');
       for (const fragment of [
@@ -3915,6 +3997,50 @@ describe('PR index cache', () => {
     expect(batch.complete).toBe(false);
     expect(batch.budget?.remaining).toBe(500);
   });
+  it('reads a PR in full again when only its latest review request event changes', async () => {
+    const t1 = '2026-01-01T10:00:00.000Z';
+    const t2 = '2026-01-01T11:00:00.000Z';
+    let latest = t1;
+    const fetcher = byOperation((operation, numbers) => {
+      if (operation === 'PrBatch') return discoveryAnswer();
+      if (operation === 'PrIndex')
+        return response(
+          aliased(numbers, (n) =>
+            // updatedAt, the pending requests and the reviews stay the same.
+            indexPr(n, {
+              timelineItems: { nodes: [{ __typename: 'ReviewRequestedEvent', createdAt: latest }] },
+            }),
+          ),
+        );
+      if (operation === 'PrDetails')
+        return response(
+          aliased(numbers, (n) => ({
+            pullRequest: {
+              ...wire(n),
+              timelineItems: back([requestEvent('ReviewRequestedEvent', 'reviewer', latest)]),
+            },
+          })),
+        );
+      return failure();
+    });
+    const source = adapter(fetcher, reviewsConfig(), 0, () => Date.parse(time));
+    const poll = async () => {
+      fetcher.mockClear();
+      return source.poll(context([refOf(7)], cursor));
+    };
+    await poll();
+    expect(numbersSent(fetcher, 'PrDetails').flat()).toEqual([7]);
+    await poll();
+    expect(sentQueries(fetcher, 'PrIndex').at(-1)).toContain('timelineItems(last: 1,');
+    expect(numbersSent(fetcher, 'PrIndex').flat()).toEqual([7]);
+    expect(numbersSent(fetcher, 'PrDetails').flat()).toEqual([]);
+    latest = t2;
+    const changed = await poll();
+    expect(numbersSent(fetcher, 'PrDetails').flat()).toEqual([7]);
+    expect((factsFor(changed, 7) as { requestEvents: unknown }).requestEvents).toEqual([
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t2 },
+    ]);
+  });
 });
 
 describe('persisted terminal PR policy', () => {
@@ -5043,5 +5169,274 @@ describe('approval watch', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('review request events', () => {
+  const t1 = '2026-01-01T10:00:00.000Z';
+  const t2 = '2026-01-01T11:00:00.000Z';
+  const t3 = '2026-01-01T12:00:00.000Z';
+  const requested = (login: string | null, at: string) =>
+    requestEvent('ReviewRequestedEvent', login, at);
+  const ownReview = (overrides: Record<string, unknown> = {}) => ({
+    id: 'PRR_2',
+    author: { __typename: 'User', login: 'reviewer' },
+    state: 'COMMENTED',
+    commit: { oid: sha },
+    submittedAt: t2,
+    url: 'https://github.com/demo/widgets/pull/7#pullrequestreview-2',
+    ...overrides,
+  });
+  /** PR 7 with `events` as its newest timeline page and `reviews` added to its approval. */
+  const withEvents = (events: unknown[], startCursor: string | null = null, reviews = []) => {
+    const pr = wire();
+    return {
+      ...pr,
+      reviews: conn([...pr.reviews.nodes, ...reviews] as Json[]),
+      timelineItems: back(events as Json[], startCursor),
+    };
+  };
+  /** One reviews-flow poll of PR 7: the detail answer, then each `PrPage` answer in turn. */
+  const poll = (detail: unknown, errors?: unknown[], ...pages: Response[]) => {
+    const fetcher = vi.fn<typeof fetch>();
+    fetcher.mockResolvedValueOnce(
+      response({ repository: { pullRequests: conn([]) }, pr0: { pullRequest: detail } }, errors),
+    );
+    for (const page of pages) fetcher.mockResolvedValueOnce(page);
+    return { fetcher, batch: adapter(fetcher, reviewsConfig('reviewer')).poll(context()) };
+  };
+  const factsOf = (batch: Batch) => factsFor(batch, 7) as Record<string, unknown>;
+
+  it('maps request events in order and keeps only the reviewer own reviews', () => {
+    const pr = {
+      ...wire(),
+      reviews: conn([
+        ownReview(),
+        {
+          id: 'PRR_3',
+          author: { __typename: 'User', login: 'other' },
+          state: 'APPROVED',
+          commit: { oid: sha },
+          submittedAt: t3,
+        },
+      ]),
+      timelineItems: { nodes: [requested('reviewer', t1), requested('reviewer', t3)] },
+    };
+    const facts = normalizePr('demo/widgets', pr, demoKeys, true, [], 'Reviewer');
+    expect(facts.requestEvents).toEqual([
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t1 },
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t3 },
+    ]);
+    expect(facts.ownReviews).toEqual([
+      {
+        id: 'PRR_2',
+        state: 'commented',
+        commitSha: sha,
+        submittedAt: t2,
+        url: 'https://github.com/demo/widgets/pull/7#pullrequestreview-2',
+      },
+    ]);
+    // The existing facts are unchanged.
+    expect(facts.reviews).toEqual(
+      normalizePr('demo/widgets', { ...pr, timelineItems: undefined }, demoKeys, true).reviews,
+    );
+  });
+  it('reads events and own reviews on a reviews-flow source, the operator by default', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      response({
+        repository: { pullRequests: conn([]) },
+        pr0: {
+          pullRequest: withEvents([requested('reviewer', t1)], null, [
+            ownReview({ author: { __typename: 'User', login: 'operator' } }),
+          ] as never),
+        },
+      }),
+    );
+    const batch = await adapter(fetcher, reviewsConfig()).poll(context());
+    expect(detailsSent(fetcher)).toContain('timelineItems(last: 50, itemTypes:');
+    expect(sentQueries(fetcher, 'PrIndex')[0]).toContain('timelineItems(last: 1, itemTypes:');
+    expect(batch.complete).toBe(true);
+    expect(factsOf(batch)['requestEvents']).toEqual([
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t1 },
+    ]);
+    expect(factsOf(batch)['ownReviews']).toEqual([
+      expect.objectContaining({ id: 'PRR_2', commitSha: sha }),
+    ]);
+  });
+  it('sends no timeline query and no new fact without the reviews flow', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        response({ repository: { pullRequests: conn([]) }, pr0: { pullRequest: wire() } }),
+      );
+    const batch = await adapter(fetcher).poll(context());
+    expect(sentQueries(fetcher).length).toBeGreaterThanOrEqual(3);
+    expect(sentQueries(fetcher).every((query) => !query.includes('timelineItems'))).toBe(true);
+    expect(factsOf(batch)).not.toHaveProperty('requestEvents');
+    expect(factsOf(batch)).not.toHaveProperty('ownReviews');
+  });
+  it.each([
+    ['an event', ['pr0', 'pullRequest', 'timelineItems', 'nodes', 0]],
+    ['the event list', ['pr0', 'pullRequest', 'timelineItems']],
+  ])('classifies a denied %s on the detail read as authentication', async (_name, path) => {
+    const { batch } = poll(withEvents([requested('reviewer', t1)]), [
+      { message: 'Resource not accessible by personal access token', type: 'FORBIDDEN', path },
+    ]);
+    await expect(batch).rejects.toMatchObject({
+      kind: 'auth',
+      message: 'GitHub token cannot read review request events',
+    });
+  });
+  it('classifies a denied event on an older timeline page as authentication', async () => {
+    const { batch, fetcher } = poll(
+      withEvents([requested('reviewer', t3)], 'tl-prev'),
+      undefined,
+      response({ repository: { pullRequest: { timelineItems: back([]) } } }, [
+        {
+          message: 'Resource not accessible by personal access token',
+          type: 'FORBIDDEN',
+          path: ['repository', 'pullRequest', 'timelineItems', 'nodes', 0],
+        },
+      ]),
+    );
+    await expect(batch).rejects.toMatchObject({
+      kind: 'auth',
+      message: 'GitHub token cannot read review request events',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('names read:org for a denied team slug of a request event', async () => {
+    const { batch } = poll(withEvents([requested(null, t1)]), [
+      {
+        type: 'INSUFFICIENT_SCOPES',
+        path: ['pr0', 'pullRequest', 'timelineItems', 'nodes', 0, 'requestedReviewer', 'slug'],
+        message: 'Synthetic team data denied',
+      },
+    ]);
+    await expect(batch).rejects.toMatchObject({
+      kind: 'auth',
+      message: 'GitHub token needs read:org for team review requests',
+    });
+  });
+  it('drops an event whose reviewer is denied on the detail read and keeps the PR', async () => {
+    const { batch } = poll(withEvents([requested(null, t1), requested('reviewer', t2)]), [
+      {
+        message: 'Resource not accessible by personal access token',
+        type: 'FORBIDDEN',
+        path: ['pr0', 'pullRequest', 'timelineItems', 'nodes', 0, 'requestedReviewer'],
+      },
+    ]);
+    const result = await batch;
+    expect(result.complete).toBe(true);
+    expect(result.entities).toEqual([{ ref, status: 'ok' }]);
+    expect(factsOf(result)['requestEvents']).toEqual([
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t2 },
+    ]);
+  });
+  it('drops an event whose reviewer is denied on an older page and keeps the others', async () => {
+    const { batch, fetcher } = poll(
+      withEvents([requested('reviewer', t3)], 'tl-prev'),
+      undefined,
+      response(
+        {
+          repository: {
+            pullRequest: {
+              timelineItems: back([requested(null, t1), requested('reviewer', t2)]),
+            },
+          },
+        },
+        [
+          {
+            message: 'Resource not accessible by personal access token',
+            type: 'NOT_FOUND',
+            path: ['repository', 'pullRequest', 'timelineItems', 'nodes', 0, 'requestedReviewer'],
+          },
+        ],
+      ),
+    );
+    const result = await batch;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.complete).toBe(true);
+    expect(result.entities).toEqual([{ ref, status: 'ok' }]);
+    expect((factsOf(result)['requestEvents'] as { at: string }[]).map((event) => event.at)).toEqual(
+      [t2, t3],
+    );
+  });
+  it('drops a null reviewer and a null node and keeps the batch complete', async () => {
+    const { batch } = poll(withEvents([null, requested(null, t1), requested('reviewer', t2)]));
+    const result = await batch;
+    expect(result.complete).toBe(true);
+    expect(factsOf(result)['requestEvents']).toEqual([
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t2 },
+    ]);
+  });
+  it('pages the timeline back and puts older events first', async () => {
+    const removed = requestEvent('ReviewRequestRemovedEvent', 'reviewer', t2);
+    const { batch, fetcher } = poll(
+      withEvents([requested('reviewer', t3)], 'tl-prev'),
+      undefined,
+      response({
+        repository: {
+          pullRequest: { timelineItems: back([requested('reviewer', t1), removed]) },
+        },
+      }),
+    );
+    const result = await batch;
+    const page = queryOf(fetcher.mock.calls[1]?.[1]);
+    expect(page).toBe(pageQuery('timelineItems'));
+    const body = fetcher.mock.calls[1]?.[1]?.body;
+    expect(typeof body === 'string' && (JSON.parse(body) as { variables: unknown })).toMatchObject({
+      variables: { number: 7, before: 'tl-prev' },
+    });
+    expect(result.complete).toBe(true);
+    expect(factsOf(result)['requestEvents']).toEqual([
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t1 },
+      { type: 'removed', reviewer: { kind: 'user', id: 'reviewer' }, at: t2 },
+      { type: 'requested', reviewer: { kind: 'user', id: 'reviewer' }, at: t3 },
+    ]);
+  });
+  it('omits a PR whose older timeline page repeats its cursor', async () => {
+    const other = { ...ref, number: 8 };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        response({
+          repository: { pullRequests: conn([]) },
+          pr0: { pullRequest: withEvents([requested('reviewer', t3)], 'tl-prev') },
+          pr1: { pullRequest: { ...wire(8), timelineItems: back([]) } },
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          repository: {
+            pullRequest: { timelineItems: back([requested('reviewer', t1)], 'tl-prev') },
+          },
+        }),
+      );
+    const result = await adapter(fetcher, reviewsConfig('reviewer')).poll(context([ref, other]));
+    expect(result.complete).toBe(false);
+    expect(result.entities).toEqual([
+      { ref, status: 'no_access' },
+      { ref: other, status: 'ok' },
+    ]);
+    expect(result.items.map((item) => item.kind === 'pr' && item.facts.number)).toEqual([8]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('keeps an own review without a URL and leaves one without a commit out', async () => {
+    const noUrl = ownReview();
+    delete (noUrl as { url?: string }).url;
+    const { batch } = poll(
+      withEvents([], null, [
+        noUrl,
+        ownReview({ id: 'PRR_4', commit: null, submittedAt: t3 }),
+      ] as never),
+    );
+    const result = await batch;
+    expect(result.complete).toBe(true);
+    // The fixture's approval by the same reviewer has no URL either.
+    expect(factsOf(result)['ownReviews']).toEqual([
+      { id: 'PRR_2', state: 'commented', commitSha: sha, submittedAt: t2 },
+      { id: 'PRR_1', state: 'approved', commitSha: sha, submittedAt: time },
+    ]);
   });
 });
