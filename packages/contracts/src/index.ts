@@ -153,7 +153,6 @@ export {
   type PrRef,
   type PrReviewRule,
   type PrState,
-  type RequestEventType,
   type ReviewDecision,
   type ReviewRule,
   type ReviewRuleSource,

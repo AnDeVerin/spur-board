@@ -1,5 +1,5 @@
 {
-  "version": "458be64c69045ce430b5c110e033cb73cb092ecb04242ba7ce056f47775c714d",
+  "version": "39007cf92ce0c2ae4e9c68d71ccda62dcbac10163dee4f9a69d932b70de7fd7a",
   "grants": [
     "operator",
     "project-agent",
@@ -2600,7 +2600,7 @@
                         "description": "Pending review requests."
                       },
                       "requestEvents": {
-                        "description": "Review requests made and removed, oldest first; missing when the project has no reviews flow.",
+                        "description": "Review requests made and removed, oldest first; missing without a reviews flow.",
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -2608,7 +2608,7 @@
                             "type": {
                               "type": "string",
                               "enum": ["requested", "removed"],
-                              "description": "Whether a review was requested or the request was removed."
+                              "description": "A review requested, or a request removed."
                             },
                             "reviewer": {
                               "type": "object",
@@ -2640,7 +2640,7 @@
                         }
                       },
                       "ownReviews": {
-                        "description": "Every submitted review by the reviews flow's reviewer, oldest first; missing when the project has no reviews flow.",
+                        "description": "Submitted reviews by the reviews flow reviewer, oldest first; missing without it.",
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -2667,7 +2667,7 @@
                               "description": "When the review was submitted."
                             },
                             "url": {
-                              "description": "Web URL of the review; missing when the source has none.",
+                              "description": "Web URL of the review; missing when not read.",
                               "type": "string",
                               "format": "uri"
                             }
@@ -3809,7 +3809,7 @@
                   "description": "Pending review requests."
                 },
                 "requestEvents": {
-                  "description": "Review requests made and removed, oldest first; missing when the project has no reviews flow.",
+                  "description": "Review requests made and removed, oldest first; missing without a reviews flow.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -3817,7 +3817,7 @@
                       "type": {
                         "type": "string",
                         "enum": ["requested", "removed"],
-                        "description": "Whether a review was requested or the request was removed."
+                        "description": "A review requested, or a request removed."
                       },
                       "reviewer": {
                         "type": "object",
@@ -3849,7 +3849,7 @@
                   }
                 },
                 "ownReviews": {
-                  "description": "Every submitted review by the reviews flow's reviewer, oldest first; missing when the project has no reviews flow.",
+                  "description": "Submitted reviews by the reviews flow reviewer, oldest first; missing without it.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -3876,7 +3876,7 @@
                         "description": "When the review was submitted."
                       },
                       "url": {
-                        "description": "Web URL of the review; missing when the source has none.",
+                        "description": "Web URL of the review; missing when not read.",
                         "type": "string",
                         "format": "uri"
                       }
