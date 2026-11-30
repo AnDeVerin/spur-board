@@ -5276,6 +5276,21 @@ describe('review request events', () => {
     expect(factsOf(batch)).not.toHaveProperty('ownReviews');
   });
   it.each([
+    ['an omitted timeline is malformed and nothing is emitted', undefined],
+    ['an empty timeline reads as no events', back([])],
+  ])('on a reviews-flow detail read, %s', async (_name, timelineItems) => {
+    const { batch } = poll({ ...wire(), timelineItems });
+    if (timelineItems === undefined) {
+      // A lone PR that fails to parse rejects the poll, as an omitted connection does.
+      await expect(batch).rejects.toMatchObject({ message: 'Malformed GitHub response' });
+      return;
+    }
+    const result = await batch;
+    expect(result.complete).toBe(true);
+    expect(result.entities).toEqual([{ ref, status: 'ok' }]);
+    expect(factsOf(result)['requestEvents']).toEqual([]);
+  });
+  it.each([
     ['an event', ['pr0', 'pullRequest', 'timelineItems', 'nodes', 0]],
     ['the event list', ['pr0', 'pullRequest', 'timelineItems']],
   ])('classifies a denied %s on the detail read as authentication', async (_name, path) => {

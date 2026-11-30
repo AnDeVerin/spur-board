@@ -578,6 +578,12 @@ async function processPr(
     else acc.complete = false;
     return undefined;
   }
+  // A selected timeline is non-null on GitHub: a reply without it is malformed, so the PR is
+  // neither emitted nor cached without its request events.
+  if (scope.reviewsLogin !== undefined && wire.timelineItems === undefined) {
+    malformed(acc, new AdapterError('transient', MALFORMED), ref);
+    return undefined;
+  }
   const report = (next: NonNullable<Batch['budget']>): void => {
     acc.budget = next;
   };
