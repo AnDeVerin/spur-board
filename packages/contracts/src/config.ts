@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import {
+  ALL_COLUMNS,
   APPROVAL_RULES,
   CHECKS_GATE_COLUMNS,
   COLUMNS,
   COLUMN_IDS,
   DISPATCHER_MODES,
+  FLOW_COLUMN_IDS,
+  isColumnId,
   REQUIRED_COLUMN_IDS,
   TODO_GROUP_COLUMN_IDS,
   type AddresseeSource,
@@ -256,12 +259,21 @@ const spurProject = z.strictObject({
 const DEFAULT_CYCLE_LIMIT = 10;
 const DEFAULT_COURSE_CHECK = 3;
 
-/** A built-in column id; an unknown string names the built-in columns. */
+/** The message for a string that is no dev column: another flow's column, or unknown. */
+function columnIdError(input: string): string {
+  const other = ALL_COLUMNS.find((column) => column.id === input && !isColumnId(column.id));
+  const flow = other?.flows.find((id) => id !== 'dev');
+  return flow === undefined
+    ? `Unknown column ${JSON.stringify(input)}: custom columns arrive with custom matchers and are not supported yet. Built-in columns: ${COLUMN_IDS.join(', ')}`
+    : `Column ${JSON.stringify(input)} belongs to the ${flow} flow, which no project enables yet. Dev flow columns: ${COLUMN_IDS.join(', ')}`;
+}
+
+/**
+ * A built-in dev column id; another flow's column names its flow, and an unknown string names
+ * the built-in columns.
+ */
 const columnId = z.enum(COLUMN_IDS, {
-  error: (issue) =>
-    typeof issue.input === 'string'
-      ? `Unknown column ${JSON.stringify(issue.input)}: custom columns arrive with custom matchers and are not supported yet. Built-in columns: ${COLUMN_IDS.join(', ')}`
-      : undefined,
+  error: (issue) => (typeof issue.input === 'string' ? columnIdError(issue.input) : undefined),
 });
 
 /** A GitHub Project as `owner/number`, the owner's login and the Project number. */
@@ -509,12 +521,12 @@ function checkBoard(items: readonly ColumnConfig[], ctx: z.RefinementCtx): void 
   });
   let previous = -1;
   items.forEach((item, i) => {
-    const position = COLUMN_IDS.indexOf(item.id);
+    const position = FLOW_COLUMN_IDS.dev.indexOf(item.id);
     if (position < previous) {
       ctx.addIssue({
         code: 'custom',
         path: [i, 'id'],
-        message: `Column ${JSON.stringify(item.id)} is out of order: built-in columns go in the order ${COLUMN_IDS.join(', ')}`,
+        message: `Column ${JSON.stringify(item.id)} is out of order: built-in columns go in the order ${FLOW_COLUMN_IDS.dev.join(', ')}`,
       });
     }
     previous = Math.max(previous, position);

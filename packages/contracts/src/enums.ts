@@ -133,6 +133,91 @@ export function isTodoGroupColumn(column: ColumnId): column is TodoGroupColumnId
   return (TODO_GROUP_COLUMN_IDS as readonly ColumnId[]).includes(column);
 }
 
+/** The flows a task can belong to; every task is `dev` until the reviews flow ships. */
+export const FLOW_IDS = ['dev', 'reviews'] as const;
+export type FlowId = (typeof FLOW_IDS)[number];
+
+/**
+ * Columns of the `reviews` flow before its shared Done, in order. They are on no board and in no
+ * schema yet: `COLUMNS`, `COLUMN_IDS` and the default board hold the dev columns only.
+ */
+const REVIEWS_COLUMNS = [
+  {
+    id: 'agent-review',
+    name: 'Review',
+    required: false,
+    group: null,
+    returnable: false,
+    marks: false,
+    defaultEnabled: false,
+  },
+  {
+    id: 'yours',
+    name: 'Yours',
+    required: false,
+    group: null,
+    returnable: false,
+    marks: false,
+    defaultEnabled: false,
+  },
+  {
+    id: 'author',
+    name: 'Author',
+    required: false,
+    group: null,
+    returnable: false,
+    marks: false,
+    defaultEnabled: false,
+  },
+  {
+    id: 'approved',
+    name: 'Approved',
+    required: false,
+    group: null,
+    returnable: false,
+    marks: false,
+    defaultEnabled: false,
+  },
+] as const satisfies readonly ColumnSpec[];
+
+/** A column id of any flow. */
+export type AnyColumnId = ColumnId | (typeof REVIEWS_COLUMNS)[number]['id'];
+
+/** A column of any flow, marked with the flows it belongs to. */
+type FlowColumnSpec = ColumnSpec & { readonly id: AnyColumnId; readonly flows: readonly FlowId[] };
+
+/**
+ * Every column of every flow: the dev columns before Done, the reviews columns, then Done, which
+ * both flows end in. Ids are unique across flows.
+ */
+export const ALL_COLUMNS: readonly FlowColumnSpec[] = [
+  ...COLUMNS.filter((column) => column.id !== 'done').map((column): FlowColumnSpec => ({
+    ...column,
+    flows: ['dev'],
+  })),
+  ...REVIEWS_COLUMNS.map((column): FlowColumnSpec => ({ ...column, flows: ['reviews'] })),
+  ...COLUMNS.filter((column) => column.id === 'done').map((column): FlowColumnSpec => ({
+    ...column,
+    flows: ['dev', 'reviews'],
+  })),
+];
+
+/** Each flow's column ids in order; `dev` is `COLUMN_IDS`. */
+export const FLOW_COLUMN_IDS: {
+  readonly dev: readonly ColumnId[];
+  readonly reviews: readonly AnyColumnId[];
+} = {
+  dev: COLUMN_IDS,
+  reviews: ALL_COLUMNS.filter((column) => column.flows.includes('reviews')).map(
+    (column) => column.id,
+  ),
+};
+
+/** True for a column of the dev flow. */
+export function isColumnId(id: AnyColumnId): id is ColumnId {
+  return (COLUMN_IDS as readonly AnyColumnId[]).includes(id);
+}
+
 /** Columns where an orchestrator records a head-bound mark. */
 export type MarkColumnId = Extract<ColumnEntry, { marks: true }>['id'];
 
