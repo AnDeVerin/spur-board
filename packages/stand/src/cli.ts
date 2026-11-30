@@ -140,7 +140,8 @@ const USAGE = `Usage: pnpm stand <command>
                                   --repo defaults to ${DEFAULT_FAKE_REPO}
   fake github pr <n> request-review|remove-review-request <login|org/team>
                                   add or remove a pending review request with its timeline event
-                                  at the stand clock; 409 if already requested, 404 if not
+                                  at the PR's new updatedAt (the stand clock, or 1 ms after the
+                                  PR's last update); 409 if already requested, 404 if not
   fake github pr <n> comment [--author login] [--bot]
   fake github pr <n> review <approved|changes-requested|commented> [--author login] [--bot]
                                   [--threads n]
