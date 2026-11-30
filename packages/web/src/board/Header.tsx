@@ -1,7 +1,22 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { Button, Chip, Icon, Logo, StatusDot, TextInput, type StatusDotTone } from '../ds/index.ts';
-import { type BoardProject } from './model.ts';
+import {
+  Button,
+  Chip,
+  Icon,
+  Logo,
+  quiet,
+  StatusDot,
+  Tabs,
+  TextInput,
+  type StatusDotTone,
+} from '../ds/index.ts';
+import { projectFlows, type BoardFlow, type BoardProject, type FlowId } from './model.ts';
 import styles from './Header.module.css';
+
+/** The id of the flow tablist; the board's `TabPanel` builds its ids from it. */
+export const FLOW_TABS_ID = 'flow-tabs';
+
+const FLOW_LABEL: Record<FlowId, string> = { dev: 'Dev', reviews: 'Reviews' };
 
 /**
  * Project switcher: a ds Button disclosing a plain list of projects. Escape, an outside
@@ -73,7 +88,7 @@ function Switcher({
       </Button>
       <ul id={listId} className={styles.list} hidden={!open} aria-label="Projects">
         {projects?.map((candidate) => (
-          <li key={candidate.id} className={styles.item}>
+          <li key={candidate.id} className={`${styles.item ?? ''} ${quiet}`}>
             <Button
               onClick={() => {
                 onChoose(candidate.id);
@@ -83,7 +98,11 @@ function Switcher({
             >
               <span className={styles.label}>
                 <span className={styles.id}>{candidate.id}</span>
-                {` · dispatcher ${candidate.dispatcher.mode}`}
+                <span className={styles.flows}>
+                  {` · ${projectFlows(candidate)
+                    .map(({ id }) => FLOW_LABEL[id])
+                    .join(', ')}`}
+                </span>
                 {candidate.id === project?.id && <Icon name="check" label="current" />}
               </span>
             </Button>
@@ -94,11 +113,17 @@ function Switcher({
   );
 }
 
-/** Board header: logo, switcher, mode, filter, live indicator and the inbox button. */
+/**
+ * Board header: logo, switcher and, for a project with more than one flow, the flow tabs; the
+ * filter; the live indicator and the inbox button.
+ */
 export function Header({
   projects,
   project,
   onChoose,
+  flows,
+  flow,
+  onFlow,
   filter,
   onFilter,
   indicator,
@@ -110,6 +135,9 @@ export function Header({
   projects: readonly BoardProject[] | undefined;
   project: BoardProject | undefined;
   onChoose: (id: string) => void;
+  flows: readonly BoardFlow[] | undefined;
+  flow: FlowId;
+  onFlow: (flow: FlowId) => void;
   filter: string;
   onFilter: (value: string) => void;
   indicator: { tone: StatusDotTone; word: string };
@@ -118,20 +146,28 @@ export function Header({
   inboxOpen: boolean;
   onInbox: () => void;
 }) {
-  const mode = project?.dispatcher.mode;
   return (
     <header className={styles.header}>
-      <span className={styles.brand} title="spur-board">
-        <Logo label="spur-board" />
-      </span>
-      <Switcher projects={projects} project={project} onChoose={onChoose} />
-      {mode !== undefined && (
-        <span className={styles.mode} data-mode={mode} title="Dispatcher mode">
-          <StatusDot tone={mode === 'on' ? 'ok' : 'warn'} hollow={mode !== 'on'} />
-          dispatcher {mode}
+      <div className={styles.lead}>
+        <span className={styles.brand} title="spur-board">
+          <Logo label="spur-board" />
         </span>
-      )}
-      <div className={styles.filter}>
+        <Switcher projects={projects} project={project} onChoose={onChoose} />
+        {flows !== undefined && flows.length > 1 && (
+          <div className={styles.tabs}>
+            <Tabs
+              id={FLOW_TABS_ID}
+              label="Flow"
+              tabs={flows.map(({ id }) => ({ value: id, label: FLOW_LABEL[id] }))}
+              value={flow}
+              onChange={(value) => {
+                onFlow(value === 'reviews' ? 'reviews' : 'dev');
+              }}
+            />
+          </div>
+        )}
+      </div>
+      <div className={styles.search}>
         <TextInput
           value={filter}
           onChange={onFilter}
@@ -140,27 +176,28 @@ export function Header({
           icon="search"
         />
       </div>
-      <span className={styles.spacer} />
-      <span
-        className={styles.live}
-        data-tone={indicator.tone}
-        title="Live updates"
-        aria-live="polite"
-      >
-        <StatusDot tone={indicator.tone} />
-        {indicator.word}
-      </span>
-      <span ref={inboxTrigger}>
-        <Button expanded={inboxOpen} onClick={onInbox}>
-          <span className={styles.label}>
-            <Icon name="inbox" />
-            inbox
-            <Chip tone={inbox !== undefined && inbox > 0 ? 'you' : 'default'}>
-              {inbox === undefined ? '–' : String(inbox)}
-            </Chip>
-          </span>
-        </Button>
-      </span>
+      <div className={styles.right}>
+        <span
+          className={styles.live}
+          data-tone={indicator.tone}
+          title="Live updates"
+          aria-live="polite"
+        >
+          <StatusDot tone={indicator.tone} />
+          {indicator.word}
+        </span>
+        <span ref={inboxTrigger}>
+          <Button expanded={inboxOpen} onClick={onInbox}>
+            <span className={styles.label}>
+              <Icon name="inbox" />
+              inbox
+              <Chip tone={inbox !== undefined && inbox > 0 ? 'you' : 'default'}>
+                {inbox === undefined ? '–' : String(inbox)}
+              </Chip>
+            </span>
+          </Button>
+        </span>
+      </div>
     </header>
   );
 }

@@ -1,9 +1,20 @@
 .banners {
   flex: none;
 }
+/*
+ * The shown flow: one grid cell that fills the room under the banners, holding the board, or the
+ * flow's tab panel around it when the project has more than one flow.
+ */
+.flow {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
 /* The board scrolls sideways; columns scroll their own bodies. */
 .main {
-  flex: 1;
+  box-sizing: border-box;
+  height: 100%;
   display: flex;
   justify-content: safe center;
   gap: var(--space-3);

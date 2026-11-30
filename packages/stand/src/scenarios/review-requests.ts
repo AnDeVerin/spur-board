@@ -11,7 +11,8 @@ const REVIEWER = 'stand-reviewer';
  */
 export const reviewRequests: Scenario = {
   name: 'review-requests',
-  summary: `A colleague's PR ${REPO}#1: stand-reviewer requested, reviewed on the head, then requested again; no task, no item.`,
+  summary: `A colleague's PR ${REPO}#1: stand-reviewer requested, reviewed on the head, then requested again; no task, no item. The stand project has the reviews flow on.`,
+  config: { stand: { flows: { reviews: { mode: 'on' } } } },
   async seed(board, fakes) {
     const target = { repo: REPO, number: 1 };
     await fakes.github('create', {
@@ -33,4 +34,12 @@ export const reviewRequests: Scenario = {
       ...items.map((item) => `item ${item.key} exists`),
     ]);
   },
+};
+
+/** `review-requests` with the stand project's reviews flow in shadow mode. */
+export const reviewRequestsShadow: Scenario = {
+  ...reviewRequests,
+  name: 'review-requests-shadow',
+  summary: `As review-requests, with the stand project's reviews flow in shadow mode.`,
+  config: { stand: { flows: { reviews: { mode: 'shadow' } } } },
 };

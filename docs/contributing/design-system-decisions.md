@@ -156,9 +156,10 @@ values, and these values carry none. Neither is an operator decision.
   the token rules and `pnpm ds:nearest`.
 - A breakpoint is a viewport width in a media query, where a custom property cannot be read. The
   list is `breakpoints` in `packages/web/src/ds/Breakpoints/Breakpoints.tsx`, exported from
-  `ds/index.ts`; `narrow` is `(max-width: 760px)`. CSS writes the same literal after `@media`,
-  and TS passes the entry to `matchMedia`. A new width adds an entry there first.
-  `scripts/web.test.ts` fails on any other `@media` width in `packages/web/src`.
+  `ds/index.ts`; `narrow` is `(max-width: 760px)` and `medium` is `(max-width: 1180px)`. CSS
+  writes the same literal after `@media`, and TS passes the entry to `matchMedia`. A new width
+  adds an entry there first. `scripts/web.test.ts` fails on any other `@media` width in
+  `packages/web/src`.
 
 ## PR section
 

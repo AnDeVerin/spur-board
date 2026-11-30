@@ -27,19 +27,28 @@ const sides = (top: string, right: string, bottom: string, left: string) =>
   [top, right, bottom, left].join(' ');
 const sideMax = (token: string, side: string) => `max(var(${token}), ${inset(side)})`;
 
+const MEDIUM = '@media (max-width: 1180px) {';
+
 /**
- * The declarations of every rule naming `selector`, wide (outside) or narrow (inside the
+ * The declarations of every rule naming `selector`, wide (before any breakpoint block), medium
+ * (inside the breakpoints.medium block, which comes before the narrow one) or narrow (inside the
  * breakpoints.narrow block), merged in source order as the cascade applies them.
  */
-function declarations(file: string, selector: string, narrow: boolean): Record<string, string> {
+function declarations(
+  file: string,
+  selector: string,
+  narrow: boolean | 'medium',
+): Record<string, string> {
   const css = readFileSync(new URL(`../packages/web/src/${file}`, import.meta.url), 'utf8').replace(
     /\/\*[\s\S]*?\*\//g,
     '',
   );
-  const [wide = '', inside = ''] = css.split('@media (max-width: 760px) {');
+  const [above = '', inside = ''] = css.split('@media (max-width: 760px) {');
+  const [wide = '', medium = ''] = above.split(MEDIUM);
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rule = new RegExp(`(?<=^|[{},])\\s*${escaped}\\s*(?:,[^{}]*)?\\{([^}]+)\\}`, 'g');
-  const bodies = [...(narrow ? inside : wide).matchAll(rule)].map((m) => m[1] ?? '');
+  const block = narrow === 'medium' ? medium : narrow ? inside : wide;
+  const bodies = [...block.matchAll(rule)].map((m) => m[1] ?? '');
   expect(bodies.length, `${file} ${selector}`).toBeGreaterThan(0);
   return Object.fromEntries(
     bodies.flatMap((body) =>
@@ -112,6 +121,48 @@ it('keeps the header, its project list, status bar, columns, side panel, modal a
     '--popover-edge-right': sideMax('--space-2', 'right'),
     '--popover-edge-bottom': sideMax('--space-2', 'bottom'),
   });
+});
+
+it('places the flow tabs and the search in the header: centered wide, after the tabs on medium, row 2 on narrow', () => {
+  const header = 'board/Header.module.css';
+  // Equal halves around a fixed-width search keep it in the middle of the header.
+  expect(declarations(header, '.lead', false)).toMatchObject({ flex: '1 1 0', 'min-width': '0' });
+  expect(declarations(header, '.right', false)).toMatchObject({
+    flex: '1 1 0',
+    'justify-content': 'flex-end',
+  });
+  expect(declarations(header, '.search', false)).toMatchObject({
+    flex: 'none',
+    width: 'var(--size-search)',
+  });
+  expect(declarations(header, '.lead', 'medium')).toMatchObject({ flex: '0 1 auto' });
+  expect(declarations(header, '.search', 'medium')).toMatchObject({
+    flex: '0 1 var(--size-search)',
+  });
+  expect(declarations(header, '.header', true)).toMatchObject({
+    'flex-wrap': 'wrap',
+    height: 'auto',
+  });
+  expect(declarations(header, '.lead', true)).toMatchObject({ display: 'contents' });
+  // Row 1: the switcher takes the room left, so a long id truncates instead of wrapping.
+  expect(declarations(header, '.switcher', true)).toMatchObject({
+    flex: '1 1 0',
+    'justify-content': 'start',
+  });
+  expect(declarations(header, '.right', true)).toMatchObject({ order: '1', flex: 'none' });
+  // A full-width break after the inbox puts the tabs on row 2 even when they would fit on row 1.
+  expect(declarations(header, '.header::after', true)).toMatchObject({
+    order: '1',
+    'flex-basis': '100%',
+  });
+  expect(declarations(header, '.tabs', true)).toMatchObject({ order: '2' });
+  const search = declarations(header, '.search', true);
+  expect(search).toMatchObject({ order: '3', flex: '1 1 0', 'min-width': '0' });
+  // The search shows on narrow, unlike before.
+  expect(search).not.toHaveProperty('display');
+  expect(
+    readFileSync(new URL(`../packages/web/src/${header}`, import.meta.url), 'utf8'),
+  ).not.toMatch(/\.(?:mode|filter|spacer)\b/);
 });
 
 it('writes every env() in the web shell as a safe-area inset with a 0px fallback', () => {
