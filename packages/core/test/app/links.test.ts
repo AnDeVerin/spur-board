@@ -720,6 +720,52 @@ describe('manual task links', () => {
   });
 });
 
+describe('PRs found for review', () => {
+  const prLinks = (store: Store) =>
+    store.db
+      .selectFrom('link')
+      .innerJoin('task', 'task.id', 'link.task_id')
+      .select(['task.key', 'link.number'])
+      .where('link.entity', '=', 'pr')
+      .orderBy('link.number')
+      .execute();
+
+  it('never links a review-found PR to the task of its key, and links the same PR found by author', async () => {
+    const { store, observe } = await setup();
+    await observe('github:board:o/r', { kind: 'pr', facts: { ...prFact(7), foundBy: 'review' } });
+    expect(await prLinks(store)).toEqual([]);
+    const status = await getStatus(
+      { store, config, clock, completeSince: new Map() },
+      { detail: true },
+    );
+    expect(status.unlinkedPrs).toEqual([{ ...prFact(7), foundBy: 'review' }]);
+    await observe('github:board:o/r', { kind: 'pr', facts: { ...prFact(7), foundBy: 'author' } });
+    expect(await prLinks(store)).toEqual([{ key: task, number: 7 }]);
+  });
+
+  it('does not link a review-found PR to a task added after it, but links an author PR', async () => {
+    const { store, registry, observe } = await setup();
+    const later = 'o/r#10';
+    await observe('github:board:o/r', {
+      kind: 'pr',
+      facts: { ...prFact(8), ticketKeys: [later], foundBy: 'review' },
+    });
+    await observe('github:board:o/r', {
+      kind: 'pr',
+      facts: { ...prFact(11), ticketKeys: [later], foundBy: 'author' },
+    });
+    expect(await prLinks(store)).toEqual([]);
+    await dispatchOperation(
+      { store, config, clock, registry },
+      'task.add',
+      { task: later },
+      'operator',
+      'add-10',
+    );
+    expect(await prLinks(store)).toEqual([{ key: later, number: 11 }]);
+  });
+});
+
 describe('link rule hints in status', () => {
   const noKey = 'no key in branch or title by the link rules';
   const keyless = (number: number, state: PrFacts['state'] = 'open'): PrFacts => ({
@@ -781,6 +827,19 @@ describe('link rule hints in status', () => {
       'o/sib#8',
     ]);
     for (const pr of result.unlinkedPrs) expect('reason' in pr).toBe(false);
+  });
+
+  it('gives no link-rules reason to an open keyless PR found for review', async () => {
+    const { store, observe } = await setup();
+    await observe('github:board:o/r', {
+      kind: 'pr',
+      facts: { ...keyless(7), foundBy: 'review' },
+    });
+    for (const detail of [false, true]) {
+      const result = await status(store, detail);
+      expect(result.unlinkedPrs.map((pr) => pr.number)).toEqual([7]);
+      expect('reason' in (result.unlinkedPrs[0] ?? {})).toBe(false);
+    }
   });
 
   it('gives no reason for an open keyless PR whose link the operator removed', async () => {

@@ -6563,13 +6563,24 @@ describe('source-specific terminal PR processing', () => {
     source: string,
     state: PrFacts['state'],
     keys: string[],
+    foundBy?: PrFacts['foundBy'],
   ) =>
     core.observe(source, {
       batch: {
         source,
         observedAt: new Date(now).toISOString(),
         complete: true,
-        items: [{ kind: 'pr', facts: { ...prFact(), state, ticketKeys: keys } }],
+        items: [
+          {
+            kind: 'pr',
+            facts: {
+              ...prFact(),
+              state,
+              ticketKeys: keys,
+              ...(foundBy === undefined ? {} : { foundBy }),
+            },
+          },
+        ],
         entities: [],
       },
       effectiveComplete: true,
@@ -6582,6 +6593,22 @@ describe('source-specific terminal PR processing', () => {
     await b.apply(b.mutations.add, { task: 'WEBDEV-1' }, 'operator');
     return b;
   }
+  // One repo in two projects shares one snapshot row: the mark of the last writer decides.
+  it('lets a later source of another project link a PR one source marked review', async () => {
+    const { store, core } = await board();
+    const links = () =>
+      store.db
+        .selectFrom('link')
+        .innerJoin('task', 'task.id', 'link.task_id')
+        .select(['task.project', 'task.key'])
+        .where('link.entity', '=', 'pr')
+        .where('link.number', '=', 7)
+        .execute();
+    await observe(core, first, 'open', ['o/r#9'], 'review');
+    expect(await links()).toEqual([]);
+    await observe(core, second, 'open', ['WEBDEV-1']);
+    expect(await links()).toEqual([{ project: 'web', key: 'WEBDEV-1' }]);
+  });
   it.each(['merged', 'closed'] as const)(
     'scopes final %s suppression to sources that processed their own project links',
     async (state) => {
