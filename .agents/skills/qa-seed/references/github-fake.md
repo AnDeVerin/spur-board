@@ -16,10 +16,11 @@
 - `create --seed` takes `requestEvents` (`[{__typename, requestedReviewer, createdAt}]`,
   oldest first, `requestedReviewer` may be null); without it each seeded or default pending
   request gets one `ReviewRequestedEvent` at the PR's `updatedAt`. `create --author <login>`
-  sets the PR author. The adapter does not read the events yet (#954): read them with the
-  detail query plus `timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT,
+  sets the PR author. A source of a project with `flows.reviews` reads them: the detail query
+  plus `timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT,
   REVIEW_REQUEST_REMOVED_EVENT])`, newest last, ids `RRE_<n>_<i>` and `RRRE_<n>_<i>`, older
-  ones through a `PrPage` with `before:`.
+  ones through a `PrPage` with `before:`, and the index with `timelineItems(last: 1, ...)`
+  selecting only `createdAt`. Scenario `review-request-events` turns the flow on.
 - `fake github pr <n> merge` changes only the PR: issues in its `closingIssuesReferences` stay
   open. A scenario closes them with `fakes.github('issue-close', ...)`, by hand
   `fake github issue <n> close`.

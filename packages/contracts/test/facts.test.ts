@@ -141,6 +141,31 @@ describe('fixtures', () => {
         feedbackComplete: false,
       },
     ],
+    [
+      'a PR with review request events and own reviews',
+      prFactsSchema,
+      {
+        ...prFacts(),
+        requestEvents: [
+          {
+            type: 'requested',
+            reviewer: { kind: 'user', id: 'octocat' },
+            at: '2026-11-01T10:00:00Z',
+          },
+          { type: 'removed', reviewer: { kind: 'team', id: 'core' }, at: '2026-11-01T10:05:00Z' },
+        ],
+        ownReviews: [
+          {
+            id: 'PRR_1',
+            state: 'commented',
+            commitSha: sha,
+            submittedAt: '2026-11-01T10:10:00Z',
+            url: 'https://github.com/acme/web/pull/42#pullrequestreview-1',
+          },
+          { id: 'PRR_2', state: 'approved', commitSha: sha, submittedAt: '2026-11-01T11:00:00Z' },
+        ],
+      },
+    ],
     ['a Jira ticket', ticketFactsSchema, ticketFacts()],
     [
       'a GitHub issue as a ticket',
@@ -225,6 +250,25 @@ describe('invalid facts', () => {
     const error = errorFor(prFactsSchema, { ...prFacts(), reviewRequests: [request] });
     expect(error).toContain('Set kind and id, or reviewer alone');
     expect(pathLines(error)).toContain('→ at reviewRequests[0]');
+  });
+
+  it('rejects a review request event of an unknown type at its path', () => {
+    const event = {
+      type: 'dismissed',
+      reviewer: { kind: 'user', id: 'octocat' },
+      at: '2026-11-01T10:00:00Z',
+    };
+    const error = errorFor(prFactsSchema, { ...prFacts(), requestEvents: [event] });
+    expect(pathLines(error)).toContain('→ at requestEvents[0].type');
+  });
+
+  it('rejects an own review with a short commit SHA at its path', () => {
+    const review = { id: 'PRR_1', state: 'commented', submittedAt: '2026-11-01T10:10:00Z' };
+    const error = errorFor(prFactsSchema, {
+      ...prFacts(),
+      ownReviews: [{ ...review, commitSha: 'abc123' }],
+    });
+    expect(pathLines(error)).toContain('→ at ownReviews[0].commitSha');
   });
 
   it('rejects an end time without an end reason', () => {

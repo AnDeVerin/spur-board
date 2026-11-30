@@ -9,6 +9,8 @@ const REVIEWER_FIELDS = `${REQUESTED_REVIEWER} asCodeOwner`;
 // The review request events, newest last; the order of `itemTypes` is part of the shape.
 const ITEM_TYPES = 'itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]';
 const TIMELINE_FIELDS = `nodes { __typename ... on ReviewRequestedEvent { id createdAt ${REQUESTED_REVIEWER} } ... on ReviewRequestRemovedEvent { id createdAt ${REQUESTED_REVIEWER} } } pageInfo { hasPreviousPage startCursor }`;
+// The index reads only the time of the latest event.
+const INDEX_TIMELINE = `timelineItems(last: 1, ${ITEM_TYPES}) { nodes { __typename ... on ReviewRequestedEvent { createdAt } ... on ReviewRequestRemovedEvent { createdAt } } }`;
 const REVIEW_FIELDS =
   'id author { __typename login } state commit { oid } submittedAt url lastEditedAt';
 const PAGE_INFO = 'pageInfo { hasNextPage endCursor }';
@@ -41,7 +43,8 @@ const DEFAULT_BRANCH = `${DEFAULT_BRANCH_HEAD} ${DEFAULT_BRANCH_ANCESTORS}`;
 // `branch` false is the discovery of a repository set to watchDefaultBranch: false.
 const prBatch = (states: string, baseline: string, branch = true): string =>
   `query PrBatch($owner: String!, $repo: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], ${ORDER}) { ${DISCOVERY_FIELDS} }${baseline}${branch ? ` ${DEFAULT_BRANCH}` : ''} } }`;
-const PR_INDEX = `query PrIndex($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number updatedAt state isDraft mergeable mergeStateStatus headRefOid statusCheckRollup { state contexts(first: 100) { totalCount nodes { ... on CheckRun { __typename name status conclusion completedAt } ... on StatusContext { __typename context state } } } } reviews(first: 100) { totalCount nodes { id state lastEditedAt } } reviewThreads(first: 100) { totalCount nodes { isResolved } } reviewRequests(first: 100) { totalCount nodes { ${REVIEWER_FIELDS} } } comments(last: 1) { totalCount nodes { id } } edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } } } } }`;
+const prIndex = (timeline = false): string =>
+  `query PrIndex($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number updatedAt state isDraft mergeable mergeStateStatus headRefOid statusCheckRollup { state contexts(first: 100) { totalCount nodes { ... on CheckRun { __typename name status conclusion completedAt } ... on StatusContext { __typename context state } } } } reviews(first: 100) { totalCount nodes { id state lastEditedAt } } reviewThreads(first: 100) { totalCount nodes { isResolved } } reviewRequests(first: 100) { totalCount nodes { ${REVIEWER_FIELDS} } } comments(last: 1) { totalCount nodes { id } } edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } }${timeline ? ` ${INDEX_TIMELINE}` : ''} } } }`;
 const prDetails = (closing: boolean, timeline = false): string =>
   `query PrDetails($owner: String!, $repo: String!) { ${RATE_LIMIT} ${prAlias(closing, timeline)} }`;
 const prPage = (field: string, cursor = 'after'): string =>
@@ -59,7 +62,7 @@ const KNOWN_DOCUMENTS = [
   prBatch('OPEN', BASELINE),
   prBatch('OPEN, MERGED, CLOSED', '', false),
   prBatch('OPEN', BASELINE, false),
-  PR_INDEX,
+  prIndex(),
   `query PrStates($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number state } } }`,
   prDetails(false),
   prDetails(true),
@@ -92,12 +95,13 @@ const legacy = (query: string): string =>
     .replaceAll(THREAD_FIELDS, 'isResolved')
     .replace('nodes { id state lastEditedAt }', 'nodes { id state }')
     .replace(` edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } }`, '');
-// The detail read with the PR's review request timeline, and its older page. They run ahead of
-// the adapter, which does not send them yet (#954 replaces them with its own documents); no
-// recording has them, so they have no legacy form.
+// The reads of a reviews-flow source: the detail read with the PR's review request timeline, its
+// older page, and the index with the latest event. No recording has them, so they have no legacy
+// form.
 const TIMELINE_DOCUMENTS = [
   prDetails(false, true),
   prDetails(true, true),
+  prIndex(true),
   prPage(
     `timelineItems(last: 50, before: $before, ${ITEM_TYPES}) { ${TIMELINE_FIELDS} }`,
     'before',

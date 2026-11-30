@@ -12,7 +12,6 @@ import {
   type PrFacts,
   type PrFeedback,
   type PrReviewRule,
-  type ReviewerKind,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { parseWire } from '../runner/wire.ts';
@@ -34,6 +33,13 @@ import {
   threadWire,
   type ThreadWire,
 } from './feedbackLinks.ts';
+import {
+  ownReviewsOf,
+  requestEventsOf,
+  reviewer,
+  reviewerWire,
+  timelineWire,
+} from './reviewRequests.ts';
 
 const KEPT_REVIEWS = ['approved', 'changes_requested', 'dismissed'];
 const actor = z.object({ login: z.string().optional() }).nullish();
@@ -71,20 +77,6 @@ export const commentWire = z.object({
   url: z.string().optional(),
   lastEditedAt: z.iso.datetime().nullish(),
 });
-const loginReviewer = <T extends string>(type: T) =>
-  z.object({ __typename: z.literal(type), login: z.string() });
-const slugReviewer = <T extends string>(type: T) =>
-  z.object({ __typename: z.literal(type), slug: z.string() });
-// A requested team the token cannot see arrives as null, with no error.
-const reviewerWire = z
-  .discriminatedUnion('__typename', [
-    loginReviewer('User'),
-    loginReviewer('Mannequin'),
-    loginReviewer('Bot'),
-    slugReviewer('Team'),
-    slugReviewer('EnterpriseTeam'),
-  ])
-  .nullable();
 // A denied issue arrives as a null node.
 export const closingWire = z
   .object({
@@ -129,11 +121,12 @@ const prWire = z.object({
   // Selected only for a source of a github-rules project; a deleted base branch arrives as null.
   reviewDecision: z.string().nullish(),
   baseRef: branchRuleWire.nullish(),
+  // Selected only for a source of a project with the reviews flow, all pages merged.
+  timelineItems: timelineWire.optional(),
 });
 type ReviewWire = z.output<typeof reviewWire>;
 type CommentWire = z.output<typeof commentWire>;
 type ActorWire = z.output<typeof typedActor>;
-type ReviewerWire = NonNullable<z.output<typeof reviewerWire>>;
 type ClosingWire = z.output<typeof closingWire>;
 type IssuesRule = Extract<KeyRule, { type: 'issues' }>;
 type JiraRule = Extract<KeyRule, { type: 'jira' }>;
@@ -419,21 +412,6 @@ export function prKeys(
       return assertNever(rule);
   }
 }
-// A Mannequin is GitHub's placeholder for an imported user.
-function reviewer(wire: ReviewerWire): { kind: ReviewerKind; id: string } {
-  switch (wire.__typename) {
-    case 'User':
-    case 'Mannequin':
-      return { kind: 'user', id: wire.login };
-    case 'Bot':
-      return { kind: 'bot', id: wire.login };
-    case 'Team':
-    case 'EnterpriseTeam':
-      return { kind: 'team', id: wire.slug };
-    default:
-      return assertNever(wire);
-  }
-}
 function reviewThread(node: ThreadWire): PrFacts['reviewThreads'][number] {
   const url = node.comments?.nodes[0]?.url;
   return {
@@ -445,7 +423,8 @@ function reviewThread(node: ThreadWire): PrFacts['reviewThreads'][number] {
 }
 /**
  * `feedbackComplete` says whether the comments in `value`, with the `held` comments an earlier
- * poll read, reach back to the cursor or start.
+ * poll read, reach back to the cursor or start. `reviewsLogin`, the reviewer of a reviews-flow
+ * source, adds that reviewer's reviews; a read with the request events adds them.
  */
 export function normalizePr(
   repo: string,
@@ -453,6 +432,7 @@ export function normalizePr(
   rule: KeyRule,
   feedbackComplete: boolean,
   held: readonly PrFeedback[] = [],
+  reviewsLogin?: string,
 ): PrFacts {
   const wire = parseWire(prWire, value, 'Malformed GitHub PR response');
   const checks = latestChecks(
@@ -492,6 +472,12 @@ export function normalizePr(
     reviewRequests: wire.reviewRequests.nodes.flatMap(({ requestedReviewer, asCodeOwner }) =>
       requestedReviewer === null ? [] : [{ ...reviewer(requestedReviewer), asCodeOwner }],
     ),
+    ...(wire.timelineItems === undefined
+      ? {}
+      : { requestEvents: requestEventsOf(wire.timelineItems.nodes) }),
+    ...(reviewsLogin === undefined
+      ? {}
+      : { ownReviews: ownReviewsOf(wire.reviews.nodes, reviewsLogin) }),
     ticketKeys: prKeys(rule, title, headBranch, closingRefs(wire.closingIssuesReferences)),
     updatedAt: wire.updatedAt,
     ...(state === 'merged' && wire.mergedAt !== null ? { mergedAt: wire.mergedAt } : {}),

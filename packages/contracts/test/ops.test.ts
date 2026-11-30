@@ -1088,8 +1088,10 @@ describe('snapshot', () => {
     // #952 adds the optional projects[].flows to config.get (absent from an older daemon).
     // #968 adds the optional note of task.get why.gates[].conditions[] for ignoreChecks, and
     // says status.get sources[].defaultBranch is null for a repo with watchDefaultBranch false.
+    // #954 adds the optional PR facts requestEvents and ownReviews and rewords the flows
+    // description in config.get.
     expect(await catalogVersion(baseline)).toBe(
-      'c055cb2aea2e94270e6db7aa196c6e017a67c1edea033c52ea96a91f5c192087',
+      '4bd22a268c5926cedc408ff610069498cef6b63ea168bc06e70e5c39057b3e6a',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

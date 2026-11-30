@@ -42,6 +42,7 @@ export const REVIEW_STATES = ['approved', 'changes_requested', 'commented', 'dis
 export type ReviewState = (typeof REVIEW_STATES)[number];
 export const REVIEWER_KINDS = ['user', 'team', 'bot'] as const;
 export type ReviewerKind = (typeof REVIEWER_KINDS)[number];
+export const REQUEST_EVENT_TYPES = ['requested', 'removed'] as const;
 export const FEEDBACK_KINDS = ['comment', 'review'] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 export const AUTHOR_TYPES = ['user', 'bot'] as const;
@@ -249,6 +250,35 @@ export const prFactsSchema = z
           }),
       )
       .describe('Pending review requests.'),
+    requestEvents: z
+      .array(
+        z.strictObject({
+          type: z.enum(REQUEST_EVENT_TYPES).describe('A review requested, or a request removed.'),
+          reviewer: z
+            .strictObject({
+              kind: z.enum(REVIEWER_KINDS).describe('Kind of reviewer.'),
+              id: z.string().min(1).describe('Login of the user or bot, or the slug of the team.'),
+            })
+            .describe('Who the request named.'),
+          at: at.describe('When the request was made or removed.'),
+        }),
+      )
+      .optional()
+      .describe('Review requests made and removed, oldest first; missing without a reviews flow.'),
+    ownReviews: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1).describe('Stable id of the review in the source.'),
+          state: z.enum(REVIEW_STATES).describe('State of the review.'),
+          commitSha: commitShaSchema.describe('Commit the review was given on.'),
+          submittedAt: at.describe('When the review was submitted.'),
+          url: webUrl.optional().describe('Web URL of the review; missing when not read.'),
+        }),
+      )
+      .optional()
+      .describe(
+        'Submitted reviews by the reviews flow reviewer, oldest first; missing without it.',
+      ),
     ticketKeys: z
       .array(taskKeySchema)
       .describe('Ticket keys found in the head branch name and the title.'),

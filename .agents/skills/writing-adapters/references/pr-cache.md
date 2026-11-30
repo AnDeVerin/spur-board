@@ -13,7 +13,9 @@ Read with `references/github-responses.md`, PR poll chunks and index.
   one, but adds no entity and never holds the cursor once reused. Its facts go out every poll, so
   a batch core did not accept loses nothing. Tests: `describe('PR discovery reads')`.
 - Cache fingerprint: `JSON.stringify` of the parsed index alias (`prIndex.ts`). The `edited`
-  alias (the comment updated last) and each review's `lastEditedAt` change it on an edit. It
+  alias (the comment updated last) and each review's `lastEditedAt` change it on an edit. On a
+  reviews-flow source the latest review request event (`timelineItems(last: 1)`) is in it, so a
+  request removed and made again forces a full read even when the pending requests match. It
   lists each check's name and state without `isRequired`: a `SUCCESS` rollup also covers skipped
   checks, which core judges red when required. Re-emit the cached facts only when the
   fingerprint, the `feedbackCursors` entry and the `continuations` entry match, `feedbackComplete` is true, the

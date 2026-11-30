@@ -453,7 +453,7 @@
             "additionalProperties": false
           },
           "flows": {
-            "description": "Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. For now the board only records the reviews mode and journals its changes: it does not yet pick up review requests, raise the reviews operator items or run reviews tasks. Remove the key before board rollback to a version without it.",
+            "description": "Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. With the reviews flow, the pull request reads of the project repos also read review request events and the reviews by reviewerLogin, which costs more GitHub points; when those repos have team review requests, removed ones included, the GitHub token needs read:org, or their sources go blind. For now the board does not yet turn review requests into tasks, raise the reviews operator items or run reviews tasks. Remove the key before board rollback to a version without it.",
             "type": "object",
             "properties": {
               "reviews": {

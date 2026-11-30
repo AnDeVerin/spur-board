@@ -64,6 +64,15 @@ const indexAliasWire = z.object({
     comments: counted(z.object({ id: z.string() })),
     // The comment updated last: an edit moves it even when the comment count does not change.
     edited: z.object({ nodes: z.array(z.object({ id: z.string(), updatedAt: z.string() })) }),
+    // Selected only for a source of a project with the reviews flow: the latest review request
+    // event, so a request removed and made again forces a full read.
+    timelineItems: z
+      .object({
+        nodes: z.array(
+          z.object({ __typename: z.string(), createdAt: z.string().optional() }).nullable(),
+        ),
+      })
+      .optional(),
   }),
 });
 

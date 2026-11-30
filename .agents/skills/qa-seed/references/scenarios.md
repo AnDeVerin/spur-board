@@ -58,3 +58,8 @@
   The `stand` project has both flows, reviews `on`, so the web shows the `Dev`/`Reviews` tabs;
   `stand-jira` has only dev.
 - `review-requests-shadow` is `review-requests` with the `stand` reviews flow in `shadow`.
+- `review-request-events` turns `flows.reviews` on for project `stand` (reviewer
+  `stand-reviewer`): the operator's PR `stand-org/board#1`, green, is requested from
+  `stand-reviewer`, reviewed `COMMENTED` on the head and requested again. It stays unlinked;
+  read `requestEvents` and `ownReviews` with `pnpm stand board status --detail --json`
+  (`unlinkedPrs`).

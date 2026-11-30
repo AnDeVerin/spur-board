@@ -18,6 +18,14 @@ An exception to the SKILL.md rule "A missing or denied requested entity gets `no
 
 - Except a denied `closingIssuesReferences` (`deniedReference`) or a `null` `requestedReviewer`:
   drop it, keep `complete`.
+- Except a review request event (`timelineItems`, reviews-flow sources only) that is `null`, has
+  a `null` `requestedReviewer`, has a `FORBIDDEN` or `NOT_FOUND` under its `requestedReviewer`, or
+  has a `NOT_FOUND` on the event node or a field below it (`droppedTimelineEvent`): drop the
+  event, keep the PR and `complete`. A removed request
+  stays in the timeline, so failing the PR would fail it on every poll. A `FORBIDDEN` on the
+  event list or an event node is `auth` (`requireTimelineAccess`), on the detail read and on a
+  timeline page; a team slug's `INSUFFICIENT_SCOPES` there names `read:org`, as on
+  `reviewRequests`.
 - Except a denied `baseRef` or field below it on a github-rules detail read (`deniedBranchRule`):
   keep the PR, send its `reviewRule` with `rule: null`, keep `complete`; core decides nothing.
 - Except a denied `statusCheckRollup.commit` or field below it on a detail read

@@ -74,6 +74,7 @@ import {
 import { questionToOperator } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
 import { readyMirror } from './ready-mirror.ts';
+import { reviewRequestEvents } from './review-request-events.ts';
 import { reviewRequests, reviewRequestsShadow } from './review-requests.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
@@ -199,7 +200,7 @@ export interface Scenario {
       /** The approval freshness scenarios watch `back/` and `front/`. */
       approvalWatch?: Config['projects'][number]['approvalWatch'];
       /** The review request scenarios give the project the reviews flow, so the web shows tabs. */
-      flows?: { reviews?: { mode?: 'shadow' | 'on' } };
+      flows?: { reviews?: { mode?: 'shadow' | 'on'; reviewerLogin?: string } };
     };
   };
   seed(board: Board, fakes: ScenarioFakes, clock: { now(): number }): Promise<ScenarioEntities>;
@@ -237,6 +238,7 @@ export const SCENARIOS: readonly Scenario[] = [
   prFinality,
   reviewRequests,
   reviewRequestsShadow,
+  reviewRequestEvents,
   dispatchReviewLoop,
   dispatchOrchestratorRole,
   dispatchCiRedAfterSubmit,
