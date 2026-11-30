@@ -6,8 +6,9 @@ const REVIEWER = 'stand-reviewer';
 
 /**
  * A colleague's PR with two review requests to stand-reviewer, one before and one after its
- * review on the head. The board does not discover another author's PR yet (#955), so read the
- * request events only through the fake's GraphQL `timelineItems`.
+ * review on the head. The flow sets no reviewerLogin, so its reviewer is the operator's
+ * stand-agent and discovery does not find the PR: read the request events only through the
+ * fake's GraphQL `timelineItems`.
  */
 export const reviewRequests: Scenario = {
   name: 'review-requests',
