@@ -1,5 +1,5 @@
 {
-  "version": "21eead49d89f66f678ed5155443cf986d6adca9e013f39d2e45d8d3f852a12e1",
+  "version": "eb70385a02e56845bfc6a4958b7be3cdce3a5e2a6e32438470bfdde8662f3b2e",
   "grants": [
     "operator",
     "project-agent",
@@ -6034,6 +6034,11 @@
                               { "type": "null" }
                             ],
                             "description": "The gate reason a failed or waiting condition reports; null otherwise."
+                          },
+                          "note": {
+                            "description": "Set on a met checks_green or checks_not_red of a PR in a repository with ignoreChecks: true; absent otherwise.",
+                            "type": "string",
+                            "const": "checks ignored for this repository"
                           }
                         },
                         "required": ["condition", "state", "reason"],

@@ -886,6 +886,30 @@ describe('default branch item', () => {
   const outbox = (store: Store, kind: string) =>
     store.db.selectFrom('outbox').selectAll().where('kind', '=', kind).execute();
 
+  const optedOut = configSchema.parse({
+    ...config,
+    projects: config.projects.map((project) => ({
+      ...project,
+      repos: [{ repo: 'o/r', watchDefaultBranch: false }],
+    })),
+  });
+
+  it('raises no item for a repo with watchDefaultBranch false, and clears one raised before', async () => {
+    const fresh = openTempStore('board-items-').store;
+    stores.push(fresh);
+    const quiet = createObservationCore({ store: fresh, config: optedOut, clock });
+    await observeBranch(quiet, redFact(first));
+    expect(await openItems(fresh)).toEqual([]);
+
+    const { store, core } = setup();
+    await observeBranch(core, redFact(first));
+    expect(await openItems(store)).toHaveLength(1);
+    now += 60_000;
+    const switched = createObservationCore({ store, config: optedOut, clock });
+    await observeBranch(switched);
+    expect(await openItems(store)).toEqual([]);
+  });
+
   it('raises one failure item for a red head and keeps it while the branch stays red', async () => {
     const { store, core } = setup();
     await observeBranch(core, redFact(first));

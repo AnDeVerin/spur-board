@@ -943,7 +943,7 @@ it('rolls sources and the daemon into one health row per service', async () => {
       {
         id: 'beta',
         tracker: { type: 'github-issues', repo: 'o/b', label: 'board' },
-        repos: ['o/b'],
+        repos: [{ repo: 'o/b', watchDefaultBranch: false, ignoreChecks: true }],
         operatorGithubLogin: 'operator',
         spurProjects: [{ name: 'beta-worker', role: 'worker' }],
       },

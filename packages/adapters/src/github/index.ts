@@ -11,6 +11,7 @@ import {
   approvalRuleOf,
   batchSchema,
   prSourceId,
+  repoSettings,
   sourceCursorSchema,
 } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -133,7 +134,7 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
   const sources: GithubSource[] = [];
   for (const project of config.projects) {
     const seen = new Set<string>();
-    for (const repo of project.repos) {
+    for (const { repo, watchDefaultBranch } of repoSettings(project)) {
       const normalized = repo.toLowerCase();
       if (seen.has(normalized))
         throw new AdapterError('config', 'Duplicate GitHub repository in project');
@@ -192,6 +193,7 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
                 pairCache,
                 pairPause,
                 reviewRule,
+                watchDefaultBranch,
               }),
             ),
           pollPr: (ref, ctx) =>
@@ -671,16 +673,18 @@ interface DiscoveryResult {
 }
 /**
  * Lists the repository's PRs since the cursor; a transient failure leaves `ok` false. The first
- * response also gives the default-branch colour, whatever the PR listing's outcome.
+ * response also gives the default-branch colour, whatever the PR listing's outcome, unless
+ * `watchDefaultBranch` is false: then the fields are not requested and the colour is undefined.
  */
 async function readDiscovery(
   scope: RequestScope,
   acc: Accumulator,
   ctx: PollContext,
   login: string,
+  watchDefaultBranch: boolean,
 ): Promise<DiscoveryResult> {
   const bootstrap = ctx.cursor === undefined;
-  const response = await attempt(scope, discoveryQuery(bootstrap));
+  const response = await attempt(scope, discoveryQuery(bootstrap, watchDefaultBranch));
   if (response === undefined)
     return {
       ok: false,
@@ -690,10 +694,9 @@ async function readDiscovery(
     };
   acc.budget = response.budget;
   const errors = response.errors.filter((error) => !branchScoped(error));
-  const defaultBranch = defaultBranchFact(
-    response.data.repository,
-    response.errors.filter(branchScoped),
-  );
+  const defaultBranch = watchDefaultBranch
+    ? defaultBranchFact(response.data.repository, response.errors.filter(branchScoped))
+    : undefined;
   rejectUnscoped(errors, ['repository']);
   let ok = scoped(errors, 'repository').length === 0;
   const first = ok
@@ -774,6 +777,7 @@ interface PollArgs {
   pairCache: Map<number, CachedPairs>;
   pairPause: PairPause;
   reviewRule: boolean;
+  watchDefaultBranch: boolean;
 }
 async function pollRepository({
   id,
@@ -788,6 +792,7 @@ async function pollRepository({
   pairCache,
   pairPause,
   reviewRule,
+  watchDefaultBranch,
 }: PollArgs): Promise<Batch> {
   const observedAt = sourceCursorSchema.parse(new Date(now()).toISOString());
   const bootstrap = ctx.cursor === undefined;
@@ -799,7 +804,7 @@ async function pollRepository({
   const acc = accumulator(true);
   const requests: Requests = { failed: 0, succeeded: 0, firstError: undefined };
   const request: RequestScope = { client, owner, name, signal: ctx.signal, requests };
-  const discovery = await readDiscovery(request, acc, ctx, login);
+  const discovery = await readDiscovery(request, acc, ctx, login, watchDefaultBranch);
   if (!discovery.ok) acc.complete = false;
   const { found } = discovery;
   const terminal = new Map(

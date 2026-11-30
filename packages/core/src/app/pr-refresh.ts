@@ -1,4 +1,10 @@
-import { prSourceId, type Config, type PrEntityRef, type PrPoller } from '@spur-board/contracts';
+import {
+  prSourceId,
+  type Config,
+  type PrEntityRef,
+  type PrPoller,
+  repoSlugs,
+} from '@spur-board/contracts';
 import { CommandError } from './commands.ts';
 
 /** Shared by explicit task reads and manual PR links; one deadline covers every distinct PR. */
@@ -20,7 +26,10 @@ export async function refreshPrs(
   );
   const deadline = Date.now() + 10_000;
   for (const ref of unique.values()) {
-    if (!project?.repos.some((repo) => repo.toLowerCase() === ref.repo.toLowerCase()))
+    if (
+      project === undefined ||
+      !repoSlugs(project).some((repo) => repo.toLowerCase() === ref.repo.toLowerCase())
+    )
       throw new CommandError(
         'github_unavailable',
         'Configure a GitHub source for the repository, then retry.',

@@ -27,6 +27,7 @@ import {
   type ReadyMirror,
   type DoctorCheck as Check,
   type DoctorReport,
+  repoSlugs,
 } from '@spur-board/contracts';
 import {
   curatorSessions,
@@ -277,12 +278,12 @@ function sampleLinks(
   const projects = ctx.config.projects.flatMap((project) =>
     project.tracker.type === 'github-issues'
       ? [{ project, repo: project.tracker.repo }]
-      : project.repos.map((repo) => ({ project, repo })),
+      : repoSlugs(project).map((repo) => ({ project, repo })),
   );
   if (token === undefined) return null;
   return Promise.all(
     projects.map(async ({ project, repo }): Promise<LinkOutcome> => {
-      const polled = project.repos.some((entry) => entry.toLowerCase() === repo.toLowerCase());
+      const polled = repoSlugs(project).some((entry) => entry.toLowerCase() === repo.toLowerCase());
       return polled
         ? {
             project,
@@ -391,7 +392,7 @@ const REVIEW_RULE_READ_TAIL =
 function ruledRepos(config: Config): { project: Project; repo: string }[] {
   return config.projects.flatMap((project) =>
     approvalRuleOf(project) === 'github-rules'
-      ? project.repos.map((repo) => ({ project, repo }))
+      ? repoSlugs(project).map((repo) => ({ project, repo }))
       : [],
   );
 }
@@ -1005,7 +1006,7 @@ export async function runDaemonDoctor(
   );
 
   const githubToken = secrets['GITHUB_TOKEN'];
-  const githubRepos = new Set(config.projects.flatMap((project) => project.repos));
+  const githubRepos = new Set(config.projects.flatMap((project) => repoSlugs(project)));
   const githubFindings =
     githubToken === undefined
       ? [githubFail(GITHUB_FIX)]

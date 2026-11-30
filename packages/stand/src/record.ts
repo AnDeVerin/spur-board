@@ -16,6 +16,7 @@ import {
   prSourceId,
   trackerSourceId,
   type Config,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { loadConfig, resolvePaths, type Paths } from '@spur-board/daemon/in-process';
 import { Kind, parse, type OperationDefinitionNode, type SelectionSetNode } from 'graphql';
@@ -54,7 +55,7 @@ const STAND = {
   issuesId: standIssues.id,
   board: standIssues.tracker.repo,
   jiraId: standJira.id,
-  service: standJira.repos[0] ?? '',
+  service: repoSlugs(standJira)[0] ?? '',
   jiraBase: standJira.tracker.baseUrl,
   jql: standJira.tracker.jql,
   key: standJira.tracker.projectKeys[0] ?? '',
@@ -148,15 +149,17 @@ export function narrow(config: Config): Live {
   if (jiras.length !== 1 || jiraProject?.tracker.type !== 'jira')
     throw new Refusal('The live config needs exactly one Jira project.');
   const tracker = issuesProject.tracker;
-  if (issuesProject.repos.length !== 1 || issuesProject.repos[0] !== tracker.repo)
+  const issuesRepos = repoSlugs(issuesProject);
+  if (issuesRepos.length !== 1 || issuesRepos[0] !== tracker.repo)
     throw new Refusal('The github-issues project must list only its tracker repo in repos.');
   if (tracker.label !== undefined || tracker.milestone !== undefined)
     throw new Refusal('The github-issues tracker must have no label or milestone filter.');
   if (tracker.author !== undefined)
     throw new Refusal('The github-issues tracker must have no author filter.');
   const jira = jiraProject.tracker;
-  const jiraRepo = jiraProject.repos[0];
-  if (jiraProject.repos.length !== 1 || jiraRepo === undefined)
+  const jiraRepos = repoSlugs(jiraProject);
+  const jiraRepo = jiraRepos[0];
+  if (jiraRepos.length !== 1 || jiraRepo === undefined)
     throw new Refusal('The Jira project must have exactly one repo.');
   if (jira.projectKeys.length !== 1)
     throw new Refusal('The Jira tracker must have exactly one project key.');
@@ -989,7 +992,7 @@ function secretForms(value: string): string[] {
 /** What must never appear in a recording, from the live config and secrets. */
 export function needlesOf(config: Config, secrets: Readonly<Record<string, string>>): Needles {
   const slugs = config.projects.flatMap((project) => [
-    ...project.repos,
+    ...repoSlugs(project),
     ...(project.tracker.type === 'github-issues' ? [project.tracker.repo] : []),
   ]);
   const jiras = config.projects.flatMap(({ tracker }) =>

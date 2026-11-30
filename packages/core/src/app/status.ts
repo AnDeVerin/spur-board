@@ -10,6 +10,7 @@ import {
   type PrFacts,
   type SessionFacts,
   type TicketFacts,
+  repoSlugs,
 } from '@spur-board/contracts';
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import { sql } from 'kysely';
@@ -337,7 +338,7 @@ export async function getStatus(
     .filter(
       (pr) =>
         projects.some((project) =>
-          project.repos.some((repo) => repo.toLowerCase() === pr.repo.toLowerCase()),
+          repoSlugs(project).some((repo) => repo.toLowerCase() === pr.repo.toLowerCase()),
         ) &&
         !allLinks.some(
           (link) =>
@@ -385,7 +386,7 @@ export async function getStatus(
         const mirror = mirrors ? mirrorSourceId(project) : undefined;
         return [
           trackerSourceId(project),
-          ...project.repos.map((repo) => prSourceId(project.id, repo)),
+          ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
           ...(mirror === undefined ? [] : [mirror]),
         ];
       }),

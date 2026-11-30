@@ -105,11 +105,38 @@
             "minItems": 1,
             "type": "array",
             "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+$",
-              "description": "A repository as owner/name."
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+$",
+                  "description": "A repository as owner/name, with the default settings."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "repo": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+$",
+                      "description": "The repository as owner/name."
+                    },
+                    "watchDefaultBranch": {
+                      "default": true,
+                      "description": "Whether the board reads the default branch's checks in this repository and raises a default-branch item when they turn red. true is the default. Set false for a repository whose default branch you do not maintain, such as one you contribute to.",
+                      "type": "boolean"
+                    },
+                    "ignoreChecks": {
+                      "default": false,
+                      "description": "Whether the board ignores the CI checks of pull requests in this repository. With true, checks_green and checks_not_red pass whatever the pull request's checks read, and board task --why shows the note checks ignored for this repository; red checks no longer return the task to Dev. false is the default. Set true for a repository whose CI you do not own, such as one you contribute to. reposWithoutCi is unchanged. Under approvalRule: github-rules, External Review still waits for GitHub's required checks. History and cards still show the real checks.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["repo"],
+                  "additionalProperties": false,
+                  "description": "A repository with its settings. Use the plain owner/name form before board rollback to a version without this form."
+                }
+              ]
             },
-            "description": "GitHub repositories as owner/name whose PRs the board polls for this project, one source each. A done task is archived only after every listed repository has a complete poll since its last change."
+            "description": "GitHub repositories whose PRs the board polls for this project, one source each: owner/name, or an object with repo and its settings. A done task is archived only after every listed repository has a complete poll since its last change."
           },
           "reposWithoutCi": {
             "default": [],

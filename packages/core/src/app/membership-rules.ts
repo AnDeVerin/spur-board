@@ -1,4 +1,10 @@
-import { prSourceId, ticketFactsSchema, trackerSourceId, type Config } from '@spur-board/contracts';
+import {
+  prSourceId,
+  ticketFactsSchema,
+  trackerSourceId,
+  type Config,
+  repoSlugs,
+} from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { archiveTask } from './archive.ts';
 import { emit, type Trx } from './board-utils.ts';
@@ -83,7 +89,7 @@ export async function reconcileMembership(
       const required = [
         'spur',
         trackerSourceId(project),
-        ...project.repos.map((repo) => prSourceId(project.id, repo)),
+        ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
       ];
       if (
         required.some((source) => {

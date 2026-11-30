@@ -4,6 +4,7 @@ import {
   type Config,
   type PrEntityRef,
   type PrFacts,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { sql } from 'kysely';
@@ -200,12 +201,12 @@ export async function reconcileTaskPrs(
     .where(
       'pr_ticket_key.source',
       'in',
-      project.repos.map((repo) => prSourceId(project.id, repo)),
+      repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
     )
     .orderBy(sql`pr_snapshot.rowid`)
     .execute();
   for (const row of snapshots) {
-    const repo = project.repos.find((repo) => repo.toLowerCase() === row.repo.toLowerCase());
+    const repo = repoSlugs(project).find((repo) => repo.toLowerCase() === row.repo.toLowerCase());
     if (repo === undefined) continue;
     const fact = parseJson(prFactsSchema, row.detail);
     const source = prSourceId(project.id, repo);

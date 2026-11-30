@@ -21,6 +21,8 @@ import {
   type MoveReason,
   type PrFacts,
   type ReadinessState,
+  repoSlugs,
+  repoSettings,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -919,7 +921,7 @@ async function settlePending(
       failure: `head moved to ${snap.head_sha.toLowerCase().slice(0, 7)}`,
     };
   }
-  if (!pastBound(project, row.pending_until, input, project.repos)) return pending;
+  if (!pastBound(project, row.pending_until, input, repoSlugs(project))) return pending;
   const parsed = parseActorId(row.author);
   const session = parsed?.actor === 'agent' ? parsed.actorRef.session : undefined;
   const branch =
@@ -1070,7 +1072,7 @@ export async function readInput(
   }
   // A merged PR that counts as no PR leaves the follow-up PR in any repo: every repo must see.
   if (mergedOpen !== undefined) pr = null;
-  const repos = pr === null ? project.repos : [pr.repo];
+  const repos = pr === null ? repoSlugs(project) : [pr.repo];
   const githubBlind = repos.some((repo) => blind(prSourceId(project.id, repo)));
   const sourceReady = (source: string) => {
     const complete = clock.complete.get(source);
@@ -1080,7 +1082,7 @@ export async function readInput(
       complete > (task.last_change_at ?? task.created_at)
     );
   };
-  const allGithubReposReady = project.repos.every((repo) =>
+  const allGithubReposReady = repoSlugs(project).every((repo) =>
     sourceReady(prSourceId(project.id, repo)),
   );
   const ticket = await readTicket();
@@ -1172,6 +1174,9 @@ export async function readInput(
       project: {
         columns: project.columns,
         reposWithoutCi: project.reposWithoutCi,
+        reposIgnoringChecks: repoSettings(project).flatMap(({ repo, ignoreChecks }) =>
+          ignoreChecks ? [repo] : [],
+        ),
         checksGate: project.checksGate,
       },
       facts: {
@@ -1563,7 +1568,7 @@ export async function dispatchDoneTickets(
 ): Promise<void> {
   const projects = ctx.config.projects.filter(
     (entry) =>
-      source === 'spur' || entry.repos.some((repo) => prSourceId(entry.id, repo) === source),
+      source === 'spur' || repoSlugs(entry).some((repo) => prSourceId(entry.id, repo) === source),
   );
   for (const project of projects) {
     const tasks = await trx

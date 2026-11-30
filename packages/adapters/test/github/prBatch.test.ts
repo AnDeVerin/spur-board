@@ -14,6 +14,7 @@ import {
 } from '@spur-board/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_BRANCH_FIELDS,
   GithubClient,
   detailQuery,
   discoveryQuery,
@@ -109,7 +110,7 @@ function wire(number = 7) {
     ]),
   };
 }
-function config(repos = ['demo/widgets'], link?: Record<string, unknown>) {
+function config(repos: unknown[] = ['demo/widgets'], link?: Record<string, unknown>) {
   return configSchema.parse({
     projects: [
       {
@@ -299,6 +300,11 @@ describe('GitHub PR batch', () => {
     }
     for (const page of [pageQuery('pullRequests'), pageQuery('pullRequests', true)])
       expect(page).not.toContain('workflowRun { event workflow { id } }');
+    for (const bootstrap of [false, true]) {
+      const unwatched = discoveryQuery(bootstrap, false);
+      expect(unwatched).toBe(discoveryQuery(bootstrap).replace(` ${DEFAULT_BRANCH_FIELDS}`, ''));
+      expect(unwatched).not.toContain('defaultBranchRef');
+    }
     expect(details).not.toContain('closingIssuesReferences');
     expect(bootstrapQuery).not.toContain('closingIssuesReferences');
     const issuesQuery = detailQuery([7], true);
@@ -1176,6 +1182,12 @@ describe('GitHub PR batch', () => {
     ]);
     expect(() =>
       githubSources(config(['demo/widgets', 'DEMO/WIDGETS']), {
+        token: 'synthetic',
+        now: () => Date.now(),
+      }),
+    ).toThrow(AdapterError);
+    expect(() =>
+      githubSources(config(['demo/widgets', { repo: 'DEMO/WIDGETS' }]), {
         token: 'synthetic',
         now: () => Date.now(),
       }),

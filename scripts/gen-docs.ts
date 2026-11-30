@@ -30,6 +30,11 @@ export const readyMirrorExample = readFileSync(
   new URL('../packages/contracts/test/fixtures/ready-mirror-project.yaml', import.meta.url),
   'utf8',
 );
+/** The example config of `## Example: a repository you contribute to`. */
+export const contributorRepoExample = readFileSync(
+  new URL('../packages/contracts/test/fixtures/contributor-repo-project.yaml', import.meta.url),
+  'utf8',
+);
 /** The example config of `## Example: watch what changed after an approval`. */
 export const approvalWatchExample = readFileSync(
   new URL('../packages/contracts/test/fixtures/approval-watch-project.yaml', import.meta.url),
@@ -258,7 +263,8 @@ function schemaRows(root: SchemaNode): string[] {
     const choices = node.oneOf ?? node.anyOf;
     if (choices) {
       for (const choice of choices) {
-        const label = choice.const ?? choice.properties?.['type']?.const ?? 'variant';
+        const label =
+          choice.const ?? choice.properties?.['type']?.const ?? choice.type ?? 'variant';
         visit(choice, path, required, label);
       }
       return;
@@ -365,6 +371,14 @@ export function renderConfigurationDocs(): string {
     '',
     '```yaml',
     approvalWatchExample.trimEnd(),
+    '```',
+    '',
+    '## Example: a repository you contribute to',
+    '',
+    "A `projects[].repos` entry is a plain `owner/name`, or an object with `repo` and its settings. Use the object form for a repository you contribute to but do not maintain, where the maintainer merges your pull requests: `watchDefaultBranch: false` stops the board from reading the default branch's checks there, so a red default branch raises no `default-branch:` item, and an item raised before the switch clears; `ignoreChecks: true` makes `checks_green` and `checks_not_red` pass whatever the pull request's checks read, so red or running checks you cannot fix neither hold a gate nor return the task to Dev, and `board task --why` shows the note `checks ignored for this repository` on those conditions. History and cards still show the real checks, and `reposWithoutCi` is unchanged. Under `approvalRule: github-rules`, External Review still waits for GitHub's required checks. A plain `owner/name` keeps the defaults, `watchDefaultBranch: true` and `ignoreChecks: false`. Use the plain form before `board rollback` to a version without the object form.",
+    '',
+    '```yaml',
+    contributorRepoExample.trimEnd(),
     '```',
     '',
     ...SESSION_LINKS,

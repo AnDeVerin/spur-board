@@ -1,6 +1,7 @@
 import {
   CHECK_STATES,
   CHECKS_GATE_COLUMNS,
+  CHECKS_IGNORED_NOTE,
   COLUMN_IDS,
   configSchema,
   type ColumnId,
@@ -1324,5 +1325,129 @@ describe('approvalRule github-rules', () => {
       project(),
     );
     expect(conflict).toMatchObject({ ok: false, column: 'dev', reasons: ['conflict'] });
+  });
+});
+
+describe('repositories ignoring checks', () => {
+  const marked = ready({
+    externalReviewApproved: true,
+    marks: COLUMN_IDS.map((id) => submit(id, A)),
+  });
+  const CHECK_REASONS = new Set(['checks_red', 'checks_pending']);
+  const checkSets: [string, Check[]][] = [
+    ['red', [check('failure')]],
+    ['pending', [check('pending')]],
+    ['absent', []],
+  ];
+
+  it.each(CHECKS_GATE_COLUMNS)(
+    '%s: red, pending or absent checks never fail or hold a gate, in any letter case',
+    (checksGate) => {
+      const project = {
+        columns: ORCH,
+        reposWithoutCi: [],
+        reposIgnoringChecks: ['O/R'],
+        checksGate,
+      };
+      const other = { ...project, reposIgnoringChecks: ['o/other'] };
+      for (const required of [false, true]) {
+        for (const [name, list] of checkSets) {
+          const facts = {
+            ...marked,
+            pr: { ...readyPr, requiredChecks: required ? list : [], checks: list },
+          };
+          const label = `${name}, required ${String(required)}`;
+          for (const column of COLUMN_IDS) {
+            const result = evaluateGate(column, facts, project);
+            expect(result, `${label} at ${column}`).not.toHaveProperty('checksWaivedBy');
+            if (!result.ok)
+              expect(result.reasons.filter((reason) => CHECK_REASONS.has(reason))).toEqual([]);
+          }
+          expect(evaluateGate('qa', facts, project), label).toEqual({ ok: true });
+          const explained = explainGates(facts, project);
+          expect(explained.checksWaivedBy).toBeNull();
+          const checkConditions = explained.gates
+            .flatMap((gate) => gate.conditions)
+            .filter(
+              ({ condition }) => condition === 'checks_green' || condition === 'checks_not_red',
+            );
+          expect(checkConditions.length).toBeGreaterThan(0);
+          for (const condition of checkConditions)
+            expect(condition, label).toEqual({
+              condition: condition.condition,
+              state: 'met',
+              reason: null,
+              note: CHECKS_IGNORED_NOTE,
+            });
+          // Another repo of the project keeps its check reasons.
+          const elsewhere = evaluateGate('qa', facts, other);
+          expect(elsewhere.ok, label).toBe(false);
+          if (!elsewhere.ok)
+            expect(elsewhere.reasons.some((reason) => CHECK_REASONS.has(reason))).toBe(true);
+          expect(
+            explainGates(facts, other)
+              .gates.flatMap((gate) => gate.conditions)
+              .some((condition) => 'note' in condition),
+          ).toBe(false);
+        }
+      }
+    },
+  );
+
+  it('puts no note on a merged PR', () => {
+    const project = {
+      columns: ORCH,
+      reposWithoutCi: [],
+      reposIgnoringChecks: ['o/r'],
+      checksGate: 'dev' as const,
+    };
+    const facts = {
+      ...marked,
+      pr: { ...readyPr, state: 'merged' as const, checks: [check('failure')] },
+    };
+    expect(
+      explainGates(facts, project)
+        .gates.flatMap((gate) => gate.conditions)
+        .some((condition) => 'note' in condition),
+    ).toBe(false);
+  });
+
+  it('keeps External Review waiting on GitHub required checks under github-rules', () => {
+    const RULED: Board = ORCH.map((c) =>
+      c.id === 'external-review' ? { ...c, approvalRule: 'github-rules' as const } : c,
+    );
+    const project = {
+      columns: RULED,
+      reposWithoutCi: [],
+      reposIgnoringChecks: ['o/r'],
+      checksGate: 'dev' as const,
+    };
+    const facts = ready({
+      pr: { requiredChecks: [check('pending')], checks: [check('pending')] },
+      externalReviewApproved: true,
+      marks: COLUMN_IDS.map((id) => submit(id, A)),
+      reviewRule: { approved: true, changesRequested: false, decision: 'checks_pending' },
+    });
+    expect(evaluateGate('external-review', facts, project)).toEqual({
+      ok: false,
+      column: 'external-review',
+      reasons: ['checks_pending'],
+    });
+    const gates = explainGates(facts, project).gates;
+    expect(gates.find((gate) => gate.column === 'external-review')?.conditions).toContainEqual({
+      condition: 'review_rule_satisfied',
+      state: 'waiting',
+      reason: 'checks_pending',
+    });
+    expect(gates.find((gate) => gate.column === 'dev')?.conditions).toContainEqual({
+      condition: 'checks_green',
+      state: 'met',
+      reason: null,
+      note: CHECKS_IGNORED_NOTE,
+    });
+    const rule = describeConditions('external-review', project).find(
+      (entry) => entry.id === 'review_rule_satisfied',
+    );
+    expect(rule?.text).toContain('ignoreChecks');
   });
 });

@@ -13,6 +13,7 @@ import {
   approvalWatchExample,
   binaryRoutes,
   checksGateExample,
+  contributorRepoExample,
   formattedDocs,
   readyMirrorExample,
   registeredCommands,
@@ -107,6 +108,35 @@ describe('generated public references', () => {
     ]);
     for (const text of ['watchedAfter', 'board rollback'])
       expect(section?.split('\n## ')[0]).toContain(text);
+  });
+
+  it('the contributor repo example parses with both repo settings', () => {
+    const section = configuration.split('## Example: a repository you contribute to')[1];
+    const block = section?.split('```yaml\n')[1]?.split('```')[0];
+    expect(block).toBe(contributorRepoExample);
+    expect(configSchema.parse(YAML.parse(block ?? '')).projects[0]?.repos).toEqual([
+      { repo: 'example-org/upstream', watchDefaultBranch: false, ignoreChecks: true },
+    ]);
+    for (const text of [
+      'watchDefaultBranch: false',
+      'ignoreChecks: true',
+      'checks ignored for this repository',
+      'github-rules',
+      'board rollback',
+    ])
+      expect(section?.split('\n## ')[0]).toContain(text);
+    const rows = configuration
+      .split('\n')
+      .filter((line) => line.startsWith('| `projects[].repos[]'));
+    expect(rows.map((line) => line.split('|')[1]?.trim())).toEqual([
+      '`projects[].repos[] (string)`',
+      '`projects[].repos[] (object)`',
+      '`projects[].repos[].repo (object)`',
+      '`projects[].repos[].watchDefaultBranch (object)`',
+      '`projects[].repos[].ignoreChecks (object)`',
+    ]);
+    const ignoreChecks = rows.find((line) => line.includes('.ignoreChecks (object)'));
+    expect(ignoreChecks).toContain('github-rules');
   });
 
   it('cli.md names waitsFor, every kind and --all', () => {

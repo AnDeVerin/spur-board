@@ -600,6 +600,44 @@ const reviewsFlow = z.strictObject({
     ),
 });
 
+/** A `projects[].repos` entry in its object form. */
+const repoObject = z
+  .strictObject({
+    repo: repoSlugSchema.describe('The repository as owner/name.'),
+    watchDefaultBranch: z
+      .boolean()
+      .default(true)
+      .describe(
+        "Whether the board reads the default branch's checks in this repository and raises a default-branch item when they turn red. true is the default. Set false for a repository whose default branch you do not maintain, such as one you contribute to.",
+      ),
+    ignoreChecks: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Whether the board ignores the CI checks of pull requests in this repository. With true, checks_green and checks_not_red pass whatever the pull request's checks read, and board task --why shows the note checks ignored for this repository; red checks no longer return the task to Dev. false is the default. Set true for a repository whose CI you do not own, such as one you contribute to. reposWithoutCi is unchanged. Under approvalRule: github-rules, External Review still waits for GitHub's required checks. History and cards still show the real checks.",
+      ),
+  })
+  .describe(
+    'A repository with its settings. Use the plain owner/name form before board rollback to a version without this form.',
+  );
+
+/** A `projects[].repos` entry with its defaults filled. */
+export type RepoSettings = z.output<typeof repoObject>;
+
+/** Each repository of a project with its settings; a plain owner/name entry gets the defaults. */
+export function repoSettings(project: {
+  repos: readonly (string | RepoSettings)[];
+}): RepoSettings[] {
+  return project.repos.map((entry) =>
+    typeof entry === 'string' ? repoObject.parse({ repo: entry }) : entry,
+  );
+}
+
+/** The repositories of a project as owner/name, as written in the config. */
+export function repoSlugs(project: { repos: readonly (string | RepoSettings)[] }): string[] {
+  return project.repos.map((entry) => (typeof entry === 'string' ? entry : entry.repo));
+}
+
 const projectSchema = z
   .strictObject({
     id: z
@@ -614,10 +652,18 @@ const projectSchema = z
       ),
     tracker: z.discriminatedUnion('type', [jiraTracker, githubIssuesTracker]),
     repos: z
-      .array(repoSlugSchema.describe('A repository as owner/name.'))
+      .array(
+        z.union(
+          [
+            repoSlugSchema.describe('A repository as owner/name, with the default settings.'),
+            repoObject,
+          ],
+          { error: 'Expected owner/name or an object with repo as owner/name' },
+        ),
+      )
       .min(1)
       .describe(
-        'GitHub repositories as owner/name whose PRs the board polls for this project, one source each. A done task is archived only after every listed repository has a complete poll since its last change.',
+        'GitHub repositories whose PRs the board polls for this project, one source each: owner/name, or an object with repo and its settings. A done task is archived only after every listed repository has a complete poll since its last change.',
       ),
     reposWithoutCi: z
       .array(repoSlugSchema.describe('A repository from repos as owner/name, in any letter case.'))
@@ -780,7 +826,7 @@ const projectSchema = z
         message: `Duplicate approvalWatch entry ${JSON.stringify(entry)}: ${JSON.stringify(first)} already names it`,
       });
     });
-    const repos = new Set(project.repos.map((repo) => repo.toLowerCase()));
+    const repos = new Set(repoSlugs(project).map((repo) => repo.toLowerCase()));
     project.reposWithoutCi.forEach((repo, j) => {
       if (repos.has(repo.toLowerCase())) return;
       ctx.addIssue({

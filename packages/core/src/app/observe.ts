@@ -34,6 +34,7 @@ import {
   type SessionTransition,
   type SourceState,
   type TicketFacts,
+  repoSlugs,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { sql } from 'kysely';
@@ -131,7 +132,7 @@ async function updateTerminal(
   // A done ticket without a merged PR trusts `!hasOpen` only once every repo polled completely,
   // unblind, since the task's last change; before that a newly opened PR may be missing from
   // pr_snapshot. Only the repos count: they are where an open PR would show.
-  const githubComplete = project.repos.every((repo) => {
+  const githubComplete = repoSlugs(project).every((repo) => {
     const source = prSourceId(project.id, repo);
     const complete = completeSince.get(source);
     return (

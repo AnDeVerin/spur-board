@@ -199,3 +199,54 @@ it.each<{ name: string; checked: number; failure?: Fault; tip?: TipChecks; read?
       : { state: 'green', branch, sha: shas[checked] };
   expect(batch.defaultBranch).toEqual(read === true ? expected : undefined);
 });
+
+it('does not request or report the default branch of a repo with watchDefaultBranch false', async () => {
+  const optedOut = configSchema.parse({
+    ...config,
+    projects: config.projects.map((project) => ({
+      ...project,
+      repos: [{ repo, watchDefaultBranch: false }],
+    })),
+  });
+  const red = { ...check, conclusion: 'FAILURE' };
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+    Response.json({
+      data: {
+        rateLimit: { remaining: 90, resetAt: '2026-01-03T00:00:00.000Z' },
+        repository: {
+          defaultBranchRef: {
+            name: branch,
+            target: {
+              __typename: 'Commit',
+              oid: shas[0],
+              checkSuites: {
+                nodes: [{ workflowRun: { event: 'push' } }],
+                pageInfo: { hasNextPage: false },
+              },
+              statusCheckRollup: { contexts: { nodes: [red], pageInfo: { hasNextPage: false } } },
+            },
+          },
+          pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        },
+      },
+    }),
+  );
+  const source = githubSources(optedOut, {
+    token: 'synthetic',
+    fetch,
+    now: () => Date.parse(at),
+  })[0];
+  if (source === undefined) throw new Error('Missing GitHub source');
+  const batch = await source.adapter.poll({
+    observe: { prs: [], tickets: [], sessions: [] },
+    cursor: sourceCursorSchema.parse(at),
+    signal: new AbortController().signal,
+  });
+  expect(batch.complete).toBe(true);
+  expect(batch.defaultBranch).toBeUndefined();
+  const [, init] = fetch.mock.calls[0] ?? [];
+  const body =
+    typeof init?.body === 'string' ? (JSON.parse(init.body) as { query: string }) : undefined;
+  expect(body?.query).toContain('query PrBatch');
+  expect(body?.query).not.toContain('defaultBranchRef');
+});
