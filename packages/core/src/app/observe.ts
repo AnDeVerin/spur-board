@@ -591,7 +591,7 @@ function comparableFacts(
 async function pr(
   trx: Trx,
   config: Config,
-  fact: PrFacts,
+  observed: PrFacts,
   at: string,
   acceptedAt: string,
   source: string,
@@ -602,15 +602,21 @@ async function pr(
   await trx
     .deleteFrom('source_miss')
     .where('source', '=', source)
-    .where('ref_key', '=', refKey({ kind: 'pr', repo: fact.repo, number: fact.number }))
+    .where('ref_key', '=', refKey({ kind: 'pr', repo: observed.repo, number: observed.number }))
     .execute();
   const old = await trx
     .selectFrom('pr_snapshot')
     .selectAll()
-    .where(sql<boolean>`lower(repo) = ${fact.repo.toLowerCase()}`)
-    .where('number', '=', fact.number)
+    .where(sql<boolean>`lower(repo) = ${observed.repo.toLowerCase()}`)
+    .where('number', '=', observed.number)
     .executeTakeFirst();
   const previous = old === undefined ? null : parseJson(prFactsSchema, old.detail);
+  // A PR this source found for review stays so when a later read carries no mark (the flow was
+  // removed, or a probe or reopen read it): otherwise its key would link it to a dev task.
+  const fact: PrFacts =
+    observed.foundBy === undefined && old?.source === source && previous?.foundBy === 'review'
+      ? { ...observed, foundBy: 'review' }
+      : observed;
   const mergedSeenAt =
     fact.state !== 'merged' ? null : old?.state === 'merged' ? old.merged_seen_at : acceptedAt;
   const recheckAt =

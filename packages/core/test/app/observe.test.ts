@@ -6616,6 +6616,33 @@ describe('source-specific terminal PR processing', () => {
       expect(await requested(first)).toEqual([]);
     }
   });
+  it.each([
+    ['an open read', 'open', 'open', 'review', []],
+    ['a reopen', 'closed', 'open', 'review', []],
+    ['a merge', 'open', 'merged', 'review', []],
+    ['an unmarked control', 'open', 'open', undefined, ['o/r#9']],
+  ] as const)(
+    'keeps the review mark of this source through %s without a mark and links only by author',
+    async (_read, stored, incoming, mark, keys) => {
+      // `shared` has no reviews flow: the flow was removed after the PR was found for review.
+      const { store, core } = await board();
+      await observe(core, first, stored, [], mark);
+      await observe(core, first, incoming, ['o/r#9']);
+      const linked = await store.db
+        .selectFrom('link')
+        .innerJoin('task', 'task.id', 'link.task_id')
+        .select('task.key')
+        .where('link.entity', '=', 'pr')
+        .execute();
+      expect(linked.map((row) => row.key)).toEqual(keys);
+      const row = await store.db
+        .selectFrom('pr_snapshot')
+        .select('detail')
+        .executeTakeFirstOrThrow();
+      expect(JSON.parse(row.detail)).toMatchObject({ state: incoming, ticketKeys: ['o/r#9'] });
+      expect((JSON.parse(row.detail) as PrFacts).foundBy).toBe(mark);
+    },
+  );
   // One repo in two projects shares one snapshot row: the mark of the last writer decides.
   it('lets a later source of another project link a PR one source marked review', async () => {
     const { store, core } = await board();
