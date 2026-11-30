@@ -6594,12 +6594,21 @@ describe('source-specific terminal PR processing', () => {
     return b;
   }
   it('requests an open unlinked PR this source found for review, and no other unlinked PR', async () => {
-    const { core } = await board();
+    const reviewing = configSchema.parse({
+      ...shared,
+      projects: shared.projects.map((project) =>
+        project.id === 'board' ? { ...project, flows: { reviews: { mode: 'shadow' } } } : project,
+      ),
+    });
+    const { store, core } = setup(reviewing);
     const requested = async (src: string) => (await core.context(src)).observe.prs;
     await observe(core, first, 'open', [], 'review');
     expect(await requested(first)).toEqual([ref]);
     // Another project's source never reads it, so it never rewrites the mark.
     expect(await requested(second)).toEqual([]);
+    // With the flow removed, a flow-less read would drop the mark and let the PR link by key.
+    const flowless = createObservationCore({ store, config: shared, clock });
+    expect((await flowless.context(first)).observe.prs).toEqual([]);
     await observe(core, first, 'closed', [], 'review');
     expect(await requested(first)).toEqual([]);
     for (const foundBy of ['author', undefined] as const) {

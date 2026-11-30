@@ -1347,7 +1347,9 @@ export function createObservationCore(deps: {
       const terminalPrs: NonNullable<PollContext['terminalPrs']>[number][] = [];
       const prRechecks: PrEntityRef[] = [];
       // Open PRs this source found for review: read each poll, so a removed request or a close
-      // reaches the snapshot even when discovery no longer selects the PR.
+      // reaches the snapshot even when discovery no longer selects the PR. Only while the project
+      // runs the reviews flow: a flow-less read stamps no mark, and the PR would link by key.
+      const reviewsFlow = project?.flows?.reviews !== undefined;
       const forReview: PrEntityRef[] = [];
       for (const row of snapshots) {
         let value: unknown;
@@ -1360,6 +1362,7 @@ export function createObservationCore(deps: {
         if (!parsed.success) continue;
         const ref: PrEntityRef = { kind: 'pr', repo: row.repo, number: row.number };
         if (
+          reviewsFlow &&
           row.source === source &&
           parsed.data.foundBy === 'review' &&
           parsed.data.state === 'open' &&
