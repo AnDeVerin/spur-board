@@ -26,7 +26,7 @@ import {
   type SuiteListWire,
 } from './checks.ts';
 import { branchRuleOf, branchRuleWire } from './branchRule.ts';
-import { isAuthor } from './discovery.ts';
+import { authorLogin, isAuthor } from './discovery.ts';
 import {
   inlineComments,
   linkOf,
@@ -464,7 +464,7 @@ export function normalizePr(
     number: wire.number,
     url: wire.url,
     title,
-    author: wire.author?.login,
+    author: authorLogin(wire.author),
     headSha: wire.headRefOid,
     headBranch,
     state,
@@ -484,7 +484,7 @@ export function normalizePr(
       ? {}
       : { ownReviews: ownReviewsOf(wire.reviews.nodes, reviewsLogin) }),
     ticketKeys:
-      keysOnlyFor === undefined || isAuthor(wire.author?.login, keysOnlyFor)
+      keysOnlyFor === undefined || isAuthor(authorLogin(wire.author), keysOnlyFor)
         ? prKeys(rule, title, headBranch, closingRefs(wire.closingIssuesReferences))
         : [],
     updatedAt: wire.updatedAt,

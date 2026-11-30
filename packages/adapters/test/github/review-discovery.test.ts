@@ -93,7 +93,8 @@ const team = (slug: string, type: 'Team' | 'EnterpriseTeam' = 'Team'): Reviewer 
   slug,
 });
 /** A PR detail as a reviews-flow source reads it, with no checks, reviews or events. */
-const detail = (number: number, login: string) => ({
+type Author = { login: string } | null;
+const detail = (number: number, author: Author) => ({
   id: `PR_${String(number)}`,
   number,
   url: `https://github.com/demo/widgets/pull/${String(number)}`,
@@ -105,7 +106,7 @@ const detail = (number: number, login: string) => ({
   isDraft: false,
   mergeable: 'UNKNOWN',
   mergeStateStatus: 'BLOCKED',
-  author: { login },
+  author,
   headRefName: 'widget',
   headRefOid: 'a'.repeat(40),
   statusCheckRollup: null,
@@ -124,9 +125,11 @@ interface Sent {
  * Answers each listing request (`PrBatch`, `DiscoveryPage`) with the next of `listings`, and each
  * detail read with the PRs it names, authored as the listing said.
  */
-function flowFetcher(listings: object[]) {
+function flowFetcher(listings: object[], requested: Record<number, Author> = {}) {
   const sent: Sent[] = [];
-  const authors = new Map<number, string>();
+  const authors = new Map<number, Author>(
+    Object.entries(requested).map(([number, author]) => [Number(number), author]),
+  );
   const fetcher = vi.fn<typeof fetch>((input, init) => {
     const body = JSON.parse(init?.body as string) as Omit<Sent, 'url'>;
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -175,7 +178,12 @@ function flowFetcher(listings: object[]) {
           Object.fromEntries(
             numbers.map((number, i) => [
               `pr${String(i)}`,
-              { pullRequest: detail(number, authors.get(number) ?? 'operator') },
+              {
+                pullRequest: detail(
+                  number,
+                  authors.has(number) ? (authors.get(number) ?? null) : { login: 'operator' },
+                ),
+              },
             ]),
           ),
         ),
@@ -184,9 +192,8 @@ function flowFetcher(listings: object[]) {
     const next = listings.shift();
     if (next === undefined) throw new Error(`Unexpected ${String(operation)} request`);
     const listed = (next as { repository?: { pullRequests?: { nodes?: unknown[] } } }).repository
-      ?.pullRequests?.nodes as { number: number; author: { login: string } | null }[] | undefined;
-    for (const item of listed ?? [])
-      if (item.author !== null) authors.set(item.number, item.author.login);
+      ?.pullRequests?.nodes as { number: number; author: Author }[] | undefined;
+    for (const item of listed ?? []) authors.set(item.number, item.author);
     return Promise.resolve(response(next));
   });
   return { fetcher, sent };
@@ -340,22 +347,48 @@ describe('GitHub review discovery', () => {
     expect(flowless.cursor).toBe(old);
     expect(discover(nodes(), sourceCursorSchema.parse(old), 'operator').numbers).toEqual([]);
   });
-  it("skips a deleted account's PR that asks the reviewer, and the poll completes", async () => {
-    const deleted = {
-      ...flowNode(7, newer, 'ghost', [user('reviewer')], { reviews: [{ state: 'COMMENTED' }] }),
-      author: null,
+  it.each([
+    ['a null author', null],
+    ['an author with no login', { login: '' }],
+  ] as const)("reads a deleted account's PR with %s as by ghost", async (_name, author) => {
+    const reviewer = { login: 'reviewer', teams: [] };
+    const node = {
+      ...flowNode(7, newer, 'unused', [user('reviewer')], { reviews: [{ state: 'COMMENTED' }] }),
+      author,
     };
-    expect(selectPr(deleted, 'operator', { login: 'reviewer', teams: [] })).toBeUndefined();
+    expect(selectPr(node, 'operator', reviewer)).toBe('review');
     expect(
-      selectPr({ ...deleted, author: { login: '' } }, 'operator', { login: 'reviewer', teams: [] }),
+      selectPr(
+        { ...node, reviewRequests: { ...node.reviewRequests, nodes: [] }, reviews: { nodes: [] } },
+        'operator',
+        reviewer,
+      ),
     ).toBeUndefined();
+
+    // Discovery finds it for review and its detail read, answered with the same author, completes.
     const stored = sourceCursorSchema.parse(`${old}|${tokenOf()}`);
-    const { fetcher, sent } = flowFetcher([listing([deleted])]);
-    const batch = await adapter(fetcher).poll({ ...context, cursor: stored });
-    expect(sent.map(({ query }) => /^query (\w+)/.exec(query)?.[1])).toEqual(['PrBatch']);
-    expect(batch.complete).toBe(true);
-    expect(batch.items).toEqual([]);
-    expect(batch.cursor).toBe(`${newer}|${tokenOf()}`);
+    const listed = flowFetcher([listing([node])]);
+    const found = await adapter(listed.fetcher).poll({ ...context, cursor: stored });
+    expect(listed.sent.map(({ query }) => /^query (\w+)/.exec(query)?.[1])).toEqual([
+      'PrBatch',
+      'PrDetails',
+    ]);
+    expect(factsOf(found, 7)).toMatchObject({ author: 'ghost', foundBy: 'review', ticketKeys: [] });
+    expect(found.complete).toBe(true);
+    expect(found.cursor).toBe(`${newer}|${tokenOf()}`);
+
+    // A requested read of such a PR completes too, on a flow-less source as well.
+    for (const configured of [reviewsConfig(), config()]) {
+      const ref = { kind: 'pr' as const, repo: 'demo/widgets', number: 9 };
+      const read = flowFetcher([listing([])], { 9: author });
+      const batch = await adapter(read.fetcher, configured).poll({
+        ...context,
+        observe: { ...context.observe, prs: [ref] },
+      });
+      expect(batch.entities).toEqual([{ ref, status: 'ok' }]);
+      expect(factsOf(batch, 9)?.author).toBe('ghost');
+      expect(batch.complete).toBe(true);
+    }
   });
   it('tags the bootstrap cursor of a reviews-flow source', async () => {
     const { fetcher, sent } = flowFetcher([listing([], null, [{ updatedAt: newer }])]);

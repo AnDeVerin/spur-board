@@ -43,6 +43,14 @@ export interface ReviewSelection {
   login: string;
   teams: readonly string[];
 }
+/**
+ * The login of a PR's author. GitHub returns a deleted account as a null author, and names it
+ * `ghost` in its REST API and web pages; discovery and the detail read both use that name, so a
+ * PR of a deleted account is read like any other author's.
+ */
+export function authorLogin(author: { login?: string | undefined } | null | undefined): string {
+  return author?.login ? author.login : 'ghost';
+}
 /** Whether `author` is `login`, in any letter case; a deleted account is nobody. */
 export function isAuthor(author: string | undefined, login: string): boolean {
   return author !== undefined && author.toLowerCase() === login.toLowerCase();
@@ -51,17 +59,16 @@ export function isAuthor(author: string | undefined, login: string): boolean {
  * Whether discovery keeps a listed PR, and how it found it: `author` for the operator's own PR,
  * first; with a `reviewer`, `review` for a PR with a pending request to the reviewer's login or
  * one of its teams, with more requests than the listing read, or with a review by the reviewer.
- * A null reviewer (a team the token cannot see) names nobody. A PR of a deleted account (no
- * author login) is never kept: its detail read could not give the required `author` fact.
+ * A null reviewer (a team the token cannot see) names nobody. A deleted account's PR is by
+ * `ghost` (`authorLogin`).
  */
 export function selectPr(
   node: ListedNode,
   login: string,
   reviewer?: ReviewSelection,
 ): FoundBy | undefined {
-  if (isAuthor(node.author?.login, login)) return 'author';
-  if (reviewer === undefined || node.reviewRequests === undefined || !node.author?.login)
-    return undefined;
+  if (isAuthor(authorLogin(node.author), login)) return 'author';
+  if (reviewer === undefined || node.reviewRequests === undefined) return undefined;
   if (node.reviewRequests.pageInfo.hasNextPage || (node.reviews?.nodes.length ?? 0) > 0)
     return 'review';
   const teams = new Set(reviewer.teams.map((team) => team.toLowerCase()));
