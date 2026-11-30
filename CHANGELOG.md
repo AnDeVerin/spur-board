@@ -2,6 +2,16 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.3.0](https://github.com/AnDeVerin/spur-board/compare/v1.2.0...v1.3.0) (2026-11-30)
+
+### Features
+
+* **core:** [#951](https://github.com/AnDeVerin/spur-board/issues/951) add the task flow and the flow descriptor ([#972](https://github.com/AnDeVerin/spur-board/issues/972)) ([918a22a](https://github.com/AnDeVerin/spur-board/commit/918a22a230d073958b3393169598509c51dc2c8c))
+
+### Bug Fixes
+
+* **lint:** [#969](https://github.com/AnDeVerin/spur-board/issues/969) skip the crashing typescript-eslint rule in record.ts ([#973](https://github.com/AnDeVerin/spur-board/issues/973)) ([805d804](https://github.com/AnDeVerin/spur-board/commit/805d804c8749c2c2e7eca5a8cfa5aa9567850f55))
+
 ## [1.2.0](https://github.com/AnDeVerin/spur-board/compare/v1.1.2...v1.2.0) (2026-11-30)
 
 ### Features
