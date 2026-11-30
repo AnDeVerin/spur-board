@@ -14,7 +14,7 @@ The Todo group is `todo`, `triage` and `ready-for-dev`: the dispatcher never mov
 Open PR/live worker skips the group.
 
 A task has one flow, today always `dev` (above). Flow `reviews` has `agent-review`
-(shown as Review), `yours`, `author`, `approved` and `done`; no project enables it yet, so
+(named Review), `yours`, `author`, `approved` and `done`; no project enables it yet:
 `projects[].columns` takes `dev` ids only. Ids are unique across flows; `done` is in both.
 
 Manual (operator-only): enabled Todo-group endpoints, else `move_outside_todo_group`;
@@ -84,7 +84,7 @@ The repo owner's and the human operator's own accounts count too, unless one is
 that login: a PR comment is a change request; talk to agents in Slack
 (`@shortName`) or the Board. A review-thread reply is a new review. An approval
 hides its inline comments; thread resolution and the head a comment was left on
-change nothing. Bots (GitHub Apps) neither return a task, approve it nor block
+change nothing for feedback. Bots (GitHub Apps) neither return a task, approve it nor block
 an approval; their threads still count. Handled means handed by ID to a Dev turn, not answered; in shadow
 mode, a later submit in Dev or an executor `none` column handles it.
 An edit after the hand makes it unhandled again, returning a task right of Dev.
