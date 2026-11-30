@@ -109,8 +109,8 @@ digest:
 
 The `spurProjects` name must match a live Spur project, and `digest.tz` is required. Set
 `operatorGithubLogin` to the GitHub account agents open PRs under: the Board links a PR to a
-task only when this account authored it (with `flows.reviews` it also tracks PRs that ask your
-reviewer for a review), and it need not be the maintainer's own account. Use the
+task automatically only when this account authored it (with `flows.reviews` it also tracks PRs
+that ask your reviewer for a review), and it need not be the maintainer's own account. Use the
 [configuration reference](docs/configuration.md) and [JSON Schema](packages/contracts/config.schema.json)
 for fields and defaults. [examples/minimal](examples/minimal/) has a Slack-free `github-issues`
 config with Todo, Dev, Review and Done, and the Spur projects and prompts for it.

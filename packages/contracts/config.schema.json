@@ -198,7 +198,7 @@
           "operatorGithubLogin": {
             "type": "string",
             "pattern": "^[A-Za-z0-9-]{1,39}$",
-            "description": "The GitHub account agents open PRs under. Only PRs whose author is this login link to dev tasks; with flows.reviews, PR discovery also finds PRs of other authors for review. It is not necessarily the maintainer's own account: when agents push as one account and a maintainer approves as another, set the agents' account, or no PR is discovered. Comments, reviews and approvals by this login or by a bot (GitHub App) are not external: they never return a task to Dev, approve External Review or block its approval. Every other account is external, the repo owner's and the human operator's included."
+            "description": "The GitHub account agents open PRs under. Only PRs whose author is this login link to dev tasks automatically, while board link --pr attaches any PR by hand; with flows.reviews, PR discovery also finds PRs of other authors for review. It is not necessarily the maintainer's own account: when agents push as one account and a maintainer approves as another, set the agents' account, or no PR is discovered. Comments, reviews and approvals by this login or by a bot (GitHub App) are not external: they never return a task to Dev, approve External Review or block its approval. Every other account is external, the repo owner's and the human operator's included."
           },
           "spurProjects": {
             "default": [],
