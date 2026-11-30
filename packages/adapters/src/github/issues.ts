@@ -40,6 +40,7 @@ const issueWire = z.object({
   updated_at: text.refine((value) => !Number.isNaN(Date.parse(value))),
   labels: z.array(z.object({ name: text })),
   assignee: z.object({ login: text }).nullish(),
+  user: z.object({ login: text }).nullish(),
   milestone: z.object({ title: text }).nullish(),
   pull_request: z.unknown().optional(),
 });
@@ -81,6 +82,11 @@ function normalize(
 }
 
 function matchesFilter(issue: IssueWire, tracker: Tracker): boolean {
+  if (
+    tracker.author !== undefined &&
+    issue.user?.login.toLowerCase() !== tracker.author.toLowerCase()
+  )
+    return false;
   if (tracker.label === undefined && tracker.milestone === undefined) return true;
   if (tracker.label !== undefined)
     return issue.labels.some((label) => label.name === tracker.label);
@@ -110,7 +116,8 @@ function restBudget(headers: Headers): Batch['budget'] {
 
 /**
  * Lists open filter issues, or every open issue when neither label nor milestone is set, and
- * resolves requested tickets missing from that listing.
+ * resolves requested tickets missing from that listing. With `tracker.author` the listing sends
+ * `creator`, and a requested issue opened by another login, or by no login, is out of filter.
  */
 export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter {
   const transport = options.fetch ?? fetch;
@@ -249,6 +256,8 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       if (options.tracker.label !== undefined)
         filter.searchParams.set('labels', options.tracker.label);
       if (milestone !== undefined) filter.searchParams.set('milestone', String(milestone));
+      if (options.tracker.author !== undefined)
+        filter.searchParams.set('creator', options.tracker.author);
       let listed: unknown[] = [];
       let complete = true;
       try {

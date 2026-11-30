@@ -234,6 +234,31 @@ describe('GitHub Issues source', () => {
     expect(lookups(urls)).toBe(1);
   });
 
+  it('follows a /repositories/<id> next link that keeps creator', async () => {
+    const next =
+      'https://api.github.com/repositories/42/issues?state=open&per_page=100&creator=octocat&page=2';
+    const { fetcher, urls } = routed({
+      '/repos/acme/board/issues': () => linked([issue(1)], next),
+      '/repos/acme/board': () => Response.json({ id: 42 }),
+      '/repositories/42/issues': () => Response.json([issue(2)]),
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker: { type: 'github-issues', repo: 'acme/board', author: 'octocat' },
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    const batch = await adapter.poll(context());
+    expect(batchSchema.safeParse(batch).success).toBe(true);
+    expect(batch.complete).toBe(true);
+    expect(batch.items).toHaveLength(2);
+    expect(lookups(urls)).toBe(1);
+    const pagesRead = urls.filter((url) => url.pathname.endsWith('/issues'));
+    expect(pagesRead.map((url) => url.searchParams.get('creator'))).toEqual(['octocat', 'octocat']);
+  });
+
   it.each([
     ['another host', 'https://example.test/repositories/42/issues?page=2', false],
     ['another repository id', 'https://api.github.com/repositories/43/issues?page=2', true],
@@ -383,6 +408,7 @@ describe('GitHub Issues source', () => {
     expect(listing?.searchParams.get('per_page')).toBe('100');
     expect(listing?.searchParams.get('labels')).toBeNull();
     expect(listing?.searchParams.get('milestone')).toBeNull();
+    expect(listing?.searchParams.get('creator')).toBeNull();
     expect(urls.some((url) => url.pathname.endsWith('/milestones'))).toBe(false);
     expect(first.items.map((entry) => entry.kind === 'ticket' && entry.facts.id)).toEqual([
       'issue-node-1',
@@ -399,6 +425,87 @@ describe('GitHub Issues source', () => {
       second.items.find((entry) => entry.kind === 'ticket' && entry.facts.id === 'issue-node-9'),
     ).toMatchObject({ kind: 'ticket', facts: { status: 'closed', inFilter: true } });
   });
+
+  it("lists only the author's issues and judges detail issues by author", async () => {
+    const { fetcher, urls } = routed({
+      '/repos/acme/board/issues': () =>
+        Response.json([{ ...issue(1), user: { login: 'octocat' } }]),
+      '/repos/acme/board/issues/9': () =>
+        Response.json({ ...issue(9), user: { login: 'someone-else' } }),
+      '/repos/acme/board/issues/10': () =>
+        Response.json({ ...issue(10), user: { login: 'octocat' } }),
+      '/repos/acme/board/issues/11': () => Response.json({ ...issue(11), user: null }),
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker: { type: 'github-issues', repo: 'acme/board', author: 'OctoCat' },
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    const refs = [9, 10, 11].map(
+      (n) => ({ kind: 'ticket', trackerId: id, key: `acme/board#${String(n)}` }) as const,
+    );
+    const batch = await adapter.poll(context(refs));
+    expect(batchSchema.safeParse(batch).success).toBe(true);
+    const listing = urls.find((url) => url.pathname === '/repos/acme/board/issues');
+    expect(listing?.searchParams.get('creator')).toBe('OctoCat');
+    expect(listing?.searchParams.get('labels')).toBeNull();
+    const inFilter: Record<string, boolean> = {};
+    for (const entry of batch.items)
+      if (entry.kind === 'ticket') inFilter[entry.facts.key] = entry.facts.inFilter;
+    expect(inFilter).toEqual({
+      'acme/board#1': true,
+      'acme/board#9': false,
+      'acme/board#10': true,
+      'acme/board#11': false,
+    });
+  });
+
+  /** An issue with both the label and the milestone the table rows configure. */
+  const matching = (number: number) => ({ ...issue(number), milestone: { title: 'M1' } });
+
+  it.each([
+    ['a label', { label: 'on-board' }, 'labels', 'on-board'],
+    ['a milestone', { milestone: 'M1' }, 'milestone', '3'],
+  ] as const)(
+    'sends creator with %s and needs both on detail',
+    async (_name, filter, key, value) => {
+      const { fetcher, urls } = routed({
+        '/repos/acme/board/milestones': () => Response.json([{ title: 'M1', number: 3 }]),
+        '/repos/acme/board/issues': () => Response.json([]),
+        '/repos/acme/board/issues/9': () =>
+          Response.json({ ...issue(9, 'other'), user: { login: 'octocat' } }),
+        '/repos/acme/board/issues/10': () =>
+          Response.json({ ...matching(10), user: { login: 'someone-else' } }),
+        '/repos/acme/board/issues/11': () =>
+          Response.json({ ...matching(11), user: { login: 'octocat' } }),
+      });
+      const adapter = createGithubIssuesAdapter({
+        id,
+        tracker: { type: 'github-issues', repo: 'acme/board', author: 'octocat', ...filter },
+        token: 'test',
+        intervalMs: 60_000,
+        now,
+        fetch: fetcher,
+      });
+      const refs = [9, 10, 11].map(
+        (n) => ({ kind: 'ticket', trackerId: id, key: `acme/board#${String(n)}` }) as const,
+      );
+      const batch = await adapter.poll(context(refs));
+      expect(batchSchema.safeParse(batch).success).toBe(true);
+      const listing = urls.find((url) => url.pathname === '/repos/acme/board/issues');
+      expect(listing?.searchParams.get('creator')).toBe('octocat');
+      expect(listing?.searchParams.get(key)).toBe(value);
+      // 9: the author without the filter value; 10: the filter value by another author.
+      expect(batch.items).toMatchObject([
+        { kind: 'ticket', facts: { key: 'acme/board#9', inFilter: false } },
+        { kind: 'ticket', facts: { key: 'acme/board#10', inFilter: false } },
+        { kind: 'ticket', facts: { key: 'acme/board#11', inFilter: true } },
+      ]);
+    },
+  );
 
   it('passes extra fields and an unknown issue state', async () => {
     const extended = {

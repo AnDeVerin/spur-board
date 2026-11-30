@@ -1310,6 +1310,18 @@ describe('invalid configs', () => {
       'Set at most one of label or milestone',
       'projects[0].tracker.label',
     ],
+    [
+      'an empty github-issues author',
+      validConfig({ tracker: { ...githubTracker, author: '' } }),
+      'Expected a GitHub login',
+      'projects[0].tracker.author',
+    ],
+    [
+      'author on a Jira tracker',
+      validConfig({ tracker: { ...jiraTracker, author: 'octocat' } }),
+      'Unrecognized key: "author"',
+      'projects[0].tracker',
+    ],
     ...[
       ['branchPattern', '('],
       ['branchPattern', 'claude-([0-9]+)'],
@@ -1803,6 +1815,12 @@ describe('invalid configs', () => {
     ['github-issues with only a label', { tracker: { ...githubTracker, label: 'board' } }, {}],
     ['github-issues with only a milestone', { tracker: { ...githubTracker, milestone: 'v1' } }, {}],
     ['github-issues with neither label nor milestone', { tracker: githubTracker }, {}],
+    ['github-issues with an author', { tracker: { ...githubTracker, author: 'octocat' } }, {}],
+    [
+      'github-issues with an author and a label',
+      { tracker: { ...githubTracker, author: 'octocat', label: 'board' } },
+      {},
+    ],
     [
       'a custom github-issues link',
       {
