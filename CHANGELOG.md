@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.4.0](https://github.com/AnDeVerin/spur-board/compare/v1.3.0...v1.4.0) (2026-11-30)
+
+### Features
+
+* **core:** [#952](https://github.com/AnDeVerin/spur-board/issues/952) add projects[].flows.reviews and a dispatcher mode per flow ([#974](https://github.com/AnDeVerin/spur-board/issues/974)) ([7a69f46](https://github.com/AnDeVerin/spur-board/commit/7a69f46acc2c8820fcdbd91621a642bc8322397c))
+
 ## [1.3.0](https://github.com/AnDeVerin/spur-board/compare/v1.2.0...v1.3.0) (2026-11-30)
 
 ### Features

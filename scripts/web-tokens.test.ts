@@ -58,6 +58,11 @@ describe('web design assets and policy', () => {
       expect(dark[token]).toBe(value);
       original = original.replace(`  ${token}: ${value};\n`, '');
     }
+    // Issue 963 authorizes only this addition: prototype review-requests-v1
+    // --proposed-size-search: 36ch.
+    expect(tokens.match(/--size-search:/g)).toHaveLength(1);
+    expect(dark['--size-search']).toBe('36ch');
+    original = original.replace('  --size-search: 36ch;\n', '');
     // Issue 656 authorizes only these dark-theme substitutions.
     original = original.replace(/:root \{[^}]*\}/, (block) => {
       for (const [token, value, prototypeValue] of [

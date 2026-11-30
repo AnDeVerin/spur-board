@@ -251,11 +251,14 @@ describe('board screen', () => {
       'b',
     ]);
     expect([...list.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
-      'a · dispatcher on',
-      'b · dispatcher shadow',
+      'a · Dev',
+      'b · Dev',
     ]);
+    // The header has no dispatcher label any more.
+    expect(all('header [title="Dispatcher mode"]')).toEqual([]);
+    expect(one('header').textContent).not.toContain('dispatcher');
     expect(one('[aria-label="current"]').closest('li')?.textContent).toContain('a ·');
-    const item = button('b · dispatcher');
+    const item = button('b · Dev');
     item.focus();
     press(item, 'keydown', { key: 'Escape' });
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
@@ -268,7 +271,7 @@ describe('board screen', () => {
 
     d.routes['status.get'] = never;
     press(trigger(), 'click');
-    press(button('b · dispatcher'), 'click');
+    press(button('b · Dev'), 'click');
     await settle();
     expect(trigger().textContent).toBe('b');
     expect(document.activeElement).toBe(trigger());

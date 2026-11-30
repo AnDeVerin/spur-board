@@ -75,7 +75,7 @@ import { questionToOperator } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
 import { readyMirror } from './ready-mirror.ts';
 import { reviewRequestEvents } from './review-request-events.ts';
-import { reviewRequests } from './review-requests.ts';
+import { reviewRequests, reviewRequestsShadow } from './review-requests.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
 import { walkthrough } from './walkthrough.ts';
@@ -199,8 +199,8 @@ export interface Scenario {
       spurProjects?: Config['projects'][number]['spurProjects'];
       /** The approval freshness scenarios watch `back/` and `front/`. */
       approvalWatch?: Config['projects'][number]['approvalWatch'];
-      /** The review request events scenario turns the reviews flow on. */
-      flows?: { reviews: { reviewerLogin: string } };
+      /** The review request scenarios give the project the reviews flow, so the web shows tabs. */
+      flows?: { reviews?: { mode?: 'shadow' | 'on'; reviewerLogin?: string } };
     };
   };
   seed(board: Board, fakes: ScenarioFakes, clock: { now(): number }): Promise<ScenarioEntities>;
@@ -237,6 +237,7 @@ export const SCENARIOS: readonly Scenario[] = [
   dispatchCloseAfterMerge,
   prFinality,
   reviewRequests,
+  reviewRequestsShadow,
   reviewRequestEvents,
   dispatchReviewLoop,
   dispatchOrchestratorRole,

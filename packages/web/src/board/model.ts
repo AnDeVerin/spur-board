@@ -184,6 +184,36 @@ export function sortRows(rows: readonly BoardRow[], sort: ColumnSort): BoardRow[
 /** The `?open=` URL the task and inbox panels will read; the board only writes it. */
 export const openHref = (value: string) => `?open=${encodeURIComponent(value)}`;
 
+/**
+ * `search` with `name` set to `value` after the other params, or without `name` for null; `''`
+ * when no param is left. `withParam('', 'open', x)` equals `openHref(x)`.
+ */
+export function withParam(search: string, name: 'open' | 'flow', value: string | null): string {
+  const kept = [...new URLSearchParams(search)]
+    .filter(([key]) => key !== name)
+    .map(([key, item]) => `${encodeURIComponent(key)}=${encodeURIComponent(item)}`);
+  if (value !== null) kept.push(`${name}=${encodeURIComponent(value)}`);
+  return kept.length === 0 ? '' : `?${kept.join('&')}`;
+}
+
+export type BoardFlow = NonNullable<BoardProject['flows']>[number];
+export type FlowId = BoardFlow['id'];
+
+/** The flows of `project`; an older daemon sends none, and its projects have only dev. */
+export const projectFlows = (project: BoardProject): readonly BoardFlow[] =>
+  project.flows ?? [{ id: 'dev', mode: project.dispatcher.mode }];
+
+/** The raw `?flow=` param, or null. */
+export const flowOf = (search: string): string | null => new URLSearchParams(search).get('flow');
+
+/** The flow the board shows: `reviews` only when the project lists it, else `dev`. */
+export const shownFlow = (project: BoardProject | undefined, param: string | null): FlowId =>
+  param === 'reviews' &&
+  project !== undefined &&
+  projectFlows(project).some(({ id }) => id === 'reviews')
+    ? 'reviews'
+    : 'dev';
+
 /** A key ending in a hash and a number reads as that ending; any other key, such as Jira's, stays. */
 export function shortKey(key: string): string {
   return /#\d+$/.exec(key)?.[0] ?? key;
@@ -302,8 +332,13 @@ function blindBanner(
 export const chosenProject = (snapshot: BoardSnapshot): BoardProject | undefined =>
   snapshot.config?.projects.find((project) => project.id === snapshot.project);
 
-/** Banners that apply, ordered error, warning, info. */
-export function banners(snapshot: BoardSnapshot): BoardBanner[] {
+const SHADOW: Record<FlowId, string> = {
+  dev: 'Shadow mode: the board computes columns and turns but does not act.',
+  reviews: 'Shadow mode: cards are tracked, the agent does not review',
+};
+
+/** Banners that apply, ordered error, warning, info; the shadow line is the shown flow's. */
+export function banners(snapshot: BoardSnapshot, flow: FlowId): BoardBanner[] {
   const list: BoardBanner[] = [];
   const data =
     snapshot.lastGoodAt === undefined
@@ -341,12 +376,9 @@ export function banners(snapshot: BoardSnapshot): BoardBanner[] {
     chosenProject(snapshot)?.columns ?? [],
   );
   if (blind) list.push(blind);
-  if (chosenProject(snapshot)?.dispatcher.mode === 'shadow')
-    list.push({
-      variant: 'info',
-      icon: 'shadow',
-      text: 'Shadow mode: the board computes columns and turns but does not act.',
-    });
+  const project = chosenProject(snapshot);
+  const mode = project && projectFlows(project).find(({ id }) => id === flow)?.mode;
+  if (mode === 'shadow') list.push({ variant: 'info', icon: 'shadow', text: SHADOW[flow] });
   return list;
 }
 

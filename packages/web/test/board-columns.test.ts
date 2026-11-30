@@ -132,7 +132,7 @@ describe('unknown board columns', () => {
     expect(all('main a').map((link) => link.title)).toEqual(['NEW-1']);
     expect(button('1 task in unknown columns').getAttribute('aria-expanded')).toBe('true');
     press(trigger(), 'click');
-    press(button('b · dispatcher'), 'click');
+    press(button('b · Dev'), 'click');
     await settle();
     expect(button('1 task in unknown columns').getAttribute('aria-expanded')).toBe('false');
     d.routes['config.get'] = () =>
@@ -376,7 +376,7 @@ describe('column sort', () => {
     await settle();
     expect(sortText('dev')).toEqual(['M']);
     press(trigger(), 'click');
-    press(button('b · dispatcher'), 'click');
+    press(button('b · Dev'), 'click');
     await settle();
     expect(sortText('done')).toEqual(['T', '↑']);
   });

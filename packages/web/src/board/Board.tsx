@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Banner, Button } from '../ds/index.ts';
+import { Banner, Button, TabPanel } from '../ds/index.ts';
 import type { BoardData, BoardSnapshot, TaskState } from './data.ts';
 import {
   banners,
   boardColumns,
   chosenProject,
+  flowOf,
   indicator,
   openHref,
+  projectFlows,
+  shownFlow,
+  withParam,
   type BoardBanner,
+  type FlowId,
 } from './model.ts';
 import type { HelpRequest } from './ColumnHelp.tsx';
 import { Columns, type ColumnsView } from './Columns.tsx';
-import { Header } from './Header.tsx';
+import { FLOW_TABS_ID, Header } from './Header.tsx';
 import { BlockPanel } from './BlockPanel.tsx';
 import { InboxPanel, type NoSessionClick } from './InboxPanel.tsx';
 import { blockParam, taskParam } from './task-model.ts';
@@ -77,6 +82,10 @@ function withoutOpen(): string {
   return `${location.pathname}${search === '' ? '' : `?${search}`}${location.hash}`;
 }
 
+/** The current URL with `flow` set to `value`, or without it for null, keeping the hash. */
+const withFlow = (search: string, value: string | null) =>
+  `${location.pathname}${withParam(search, 'flow', value)}${location.hash}`;
+
 function inboxBackground(): boolean {
   const state: unknown = history.state;
   return (
@@ -102,7 +111,8 @@ function inboxProject(): string | null {
 
 /**
  * The board screen: header, banners, the columns of the chosen project and the task view that
- * `?open=<task key>` names, on load, on Back and Forward, and on a card click.
+ * `?open=<task key>` names, on load, on Back and Forward, and on a card click. A project with
+ * more than one flow shows the flow that `?flow=` names (none is Dev) in a tab panel.
  */
 export function Board({ data }: { data: BoardData }) {
   const snapshot = useSyncExternalStore(data.subscribe, data.snapshot);
@@ -111,6 +121,8 @@ export function Board({ data }: { data: BoardData }) {
   const [blockId, setBlockId] = useState(() => blockParam(location.search));
   const [inboxOpen, setInboxOpen] = useState(inboxBackground);
   const [pendingProject, setPendingProject] = useState(inboxProject);
+  // The raw `?flow=` param; the shown flow falls back to Dev when the project lacks it.
+  const [flowParam, setFlowParam] = useState(() => flowOf(location.search));
   // The update banner's Reload was pressed and the page is about to go.
   const [reloadPressed, setReloadPressed] = useState(false);
   // An inbox no-session row's column help, waiting for that project's columns and head.
@@ -127,6 +139,7 @@ export function Board({ data }: { data: BoardData }) {
       setBlockId(blockParam(location.search));
       setInboxOpen(inboxBackground());
       setPendingProject(inboxProject());
+      setFlowParam(flowOf(location.search));
       setHelpRequest(null);
     };
     addEventListener('popstate', onPop);
@@ -134,16 +147,35 @@ export function Board({ data }: { data: BoardData }) {
       removeEventListener('popstate', onPop);
     };
   }, []);
+  const { config } = snapshot;
+  // A project change adds no history entry. Leaving for a configured project without the
+  // `?flow=` flow drops the param from the current entry, so coming back does not jump to that
+  // flow. An id no project has (a System `_board` block) changes no project and keeps the flow.
+  const choose = useCallback(
+    (id: string) => {
+      const target = config?.projects.find((candidate) => candidate.id === id);
+      if (
+        flowParam !== null &&
+        target !== undefined &&
+        !projectFlows(target).some((f) => f.id === flowParam)
+      ) {
+        history.replaceState(history.state, '', withFlow(location.search, null));
+        setFlowParam(null);
+      }
+      data.choose(id);
+    },
+    [data, config, flowParam],
+  );
   useEffect(() => {
     if (pendingProject === null) return;
     if ((openKey === null && blockId === null) || !inboxOpen) {
       setPendingProject(null);
       return;
     }
-    if (snapshot.config === undefined) return;
-    data.choose(pendingProject);
+    if (config === undefined) return;
+    choose(pendingProject);
     setPendingProject(null);
-  }, [data, openKey, blockId, inboxOpen, pendingProject, snapshot.config]);
+  }, [choose, openKey, blockId, inboxOpen, pendingProject, config]);
   useEffect(() => {
     data.open(openKey);
   }, [data, openKey]);
@@ -175,8 +207,19 @@ export function Board({ data }: { data: BoardData }) {
       .find((link) => link.getAttribute('href') === href)
       ?.focus();
   }, [task, inboxOpen]);
-  const list = banners(snapshot);
+  const chosen = chosenProject(snapshot);
+  const flows = chosen && projectFlows(chosen);
+  const flow = shownFlow(chosen, flowParam);
+  const onFlow = (next: FlowId) => {
+    if (next === flow) return;
+    const param = next === 'dev' ? null : next;
+    history.pushState(null, '', withFlow(location.search, param));
+    setFlowParam(param);
+  };
+  const list = banners(snapshot, flow);
+  // The Dev view; the inbox's column help reads it whichever flow is shown.
   const view = columnsView(snapshot);
+  const shown: ColumnsView = flow === 'reviews' ? { kind: 'reviews' } : view;
   const requested =
     helpRequest !== null && snapshot.project === helpRequest.project ? helpRequest : null;
   const requestedHead = requested !== null && hasHead(view, requested.column);
@@ -185,17 +228,21 @@ export function Board({ data }: { data: BoardData }) {
   useEffect(() => {
     if (requested === null || requestedHead || view.kind === 'loading') return;
     setHelpRequest(null);
-    history.pushState(null, '', openHref(requested.task));
+    history.pushState(null, '', withParam(location.search, 'open', requested.task));
     setOpenKey(requested.task);
   }, [requested, requestedHead, view.kind]);
   const openFromInbox = (project: string, task: string) => {
     setPendingProject(project);
-    history.pushState({ inbox: true, project }, '', openHref(task));
+    history.pushState({ inbox: true, project }, '', withParam(location.search, 'open', task));
     setOpenKey(task);
   };
   const openBlockFromInbox = (project: string, id: string) => {
     setPendingProject(project);
-    history.pushState({ inbox: true, project }, '', openHref(`block:${id}`));
+    history.pushState(
+      { inbox: true, project },
+      '',
+      withParam(location.search, 'open', `block:${id}`),
+    );
     setBlockId(id);
   };
   // Nothing until config.get answers and the shown project's view settles. Then the shown
@@ -216,7 +263,9 @@ export function Board({ data }: { data: BoardData }) {
       openFromInbox(request.project, request.task);
       return;
     }
-    history.pushState(null, '', withoutOpen());
+    // The help opens on a Dev column, so the board leaves any other flow.
+    history.pushState(null, '', withFlow(withParam(location.search, 'open', null), null));
+    setFlowParam(null);
     skipInboxFocus.current = true;
     setInboxOpen(false);
     setOpenKey(null);
@@ -256,6 +305,50 @@ export function Board({ data }: { data: BoardData }) {
       {banner.text}
     </Banner>
   );
+  const board = (
+    <main
+      className={styles.main}
+      aria-label="Board"
+      aria-busy={shown.kind === 'loading' || undefined}
+    >
+      <Columns
+        key={snapshot.project}
+        view={shown}
+        sorts={{
+          get: (column) => data.columnSort(snapshot.project ?? '', column),
+          set: (column, sort) => {
+            data.setColumnSort(snapshot.project ?? '', column, sort);
+          },
+        }}
+        folds={{
+          get: (group) => data.columnFold(snapshot.project ?? '', group),
+          set: (group, folded) => {
+            data.setColumnFold(snapshot.project ?? '', group, folded);
+          },
+        }}
+        filter={filter}
+        stale={list[0]?.variant === 'error'}
+        now={snapshot.lastGoodAt}
+        spurUiOrigin={snapshot.config?.web.spurUiOrigin ?? null}
+        ticketBrowseBase={chosen?.ticketBrowseBase ?? null}
+        onOpen={(key) => {
+          history.pushState(null, '', withParam(location.search, 'open', key));
+          setOpenKey(key);
+        }}
+        moveIntent={data.moveIntent}
+        orderIntent={data.orderIntent}
+        moveUnavailable={unavailable(snapshot, MOVES)}
+        columns={snapshot.columns}
+        onHelpOpen={() => {
+          data.readColumns();
+        }}
+        helpRequest={requestedHead ? requested : null}
+        onHelpTaken={() => {
+          setHelpRequest(null);
+        }}
+      />
+    </main>
+  );
   // An open task view or inbox makes the board banners inert, so each repeats the update banner.
   const update = list.find((banner) => banner.action === 'reload');
   const notice = update === undefined ? undefined : boardBanner(update);
@@ -263,11 +356,14 @@ export function Board({ data }: { data: BoardData }) {
     <>
       <Header
         projects={snapshot.config?.projects}
-        project={chosenProject(snapshot)}
+        project={chosen}
         onChoose={(project) => {
           setHelpRequest(null);
-          data.choose(project);
+          choose(project);
         }}
+        flows={flows}
+        flow={flow}
+        onFlow={onFlow}
         filter={filter}
         onFilter={setFilter}
         indicator={indicator(snapshot)}
@@ -275,7 +371,7 @@ export function Board({ data }: { data: BoardData }) {
         inboxTrigger={inboxTrigger}
         inboxOpen={inboxOpen}
         onInbox={() => {
-          history.pushState(null, '', openHref('inbox'));
+          history.pushState(null, '', withParam(location.search, 'open', 'inbox'));
           setHelpRequest(null);
           setInboxOpen(true);
           setOpenKey(null);
@@ -284,48 +380,15 @@ export function Board({ data }: { data: BoardData }) {
       {list.length > 0 && (
         <div className={styles.banners}>{list.map((banner) => boardBanner(banner))}</div>
       )}
-      <main
-        className={styles.main}
-        aria-label="Board"
-        aria-busy={view.kind === 'loading' || undefined}
-      >
-        <Columns
-          key={snapshot.project}
-          view={view}
-          sorts={{
-            get: (column) => data.columnSort(snapshot.project ?? '', column),
-            set: (column, sort) => {
-              data.setColumnSort(snapshot.project ?? '', column, sort);
-            },
-          }}
-          folds={{
-            get: (group) => data.columnFold(snapshot.project ?? '', group),
-            set: (group, folded) => {
-              data.setColumnFold(snapshot.project ?? '', group, folded);
-            },
-          }}
-          filter={filter}
-          stale={list[0]?.variant === 'error'}
-          now={snapshot.lastGoodAt}
-          spurUiOrigin={snapshot.config?.web.spurUiOrigin ?? null}
-          ticketBrowseBase={chosenProject(snapshot)?.ticketBrowseBase ?? null}
-          onOpen={(key) => {
-            history.pushState(null, '', openHref(key));
-            setOpenKey(key);
-          }}
-          moveIntent={data.moveIntent}
-          orderIntent={data.orderIntent}
-          moveUnavailable={unavailable(snapshot, MOVES)}
-          columns={snapshot.columns}
-          onHelpOpen={() => {
-            data.readColumns();
-          }}
-          helpRequest={requestedHead ? requested : null}
-          onHelpTaken={() => {
-            setHelpRequest(null);
-          }}
-        />
-      </main>
+      <div className={styles.flow}>
+        {flows !== undefined && flows.length > 1 ? (
+          <TabPanel tabsId={FLOW_TABS_ID} value={flow}>
+            {board}
+          </TabPanel>
+        ) : (
+          board
+        )}
+      </div>
       {inboxOpen && (
         <InboxPanel
           snapshot={snapshot}
@@ -357,7 +420,11 @@ export function Board({ data }: { data: BoardData }) {
           unavailable={unavailable(snapshot, WRITES)}
           drafts={data.drafts}
           onClose={() => {
-            history.pushState(null, '', inboxOpen ? openHref('inbox') : withoutOpen());
+            history.pushState(
+              null,
+              '',
+              inboxOpen ? withParam(location.search, 'open', 'inbox') : withoutOpen(),
+            );
             setBlockId(null);
           }}
           onRetry={() => {
@@ -397,7 +464,11 @@ export function Board({ data }: { data: BoardData }) {
           sections={{ get: data.sectionOpen, set: data.setSectionOpen }}
           onClose={() => {
             closed.current = task.value?.task.key ?? task.key;
-            history.pushState(null, '', inboxOpen ? openHref('inbox') : withoutOpen());
+            history.pushState(
+              null,
+              '',
+              inboxOpen ? withParam(location.search, 'open', 'inbox') : withoutOpen(),
+            );
             setOpenKey(null);
           }}
           onRetry={() => {

@@ -10,7 +10,7 @@ import {
 } from '../ds/index.ts';
 import { footerVersion } from '../lib/version.ts';
 import type { BoardData } from './data.ts';
-import { formatDataTime, openHref } from './model.ts';
+import { formatDataTime, withParam } from './model.ts';
 import { hostAlert, indicators, type ServiceName } from './services.ts';
 import { ServicesPanel, type ScrollRequest } from './ServicesPanel.tsx';
 import styles from './StatusBar.module.css';
@@ -65,7 +65,7 @@ export function StatusBar({
   }, [open]);
   const show = (service?: ServiceName) => {
     if (!open) {
-      history.pushState(null, '', openHref(OPEN));
+      history.pushState(null, '', withParam(location.search, 'open', OPEN));
       setOpen(true);
     }
     if (service) setScroll((last) => ({ service, seq: (last?.seq ?? 0) + 1 }));

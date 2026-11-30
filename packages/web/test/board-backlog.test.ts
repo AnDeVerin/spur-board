@@ -257,7 +257,7 @@ describe('Backlog group', () => {
     const switcher = one('button[aria-controls]');
     expect(switcher.textContent).toBe('a');
     press(switcher, 'click');
-    press(button('b · dispatcher'), 'click');
+    press(button('b · Dev'), 'click');
     await settle();
     expect(one('button[aria-controls]').textContent).toBe('b');
     expect(reloaded.stored.get('board-project')).toBe('b');

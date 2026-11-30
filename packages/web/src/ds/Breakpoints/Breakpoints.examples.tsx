@@ -7,15 +7,15 @@ export function List() {
   return (
     <div className={quiet} style={{ display: 'grid', gap: 'var(--space-2)' }}>
       <p style={{ margin: 0, color: 'var(--color-text-tertiary)' }}>
-        Resize the window below 760px to see narrow match
+        Resize the window below 1180px to see medium match, below 760px to see narrow match
       </p>
       <ul className={styles.list}>
         {Object.entries(breakpoints).map(([name, query]) => (
-          <li key={name} className={styles.row}>
+          <li key={name} className={styles.row} data-name={name}>
             <span className={styles.name}>{name}</span>
             <code className={styles.query}>{query}</code>
-            <span className={styles.wide}>does not match now</span>
-            <span className={`${styles.narrow ?? ''} ${styles.match ?? ''}`}>matches now</span>
+            <span className={styles.no}>does not match now</span>
+            <span className={`${styles.yes ?? ''} ${styles.match ?? ''}`}>matches now</span>
           </li>
         ))}
       </ul>
