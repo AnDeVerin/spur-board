@@ -74,6 +74,7 @@ import {
 import { questionToOperator } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
 import { readyMirror } from './ready-mirror.ts';
+import { reviewRequests } from './review-requests.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
 import { walkthrough } from './walkthrough.ts';
@@ -232,6 +233,7 @@ export const SCENARIOS: readonly Scenario[] = [
   dispatchDoneWrapUpNoPr,
   dispatchCloseAfterMerge,
   prFinality,
+  reviewRequests,
   dispatchReviewLoop,
   dispatchOrchestratorRole,
   dispatchCiRedAfterSubmit,

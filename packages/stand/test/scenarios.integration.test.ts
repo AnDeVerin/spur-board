@@ -276,6 +276,7 @@ describe('scenarios', () => {
       'dispatch-done-wrap-up-no-pr',
       'dispatch-close-after-merge',
       'pr-finality',
+      'review-requests',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -3812,6 +3813,22 @@ it('pr-finality: final PRs cost discovery only, closed probes honor persisted de
   await points(now);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 90_000);
+
+it('review-requests: the colleague PR settles with no task, and a third request answers 409', async () => {
+  await up();
+  const { scenario } = await seed('review-requests');
+  expect(scenario.prs).toEqual({ colleague: 'stand-org/board#1' });
+  const { tasks, items } = await status(current());
+  expect(tasks).toEqual([]);
+  expect(items).toEqual([]);
+  const again = await control(current(), '/fake', {
+    system: 'github',
+    verb: 'request-review',
+    args: { repo: 'stand-org/board', number: 1, reviewer: 'stand-reviewer' },
+  });
+  expect(again.status, JSON.stringify(again.body)).toBe(409);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
 
 describe('card scenario', () => {
   it('card-long: one row carries a long title, the operator and code blocks, returned findings and two PRs', async () => {
