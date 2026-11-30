@@ -233,6 +233,9 @@ describe('catalog', () => {
         ".projects[].columns[].quietAfterMs",
         ".projects[].dispatcher",
         ".projects[].dispatcher.mode",
+        ".projects[].flows",
+        ".projects[].flows[].id",
+        ".projects[].flows[].mode",
         ".projects[].spurProjects",
         ".projects[].spurProjects[].name",
         ".projects[].spurProjects[].role",
@@ -1082,8 +1085,9 @@ describe('snapshot', () => {
     // archived), the optional gates[].waitsFor and the cli.view binding, and rewords the task.get
     // guidance, why and gates descriptions. #926 describes the default-branch lookback and
     // confirmation time in status.get, including push suites before their first check run.
+    // #952 adds projects[].flows to config.get.
     expect(await catalogVersion(baseline)).toBe(
-      '92b976b14285d395a7c663bc2ee6d7ae593ab25b8f2e6f4dea5243c7196e1ef6',
+      'e59a7180bf44f41050da83a460d03778f9c5fea39fe1fae1901a20c1e5ff51cd',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

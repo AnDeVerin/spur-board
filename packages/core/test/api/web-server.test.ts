@@ -141,6 +141,7 @@ describe('web listener', () => {
               ].map(([id, kind]) => ({ id, executor: { kind, name: null } })),
             ],
             dispatcher: { mode: 'shadow' },
+            flows: [{ id: 'dev', mode: 'shadow' }],
             spurProjects: [],
             ticketBrowseBase: null,
             checksGate: 'dev',

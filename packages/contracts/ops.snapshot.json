@@ -1,5 +1,5 @@
 {
-  "version": "29dfe9f393b51f6c09c8b65314e3900202eeea20afdeb15b74f96698a5bf3c06",
+  "version": "7618d521474bc431977149d0e7e03b3920a86a92e728ee1720fa7dd9a20891bb",
   "grants": [
     "operator",
     "project-agent",
@@ -12926,6 +12926,7 @@
                 "id": "web",
                 "columns": [{ "id": "dev", "executor": { "kind": "worker", "name": null } }],
                 "dispatcher": { "mode": "on" },
+                "flows": [{ "id": "dev", "mode": "on" }],
                 "spurProjects": [
                   { "name": "web-worker", "role": "worker", "displayName": "web-worker" }
                 ],
@@ -13143,6 +13144,27 @@
                   "additionalProperties": false,
                   "description": "Dispatcher configuration."
                 },
+                "flows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "enum": ["dev", "reviews"],
+                        "description": "Flow of the project."
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": ["shadow", "on"],
+                        "description": "Effective dispatcher mode of the flow."
+                      }
+                    },
+                    "required": ["id", "mode"],
+                    "additionalProperties": false
+                  },
+                  "description": "Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews."
+                },
                 "spurProjects": {
                   "type": "array",
                   "items": {
@@ -13183,6 +13205,7 @@
                 "id",
                 "columns",
                 "dispatcher",
+                "flows",
                 "spurProjects",
                 "ticketBrowseBase",
                 "checksGate"

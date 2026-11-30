@@ -83,17 +83,28 @@ export function flowOf(task: { flow: FlowId }): FlowSpec {
   return FLOWS[task.flow];
 }
 
-type ModeProject = Pick<Config['projects'][number], 'dispatcher'>;
+type ModeProject = Pick<Config['projects'][number], 'dispatcher' | 'flows'>;
 
-/** Each flow's dispatcher mode in a project; every flow follows the project's mode for now. */
+/**
+ * Each flow's dispatcher mode in a project: dev reads `dispatcher.mode`, reviews its own block,
+ * shadow without one.
+ */
 const MODES: Record<FlowId, (project: ModeProject) => DispatcherMode> = {
   dev: (project) => project.dispatcher.mode,
-  reviews: (project) => project.dispatcher.mode,
+  reviews: (project) => project.flows?.reviews?.mode ?? 'shadow',
 };
 
-/** The dispatcher mode of `flow` in `project`: the only reader of `dispatcher.mode`. */
+/**
+ * The dispatcher mode of `flow` in `project`: the only reader of `dispatcher.mode` and
+ * `flows.reviews.mode`.
+ */
 export function modeOf(project: ModeProject, flow: FlowId): DispatcherMode {
   return MODES[flow](project);
+}
+
+/** The flows `project` runs: dev always, reviews when it configures `flows.reviews`. */
+export function flowsOf(project: Pick<ModeProject, 'flows'>): FlowId[] {
+  return project.flows?.reviews === undefined ? ['dev'] : ['dev', 'reviews'];
 }
 
 /** Throws when `column` is not a column of `flow`; the check before every column write. */

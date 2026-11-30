@@ -94,6 +94,7 @@ export function shellConfig() {
           { id: 'done', executor: { kind: 'dispatcher', name: null } },
         ],
         dispatcher: { mode: 'on' },
+        flows: [{ id: 'dev', mode: 'on' }],
         spurProjects: [],
         ticketBrowseBase: null,
         checksGate: 'dev',

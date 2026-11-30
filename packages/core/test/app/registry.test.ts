@@ -2401,6 +2401,7 @@ it('allowlists effective configuration and applies status project visibility', a
           { id: 'done', orchestrator: 'operator' },
         ],
         checksGate: 'external-review',
+        flows: { reviews: { mode: 'on', reviewerLogin: 'reviewer', teams: ['core'] } },
       },
       config.projects[1],
     ],
@@ -2419,6 +2420,8 @@ it('allowlists effective configuration and applies status project visibility', a
     effective.projects[0]?.columns[0],
     effective.projects[0]?.spurProjects[0],
     effective.projects[0]?.dispatcher,
+    effective.projects[0]?.flows,
+    effective.projects[0]?.flows?.reviews,
   ]) {
     Object.assign(object ?? {}, {
       token: 'credential-sentinel',
@@ -2453,6 +2456,10 @@ it('allowlists effective configuration and applies status project visibility', a
           { id: 'done', executor: { kind: 'operator', name: null } },
         ],
         dispatcher: { mode: 'shadow' },
+        flows: [
+          { id: 'dev', mode: 'shadow' },
+          { id: 'reviews', mode: 'on' },
+        ],
         spurProjects: [
           { name: 'first-worker', role: 'worker', displayName: 'first-worker' },
           { name: 'curator', role: 'curator', displayName: 'Curator' },
@@ -2473,9 +2480,13 @@ it('allowlists effective configuration and applies status project visibility', a
     'tokenFile',
   ])
     expect(JSON.stringify(result)).not.toContain(sentinel);
-  expect(
-    (await query(registry['config.get'], {}, 'operator')).projects.map((project) => project.id),
-  ).toEqual(['first', 'second']);
+  const viewed = (await query(registry['config.get'], {}, 'operator')).projects;
+  expect(viewed.map((project) => project.id)).toEqual(['first', 'second']);
+  // A project without flows.reviews runs the dev flow only.
+  expect(effective.projects[1]?.flows).toBeUndefined();
+  expect(viewed[1]?.flows).toStrictEqual([
+    { id: 'dev', mode: effective.projects[1]?.dispatcher.mode },
+  ]);
   expect(
     (await query(registry['config.get'], { project: 'first' }, 'operator')).projects,
   ).toHaveLength(1);

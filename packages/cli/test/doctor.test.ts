@@ -607,6 +607,13 @@ describe('board doctor', () => {
       yaml.replace('\n      label: board', '\n      label: board\n      author: octocat'),
     ],
     ['configured UI origin', `${yaml}web:\n  spurUiOrigin: http://ui.example.test\n`],
+    [
+      'a reviews flow block',
+      yaml.replace(
+        '    repos: [example/board]\n',
+        '    repos: [example/board]\n    flows:\n      reviews:\n        mode: on\n',
+      ),
+    ],
   ])(
     'uses only config validation offline and does not call any other port (%s)',
     async (filter, config) => {

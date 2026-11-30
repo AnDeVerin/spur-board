@@ -13,6 +13,7 @@ import {
   assertFlowColumn,
   DEV_FLOW,
   flowOf,
+  flowsOf,
   modeOf,
   REVIEWS_FLOW,
   type FlowCondition,
@@ -121,10 +122,59 @@ describe('REVIEWS_FLOW', () => {
   });
 });
 
+const reviews = (mode: 'on' | 'shadow') => ({
+  mode,
+  teams: [],
+  waitAfterMs: 900_000,
+  cancelAfterMs: 300_000,
+  roundOnNewHeadAfterApprove: true,
+  verdictLevel: 'auto' as const,
+});
+
 describe('modeOf', () => {
-  it.each(FLOW_IDS)('gives the project mode for the %s flow', (flow) => {
-    expect(modeOf({ dispatcher: { mode: 'on', submitConfirmMs: 1 } }, flow)).toBe('on');
-    expect(modeOf({ dispatcher: { mode: 'shadow', submitConfirmMs: 1 } }, flow)).toBe('shadow');
+  it('gives the dev flow dispatcher.mode, with or without a reviews block', () => {
+    expect(modeOf({ dispatcher: { mode: 'on', submitConfirmMs: 1 } }, 'dev')).toBe('on');
+    expect(modeOf({ dispatcher: { mode: 'shadow', submitConfirmMs: 1 } }, 'dev')).toBe('shadow');
+    expect(
+      modeOf(
+        { dispatcher: { mode: 'shadow', submitConfirmMs: 1 }, flows: { reviews: reviews('on') } },
+        'dev',
+      ),
+    ).toBe('shadow');
+  });
+
+  it('gives the reviews flow its own mode, apart from dispatcher.mode', () => {
+    expect(
+      modeOf(
+        { dispatcher: { mode: 'shadow', submitConfirmMs: 1 }, flows: { reviews: reviews('on') } },
+        'reviews',
+      ),
+    ).toBe('on');
+    expect(
+      modeOf(
+        { dispatcher: { mode: 'on', submitConfirmMs: 1 }, flows: { reviews: reviews('shadow') } },
+        'reviews',
+      ),
+    ).toBe('shadow');
+  });
+
+  it.each([undefined, {}])(
+    'gives the reviews flow shadow without its block (flows %j)',
+    (flows) => {
+      expect(modeOf({ dispatcher: { mode: 'on', submitConfirmMs: 1 }, flows }, 'reviews')).toBe(
+        'shadow',
+      );
+    },
+  );
+});
+
+describe('flowsOf', () => {
+  it.each([undefined, {}])('lists only dev without a reviews block (flows %j)', (flows) => {
+    expect(flowsOf({ flows })).toEqual(['dev']);
+  });
+
+  it('lists dev and reviews with a reviews block', () => {
+    expect(flowsOf({ flows: { reviews: reviews('shadow') } })).toEqual(['dev', 'reviews']);
   });
 });
 

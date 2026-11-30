@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { MIRROR_FAILURE_CODES } from '../adapters.ts';
 import { configSchema } from '../config.ts';
-import { CHECKS_GATE_COLUMNS, COLUMN_GROUPS, COLUMN_IDS, DISPATCHER_MODES } from '../enums.ts';
+import {
+  CHECKS_GATE_COLUMNS,
+  COLUMN_GROUPS,
+  COLUMN_IDS,
+  DISPATCHER_MODES,
+  FLOW_IDS,
+} from '../enums.ts';
 
 export const configViewSchema = z
   .strictObject({
@@ -110,6 +116,16 @@ export const configViewSchema = z
           dispatcher: z
             .strictObject({ mode: z.enum(DISPATCHER_MODES).describe('Effective dispatcher mode.') })
             .describe('Dispatcher configuration.'),
+          flows: z
+            .array(
+              z.strictObject({
+                id: z.enum(FLOW_IDS).describe('Flow of the project.'),
+                mode: z.enum(DISPATCHER_MODES).describe('Effective dispatcher mode of the flow.'),
+              }),
+            )
+            .describe(
+              'Flows of the project with their dispatcher modes: dev, and reviews when the project configures flows.reviews.',
+            ),
           spurProjects: z
             .array(
               z.strictObject({

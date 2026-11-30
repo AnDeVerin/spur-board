@@ -15,6 +15,7 @@ import {
   type ColumnId,
   type Config,
   type DispatcherMode,
+  type FlowId,
   type GateReason,
   type MarkColumnId,
   type MoveReason,
@@ -31,7 +32,7 @@ import {
   returnCauses,
   turnReason,
 } from '../domain/dispatch.ts';
-import { modeOf } from '../domain/flows.ts';
+import { flowsOf, modeOf } from '../domain/flows.ts';
 import { countCycles, type GateMark } from '../domain/gates.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
@@ -114,7 +115,9 @@ export function describeCompletion(project: Project) {
   };
 }
 
-const modeKey = (project: string) => `dispatcher_mode:${project}`;
+/** The `meta` key of a flow's last mode; dev keeps the key from before flows. */
+const modeKey = (project: string, flow: FlowId) =>
+  flow === 'dev' ? `dispatcher_mode:${project}` : `dispatcher_mode:${project}:${flow}`;
 const cursorSchema = z.int().min(0);
 const modeSchema = z.enum(DISPATCHER_MODES);
 
@@ -294,78 +297,86 @@ export async function moveLeft(
 }
 
 /**
- * Applies a changed dispatcher mode of each project, as stored in `meta`. A first run only stores
- * the mode. A switch to `on` copies each task's shadow column into its column as a new visit; a
- * switch to `shadow` closes the project's unclosed turns. Turns either switch closes record
- * `mode_changed`. Either switch then clears the shadow column and journals
- * `dispatcher_mode_changed`.
+ * Applies a changed dispatcher mode of each flow of each project, as stored in `meta`. A first run
+ * only stores the mode. A switch to `on` copies the shadow column of each task in the flow into its
+ * column as a new visit; a switch to `shadow` closes the flow's unclosed turns. Turns either switch
+ * closes record `mode_changed`. Either switch then clears the flow's shadow columns and journals
+ * `dispatcher_mode_changed` with the flow. Tasks of other flows stay untouched.
  */
 async function syncModes(trx: Trx, config: Config, at: Date): Promise<void> {
-  for (const project of config.projects) {
-    const mode = modeOf(project, 'dev');
-    const row = await trx
-      .selectFrom('meta')
-      .select('value')
-      .where('key', '=', modeKey(project.id))
-      .executeTakeFirst();
-    const stored: DispatcherMode | undefined =
-      row === undefined ? undefined : parseJson(modeSchema, row.value);
-    if (stored === mode) continue;
-    await trx
-      .insertInto('meta')
-      .values({ key: modeKey(project.id), value: toJson(modeSchema, mode) })
-      .onConflict((oc) => oc.column('key').doUpdateSet({ value: toJson(modeSchema, mode) }))
-      .execute();
-    if (stored === undefined) continue;
-    if (mode === 'on') {
-      const tasks = await trx
-        .selectFrom('task')
-        .selectAll()
-        .where('project', '=', project.id)
-        .where('membership', '!=', 'archived')
-        .where('shadow_column', 'is not', null)
-        .whereRef('shadow_column', '!=', 'column')
-        .orderBy('id')
-        .execute();
-      for (const task of tasks) {
-        if (task.shadow_column === null) continue;
-        await writeTaskColumn(trx, task, {
-          column: task.shadow_column,
-          column_epoch: task.column_epoch + 1,
-          last_change_at: taskChangeAt(at.toISOString()),
-        });
-        await closeTurns(trx, { taskId: task.id, reason: 'mode_changed', at });
-        await emit(trx, 'task_moved', task.project, task.id, at.toISOString(), {
-          from: task.column,
-          to: task.shadow_column,
-          reason: 'mode_changed',
-        });
-      }
-    } else {
-      // Shadow mode hands out no turns, so a turn left from `on` must not move the real column.
-      const open = await trx
-        .selectFrom('turn')
-        .innerJoin('task', 'task.id', 'turn.task_id')
-        .select('turn.task_id')
-        .distinct()
-        .where('task.project', '=', project.id)
-        .where('turn.closed_at', 'is', null)
-        .orderBy('turn.task_id')
-        .execute();
-      for (const { task_id } of open)
-        await closeTurns(trx, { taskId: task_id, reason: 'mode_changed', at });
-    }
-    await trx
-      .updateTable('task')
-      .set({ shadow_column: null })
+  for (const project of config.projects)
+    for (const flow of flowsOf(project)) await syncMode(trx, project, flow, at);
+}
+
+async function syncMode(trx: Trx, project: Project, flow: FlowId, at: Date): Promise<void> {
+  const mode = modeOf(project, flow);
+  const key = modeKey(project.id, flow);
+  const row = await trx
+    .selectFrom('meta')
+    .select('value')
+    .where('key', '=', key)
+    .executeTakeFirst();
+  const stored: DispatcherMode | undefined =
+    row === undefined ? undefined : parseJson(modeSchema, row.value);
+  if (stored === mode) return;
+  await trx
+    .insertInto('meta')
+    .values({ key, value: toJson(modeSchema, mode) })
+    .onConflict((oc) => oc.column('key').doUpdateSet({ value: toJson(modeSchema, mode) }))
+    .execute();
+  if (stored === undefined) return;
+  if (mode === 'on') {
+    const tasks = await trx
+      .selectFrom('task')
+      .selectAll()
       .where('project', '=', project.id)
+      .where('flow', '=', flow)
+      .where('membership', '!=', 'archived')
       .where('shadow_column', 'is not', null)
+      .whereRef('shadow_column', '!=', 'column')
+      .orderBy('id')
       .execute();
-    await emit(trx, 'dispatcher_mode_changed', project.id, null, at.toISOString(), {
-      from: stored,
-      to: mode,
-    });
+    for (const task of tasks) {
+      if (task.shadow_column === null) continue;
+      await writeTaskColumn(trx, task, {
+        column: task.shadow_column,
+        column_epoch: task.column_epoch + 1,
+        last_change_at: taskChangeAt(at.toISOString()),
+      });
+      await closeTurns(trx, { taskId: task.id, reason: 'mode_changed', at });
+      await emit(trx, 'task_moved', task.project, task.id, at.toISOString(), {
+        from: task.column,
+        to: task.shadow_column,
+        reason: 'mode_changed',
+      });
+    }
+  } else {
+    // Shadow mode hands out no turns, so a turn left from `on` must not move the real column.
+    const open = await trx
+      .selectFrom('turn')
+      .innerJoin('task', 'task.id', 'turn.task_id')
+      .select('turn.task_id')
+      .distinct()
+      .where('task.project', '=', project.id)
+      .where('task.flow', '=', flow)
+      .where('turn.closed_at', 'is', null)
+      .orderBy('turn.task_id')
+      .execute();
+    for (const { task_id } of open)
+      await closeTurns(trx, { taskId: task_id, reason: 'mode_changed', at });
   }
+  await trx
+    .updateTable('task')
+    .set({ shadow_column: null })
+    .where('project', '=', project.id)
+    .where('flow', '=', flow)
+    .where('shadow_column', 'is not', null)
+    .execute();
+  await emit(trx, 'dispatcher_mode_changed', project.id, null, at.toISOString(), {
+    from: stored,
+    to: mode,
+    flow,
+  });
 }
 
 /** Whether work on the task started: an eligible open linked PR or a live linked worker. */
