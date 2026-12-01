@@ -254,11 +254,17 @@ export function projectForSource(config: Config, source: string) {
 
 /** The one project whose tracker takes `key` by its form: Jira for `ABC-1`, GitHub for `#`. */
 export function projectForKey(config: Config, key: string): Config['projects'][number] | null {
+  const matched = trackerProjectsForKey(config, key);
+  return matched.length === 1 ? (matched[0] ?? null) : null;
+}
+
+/** Every project whose tracker takes `key` by its form; `projectForKey` wants exactly one. */
+export function trackerProjectsForKey(config: Config, key: string): Config['projects'] {
   const parsed = parseRef(key, 'task');
-  if (!parsed.ok || parsed.value.kind !== 'task') return null;
+  if (!parsed.ok || parsed.value.kind !== 'task') return [];
   const { form } = parsed.value;
   const lowerKey = key.toLowerCase();
-  const matched = config.projects.filter((project) => {
+  return config.projects.filter((project) => {
     const tracker = project.tracker;
     if (tracker.type === 'github-issues') {
       const repo = lowerKey.split('#')[0];
@@ -273,7 +279,6 @@ export function projectForKey(config: Config, key: string): Config['projects'][n
       (tracker.projectKeys.length === 0 || tracker.projectKeys.includes(prefix))
     );
   });
-  return matched.length === 1 ? (matched[0] ?? null) : null;
 }
 
 /**

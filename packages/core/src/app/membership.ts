@@ -9,6 +9,7 @@ import {
   projectForKey,
   reviewsProjectForKey,
   taskView,
+  trackerProjectsForKey,
   taskChangeAt,
   type Trx,
 } from './board-utils.ts';
@@ -34,13 +35,15 @@ export function canonicalKey(
  * The stored key a task key names, read as `task.get` reads it: only the short `repo#N` form needs
  * a configured project, so a task whose project left the config is still found by its full key.
  * A short key no tracker takes names the PR of a reviews task when one reviewing project's repos
- * hold its repo.
+ * hold its repo; a short key several trackers take stays an error.
  */
 export function storedKey(config: Config, key: string): string {
   const parsed = parseRef(key, 'task');
   if (!parsed.ok || parsed.value.kind !== 'task' || parsed.value.form !== 'github-short')
     return key;
-  const reviews = projectForKey(config, key) === null ? reviewsProjectForKey(config, key) : null;
+  // Only a key no tracker takes: a key several trackers take keeps the ambiguity error.
+  const reviews =
+    trackerProjectsForKey(config, key).length === 0 ? reviewsProjectForKey(config, key) : null;
   return reviews === null
     ? canonicalKey(config, key).key
     : `${reviews.repo}#${key.split('#')[1] ?? ''}`;

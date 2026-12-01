@@ -92,6 +92,21 @@ describe('task keys', () => {
     expect(() => storedKey(config, 'shared#12')).toThrow('not_found');
   });
 
+  it('storedKey keeps the tracker error for a short key two trackers take', () => {
+    const issues = (id: string, repo: string) => ({
+      id,
+      tracker: { type: 'github-issues', repo, label: 'board' },
+      repos: [repo],
+      operatorGithubLogin: 'operator',
+    });
+    const ambiguous = configSchema.parse({
+      ...config,
+      projects: [issues('a', 'a/web'), issues('b', 'b/web'), jira('c', ['c/web'], true)],
+    });
+    expect(reviewsProjectForKey(ambiguous, 'web#12')?.repo).toBe('c/web');
+    expect(() => storedKey(ambiguous, 'web#12')).toThrow('not_found');
+  });
+
   it.each([
     [task({ tracker_kind: 'pr' }), 'https://github.com/O/X/pull/12'],
     [
