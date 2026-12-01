@@ -8,6 +8,7 @@ import {
   flowOf,
   indicator,
   isDevColumn,
+  isReviewsTask,
   openHref,
   projectFlows,
   shownFlow,
@@ -35,8 +36,11 @@ function columnsView(snapshot: BoardSnapshot): ColumnsView {
     if (snapshot.readFailed) return { kind: 'failed' };
     return { kind: 'loading', names: project?.columns.map(({ id }) => id) ?? UNNAMED };
   }
-  // The Dev tab shows the dev rows; a reviews task sits in a reviews column, on no board yet.
-  const rows = snapshot.status.tasks.filter((row) => isDevColumn(row.column));
+  // The Dev tab shows the dev rows; a reviews task, in a reviews column or in Done, is on no board
+  // yet. A row without `flow` from an older daemon is told by its column.
+  const rows = snapshot.status.tasks.filter(
+    (row) => !isReviewsTask(row) && isDevColumn(row.column),
+  );
   if (rows.length === 0) return { kind: 'empty', project: snapshot.project ?? '' };
   const configured = project?.columns ?? [];
   const ids = new Set<string>(configured.map(({ id }) => id));

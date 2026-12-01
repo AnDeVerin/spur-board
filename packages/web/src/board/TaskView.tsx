@@ -150,7 +150,7 @@ export function TaskView({
   // A move into or out of a mirrored part is refused; its button stays, disabled.
   const todo = columns.filter(({ group }) => group === 'todo');
   const parts = todo.map(({ id }) => id);
-  // A reviews task's column is in no part, so it gets no move controls.
+  // A reviews task's column, Done included, is in no Todo-group part: it gets no move controls.
   const column = value?.task.column;
   const from = column !== undefined && isDevColumn(column) ? column : undefined;
   const moves =
