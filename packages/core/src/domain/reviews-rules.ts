@@ -20,11 +20,14 @@ export interface Ours {
   teams: readonly string[];
 }
 
-/** A reviewer a request names. */
-interface Reviewer {
+/**
+ * A reviewer a request names. A type, not an interface: `task_added.requestedFrom` takes it
+ * through an index signature.
+ */
+type Reviewer = {
   kind: ReviewerKind;
   id: string;
-}
+};
 
 /**
  * Whether a request names us: a team by its slug in `teams`, any other kind, bots included, by
@@ -36,6 +39,18 @@ export function isOurs(reviewer: Reviewer, ours: Ours): boolean {
   const id = reviewer.id.toLowerCase();
   if (reviewer.kind === 'team') return ours.teams.some((team) => team.toLowerCase() === id);
   return id === ours.login.toLowerCase();
+}
+
+/**
+ * The pending review requests of `pr` to us. A request stored by an earlier version names its
+ * reviewer without a kind and is not ours.
+ */
+export function ourRequests(pr: PrFacts, ours: Ours): Reviewer[] {
+  const requests: Reviewer[] = [];
+  for (const { kind, id } of pr.reviewRequests)
+    if (kind !== undefined && id !== undefined && isOurs({ kind, id }, ours))
+      requests.push({ kind, id });
+  return requests;
 }
 
 /** The facts of a pull request the round rules read, kept to what is ours. */
@@ -54,20 +69,15 @@ export interface ReviewsFacts {
 
 /**
  * Reads the round facts of `pr`, or null when the read carries no request events or no own
- * reviews: a snapshot written without the reviews flow tells nothing about rounds. A request
- * stored by an earlier version names its reviewer without a kind and is not ours.
+ * reviews: a snapshot written without the reviews flow tells nothing about rounds.
  */
 export function reviewsFacts(pr: PrFacts, ours: Ours): ReviewsFacts | null {
   if (pr.requestEvents === undefined || pr.ownReviews === undefined) return null;
-  const requests: Reviewer[] = [];
-  for (const { kind, id } of pr.reviewRequests)
-    if (kind !== undefined && id !== undefined && isOurs({ kind, id }, ours))
-      requests.push({ kind, id });
   return {
     state: pr.state,
     draft: pr.draft,
     headSha: pr.headSha.toLowerCase(),
-    requests,
+    requests: ourRequests(pr, ours),
     requestEvents: pr.requestEvents
       .filter((event) => isOurs(event.reviewer, ours))
       .map(({ type, at }) => ({ type, at })),

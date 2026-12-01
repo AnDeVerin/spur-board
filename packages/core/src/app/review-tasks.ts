@@ -8,7 +8,7 @@ import {
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
-import { isOurs, reviewsFacts, reviewsPlacement, type Ours } from '../domain/reviews-rules.ts';
+import { ourRequests, reviewsFacts, reviewsPlacement, type Ours } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
 import { archiveTask } from './archive.ts';
 import { emit, parsePr, taskChangeAt, taskPr, type Trx } from './board-utils.ts';
@@ -39,10 +39,7 @@ function oursOf(project: Project): Ours | undefined {
 /** The reviewer request that found the PR: the flow's reviewer login or one of its teams. */
 function requestedFrom(project: Project, fact: PrFacts) {
   const ours = oursOf(project);
-  if (ours === undefined) return undefined;
-  for (const { kind, id } of fact.reviewRequests)
-    if (kind !== undefined && id !== undefined && isOurs({ kind, id }, ours)) return { kind, id };
-  return undefined;
+  return ours === undefined ? undefined : ourRequests(fact, ours)[0];
 }
 
 /**
@@ -215,12 +212,11 @@ export async function shadowReviewTask(
   const pr = parsePr(snapshot?.detail);
   const facts = pr === null ? null : reviewsFacts(pr, ours);
   if (facts === null) return;
-  const placement = reviewsPlacement(facts, {
+  const { column: to, reason } = reviewsPlacement(facts, {
     roundOnNewHeadAfterApprove: flow.roundOnNewHeadAfterApprove,
     owner: 'agent',
     roundRunning: false,
   });
-  const { column: to, reason } = placement;
   const from: AnyColumnId = task.shadow_column ?? task.column;
   if (to === null || reason === null || to === from) return;
   await emit(trx, 'task_shadow_moved', task.project, task.id, at.toISOString(), {
