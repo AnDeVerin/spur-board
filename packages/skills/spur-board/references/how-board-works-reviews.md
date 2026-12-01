@@ -71,7 +71,8 @@ In `on` mode a due round in `agent-review` opens one turn for the orchestrator
 request during the round opens none, whether or not the turn is taken. The orchestrator takes
 it with keyed `board inbox ack <entries>` and closes it with keyed `board submit <turn> <sha>`
 naming the current head; a reviews submit is never pending. A taken turn holds the task in
-`agent-review` until its submit; an untaken one closes `moved` when the facts move the task.
+`agent-review` until its submit, or until a merge or a close moves it and closes the turn
+`moved`; an untaken one closes `moved` when the facts move the task.
 
 After a submit, the next turn waits for the facts: a review of ours posted since the turn
 opened, or a new request after it closed. Our changes requested or approval move the task to
@@ -85,7 +86,7 @@ turn (seq 2) in the same visit. A submit with no review of ours posted leaves th
 A reviews task has no curator and no worker. Its questions, blocks and comments go to the
 `agent-review` orchestrator (`orchestrator:agent-review`), or to the operator when the flow has
 no orchestrator or the orchestrator itself is the author; escalation skips the curator. The
-board's own questions go to the orchestrator, else the operator, never to a linked worker. With
+board's own questions on a reviews task go to the operator, never to a curator or a worker. With
 no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review`
 item asks you to start a session in its Spur project.
 

@@ -59,11 +59,11 @@ name and returns the task to dev. It cannot be undone, and it counts toward the 
 
 ## Take, then close
 
-Pressing the button first checks the fields: an invalid field shows its error and nothing is
-sent. Then the section takes the turn with `inbox.ack` and closes it with `task.submit` or
-`task.return`. Each request carries its own idempotency key; the web listener refuses these three
-writes without one (`usage`). When the task read already shows the operator holding the turn, the
-ack is skipped.
+The button first checks the fields: an invalid field shows its error and nothing is sent. Then
+the section takes the turn with `inbox.ack` (`takeover_required` on an `agent-review` turn) and
+closes it with `task.submit` or `task.return`. Each request carries its own idempotency key; the
+web listener refuses these three writes without one (`usage`). When the task read already shows
+the operator holding the turn, the ack is skipped.
 
 While a request runs, the button reads `Taking the turn`, then `Closing the turn`, and a status
 line says the same. Fields, tabs, Cancel and the turn's buttons wait until it ends.
@@ -91,7 +91,7 @@ keeps the column from the write's answer then.
 
 ## Closed elsewhere
 
-A form stays bound to the turn it opened on: its requests only ever name that turn. When that
+A form stays bound to the turn it opened on. When that
 turn closes elsewhere while the form is open, or a write answers `turn_closed`, or the ack answers
 `not_found`, the section re-reads the task and shows a notice. For a submit or a return it reads
 `T<n> was closed by <name>`: the taker closed it, and the notice adds how long ago. Other closes name no closer, only the outcome:
