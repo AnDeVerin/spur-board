@@ -41,6 +41,11 @@ export function isOurs(reviewer: Reviewer, ours: Ours): boolean {
   return id === ours.login.toLowerCase();
 }
 
+/** Whether two reviewers are the same one: the same kind and id, without case. */
+function sameReviewer(a: Reviewer, b: Reviewer): boolean {
+  return a.kind === b.kind && a.id.toLowerCase() === b.id.toLowerCase();
+}
+
 /**
  * The pending review requests of `pr` to us. A request stored by an earlier version names its
  * reviewer without a kind and is not ours.
@@ -61,8 +66,12 @@ export interface ReviewsFacts {
   headSha: string;
   /** Pending review requests to us. */
   requests: readonly Reviewer[];
-  /** Requests to us made and removed, oldest first. */
-  requestEvents: readonly { type: (typeof REQUEST_EVENT_TYPES)[number]; at: string }[];
+  /** Requests to us made and removed, oldest first, with the reviewer each names. */
+  requestEvents: readonly {
+    type: (typeof REQUEST_EVENT_TYPES)[number];
+    reviewer: Reviewer;
+    at: string;
+  }[];
   /** Our submitted reviews, oldest first, with lowercase commits. */
   ownReviews: readonly { state: ReviewState; commitSha: string; submittedAt: string }[];
 }
@@ -80,7 +89,7 @@ export function reviewsFacts(pr: PrFacts, ours: Ours): ReviewsFacts | null {
     requests: ourRequests(pr, ours),
     requestEvents: pr.requestEvents
       .filter((event) => isOurs(event.reviewer, ours))
-      .map(({ type, at }) => ({ type, at })),
+      .map(({ type, reviewer: { kind, id }, at }) => ({ type, reviewer: { kind, id }, at })),
     ownReviews: pr.ownReviews.map(({ state, commitSha, submittedAt }) => ({
       state,
       commitSha: commitSha.toLowerCase(),
@@ -107,7 +116,7 @@ export interface ReviewsPlacement {
   reason: ReviewsMoveReason | 'merged' | null;
   /** A review round of the agent is due now. */
   roundDue: boolean;
-  /** Our latest verdict was given on another commit than the head. */
+  /** Our latest verdict was given on another commit than the head, or dismissed there. */
   headMoved: boolean;
   /** A review is due but the pull request is a draft, so no round starts. */
   draftHeld: boolean;
@@ -120,10 +129,13 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  * 1. a merged or closed pull request ends it;
  * 2. a running round finishes in Review, a draft included;
  * 3. a review is due when a request to us is pending with no review of ours after the latest
- *    request naming us (with no such request, any review of ours answers it), or when our latest
- *    verdict is an approval, no review of ours is on the head and the setting starts a round on
- *    a new head. It goes to Review for the agent, to Yours for the operator; a draft gets no round;
- * 4. a withdrawn request with no review of ours since it is done;
+ *    request event naming that same reviewer (with no such event, any review of ours answers it),
+ *    or when the setting starts a round on a new head, no review of ours is on the head and our
+ *    latest verdict is an approval or our latest review was dismissed on another commit (GitHub
+ *    dismisses a stale approval on a push). It goes to Review for the agent, to Yours for the
+ *    operator; a draft gets no round;
+ * 4. with no request to us pending, a reviewer whose latest request event is a removal, with no
+ *    review of ours after its latest request, makes the task done;
  * 5. our latest verdict places it: changes requested in Author, approved in Approved;
  * 6. otherwise it holds, as after only a comment.
  * A review counts as after a request only when it was submitted strictly later; request events
@@ -133,19 +145,25 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
   const verdict = facts.ownReviews.findLast(
     (review) => review.state === 'approved' || review.state === 'changes_requested',
   );
-  const headMoved = verdict !== undefined && verdict.commitSha !== facts.headSha;
+  const latest = facts.ownReviews.at(-1);
+  const staleDismissed = latest?.state === 'dismissed' && latest.commitSha !== facts.headSha;
+  const headMoved =
+    (verdict !== undefined && verdict.commitSha !== facts.headSha) || staleDismissed;
   const base = { roundDue: false, headMoved, draftHeld: false };
   if (facts.state !== 'open') return { ...base, column: 'done', reason: facts.state };
   if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
-  const requested = facts.requestEvents.findLast((event) => event.type === 'requested');
-  const answered = (since: { at: string } | undefined) =>
-    since === undefined
+  const answered = (reviewer: Reviewer) => {
+    const since = facts.requestEvents.findLast(
+      (event) => event.type === 'requested' && sameReviewer(event.reviewer, reviewer),
+    );
+    return since === undefined
       ? facts.ownReviews.length > 0
       : facts.ownReviews.some((review) => after(review.submittedAt, since.at));
-  const requestDue = facts.requests.length > 0 && !answered(requested);
+  };
+  const requestDue = facts.requests.some((request) => !answered(request));
   const headDue =
     options.roundOnNewHeadAfterApprove &&
-    verdict?.state === 'approved' &&
+    (verdict?.state === 'approved' || staleDismissed) &&
     !facts.ownReviews.some((review) => review.commitSha === facts.headSha);
   if (requestDue || headDue) {
     const agent = options.owner === 'agent';
@@ -157,12 +175,15 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
       draftHeld: facts.draft,
     };
   }
-  if (
-    facts.requests.length === 0 &&
-    facts.requestEvents.at(-1)?.type === 'removed' &&
-    requested !== undefined &&
-    !answered(requested)
-  )
+  const withdrawn = (event: ReviewsFacts['requestEvents'][number]) =>
+    event.type === 'removed' &&
+    facts.requestEvents.findLast((other) => sameReviewer(other.reviewer, event.reviewer)) ===
+      event &&
+    facts.requestEvents.some(
+      (other) => other.type === 'requested' && sameReviewer(other.reviewer, event.reviewer),
+    ) &&
+    !answered(event.reviewer);
+  if (facts.requests.length === 0 && facts.requestEvents.some(withdrawn))
     return { ...base, column: 'done', reason: 'request_withdrawn' };
   if (verdict !== undefined)
     return {
@@ -194,7 +215,7 @@ export function reviewsConditionText(
 ): string {
   switch (condition) {
     case 'review_submitted':
-      return 'A review of ours is submitted after the latest request to us.';
+      return 'A review of ours is submitted after each pending request to us was last made.';
     case 'request_withdrawn':
       return 'The request to us is withdrawn with no review of ours since it: the task is done.';
     case 'not_draft':

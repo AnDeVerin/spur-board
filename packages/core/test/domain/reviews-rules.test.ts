@@ -18,13 +18,14 @@ const T1 = '2026-11-04T08:00:00.000Z';
 const T2 = '2026-11-04T09:00:00.000Z';
 const T3 = '2026-11-04T10:00:00.000Z';
 const T4 = '2026-11-04T11:00:00.000Z';
-const OURS: Ours = { login: 'me', teams: ['core'] };
+const OURS: Ours = { login: 'me', teams: ['core', 'infra'] };
 
 type Request = NonNullable<PrFacts['requestEvents']>[number];
 type Review = NonNullable<PrFacts['ownReviews']>[number];
 
 const me = { kind: 'user', id: 'me' } as const;
 const team = { kind: 'team', id: 'core' } as const;
+const infra = { kind: 'team', id: 'infra' } as const;
 const requested = (at: string, reviewer: Request['reviewer'] = me): Request => ({
   type: 'requested',
   reviewer,
@@ -142,8 +143,8 @@ describe('reviewsFacts', () => {
         { kind: 'team', id: 'CORE' },
       ],
       requestEvents: [
-        { type: 'requested', at: T1 },
-        { type: 'removed', at: T2 },
+        { type: 'requested', reviewer: me, at: T1 },
+        { type: 'removed', reviewer: { kind: 'team', id: 'Core' }, at: T2 },
       ],
       ownReviews: [{ state: 'changes_requested', commitSha: A, submittedAt: T3 }],
     });
@@ -187,6 +188,11 @@ const approvedThenB = facts({
   headSha: B,
   requestEvents: [requested(T1)],
   ownReviews: [review('approved', A, T2)],
+});
+const dismissedThenB = facts({
+  headSha: B,
+  requestEvents: [requested(T1)],
+  ownReviews: [review('dismissed', A, T2)],
 });
 const changesThenB = facts({
   headSha: B,
@@ -254,6 +260,27 @@ const ROWS: [string, Case[]][] = [
         AGENT,
         placed('author', 'verdict'),
       ],
+      // Another team of ours requested and removed after our review: the request to `core` stays
+      // answered, each request is matched to the latest request event of its own reviewer.
+      [
+        facts({
+          reviewRequests: pending(team),
+          requestEvents: [requested(T1, team), requested(T3, infra), removed(T4, infra)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('author', 'verdict'),
+      ],
+      // The request to `core` made again after our review is due, whatever `infra` did.
+      [
+        facts({
+          reviewRequests: pending(team),
+          requestEvents: [requested(T1, infra), requested(T3, team), removed(T4, infra)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
     ],
   ],
   [
@@ -265,6 +292,19 @@ const ROWS: [string, Case[]][] = [
         placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
       ],
       [approvedThenB, OFF, placed('approved', 'verdict', { headMoved: true })],
+      // A push dismisses our stale approval: our latest review is dismissed on another commit.
+      [
+        dismissedThenB,
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
+      ],
+      [dismissedThenB, OFF, placed(null, null, { headMoved: true })],
+      // A dismissed review on the head makes no round due.
+      [
+        facts({ requestEvents: [requested(T1)], ownReviews: [review('dismissed', A, T2)] }),
+        AGENT,
+        placed(null, null),
+      ],
     ],
   ],
   [
@@ -311,6 +351,25 @@ const ROWS: [string, Case[]][] = [
         facts({ requestEvents: [requested(T1), removed(T2)] }),
         AGENT,
         placed('done', 'request_withdrawn'),
+      ],
+      // Judged per reviewer: `infra` withdrawn with no review since its request ends the task,
+      // though our review answered the earlier request to `core`.
+      [
+        facts({
+          requestEvents: [requested(T1, team), requested(T3, infra), removed(T4, infra)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('done', 'request_withdrawn'),
+      ],
+      // A request of `infra` answered by our review and removed later is not withdrawn.
+      [
+        facts({
+          requestEvents: [requested(T1, infra), removed(T3, infra)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('author', 'verdict'),
       ],
       // After our review the verdict stands.
       [
