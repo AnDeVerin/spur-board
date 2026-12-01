@@ -357,6 +357,16 @@ export const GATE_CONDITIONS = [
 ] as const;
 export type GateCondition = (typeof GATE_CONDITIONS)[number];
 
+/** The exit conditions of the reviews flow columns, as `columns.describe` names them. */
+export const REVIEWS_CONDITIONS = [
+  'review_submitted',
+  'request_withdrawn',
+  'not_draft',
+  'review_requested',
+  'new_head_after_approve',
+] as const;
+export type ReviewsCondition = (typeof REVIEWS_CONDITIONS)[number];
+
 /**
  * The state of one gate condition: `waiting` fails only on a fact not known yet, `unchecked` was
  * not evaluated because an earlier condition of the column failed first.

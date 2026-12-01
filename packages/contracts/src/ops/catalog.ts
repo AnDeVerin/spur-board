@@ -1636,7 +1636,13 @@ export const OPERATIONS = [
     explicitKeyModes: ['before', 'after', 'top', 'bottom'],
     web: true,
     grants: operatorOnly,
-    errors: ['wrong_id_kind', 'not_found', 'task_archived', 'order_anchor_invalid'],
+    errors: [
+      'wrong_id_kind',
+      'not_found',
+      'task_archived',
+      'order_anchor_invalid',
+      'order_not_allowed',
+    ],
     cli: {
       command: 'order',
       args: ['task'],

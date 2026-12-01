@@ -8,9 +8,11 @@ import {
   type DispatcherMode,
   type FlowId,
   type GateCondition,
+  type ReviewsCondition,
 } from '@spur-board/contracts';
 import { operatorWhenUnbound } from './dispatch.ts';
 import { COLUMN_CONDITIONS, threadsFrom, type GateProject, type TaskGateFacts } from './gates.ts';
+import { REVIEWS_COLUMN_CONDITIONS } from './reviews-rules.ts';
 
 // The flows a task can belong to, each as a descriptor: its columns in order, each column's exit
 // conditions and default executor, and the reader of its facts. The dev gates still run as code in
@@ -22,7 +24,7 @@ import { COLUMN_CONDITIONS, threadsFrom, type GateProject, type TaskGateFacts } 
  * moves it.
  */
 export interface FlowCondition {
-  name: GateCondition;
+  name: GateCondition | ReviewsCondition;
   params?: (project: GateProject) => { reposWithoutCi: readonly string[] };
   enforcedFrom?: (
     project: GateProject,
@@ -30,19 +32,30 @@ export interface FlowCondition {
   ) => ColumnId | undefined;
 }
 
-/** A column of a flow; `executor` is who runs its turn when the column has no orchestrator. */
+/**
+ * A column of a flow. `executor` is who runs its turn: in the dev flow who does when the column
+ * has no orchestrator (`whenUnbound`), in the reviews flow an orchestrator or the operator (`kind`),
+ * null when nobody does.
+ */
 interface FlowColumn {
   id: AnyColumnId;
   conditions: readonly FlowCondition[];
-  executor: { whenUnbound: 'operator' | 'worker' } | null;
+  executor: { whenUnbound: 'operator' | 'worker' } | { kind: 'orchestrator' | 'operator' } | null;
+  /** Draft pull requests sort last in the column. */
+  draftsLast?: true;
 }
 
-/** A flow: its columns in order and what reads the facts its gates take. */
+/** A flow: its columns in order, what reads the facts its rules take, and who orders a column. */
 interface FlowSpec {
   id: FlowId;
   columns: readonly FlowColumn[];
-  /** `task-pr`: the task's linked pull request, as `readInput` reads it. */
-  factsReader: 'task-pr' | null;
+  /**
+   * `task-pr`: the task's linked pull request, as `readInput` reads it. `reviews-pr`: the reviews
+   * task's pull request, as `reviewsFacts` reads it.
+   */
+  factsReader: 'task-pr' | 'reviews-pr';
+  /** Whether the operator may reorder a column of the flow (`board order`). */
+  operatorOrder: boolean;
 }
 
 const CONDITION_EXTRAS: Partial<Record<GateCondition, Omit<FlowCondition, 'name'>>> = {
@@ -64,16 +77,29 @@ export const DEV_FLOW: FlowSpec = {
     executor: { whenUnbound: operatorWhenUnbound(id) ? 'operator' : 'worker' },
   })),
   factsReader: 'task-pr',
+  operatorOrder: true,
+};
+
+const REVIEWS_EXECUTORS: Partial<Record<AnyColumnId, FlowColumn['executor']>> = {
+  'agent-review': { kind: 'orchestrator' },
+  yours: { kind: 'operator' },
 };
 
 /**
- * The reviews flow: its columns only. Conditions, executors and the facts reader are undefined
- * until #950.
+ * The reviews flow, derived from the round rules' column conditions: the agent reviews in Review
+ * through an orchestrator, the operator in Yours, nobody in Author, Approved and Done. Its columns
+ * keep their own order, drafts last in Review.
  */
 export const REVIEWS_FLOW: FlowSpec = {
   id: 'reviews',
-  columns: FLOW_COLUMN_IDS.reviews.map((id) => ({ id, conditions: [], executor: null })),
-  factsReader: null,
+  columns: FLOW_COLUMN_IDS.reviews.map((id): FlowColumn => ({
+    id,
+    conditions: (REVIEWS_COLUMN_CONDITIONS[id] ?? []).map((name) => ({ name })),
+    executor: REVIEWS_EXECUTORS[id] ?? null,
+    ...(id === 'agent-review' ? { draftsLast: true as const } : {}),
+  })),
+  factsReader: 'reviews-pr',
+  operatorOrder: false,
 };
 
 const FLOWS: Record<FlowId, FlowSpec> = { dev: DEV_FLOW, reviews: REVIEWS_FLOW };

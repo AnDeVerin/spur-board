@@ -6570,6 +6570,162 @@ describe('mode switch', () => {
         },
       );
 
+      // The round facts of PR #12: requests and reviews of `agent-bot`, the operator's login.
+      const T0 = '2026-11-04T07:00:00.000Z';
+      const T1 = '2026-11-04T07:10:00.000Z';
+      const T2 = '2026-11-04T07:20:00.000Z';
+      const T3 = '2026-11-04T07:30:00.000Z';
+      const T4 = '2026-11-04T07:40:00.000Z';
+      const us = { kind: 'user', id: 'agent-bot' } as const;
+      const asked = { reviewRequests: [{ ...us, asCodeOwner: false }] };
+      const requested = (at: string) => ({ type: 'requested' as const, reviewer: us, at });
+      const changesRequested = {
+        id: 'review-1',
+        state: 'changes_requested' as const,
+        commitSha: A,
+        submittedAt: T1,
+      };
+      /** The PR asked of us, then our changes requested on head A. */
+      const firstRound = [
+        { ...asked, requestEvents: [requested(T0)], ownReviews: [], updatedAt: T0 },
+        {
+          reviewRequests: [],
+          requestEvents: [requested(T0)],
+          ownReviews: [changesRequested],
+          updatedAt: T1,
+        },
+      ] satisfies Partial<PrFacts>[];
+      const shadowMoves = async (ctx: Board, taskId: number) =>
+        (await journal(ctx, taskId))
+          .filter((event) => event.kind === 'task_shadow_moved')
+          .map((event) => JSON.parse(event.payload) as unknown);
+
+      it('follows the round rules in the shadow column', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({ column: 'agent-review', shadow_column: 'agent-review' });
+        const before = await taskRows(ctx, task.id);
+        await ctx.reviewPr(firstRound[1]);
+        expect(await reviewTask(ctx)).toMatchObject({ shadow_column: 'author' });
+        expect(await shadowMoves(ctx, task.id)).toEqual([
+          { from: 'agent-review', to: 'author', reason: 'verdict' },
+        ]);
+        // A new head after changes requested journals nothing: the author has the next step.
+        await ctx.reviewPr({ ...firstRound[1], headSha: B, updatedAt: T2 });
+        expect(await reviewTask(ctx)).toMatchObject({ shadow_column: 'author' });
+        expect(await shadowMoves(ctx, task.id)).toHaveLength(1);
+        await ctx.reviewPr({
+          ...asked,
+          headSha: B,
+          requestEvents: [requested(T0), requested(T2)],
+          ownReviews: [changesRequested],
+          updatedAt: T2,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({ shadow_column: 'agent-review' });
+        await ctx.reviewPr({
+          reviewRequests: [],
+          headSha: B,
+          requestEvents: [requested(T0), requested(T2), { ...requested(T3), type: 'removed' }],
+          ownReviews: [changesRequested],
+          updatedAt: T3,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({
+          membership: 'active',
+          column: 'agent-review',
+          shadow_column: 'done',
+          column_epoch: task.column_epoch,
+          position: task.position,
+        });
+        // Done is not final: a new request places the task in Review again.
+        await ctx.reviewPr({
+          ...asked,
+          headSha: B,
+          requestEvents: [
+            requested(T0),
+            requested(T2),
+            { ...requested(T3), type: 'removed' },
+            requested(T4),
+          ],
+          ownReviews: [changesRequested],
+          updatedAt: T4,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({
+          membership: 'active',
+          column: 'agent-review',
+          shadow_column: 'agent-review',
+        });
+        const moves = [
+          { from: 'agent-review', to: 'author', reason: 'verdict' },
+          { from: 'author', to: 'agent-review', reason: 'review_due' },
+          { from: 'agent-review', to: 'done', reason: 'request_withdrawn' },
+          { from: 'done', to: 'agent-review', reason: 'review_due' },
+        ];
+        expect(await shadowMoves(ctx, task.id)).toEqual(moves);
+        expect(await taskRows(ctx, task.id)).toEqual(before);
+        expect(
+          (await ctx.keyed('o/r#12').why()).moves.map(({ kind, from, to, reason }) => ({
+            kind,
+            from,
+            to,
+            reason,
+          })),
+        ).toEqual(moves.map((move) => ({ kind: 'task_shadow_moved', ...move })));
+        expect((await ctx.keyed('o/r#12').history()).events.map((e) => e.summary)).toContain(
+          'Would move agent-review → author (shadow mode): verdict',
+        );
+      });
+
+      it('moves nothing with reviews on', async () => {
+        const ctx = await started({ reviewsMode: 'on' });
+        for (const patch of firstRound) await ctx.reviewPr(patch);
+        await ctx.tick();
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({ column: 'agent-review', shadow_column: null });
+        expect(await shadowMoves(ctx, task.id)).toEqual([]);
+        expect(await taskRows(ctx, task.id)).toEqual([[], [], [], [], []]);
+      });
+
+      it('skips the reviews column copy on a switch to on', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        for (const patch of firstRound) await ctx.reviewPr(patch);
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({ column: 'agent-review', shadow_column: 'author' });
+        const events = (await ctx.events()).length;
+        ctx.restart({ reviewsMode: 'on' });
+        await ctx.tick();
+        const after = (await ctx.events()).slice(events);
+        expect(
+          after
+            .filter((event) => event.kind === 'dispatcher_mode_changed')
+            .map((event) => event.payload),
+        ).toEqual([{ from: 'shadow', to: 'on', flow: 'reviews' }]);
+        expect(after.map((event) => event.kind)).not.toContain('task_moved');
+        expect(await reviewTask(ctx)).toMatchObject({
+          column: 'agent-review',
+          shadow_column: null,
+          column_epoch: task.column_epoch,
+        });
+      });
+
+      it('leaves the columns once the flow is removed', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        for (const patch of firstRound) await ctx.reviewPr(patch);
+        const before = await reviewTask(ctx);
+        const moves = await shadowMoves(ctx, before.id);
+        ctx.restart({});
+        await ctx.reviewPr({
+          ...asked,
+          requestEvents: [requested(T0), requested(T2)],
+          ownReviews: [changesRequested],
+          updatedAt: T2,
+        });
+        await ctx.tick();
+        const { column, shadow_column, column_epoch } = before;
+        expect(await reviewTask(ctx)).toMatchObject({ column, shadow_column, column_epoch });
+        expect(await shadowMoves(ctx, before.id)).toEqual(moves);
+      });
+
       it.each(['merged', 'closed'] as const)(
         'ends the task when its PR is %s, and a reopen returns it',
         async (state) => {

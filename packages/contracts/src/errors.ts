@@ -267,6 +267,13 @@ export const ERRORS = {
       'Pick another task from the same column, or place the task at the top or bottom.',
     ),
   }),
+  order_not_allowed: spec('order_not_allowed', {
+    status: 409,
+    exit: EXIT_CODES.refused,
+    message: "The task's flow keeps its own column order.",
+    hint: 'Leave the order of this task to its flow; reorder only dev flow tasks.',
+    recovery: noRetry('Leave the order to the flow; reorder only dev flow tasks.'),
+  }),
   task_archived: spec('task_archived', {
     status: 409,
     exit: EXIT_CODES.refused,

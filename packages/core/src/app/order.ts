@@ -1,4 +1,5 @@
 import type { Config } from '@spur-board/contracts';
+import { flowOf } from '../domain/flows.ts';
 import { taskTarget } from './blocks.ts';
 import { emit, taskView, type Trx } from './board-utils.ts';
 import { CommandError, type Mutation } from './commands.ts';
@@ -70,6 +71,12 @@ export function createOrderMutations(config: Config) {
       if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
       if (task.membership === 'archived')
         throw new CommandError('task_archived', 'Add the task again before ordering it.');
+      const flow = flowOf(task);
+      if (!flow.operatorOrder)
+        throw new CommandError(
+          'order_not_allowed',
+          `Task ${task.key} is in the ${flow.id} flow, which places its tasks itself; order a dev task instead.`,
+        );
       const rows = await trx
         .selectFrom('task')
         .select(['id', 'key', 'position'])

@@ -71,6 +71,7 @@ import { linkedSession } from './doorbells.ts';
 import { CommandError } from './commands.ts';
 import { raiseCycleLimit } from './fromYou.ts';
 import { writeTaskColumn } from './task-column.ts';
+import { shadowReviewTask } from './review-tasks.ts';
 import {
   carriedFeedback,
   closeTurns,
@@ -300,10 +301,11 @@ export async function moveLeft(
 
 /**
  * Applies a changed dispatcher mode of each flow of each project, as stored in `meta`. A first run
- * only stores the mode. A switch to `on` copies the shadow column of each task in the flow into its
- * column as a new visit; a switch to `shadow` closes the flow's unclosed turns. Turns either switch
- * closes record `mode_changed`. Either switch then clears the flow's shadow columns and journals
- * `dispatcher_mode_changed` with the flow. Tasks of other flows stay untouched.
+ * only stores the mode. A switch to `on` copies the shadow column of each dev task into its column
+ * as a new visit and leaves a reviews task's column; a switch to `shadow` closes the flow's
+ * unclosed turns. Turns either switch closes record `mode_changed`. Either switch then clears the
+ * flow's shadow columns and journals `dispatcher_mode_changed` with the flow. Tasks of other flows
+ * stay untouched.
  */
 async function syncModes(trx: Trx, config: Config, at: Date): Promise<void> {
   for (const project of config.projects)
@@ -328,16 +330,20 @@ async function syncMode(trx: Trx, project: Project, flow: FlowId, at: Date): Pro
     .execute();
   if (stored === undefined) return;
   if (mode === 'on') {
-    const tasks = await trx
-      .selectFrom('task')
-      .selectAll()
-      .where('project', '=', project.id)
-      .where('flow', '=', flow)
-      .where('membership', '!=', 'archived')
-      .where('shadow_column', 'is not', null)
-      .whereRef('shadow_column', '!=', 'column')
-      .orderBy('id')
-      .execute();
+    // A reviews task keeps its real column on a switch to `on`: #958 moves it.
+    const tasks =
+      flow === 'reviews'
+        ? []
+        : await trx
+            .selectFrom('task')
+            .selectAll()
+            .where('project', '=', project.id)
+            .where('flow', '=', flow)
+            .where('membership', '!=', 'archived')
+            .where('shadow_column', 'is not', null)
+            .whereRef('shadow_column', '!=', 'column')
+            .orderBy('id')
+            .execute();
     for (const task of tasks) {
       if (task.shadow_column === null) continue;
       await writeTaskColumn(trx, task, {
@@ -1447,9 +1453,13 @@ export async function dispatchTasks(
     if (task === undefined || task.membership === 'archived') continue;
     const project = ctx.config.projects.find((entry) => entry.id === task.project);
     if (project === undefined) continue;
-    // A flow without a facts reader has no dev gates to evaluate: dev logic leaves its tasks.
-    if (flowOf(task).factsReader === null) continue;
     const mode = modeOf(project, task.flow);
+    // A reviews task follows the round rules, in shadow mode only: dev gates leave it, and in
+    // `on` mode nothing moves it until the reviews flow opens turns (#958).
+    if (flowOf(task).factsReader === 'reviews-pr') {
+      if (mode === 'shadow') await shadowReviewTask(trx, task, project, blind, ctx.at);
+      continue;
+    }
     // One replay of the task's course journal serves the recording, the dedupe and the threshold.
     const replay = replayOnce(trx, task.id, project);
     if (mode === 'on')

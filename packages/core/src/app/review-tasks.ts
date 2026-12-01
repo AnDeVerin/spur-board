@@ -1,4 +1,5 @@
 import {
+  prSourceId,
   repoSlugs,
   type AnyColumnId,
   type ColumnId,
@@ -7,8 +8,11 @@ import {
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
+import { ourRequests, reviewsFacts, reviewsPlacement, type Ours } from '../domain/reviews-rules.ts';
+import type { Row } from '../store/schema.ts';
 import { archiveTask } from './archive.ts';
-import { emit, taskChangeAt, type Trx } from './board-utils.ts';
+import { emit, parsePr, taskChangeAt, taskPr, type Trx } from './board-utils.ts';
+import { writeTaskColumn } from './task-column.ts';
 
 // The reviews task of a pull request found for review: created on the first open read, ended
 // when the pull request merges or closes, and back when it reopens. The tracker never knows it.
@@ -22,19 +26,20 @@ const START_COLUMN = START as ColumnId;
 
 type Project = Config['projects'][number];
 
-/** The reviewer request that found the PR: the flow's reviewer login or one of its teams. */
-function requestedFrom(project: Project, fact: PrFacts) {
+/**
+ * Who "us" is in `project`'s reviews flow: its reviewer login, by default the operator's, and its
+ * teams; undefined without the flow.
+ */
+function oursOf(project: Project): Ours | undefined {
   const flow = project.flows?.reviews;
   if (flow === undefined) return undefined;
-  const login = (flow.reviewerLogin ?? project.operatorGithubLogin).toLowerCase();
-  const teams = new Set(flow.teams.map((team) => team.toLowerCase()));
-  for (const request of fact.reviewRequests) {
-    if (request.kind === undefined || request.id === undefined) continue;
-    const id = request.id.toLowerCase();
-    if (request.kind === 'team' ? teams.has(id) : id === login)
-      return { kind: request.kind, id: request.id };
-  }
-  return undefined;
+  return { login: flow.reviewerLogin ?? project.operatorGithubLogin, teams: flow.teams };
+}
+
+/** The reviewer request that found the PR: the flow's reviewer login or one of its teams. */
+function requestedFrom(project: Project, fact: PrFacts) {
+  const ours = oursOf(project);
+  return ours === undefined ? undefined : ourRequests(fact, ours)[0];
 }
 
 /**
@@ -176,4 +181,49 @@ export async function syncReviewTask(
     source: 'review',
     facts: fact,
   });
+}
+
+/**
+ * Moves the shadow column of reviews task `task` where the round rules place it, journaled as
+ * `task_shadow_moved`. Writes nothing while `project` has no reviews flow, the task has no PR
+ * link or a readable snapshot of it, its GitHub source is blind, the read carries no round facts,
+ * the rules hold or the column is unchanged. An end (a withdrawn request, a merge, a close) moves
+ * the shadow column to Done with its reason; Done is not final, the next pass places the task
+ * from its facts again. No turn opens: the agent owns every task and no round runs yet.
+ */
+export async function shadowReviewTask(
+  trx: Trx,
+  task: Row<'task'>,
+  project: Project,
+  blind: (source: string) => boolean,
+  at: Date,
+): Promise<void> {
+  const ours = oursOf(project);
+  const flow = project.flows?.reviews;
+  if (ours === undefined || flow === undefined) return;
+  const link = await taskPr(trx, task.id);
+  if (link === null || blind(prSourceId(project.id, link.repo))) return;
+  const snapshot = await trx
+    .selectFrom('pr_snapshot')
+    .select('detail')
+    .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
+    .where('number', '=', link.number)
+    .executeTakeFirst();
+  const pr = parsePr(snapshot?.detail);
+  const facts = pr === null ? null : reviewsFacts(pr, ours);
+  if (facts === null) return;
+  const { column: to, reason } = reviewsPlacement(facts, {
+    roundOnNewHeadAfterApprove: flow.roundOnNewHeadAfterApprove,
+    owner: 'agent',
+    roundRunning: false,
+  });
+  const from: AnyColumnId = task.shadow_column ?? task.column;
+  if (to === null || reason === null || to === from) return;
+  await emit(trx, 'task_shadow_moved', task.project, task.id, at.toISOString(), {
+    from,
+    to,
+    reason,
+  });
+  // The store types a column as a dev column; `writeTaskColumn` checks it is a reviews column.
+  await writeTaskColumn(trx, task, { shadow_column: to as ColumnId });
 }

@@ -24,6 +24,7 @@ import {
   type GateProject,
   type TaskGateFacts,
 } from '../../src/domain/gates.ts';
+import { REVIEWS_COLUMN_CONDITIONS } from '../../src/domain/reviews-rules.ts';
 
 /** The default board: every column on but Triage, none orchestrated. */
 const DEFAULT: GateProject = {
@@ -46,6 +47,8 @@ describe('DEV_FLOW', () => {
     expect(DEV_FLOW.columns.map((column) => column.id)).toEqual(COLUMN_IDS);
     expect(DEV_FLOW.columns.map((column) => column.id)).toEqual(FLOW_COLUMN_IDS.dev);
     expect(DEV_FLOW.factsReader).toBe('task-pr');
+    expect(DEV_FLOW.operatorOrder).toBe(true);
+    expect(DEV_FLOW.columns.some((column) => column.draftsLast !== undefined)).toBe(false);
   });
 
   it('takes each column condition from the gate table', () => {
@@ -108,7 +111,7 @@ describe('DEV_FLOW', () => {
 });
 
 describe('REVIEWS_FLOW', () => {
-  it('is the reviews flow of a task, with its columns only', () => {
+  it('is the reviews flow of a task, read by the reviews facts reader', () => {
     expect(flowOf({ flow: 'reviews' })).toBe(REVIEWS_FLOW);
     expect(REVIEWS_FLOW.columns.map((column) => column.id)).toEqual([
       'agent-review',
@@ -118,7 +121,39 @@ describe('REVIEWS_FLOW', () => {
       'done',
     ]);
     expect(REVIEWS_FLOW.columns.map((column) => column.id)).toEqual(FLOW_COLUMN_IDS.reviews);
-    expect(REVIEWS_FLOW.factsReader).toBeNull();
+    expect(REVIEWS_FLOW.factsReader).toBe('reviews-pr');
+    expect(REVIEWS_FLOW.operatorOrder).toBe(false);
+  });
+
+  it('takes each column condition from the round rules', () => {
+    expect(
+      Object.fromEntries(
+        REVIEWS_FLOW.columns.map((column) => [column.id, column.conditions.map((c) => c.name)]),
+      ),
+    ).toEqual({
+      'agent-review': ['not_draft', 'review_submitted', 'request_withdrawn'],
+      yours: ['review_submitted', 'request_withdrawn'],
+      author: ['review_requested'],
+      approved: ['review_requested', 'new_head_after_approve'],
+      done: [],
+    });
+    for (const column of REVIEWS_FLOW.columns)
+      expect(
+        column.conditions.map((c) => c.name),
+        column.id,
+      ).toEqual(REVIEWS_COLUMN_CONDITIONS[column.id]);
+  });
+
+  it('runs Review through an orchestrator and Yours by the operator, drafts last in Review', () => {
+    expect(
+      REVIEWS_FLOW.columns.map(({ id, executor, draftsLast }) => ({ id, executor, draftsLast })),
+    ).toEqual([
+      { id: 'agent-review', executor: { kind: 'orchestrator' }, draftsLast: true },
+      { id: 'yours', executor: { kind: 'operator' }, draftsLast: undefined },
+      { id: 'author', executor: null, draftsLast: undefined },
+      { id: 'approved', executor: null, draftsLast: undefined },
+      { id: 'done', executor: null, draftsLast: undefined },
+    ]);
   });
 });
 
