@@ -6618,6 +6618,11 @@ describe('mode switch', () => {
           membership: 'archived',
           archive_reason: 'manual',
         });
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'archived',
+          actor: null,
+          text: 'nothing: the operator archived the task; a reopen of o/r#12 does not bring it back',
+        });
       });
 
       it('skips a key held by another task', async () => {

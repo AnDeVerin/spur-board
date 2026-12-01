@@ -164,7 +164,14 @@ export function createTaskQueries(deps: {
     // its key names.
     if (flowOf(task).factsReader === null)
       return {
-        waitsFor: reviewsWait(task.key, archived),
+        waitsFor: reviewsWait(
+          task.key,
+          !archived
+            ? null
+            : task.archive_reason === 'done' && task.manual_exclude === 0
+              ? 'board'
+              : 'operator',
+        ),
         ...shared,
         dispatcher: mode,
         holds: [],

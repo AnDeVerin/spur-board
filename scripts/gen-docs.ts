@@ -126,7 +126,7 @@ const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
   gate: "The column's exit conditions: `Review exit: no_review_on_head`.",
   done: 'Nothing: the task is done.',
   archived:
-    'Nothing while the task is archived: the dispatcher skips it; unarchive it to resume. A reviews task the Board ended reads `nothing: <repo>#<n> is merged or closed; a reopen brings the task back`: a reopen of its PR returns it, and `task add` refuses its key. No gate carries a `waitsFor` text.',
+    'Nothing while the task is archived: the dispatcher skips it; unarchive it to resume. A reviews task the Board ended reads `nothing: <repo>#<n> is merged or closed; a reopen brings the task back`: a reopen of its PR returns it, and `task add` refuses its key. One you archived reads `nothing: the operator archived the task; a reopen of <repo>#<n> does not bring it back`. No gate carries a `waitsFor` text.',
   config: 'The project is gone from `config.yaml`: `the project in config.yaml (operator)`.',
 };
 
