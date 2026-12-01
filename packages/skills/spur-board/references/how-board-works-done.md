@@ -30,6 +30,13 @@ A pull request found for review (`projects[].flows.reviews`) is a reviews task i
 closes, and comes back when the PR reopens, unless you archived it. Once `flows.reviews` is
 removed, the task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
 
+In `shadow` mode its column stays `agent-review` and the shadow column (`task_shadow_moved`)
+follows the round rules: a pending request with no review of ours since goes to `agent-review`
+(`review_due`); our changes requested to `author`, our approval to `approved` (`verdict`); a new
+head after our approval is due again unless `roundOnNewHeadAfterApprove` is false; a draft gets no
+round; a request withdrawn before our review goes to `done` (`request_withdrawn`). Ours means
+`reviewerLogin` or a team in `teams`. `board order` refuses a reviews task (`order_not_allowed`).
+
 ## Merged PR alerts
 
 When the Board first observes a linked PR as merged on a GitHub Issue task, it waits to raise a

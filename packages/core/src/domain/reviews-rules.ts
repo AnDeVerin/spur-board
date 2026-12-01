@@ -1,0 +1,199 @@
+import type {
+  AnyColumnId,
+  ColumnId,
+  PrFacts,
+  PrState,
+  REQUEST_EVENT_TYPES,
+  ReviewerKind,
+  ReviewsCondition,
+  ReviewsMoveReason,
+  ReviewState,
+} from '@spur-board/contracts';
+
+// The round rules of the reviews flow: where a reviews task belongs from its pull request's facts,
+// as pure functions. The facts reader keeps what is ours: requests, request events and reviews
+// by the flow's reviewer or one of its teams. The caller resolves the reviewer login.
+
+/** Who "us" is in the reviews flow: the reviewer login and the team slugs of the flow. */
+export interface Ours {
+  login: string;
+  teams: readonly string[];
+}
+
+/** A reviewer a request names. */
+interface Reviewer {
+  kind: ReviewerKind;
+  id: string;
+}
+
+/**
+ * Whether a request names us: a team by its slug in `teams`, any other kind, bots included, by
+ * its login, both without case. A team slug is unique only within its organization; GitHub
+ * requests only teams of the repository owner's organization, so the bare slug names one team.
+ * A team the token cannot see never reaches here: the adapter drops a request with no reviewer.
+ */
+export function isOurs(reviewer: Reviewer, ours: Ours): boolean {
+  const id = reviewer.id.toLowerCase();
+  if (reviewer.kind === 'team') return ours.teams.some((team) => team.toLowerCase() === id);
+  return id === ours.login.toLowerCase();
+}
+
+/** The facts of a pull request the round rules read, kept to what is ours. */
+export interface ReviewsFacts {
+  state: PrState;
+  draft: boolean;
+  /** Lowercase head commit. */
+  headSha: string;
+  /** Pending review requests to us. */
+  requests: readonly Reviewer[];
+  /** Requests to us made and removed, oldest first. */
+  requestEvents: readonly { type: (typeof REQUEST_EVENT_TYPES)[number]; at: string }[];
+  /** Our submitted reviews, oldest first, with lowercase commits. */
+  ownReviews: readonly { state: ReviewState; commitSha: string; submittedAt: string }[];
+}
+
+/**
+ * Reads the round facts of `pr`, or null when the read carries no request events or no own
+ * reviews: a snapshot written without the reviews flow tells nothing about rounds. A request
+ * stored by an earlier version names its reviewer without a kind and is not ours.
+ */
+export function reviewsFacts(pr: PrFacts, ours: Ours): ReviewsFacts | null {
+  if (pr.requestEvents === undefined || pr.ownReviews === undefined) return null;
+  const requests: Reviewer[] = [];
+  for (const { kind, id } of pr.reviewRequests)
+    if (kind !== undefined && id !== undefined && isOurs({ kind, id }, ours))
+      requests.push({ kind, id });
+  return {
+    state: pr.state,
+    draft: pr.draft,
+    headSha: pr.headSha.toLowerCase(),
+    requests,
+    requestEvents: pr.requestEvents
+      .filter((event) => isOurs(event.reviewer, ours))
+      .map(({ type, at }) => ({ type, at })),
+    ownReviews: pr.ownReviews.map(({ state, commitSha, submittedAt }) => ({
+      state,
+      commitSha: commitSha.toLowerCase(),
+      submittedAt,
+    })),
+  };
+}
+
+/** The inputs of a placement besides the facts. */
+export interface ReviewsOptions {
+  /** `flows.reviews.roundOnNewHeadAfterApprove` of the project. */
+  roundOnNewHeadAfterApprove: boolean;
+  /** Who reviews the task: the agent, or the operator who took it. */
+  owner: 'agent' | 'operator';
+  /** A review round of the agent is running; it finishes whatever the facts say. */
+  roundRunning: boolean;
+}
+
+/** Where a reviews task belongs, and why. */
+export interface ReviewsPlacement {
+  /** The column, or null to hold where the task is. */
+  column: AnyColumnId | null;
+  /** Why; `merged` and `closed` end the task, null with a hold. */
+  reason: ReviewsMoveReason | 'merged' | 'closed' | null;
+  /** A review round of the agent is due now. */
+  roundDue: boolean;
+  /** Our latest verdict was given on another commit than the head. */
+  headMoved: boolean;
+  /** A review is due but the pull request is a draft, so no round starts. */
+  draftHeld: boolean;
+}
+
+const after = (time: string, than: string) => Date.parse(time) > Date.parse(than);
+
+/**
+ * Places a reviews task by its round facts; the first rule that matches wins:
+ * 1. a merged or closed pull request ends it;
+ * 2. a running round finishes in Review, a draft included;
+ * 3. a review is due when a request to us is pending with no review of ours after the latest
+ *    request naming us (with no such request, any review of ours answers it), or when our latest
+ *    verdict is an approval, no review of ours is on the head and the setting starts a round on
+ *    a new head. It goes to Review for the agent, to Yours for the operator; a draft gets no round;
+ * 4. a withdrawn request with no review of ours since it is done;
+ * 5. our latest verdict places it: changes requested in Author, approved in Approved;
+ * 6. otherwise it holds, as after only a comment.
+ * A review counts as after a request only when it was submitted strictly later; request events
+ * keep their journal order.
+ */
+export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): ReviewsPlacement {
+  const verdict = facts.ownReviews.findLast(
+    (review) => review.state === 'approved' || review.state === 'changes_requested',
+  );
+  const headMoved = verdict !== undefined && verdict.commitSha !== facts.headSha;
+  const base = { roundDue: false, headMoved, draftHeld: false };
+  if (facts.state !== 'open') return { ...base, column: 'done', reason: facts.state };
+  if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
+  const requested = facts.requestEvents.findLast((event) => event.type === 'requested');
+  const answered = (since: { at: string } | undefined) =>
+    since === undefined
+      ? facts.ownReviews.length > 0
+      : facts.ownReviews.some((review) => after(review.submittedAt, since.at));
+  const requestDue = facts.requests.length > 0 && !answered(requested);
+  const headDue =
+    options.roundOnNewHeadAfterApprove &&
+    verdict?.state === 'approved' &&
+    !facts.ownReviews.some((review) => review.commitSha === facts.headSha);
+  if (requestDue || headDue) {
+    const agent = options.owner === 'agent';
+    return {
+      column: agent ? 'agent-review' : 'yours',
+      reason: 'review_due',
+      roundDue: agent && !facts.draft,
+      headMoved,
+      draftHeld: facts.draft,
+    };
+  }
+  if (
+    facts.requests.length === 0 &&
+    facts.requestEvents.at(-1)?.type === 'removed' &&
+    requested !== undefined &&
+    !answered(requested)
+  )
+    return { ...base, column: 'done', reason: 'request_withdrawn' };
+  if (verdict !== undefined)
+    return {
+      ...base,
+      column: verdict.state === 'approved' ? 'approved' : 'author',
+      reason: 'verdict',
+    };
+  return { ...base, column: null, reason: null };
+}
+
+/** The reviews flow columns: its own ones and the shared Done. */
+type ReviewsColumnId = Exclude<AnyColumnId, ColumnId> | 'done';
+
+/** The exit conditions of each reviews column, in the order `columns.describe` lists them. */
+export const REVIEWS_COLUMN_CONDITIONS: Readonly<
+  Partial<Record<AnyColumnId, readonly ReviewsCondition[]>>
+> = {
+  'agent-review': ['not_draft', 'review_submitted', 'request_withdrawn'],
+  yours: ['review_submitted', 'request_withdrawn'],
+  author: ['review_requested'],
+  approved: ['review_requested', 'new_head_after_approve'],
+  done: [],
+} satisfies Record<ReviewsColumnId, readonly ReviewsCondition[]>;
+
+/** What a reviews condition means, for `columns.describe`. */
+export function reviewsConditionText(
+  condition: ReviewsCondition,
+  settings: { roundOnNewHeadAfterApprove: boolean },
+): string {
+  switch (condition) {
+    case 'review_submitted':
+      return 'A review of ours is submitted after the latest request to us.';
+    case 'request_withdrawn':
+      return 'The request to us is withdrawn with no review of ours since it: the task is done.';
+    case 'not_draft':
+      return 'The pull request is not a draft: a draft gets no review round.';
+    case 'review_requested':
+      return 'A review is requested from us again: a new round is due.';
+    case 'new_head_after_approve':
+      return settings.roundOnNewHeadAfterApprove
+        ? 'A new head after our approval makes a new round due (roundOnNewHeadAfterApprove).'
+        : 'Off: a new head after our approval makes no round due (roundOnNewHeadAfterApprove is false).';
+  }
+}

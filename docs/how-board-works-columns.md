@@ -14,7 +14,7 @@ The Todo group is `todo`, `triage` and `ready-for-dev`: the dispatcher never mov
 Open PR/live worker skips the group.
 
 A task's flow is `dev` (above), or `reviews` for a reviewed PR: `agent-review` (Review),
-`yours`, `author`, `approved`, `done`. A reviews task stays in `agent-review`;
+`yours`, `author`, `approved`, `done`; see [Done](how-board-works-done.md).
 `projects[].columns` takes `dev` ids only. Ids are unique across flows; `done` is in both.
 
 Manual (operator-only): enabled Todo-group endpoints, else `move_outside_todo_group`;

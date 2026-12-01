@@ -3,6 +3,8 @@ import {
   defaultBranchViewSchema,
   encodeActorId,
   eventPayloadSchemas,
+  isColumnId,
+  MOVE_REASONS,
   mirrorSourceId,
   parseActorId,
   parseRef,
@@ -11,7 +13,7 @@ import {
   ticketFactsSchema,
   trackerSourceId,
   type ActorId,
-  type ColumnId,
+  type AnyColumnId,
   type Config,
   type DefaultBranchView,
   type EventKind,
@@ -19,6 +21,7 @@ import {
   type GateReason,
   type MoveReason,
   type PrFacts,
+  type ReviewsMoveReason,
   type Via,
   repoSlugs,
 } from '@spur-board/contracts';
@@ -408,13 +411,23 @@ interface MoveView {
   at: string;
   kind: (typeof MOVE_KINDS)[number];
   actor: ActorId;
-  from: ColumnId;
-  to: ColumnId;
-  reason: MoveReason | 'returned' | 'corrected' | 'manual' | 'mirrored';
+  from: AnyColumnId;
+  to: AnyColumnId;
+  reason: MoveReason | ReviewsMoveReason | 'returned' | 'corrected' | 'manual' | 'mirrored';
   gate: GateReason[];
   text: string | null;
   /** The merged PR a `merged` move was decided by, as `repo#number`, when journaled. */
   pr?: string;
+}
+
+const isMoveReason = (reason: string): reason is MoveReason =>
+  (MOVE_REASONS as readonly string[]).includes(reason);
+
+/** A journaled shadow move on dev columns with a dev reason, or null for a reviews move. */
+export function devShadowMove(move: EventPayload<'task_shadow_moved'>) {
+  const { from, to, reason, gate } = move;
+  if (!isColumnId(from) || !isColumnId(to) || !isMoveReason(reason)) return null;
+  return { from, to, reason, ...(gate === undefined ? {} : { gate }) };
 }
 
 function moveView(row: Selectable<EventTable>): MoveView | null {

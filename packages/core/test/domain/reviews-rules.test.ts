@@ -1,0 +1,387 @@
+import { type PrFacts } from '@spur-board/contracts';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  isOurs,
+  reviewsConditionText,
+  reviewsFacts,
+  reviewsPlacement,
+  type Ours,
+  type ReviewsFacts,
+  type ReviewsOptions,
+  type ReviewsPlacement,
+} from '../../src/domain/reviews-rules.ts';
+
+const A = 'a'.repeat(40);
+const B = 'b'.repeat(40);
+const T1 = '2026-11-04T08:00:00.000Z';
+const T2 = '2026-11-04T09:00:00.000Z';
+const T3 = '2026-11-04T10:00:00.000Z';
+const T4 = '2026-11-04T11:00:00.000Z';
+const OURS: Ours = { login: 'me', teams: ['core'] };
+
+type Request = NonNullable<PrFacts['requestEvents']>[number];
+type Review = NonNullable<PrFacts['ownReviews']>[number];
+
+const me = { kind: 'user', id: 'me' } as const;
+const team = { kind: 'team', id: 'core' } as const;
+const requested = (at: string, reviewer: Request['reviewer'] = me): Request => ({
+  type: 'requested',
+  reviewer,
+  at,
+});
+const removed = (at: string, reviewer: Request['reviewer'] = me): Request => ({
+  type: 'removed',
+  reviewer,
+  at,
+});
+const review = (state: Review['state'], commitSha: string, submittedAt: string): Review => ({
+  id: `review-${submittedAt}`,
+  state,
+  commitSha,
+  submittedAt,
+});
+
+function pr(patch: Partial<PrFacts> = {}): PrFacts {
+  return {
+    repo: 'o/r',
+    number: 12,
+    url: 'https://github.com/o/r/pull/12',
+    title: 'A teammate change',
+    author: 'teammate',
+    headSha: A,
+    headBranch: 'teammate-change',
+    state: 'open',
+    draft: false,
+    mergeable: 'mergeable',
+    mergeState: 'clean',
+    requiredChecks: [],
+    checks: [],
+    reviews: [],
+    reviewThreads: [],
+    reviewRequests: [],
+    requestEvents: [],
+    ownReviews: [],
+    ticketKeys: [],
+    updatedAt: T1,
+    feedback: [],
+    feedbackComplete: true,
+    foundBy: 'review',
+    ...patch,
+  };
+}
+
+const pending = (reviewer: { kind: 'user' | 'team' | 'bot'; id: string } = me) => [
+  { ...reviewer, asCodeOwner: false },
+];
+
+function facts(patch: Partial<PrFacts>): ReviewsFacts {
+  const read = reviewsFacts(pr(patch), OURS);
+  if (read === null) throw new Error('expected round facts');
+  return read;
+}
+
+const AGENT: ReviewsOptions = {
+  roundOnNewHeadAfterApprove: true,
+  owner: 'agent',
+  roundRunning: false,
+};
+const placed = (
+  column: ReviewsPlacement['column'],
+  reason: ReviewsPlacement['reason'],
+  rest: Partial<Pick<ReviewsPlacement, 'roundDue' | 'headMoved' | 'draftHeld'>> = {},
+): ReviewsPlacement => ({
+  column,
+  reason,
+  roundDue: false,
+  headMoved: false,
+  draftHeld: false,
+  ...rest,
+});
+
+describe('isOurs', () => {
+  it('matches a team by slug in teams and any other kind by login, without case', () => {
+    expect(isOurs({ kind: 'team', id: 'Core' }, OURS)).toBe(true);
+    expect(isOurs({ kind: 'user', id: 'ME' }, OURS)).toBe(true);
+    expect(isOurs({ kind: 'bot', id: 'me' }, OURS)).toBe(true);
+    expect(isOurs({ kind: 'team', id: 'me' }, OURS)).toBe(false);
+    expect(isOurs({ kind: 'user', id: 'core' }, OURS)).toBe(false);
+    expect(isOurs({ kind: 'user', id: 'teammate' }, OURS)).toBe(false);
+  });
+});
+
+describe('reviewsFacts', () => {
+  it('keeps the pending requests, request events and reviews that are ours', () => {
+    const read = reviewsFacts(
+      pr({
+        headSha: A.toUpperCase(),
+        draft: true,
+        state: 'open',
+        reviewRequests: [
+          { kind: 'user', id: 'Me', asCodeOwner: false },
+          { kind: 'team', id: 'CORE', asCodeOwner: true },
+          { kind: 'team', id: 'other', asCodeOwner: false },
+          { kind: 'bot', id: 'copilot-pull-request-reviewer', asCodeOwner: false },
+          { reviewer: 'me', asCodeOwner: false },
+        ],
+        requestEvents: [
+          requested(T1),
+          requested(T1, { kind: 'user', id: 'teammate' }),
+          removed(T2, { kind: 'team', id: 'Core' }),
+        ],
+        ownReviews: [review('changes_requested', A.toUpperCase(), T3)],
+      }),
+      OURS,
+    );
+    expect(read).toEqual({
+      state: 'open',
+      draft: true,
+      headSha: A,
+      requests: [
+        { kind: 'user', id: 'Me' },
+        { kind: 'team', id: 'CORE' },
+      ],
+      requestEvents: [
+        { type: 'requested', at: T1 },
+        { type: 'removed', at: T2 },
+      ],
+      ownReviews: [{ state: 'changes_requested', commitSha: A, submittedAt: T3 }],
+    });
+  });
+
+  it('reads a review request from a bot login as ours', () => {
+    const bot: Ours = { login: 'review-bot', teams: [] };
+    const read = reviewsFacts(
+      pr({ reviewRequests: pending({ kind: 'bot', id: 'Review-Bot' }) }),
+      bot,
+    );
+    expect(read?.requests).toEqual([{ kind: 'bot', id: 'Review-Bot' }]);
+  });
+
+  it.each([
+    ['request events', { requestEvents: undefined }],
+    ['own reviews', { ownReviews: undefined }],
+  ])('is null without %s', (_name, patch: Partial<PrFacts>) => {
+    expect(reviewsFacts(pr(patch), OURS)).toBeNull();
+  });
+});
+
+describe('reviews-rules source', () => {
+  it('reads no operatorGithubLogin and no dev helper', () => {
+    const source = readFileSync(
+      new URL('../../src/domain/reviews-rules.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).not.toContain('operatorGithubLogin');
+    const imports = [...source.matchAll(/from '([^']+)'/g)].map((match) => match[1]);
+    expect(imports.length).toBeGreaterThan(0);
+    expect(new Set(imports)).toEqual(new Set(['@spur-board/contracts']));
+  });
+});
+
+// One row per case of the issue, each with its variants. Login `me`, team `core`; heads A and B;
+// T1 < T2 < T3 < T4. Only a `commented` review of ours holds (case 6), so a task can stay in
+// Review: the owner rules of #960 refine it.
+type Case = [ReviewsFacts, ReviewsOptions, ReviewsPlacement];
+const approvedThenB = facts({
+  headSha: B,
+  requestEvents: [requested(T1)],
+  ownReviews: [review('approved', A, T2)],
+});
+const changesThenB = facts({
+  headSha: B,
+  requestEvents: [requested(T1)],
+  ownReviews: [review('changes_requested', A, T2)],
+});
+const OFF: ReviewsOptions = { ...AGENT, roundOnNewHeadAfterApprove: false };
+const ROWS: [string, Case[]][] = [
+  [
+    'first request',
+    [
+      [
+        facts({ reviewRequests: pending(), requestEvents: [requested(T1)] }),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
+      [
+        facts({ reviewRequests: pending(), requestEvents: [requested(T1)] }),
+        { ...AGENT, owner: 'operator' },
+        placed('yours', 'review_due'),
+      ],
+      [
+        facts({
+          reviewRequests: pending({ kind: 'team', id: 'Core' }),
+          requestEvents: [requested(T1, { kind: 'team', id: 'Core' })],
+        }),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
+    ],
+  ],
+  [
+    're-request on the same head',
+    [
+      [
+        facts({
+          reviewRequests: pending(),
+          requestEvents: [requested(T1), requested(T3)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
+    ],
+  ],
+  [
+    'request removed and added within one poll',
+    [
+      [
+        facts({
+          reviewRequests: pending(team),
+          requestEvents: [requested(T1, team), removed(T3, team), requested(T4, team)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
+      // Control: without the removal and the new request the review answers the request.
+      [
+        facts({
+          reviewRequests: pending(team),
+          requestEvents: [requested(T1, team)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('author', 'verdict'),
+      ],
+    ],
+  ],
+  [
+    'approval then new head',
+    [
+      [
+        approvedThenB,
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
+      ],
+      [approvedThenB, OFF, placed('approved', 'verdict', { headMoved: true })],
+    ],
+  ],
+  [
+    'changes requested then new head',
+    [
+      [changesThenB, AGENT, placed('author', 'verdict', { headMoved: true })],
+      [changesThenB, OFF, placed('author', 'verdict', { headMoved: true })],
+    ],
+  ],
+  [
+    'draft without a round',
+    [
+      [
+        facts({ draft: true, reviewRequests: pending(), requestEvents: [requested(T1)] }),
+        AGENT,
+        placed('agent-review', 'review_due', { draftHeld: true }),
+      ],
+    ],
+  ],
+  [
+    'draft after a round',
+    [
+      [
+        facts({
+          draft: true,
+          requestEvents: [requested(T1)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('author', 'verdict'),
+      ],
+      // A running round finishes: a draft does not interrupt it.
+      [
+        facts({ draft: true, reviewRequests: pending(), requestEvents: [requested(T1)] }),
+        { ...AGENT, roundRunning: true },
+        placed('agent-review', 'review_due'),
+      ],
+    ],
+  ],
+  [
+    'request withdrawn',
+    [
+      [
+        facts({ requestEvents: [requested(T1), removed(T2)] }),
+        AGENT,
+        placed('done', 'request_withdrawn'),
+      ],
+      // After our review the verdict stands.
+      [
+        facts({
+          requestEvents: [requested(T1), removed(T3)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+        placed('author', 'verdict'),
+      ],
+    ],
+  ],
+  [
+    'pull request merged before any round',
+    [
+      [
+        facts({ state: 'merged', reviewRequests: pending(), requestEvents: [requested(T1)] }),
+        AGENT,
+        placed('done', 'merged'),
+      ],
+    ],
+  ],
+];
+
+describe('reviewsPlacement', () => {
+  it.each(ROWS)('%s', (_name, cases) => {
+    for (const [input, options, expected] of cases)
+      expect(reviewsPlacement(input, options)).toEqual(expected);
+  });
+
+  it('reads a pending request with no request event as answered by any review of ours', () => {
+    const base = { reviewRequests: pending(), requestEvents: [] };
+    expect(
+      reviewsPlacement(facts({ ...base, ownReviews: [review('changes_requested', A, T2)] }), AGENT),
+    ).toEqual(placed('author', 'verdict'));
+    expect(reviewsPlacement(facts({ ...base, ownReviews: [] }), AGENT)).toEqual(
+      placed('agent-review', 'review_due', { roundDue: true }),
+    );
+  });
+
+  it('holds after only a comment of ours, and ends a closed pull request', () => {
+    expect(
+      reviewsPlacement(
+        facts({ requestEvents: [requested(T1)], ownReviews: [review('commented', A, T2)] }),
+        AGENT,
+      ),
+    ).toEqual(placed(null, null));
+    expect(reviewsPlacement(facts({ state: 'closed' }), AGENT)).toEqual(placed('done', 'closed'));
+  });
+
+  it('counts a review only when it was submitted after the request', () => {
+    expect(
+      reviewsPlacement(
+        facts({
+          reviewRequests: pending(),
+          requestEvents: [requested(T2)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        AGENT,
+      ),
+    ).toEqual(placed('agent-review', 'review_due', { roundDue: true }));
+  });
+});
+
+describe('reviewsConditionText', () => {
+  it('names the setting of a new head after approval as it is', () => {
+    const on = reviewsConditionText('new_head_after_approve', { roundOnNewHeadAfterApprove: true });
+    const off = reviewsConditionText('new_head_after_approve', {
+      roundOnNewHeadAfterApprove: false,
+    });
+    expect(on).not.toEqual(off);
+    expect(off).toContain('false');
+  });
+});

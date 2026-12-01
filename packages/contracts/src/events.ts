@@ -112,6 +112,13 @@ export const MOVE_REASONS = [
 ] as const;
 export type MoveReason = (typeof MOVE_REASONS)[number];
 
+/**
+ * Why the reviews flow moved a task's shadow column: a review round is due, our latest verdict
+ * placed it, or the request to us was withdrawn.
+ */
+export const REVIEWS_MOVE_REASONS = ['review_due', 'verdict', 'request_withdrawn'] as const;
+export type ReviewsMoveReason = (typeof REVIEWS_MOVE_REASONS)[number];
+
 /** Version written to `v` by the current code. */
 export const EVENT_VERSION = 1;
 
@@ -221,10 +228,11 @@ export const eventPayloadSchemas = {
     repo: S.optional(),
     pr: N.optional(),
   }),
+  /** A shadow move of either flow: reviews moves carry reviews columns and reasons. */
   task_shadow_moved: z.looseObject({
-    from: z.enum(COLUMN_IDS),
-    to: z.enum(COLUMN_IDS),
-    reason: z.enum(MOVE_REASONS),
+    from: z.enum(ANY_COLUMN_IDS),
+    to: z.enum(ANY_COLUMN_IDS),
+    reason: z.enum([...MOVE_REASONS, ...REVIEWS_MOVE_REASONS]),
     gate: z.array(z.enum(GATE_REASONS)).optional(),
     courseCheck: z.literal(true).optional(),
   }),

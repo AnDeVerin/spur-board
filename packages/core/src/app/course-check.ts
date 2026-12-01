@@ -15,7 +15,7 @@ import { countCycles, type CycleEvent, type ReturnCause } from '../domain/gates.
 import type { Row } from '../store/schema.ts';
 import { curatorProject } from './authorize.ts';
 import { openSystemBlock } from './blocks.ts';
-import { parsePr, taskPr, taskUrl, type Trx } from './board-utils.ts';
+import { devShadowMove, parsePr, taskPr, taskUrl, type Trx } from './board-utils.ts';
 import { capPoints, raiseItem } from './feed.ts';
 
 // The course check: after `columns[].courseCheck` counted rounds under a column, the board holds
@@ -622,7 +622,9 @@ export async function shadowCourseCheck(
   const past: CycleEvent[] = [];
   for (const row of rows) {
     const moved = eventPayloadSchemas.task_shadow_moved.safeParse(JSON.parse(row.payload));
-    const event = moved.success ? counted(moved.data, false) : null;
+    // Only a dev move counts; a reviews move carries reviews columns and reasons.
+    const dev = moved.success ? devShadowMove(moved.data) : null;
+    const event = dev === null ? null : counted(dev, false);
     if (event !== null) past.push(event);
   }
   const before = countCycles(past, move.from, every).count;

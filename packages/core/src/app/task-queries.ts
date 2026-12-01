@@ -160,9 +160,9 @@ export function createTaskQueries(deps: {
       };
     const mode = modeOf(project, task.flow);
     const archived = task.membership === 'archived';
-    // A flow without a facts reader has no dev gates: its task waits for its pull request, which
-    // its key names.
-    if (flowOf(task).factsReader === null)
+    // A flow without the dev facts reader has no dev gates: its task waits for its pull request,
+    // which its key names.
+    if (flowOf(task).factsReader !== 'task-pr')
       return {
         waitsFor: reviewsWait(
           task.key,
