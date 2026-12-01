@@ -136,15 +136,20 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  *    operator; a draft gets no round;
  * 4. with no request to us pending, a reviewer whose latest request event is a removal, with no
  *    review of ours after its latest request, makes the task done;
- * 5. our latest verdict places it: changes requested in Author, approved in Approved;
+ * 5. our latest verdict places it: changes requested in Author, approved in Approved; a dismissed
+ *    review of ours is no verdict and hides every older one;
  * 6. otherwise it holds, as after only a comment.
  * A review counts as after a request only when it was submitted strictly later; request events
  * keep their journal order.
  */
 export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): ReviewsPlacement {
-  const verdict = facts.ownReviews.findLast(
-    (review) => review.state === 'approved' || review.state === 'changes_requested',
+  const latestVerdict = facts.ownReviews.findLast(
+    (review) =>
+      review.state === 'approved' ||
+      review.state === 'changes_requested' ||
+      review.state === 'dismissed',
   );
+  const verdict = latestVerdict?.state === 'dismissed' ? undefined : latestVerdict;
   const latest = facts.ownReviews.at(-1);
   const staleDismissed = latest?.state === 'dismissed' && latest.commitSha !== facts.headSha;
   const headMoved =

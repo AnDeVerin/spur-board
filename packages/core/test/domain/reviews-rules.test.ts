@@ -14,6 +14,7 @@ import {
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
+const C = 'c'.repeat(40);
 const T1 = '2026-11-04T08:00:00.000Z';
 const T2 = '2026-11-04T09:00:00.000Z';
 const T3 = '2026-11-04T10:00:00.000Z';
@@ -194,6 +195,12 @@ const dismissedThenB = facts({
   requestEvents: [requested(T1)],
   ownReviews: [review('dismissed', A, T2)],
 });
+// Changes requested on A, then an approval on B dismissed by a push to head C.
+const approvalDismissedOverChanges = facts({
+  headSha: C,
+  requestEvents: [requested(T1)],
+  ownReviews: [review('changes_requested', A, T2), review('dismissed', B, T3)],
+});
 const changesThenB = facts({
   headSha: B,
   requestEvents: [requested(T1)],
@@ -299,6 +306,13 @@ const ROWS: [string, Case[]][] = [
         placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
       ],
       [dismissedThenB, OFF, placed(null, null, { headMoved: true })],
+      // The dismissed approval hides our older changes requested: no fall back to Author.
+      [
+        approvalDismissedOverChanges,
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
+      ],
+      [approvalDismissedOverChanges, OFF, placed(null, null, { headMoved: true })],
       // A dismissed review on the head makes no round due.
       [
         facts({ requestEvents: [requested(T1)], ownReviews: [review('dismissed', A, T2)] }),
