@@ -408,39 +408,41 @@ export function createOperatorInbox(deps: {
       const sourceIds = items.flatMap((item) =>
         item.item_key.startsWith(SOURCE_KEY) ? [item.item_key.slice(SOURCE_KEY.length)] : [],
       );
-      const [referenced, subjects, sources, deliveries, waiting, ended] = await Promise.all([
-        blockIds.length === 0
-          ? Promise.resolve([])
-          : trx
-              .selectFrom('block')
-              .leftJoin('task', 'task.id', 'block.task_id')
-              .select([
-                'block.id',
-                'block.addressee_role',
-                'block.project',
-                'block.addressee_spur_project',
-                ...taskColumns,
-              ])
-              .where('block.id', 'in', blockIds)
-              .execute(),
-        itemSubjects(trx, items, config),
-        sourceIds.length === 0
-          ? Promise.resolve([])
-          : trx
-              .selectFrom('source_state')
-              .select(['source', 'blind_reason', 'blind_message', 'failure_code'])
-              .where('source', 'in', sourceIds)
-              .execute(),
-        deliveryUrls(trx, items),
-        waitingTurns(trx, openItems),
-        endedTurns(trx, items, config),
-      ]);
+      const [referenced, subjects, sources, deliveries, waiting, endedTurnRefs] = await Promise.all(
+        [
+          blockIds.length === 0
+            ? Promise.resolve([])
+            : trx
+                .selectFrom('block')
+                .leftJoin('task', 'task.id', 'block.task_id')
+                .select([
+                  'block.id',
+                  'block.addressee_role',
+                  'block.project',
+                  'block.addressee_spur_project',
+                  ...taskColumns,
+                ])
+                .where('block.id', 'in', blockIds)
+                .execute(),
+          itemSubjects(trx, items, config),
+          sourceIds.length === 0
+            ? Promise.resolve([])
+            : trx
+                .selectFrom('source_state')
+                .select(['source', 'blind_reason', 'blind_message', 'failure_code'])
+                .where('source', 'in', sourceIds)
+                .execute(),
+          deliveryUrls(trx, items),
+          waitingTurns(trx, openItems),
+          endedTurns(trx, items, config),
+        ],
+      );
       const blockById = new Map(referenced.map((block) => [block.id, block]));
       const sourceById = new Map(sources.map((state) => [state.source, state]));
 
       const endedTurnOf = (item: Item) =>
         item.item_key.startsWith(ENDED_TURN_KEY)
-          ? ended.get(endedTurnId(item.item_key))
+          ? endedTurnRefs.get(endedTurnId(item.item_key))
           : undefined;
       const itemEntry = (item: Item & Joined): Entry | undefined => {
         const kind = item.kind;
