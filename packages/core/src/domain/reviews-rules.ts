@@ -227,7 +227,7 @@ export function reviewsConditionText(
     case 'request_withdrawn':
       return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done.';
     case 'approval_dismissed':
-      return 'Our approval on the head is dismissed: the task goes to Author until a new request.';
+      return 'Our approval on the head is dismissed: the task goes to Author until a new request or, unless roundOnNewHeadAfterApprove is false, a new head.';
     case 'not_draft':
       return 'The pull request is not a draft: a draft gets no review round.';
     case 'review_requested':

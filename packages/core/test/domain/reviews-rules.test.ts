@@ -533,7 +533,10 @@ describe('reviewsConditionText', () => {
 
   it('names the dismissed approval and the verdicts a withdrawal counts', () => {
     const settings = { roundOnNewHeadAfterApprove: true };
-    expect(reviewsConditionText('approval_dismissed', settings)).toContain('dismissed');
+    const dismissed = reviewsConditionText('approval_dismissed', settings);
+    expect(dismissed).toContain('dismissed');
+    expect(dismissed).toContain('a new request or');
+    expect(dismissed).toContain('roundOnNewHeadAfterApprove is false, a new head');
     expect(reviewsConditionText('request_withdrawn', settings)).toContain(
       'no approval or changes requested of ours',
     );
