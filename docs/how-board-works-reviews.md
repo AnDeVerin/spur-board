@@ -112,5 +112,6 @@ Before a rollback to a version without reviews turns, set `flows.reviews.mode` t
 restart, then archive each reviews task: an older version cannot read the reviews moves, turns,
 reasons and the `orchestrator:agent-review` addressee (see `flows` in `docs/configuration.md`).
 Before the rollback also remove `flows.reviews.orchestrator` from every project and
-`agent-review` from the `columns` of every board-wide `spurProjects[]` orchestrator, dropping an
-entry left with no column: the older version's config refuses both.
+`agent-review` from the `columns` of every board-wide `spurProjects[]` orchestrator, then drop
+each such entry that no longer fills a column in some project, an empty `columns` included: the
+older version's config refuses both.
