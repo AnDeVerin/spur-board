@@ -125,6 +125,8 @@ type Options = {
   hostLoadSessions?: number;
   /** Gives `proj` a `flows.reviews` block with this mode; no block when unset. */
   reviewsMode?: 'on' | 'shadow';
+  /** Gives the `sharedRepo` project `web` a `flows.reviews` block in shadow. */
+  sharedReviews?: boolean;
 };
 
 function boardConfig(options: Options = {}) {
@@ -225,6 +227,7 @@ function boardConfig(options: Options = {}) {
                   }
                 : {}),
               dispatcher: { mode: options.mode ?? 'on' },
+              ...(options.sharedReviews === true ? { flows: { reviews: { mode: 'shadow' } } } : {}),
             },
           ]
         : []),
@@ -811,6 +814,47 @@ function board(options: Options = {}) {
         ).map((table) => store.db.selectFrom(table).selectAll().execute()),
       );
     },
+    /**
+     * A complete poll of `github:<project>:<repo>` that reads PR #12 of `repo` by another author,
+     * found for review on the operator's request, with `patch` over its facts.
+     */
+    reviewPr: (patch: Partial<PrFacts> = {}, repo = 'o/r', project = 'proj') => {
+      const facts = prFacts({
+        repo,
+        number: 12,
+        url: `https://github.com/${repo}/pull/12`,
+        title: 'A teammate change',
+        author: 'teammate',
+        headBranch: 'teammate-change',
+        ticketKeys: [],
+        foundBy: 'review',
+        reviewRequests: [{ kind: 'user', id: 'agent-bot', asCodeOwner: false }],
+        ...patch,
+      });
+      return observe(`github:${project}:${repo}`, [{ kind: 'pr', facts }]);
+    },
+    /** The operator's reads and membership commands on the task with key `key`. */
+    keyed: (key: string) => ({
+      get: () => query(registry['task.get'], { task: key }, 'operator'),
+      why: async () => {
+        const result = await query(registry['task.get'], { task: key, why: true }, 'operator');
+        if (result.why === undefined) throw new Error('task.get returned no why');
+        return result.why;
+      },
+      history: () => query(registry['task.history'], { task: key }, 'operator'),
+      add: () => {
+        step();
+        return apply(registry['task.add'], { task: key }, 'operator', `key-${String(++keys)}`);
+      },
+      archive: () => {
+        step();
+        return apply(registry['task.archive'], { task: key }, 'operator', `key-${String(++keys)}`);
+      },
+    }),
+    /** The poll context core gives the tracker adapter. */
+    trackerContext: () => core.context(TRACKER),
+    /** Every `status.get` task row. */
+    statusRows: async () => (await query(registry['status.get'], {}, 'operator')).tasks,
     /** The poll context core gives the GitHub adapter. */
     context: () => core.context(GITHUB),
     inbox: (actor: ActorId) => query(registry['inbox.get'], {}, actor),
@@ -6387,6 +6431,340 @@ describe('mode switch', () => {
         { from: 'on', to: 'shadow', flow: 'reviews' },
       ]);
       expect(await modeRow(ctx, 'dispatcher_mode:proj')).toEqual({ value: '"on"' });
+    });
+
+    describe('reviews tasks', () => {
+      const LATER = '2026-11-04T09:00:00.000Z';
+      const LATEST = '2026-11-04T10:00:00.000Z';
+      const prTasks = (ctx: Board) =>
+        ctx.store.db
+          .selectFrom('task')
+          .selectAll()
+          .where('tracker_kind', '=', 'pr')
+          .orderBy('id')
+          .execute();
+      async function reviewTask(ctx: Board) {
+        const [task, ...more] = await prTasks(ctx);
+        if (task === undefined || more.length > 0) throw new Error('expected one reviews task');
+        return task;
+      }
+      const journal = (ctx: Board, taskId: number) =>
+        ctx.store.db
+          .selectFrom('event')
+          .select(['kind', 'actor', 'payload'])
+          .where('task_id', '=', taskId)
+          .orderBy('id')
+          .execute();
+      const taskRows = async (ctx: Board, taskId: number) =>
+        Promise.all(
+          (['turn', 'notification', 'block', 'operator_item', 'submission'] as const).map((table) =>
+            ctx.store.db.selectFrom(table).selectAll().where('task_id', '=', taskId).execute(),
+          ),
+        );
+
+      it('creates one task for a PR found for review', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        await ctx.reviewPr();
+        await ctx.reviewPr();
+        await ctx.reviewPr({ updatedAt: LATER });
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({
+          project: 'proj',
+          flow: 'reviews',
+          tracker_kind: 'pr',
+          tracker_id: 'o/r#12',
+          key: 'o/r#12',
+          membership: 'active',
+          manual_include: 0,
+        });
+        expect(
+          await ctx.store.db
+            .selectFrom('link')
+            .select(['entity', 'repo', 'number', 'pr_state', 'source', 'pr_open', 'banned'])
+            .where('task_id', '=', task.id)
+            .execute(),
+        ).toEqual([
+          {
+            entity: 'pr',
+            repo: 'o/r',
+            number: 12,
+            pr_state: 'active',
+            source: 'review',
+            pr_open: 1,
+            banned: 0,
+          },
+        ]);
+        const kinds = (await journal(ctx, task.id)).map((event) => event.kind);
+        expect(kinds.filter((kind) => kind === 'task_added' || kind === 'link_added')).toEqual([
+          'task_added',
+          'link_added',
+        ]);
+        // Read as a PR found for review, only while the project runs the flow.
+        const prs = async () => (await ctx.context()).observe.prs;
+        expect(await prs()).toEqual([{ kind: 'pr', repo: 'o/r', number: 12 }]);
+        ctx.restart({});
+        expect(await prs()).toEqual([]);
+      });
+
+      it('creates the task of a PR stored before the flow', async () => {
+        const ctx = await started();
+        await ctx.reviewPr();
+        expect(await prTasks(ctx)).toEqual([]);
+        ctx.restart({ reviewsMode: 'shadow' });
+        await ctx.reviewPr();
+        expect(await reviewTask(ctx)).toMatchObject({ key: 'o/r#12', flow: 'reviews' });
+      });
+
+      it('is never asked from the tracker', async () => {
+        const ctx = await started({ reviewsMode: 'on' });
+        await ctx.reviewPr();
+        const { tickets } = (await ctx.trackerContext()).observe;
+        expect(tickets.map((ticket) => ticket.key)).not.toContain('o/r#12');
+        await ctx.ticket();
+        await ctx.filterMissing();
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({ membership: 'active', archive_reason: null });
+        expect(
+          await ctx.store.db
+            .selectFrom('ticket_snapshot')
+            .selectAll()
+            .where('task_id', '=', task.id)
+            .execute(),
+        ).toEqual([]);
+        expect(
+          (await ctx.trackerContext()).observe.tickets.map((ticket) => ticket.key),
+        ).not.toContain('o/r#12');
+      });
+
+      it.each(['shadow', 'on'] as const)(
+        'starts in agent-review with reviews %s and gets nothing from dev logic',
+        async (mode) => {
+          const ctx = await started({ mode: 'on', reviewsMode: mode });
+          await ctx.reviewPr();
+          const task = await reviewTask(ctx);
+          expect(task).toMatchObject({
+            column: 'agent-review',
+            shadow_column: mode === 'shadow' ? 'agent-review' : null,
+          });
+          const before = await taskRows(ctx, task.id);
+          await ctx.github();
+          // Red checks on a draft: dev gates would send the task back to Dev.
+          await ctx.reviewPr({
+            updatedAt: LATER,
+            draft: true,
+            requiredChecks: [{ name: 'ci', state: 'failure', completedAt: LATER }],
+          });
+          await ctx.tick();
+          await ctx.ring();
+          expect(await reviewTask(ctx)).toMatchObject({
+            column: 'agent-review',
+            shadow_column: mode === 'shadow' ? 'agent-review' : null,
+            column_epoch: task.column_epoch,
+          });
+          expect(await taskRows(ctx, task.id)).toEqual(before);
+          const kinds = (await journal(ctx, task.id)).map((event) => event.kind);
+          expect(kinds).not.toContain('task_moved');
+          expect(kinds).not.toContain('task_shadow_moved');
+          expect(kinds).not.toContain('turn_opened');
+          expect(kinds).not.toContain('block_opened');
+        },
+      );
+
+      it.each(['merged', 'closed'] as const)(
+        'ends the task when its PR is %s, and a reopen returns it',
+        async (state) => {
+          const ctx = await started({ reviewsMode: 'shadow' });
+          await ctx.reviewPr();
+          await ctx.reviewPr({
+            state,
+            updatedAt: LATER,
+            ...(state === 'merged' ? { mergedAt: LATER } : {}),
+          });
+          expect(await reviewTask(ctx)).toMatchObject({
+            membership: 'archived',
+            archive_reason: 'done',
+            column: 'agent-review',
+          });
+          expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+            kind: 'archived',
+            actor: null,
+            text: 'nothing: o/r#12 is merged or closed; a reopen brings the task back',
+          });
+          await ctx.reviewPr({ state: 'open', updatedAt: LATEST });
+          const task = await reviewTask(ctx);
+          expect(task).toMatchObject({
+            membership: 'active',
+            archive_reason: null,
+            column: 'agent-review',
+          });
+          const added = (await journal(ctx, task.id)).filter((e) => e.kind === 'task_added');
+          expect(added.map((event) => JSON.parse(event.payload) as unknown)).toEqual([
+            expect.objectContaining({ column: 'agent-review', foundBy: 'review' }),
+            { column: 'agent-review', repo: 'o/r', pr: 12, reopened: true },
+          ]);
+          expect((await ctx.keyed('o/r#12').history()).events.map((e) => e.summary)).toContain(
+            'Back in agent-review: PR o/r#12 reopened',
+          );
+        },
+      );
+
+      it('a hand archive stays archived on reopen', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        await ctx.reviewPr();
+        await ctx.keyed('o/r#12').archive();
+        await ctx.reviewPr({ state: 'closed', updatedAt: LATER });
+        await ctx.reviewPr({ state: 'open', updatedAt: LATEST });
+        expect(await reviewTask(ctx)).toMatchObject({
+          membership: 'archived',
+          archive_reason: 'manual',
+        });
+      });
+
+      it('skips a key held by another task', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        await seedTask(ctx, 'o/r#12', 'todo');
+        const before = await ctx.events();
+        await ctx.reviewPr();
+        expect(await prTasks(ctx)).toEqual([]);
+        const after = await ctx.events();
+        expect(after.slice(before.length).map((event) => event.kind)).not.toContain('task_added');
+        expect(
+          await ctx.store.db.selectFrom('task').select('key').where('key', '=', 'o/r#12').execute(),
+        ).toHaveLength(1);
+      });
+
+      it.each([
+        ['held by a reviews task', 'o/r#12'],
+        ['of a reviewed repo no tracker covers', 'o/b#12'],
+      ])('task.add refuses a key %s', async (_case, key) => {
+        const ctx = await started({ reviewsMode: 'shadow', secondRepo: true });
+        await ctx.reviewPr();
+        const before = await ctx.snapshot();
+        await expect(ctx.keyed(key).add()).rejects.toMatchObject({ code: 'not_found' });
+        expect(await ctx.snapshot()).toEqual(before);
+      });
+
+      it('task.add refuses a reviews key held by another project', async () => {
+        const ctx = await started({ mode: 'on', sharedRepo: true, sharedReviews: true });
+        await ctx.reviewPr({ number: 12 }, 'o/r', 'web');
+        await expect(ctx.keyed('o/r#12').add()).rejects.toMatchObject({ code: 'not_found' });
+        expect(
+          await ctx.store.db
+            .selectFrom('task')
+            .select(['project', 'tracker_kind', 'manual_include'])
+            .where('key', '=', 'o/r#12')
+            .execute(),
+        ).toEqual([{ project: 'web', tracker_kind: 'pr', manual_include: 0 }]);
+        expect(
+          await ctx.store.db
+            .selectFrom('event')
+            .select('id')
+            .where('kind', '=', 'task_added')
+            .where('actor', '=', 'operator')
+            .execute(),
+        ).toEqual([]);
+      });
+
+      it('journals how the PR was found', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        await ctx.reviewPr({
+          reviewRequests: [
+            { kind: 'user', id: 'someone', asCodeOwner: false },
+            { kind: 'user', id: 'Agent-Bot', asCodeOwner: false },
+          ],
+        });
+        const task = await reviewTask(ctx);
+        const [added] = (await journal(ctx, task.id)).filter((e) => e.kind === 'task_added');
+        expect(added?.actor).toBe('system');
+        expect(JSON.parse(added?.payload ?? '{}')).toEqual({
+          column: 'agent-review',
+          repo: 'o/r',
+          pr: 12,
+          foundBy: 'review',
+          requestedFrom: { kind: 'user', id: 'Agent-Bot' },
+        });
+        const { events } = await ctx.keyed('o/r#12').history();
+        expect(events.find((event) => event.kind === 'task_added')?.summary).toBe(
+          'Added in agent-review: PR o/r#12 found for review, requested from Agent-Bot',
+        );
+      });
+
+      it('board task and --why work', async () => {
+        const ctx = await started({ reviewsMode: 'on', secondRepo: true });
+        await ctx.reviewPr();
+        await ctx.reviewPr({}, 'o/b');
+        for (const [key, stored] of [
+          ['o/r#12', 'o/r#12'],
+          ['r#12', 'o/r#12'],
+          ['b#12', 'o/b#12'],
+        ] as const)
+          expect((await ctx.keyed(key).get()).task).toEqual({
+            key: stored,
+            project: 'proj',
+            column: 'agent-review',
+            membership: 'active',
+          });
+        expect(await ctx.keyed('o/r#12').why()).toMatchObject({
+          column: 'agent-review',
+          dispatcher: 'on',
+          holds: [],
+          gates: [],
+          waitsFor: { kind: 'merge', actor: 'human', text: 'merge or close of o/r#12 (a human)' },
+        });
+        expect((await ctx.keyed('r#12').history()).events.length).toBeGreaterThan(0);
+        expect((await ctx.statusRows()).map((row) => [row.key, row.column])).toEqual(
+          expect.arrayContaining([
+            ['o/r#12', 'agent-review'],
+            ['o/b#12', 'agent-review'],
+          ]),
+        );
+        await ctx.reviewPr({ state: 'merged', mergedAt: LATER, updatedAt: LATER });
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'archived',
+          actor: null,
+          text: 'nothing: o/r#12 is merged or closed; a reopen brings the task back',
+        });
+      });
+
+      it('leaves the dev task alone', async () => {
+        const ctx = await inDev({ reviewsMode: 'shadow' });
+        const dev = await ctx.task();
+        const links = (taskId: number) =>
+          ctx.store.db
+            .selectFrom('link')
+            .select(['number', 'source'])
+            .where('task_id', '=', taskId)
+            .where('entity', '=', 'pr')
+            .orderBy('id')
+            .execute();
+        const devLinks = await links(dev.id);
+        const moves = await ctx.moves();
+        // A review PR whose keys name the dev task, then a dev PR whose keys name the reviews task.
+        await ctx.reviewPr({ ticketKeys: [KEY] });
+        await ctx.pr({ number: 13, ticketKeys: ['o/r#12'], headBranch: 'other-work' });
+        await ctx.tick();
+        const task = await reviewTask(ctx);
+        expect(await links(task.id)).toEqual([{ number: 12, source: 'review' }]);
+        expect(await links(dev.id)).toEqual(devLinks);
+        expect(await ctx.moves()).toEqual(moves);
+        expect((await ctx.task()).column).toBe(dev.column);
+      });
+
+      it('a hand-linked teammate PR creates no reviews task', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        const facts = prFacts({ number: 12, author: 'teammate', ticketKeys: [] });
+        ctx.pollAnswers(ok({ status: 'ok', facts, observedAt: ctx.at() }));
+        await ctx.linkPr(12);
+        await ctx.reviewPr();
+        expect(await prTasks(ctx)).toEqual([]);
+        expect(
+          await ctx.store.db
+            .selectFrom('link')
+            .select(['task_id', 'source'])
+            .where('number', '=', 12)
+            .execute(),
+        ).toEqual([{ task_id: (await ctx.task()).id, source: 'manual' }]);
+      });
     });
   });
 });

@@ -1,6 +1,5 @@
 import {
   parseActorId,
-  parseRef,
   PR_STATES,
   TASK_HOLDS,
   type ActorId,
@@ -8,9 +7,9 @@ import {
 } from '@spur-board/contracts';
 import { sql, type Selectable } from 'kysely';
 import { dispatchHolds } from '../domain/dispatch.ts';
-import { modeOf } from '../domain/flows.ts';
+import { flowOf, modeOf } from '../domain/flows.ts';
 import { evaluateGate, explainGates, HOLD_ONLY, type HoldOnlyReason } from '../domain/gates.ts';
-import { gateWaitsFor, waitsFor } from '../domain/waits-for.ts';
+import { gateWaitsFor, reviewsWait, waitsFor } from '../domain/waits-for.ts';
 import type { CommentTable, TaskTable } from '../store/schema.ts';
 import { authorize, isOperator, projectTarget } from './authorize.ts';
 import {
@@ -30,7 +29,7 @@ import { holdBlocks } from './hold-blocks.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
-import { canonicalKey } from './membership.ts';
+import { storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
 import { submittedWithoutCommit } from './submit-without-commit.ts';
 import type { Query } from './queries.ts';
@@ -127,12 +126,7 @@ export function createTaskQueries(deps: {
   completeSince: ReadonlyMap<string, string>;
 }) {
   const { config, clock, completeSince } = deps;
-  const taskKey = (key: string) => {
-    const parsed = parseRef(key, 'task');
-    return parsed.ok && parsed.value.kind === 'task' && parsed.value.form === 'github-short'
-      ? canonicalKey(config, key).key
-      : key;
-  };
+  const taskKey = (key: string) => storedKey(config, key);
   /**
    * Why the task is where it is, read as the next dispatcher pass will see it: from the column it
    * works from (the shadow column, which only shadow mode sets) and with the configured mode. It
@@ -166,6 +160,17 @@ export function createTaskQueries(deps: {
       };
     const mode = modeOf(project, task.flow);
     const archived = task.membership === 'archived';
+    // A flow without a facts reader has no dev gates: its task waits for its pull request, which
+    // its key names.
+    if (flowOf(task).factsReader === null)
+      return {
+        waitsFor: reviewsWait(task.key, archived),
+        ...shared,
+        dispatcher: mode,
+        holds: [],
+        gates: [],
+        checksWaivedBy: null,
+      };
     const read = await readInput(
       trx,
       { ...task, column },

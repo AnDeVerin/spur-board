@@ -29,7 +29,8 @@ import type { Generated, Insertable, Selectable, Updateable } from 'kysely';
 
 type Flag = 0 | 1;
 
-export type TrackerKind = Config['projects'][number]['tracker']['type'];
+/** A task's tracker: its project's tracker type, or `pr` for a reviews task, keyed by its PR. */
+export type TrackerKind = Config['projects'][number]['tracker']['type'] | 'pr';
 
 /** `post_failed`: the sender gave up until the next start; `dead`: superseded or invalid. */
 export type OutboxState = 'pending' | 'in_flight' | 'done' | 'post_failed' | 'dead';
