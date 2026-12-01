@@ -8,16 +8,14 @@ import { taskSubject } from './subject.ts';
 import { closeTurns } from './turns.ts';
 
 /**
- * Takes a task off the board in the caller's transaction: closes its open blocks with outcome
- * `archived` and its unclosed turns, clears its board-derived items, cancels its unsent doorbells
- * and journals `task_archived`. Callers set their own extra columns (manual flags, the Done slot).
+ * Closes the open blocks of `task` with outcome `archived`, as an archive does; a reviews task
+ * entering Done closes them the same way.
  */
-export async function archiveTask(
+export async function retireTaskBlocks(
   trx: Trx,
-  input: { task: Row<'task'>; reason: ArchiveReason; actor: ActorId; at: string },
+  task: Row<'task'>,
+  ctx: { actor: ActorId; at: string },
 ): Promise<void> {
-  const { task, reason, actor, at } = input;
-  const ctx = { actor, at };
   const blocks = await trx
     .selectFrom('block')
     .selectAll()
@@ -27,6 +25,19 @@ export async function archiveTask(
     .execute();
   for (const block of blocks)
     await closeOpenBlock(trx, taskSubject(task), block, ctx, 'archived', null);
+}
+
+/**
+ * Takes a task off the board in the caller's transaction: closes its open blocks with outcome
+ * `archived` and its unclosed turns, clears its board-derived items, cancels its unsent doorbells
+ * and journals `task_archived`. Callers set their own extra columns (manual flags, the Done slot).
+ */
+export async function archiveTask(
+  trx: Trx,
+  input: { task: Row<'task'>; reason: ArchiveReason; actor: ActorId; at: string },
+): Promise<void> {
+  const { task, reason, actor, at } = input;
+  await retireTaskBlocks(trx, task, { actor, at });
   await closeTurns(trx, { taskId: task.id, reason: 'archived', at: new Date(at) });
   // A ledger item was cleared with its block above, without a dismissal; the other
   // state-derived items have a null block_id, and the next reconcile would clear them anyway.

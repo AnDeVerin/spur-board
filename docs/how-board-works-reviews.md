@@ -43,7 +43,8 @@ reads again. The first complete poll after a restart in `on` opens a turn for ev
 The shown reason comes from the current facts: the rules' reason when they still give `done`,
 else the last move into `done`, else the PR state. So it can differ from the last history line,
 which keeps the moves: a reopen with the request withdrawn shows `request_withdrawn` and stays
-in `done`, while history ends with `closed`.
+in `done`, while history ends with `closed`. Entering `done`, in either mode, closes the task's
+open blocks with outcome `archived`, as an archive does.
 
 A task in `done` is placed anew whenever the rules give another column. A new request returns
 it to `agent-review` (`review_due`); a reopen places it by the rules: `author` or `approved`

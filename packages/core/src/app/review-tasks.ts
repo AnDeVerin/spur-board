@@ -27,6 +27,7 @@ import {
 } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
 import { emit, parsePr, taskChangeAt, taskPr, type Trx } from './board-utils.ts';
+import { retireTaskBlocks } from './archive.ts';
 import { writeTaskColumn } from './task-column.ts';
 import { closeTurns, openTurn } from './turns.ts';
 
@@ -353,7 +354,8 @@ async function reviewsRoundHeld(
  * untaken turn closes `moved` when the facts no longer give a round due in the visit. Then a
  * due round in Review opens one turn for the bound orchestrator on the current head, unless the
  * visit's last round was submitted without an answer in the facts (`reviewsRoundHeld`). Each
- * column write sets `terminal_at`: the time it entered Done, else null.
+ * column write sets `terminal_at`: the time it entered Done, else null. A move into Done, in
+ * either mode, closes the task's open blocks with outcome `archived` (`retireTaskBlocks`).
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -381,6 +383,10 @@ export async function dispatchReviewTask(
   // The store types a column as a dev column; `writeTaskColumn` checks it is a reviews column.
   const to = move?.column as ColumnId;
   const terminal_at = move?.column === 'done' ? (task.terminal_at ?? at.toISOString()) : null;
+  // Its open blocks end with the PR or the request, in either mode, as the archive at the PR's
+  // end closed them before Done held the task.
+  if (move?.column === 'done')
+    await retireTaskBlocks(trx, task, { actor: 'system', at: at.toISOString() });
   if (shadow) {
     if (move === null) return;
     await emit(trx, 'task_shadow_moved', task.project, task.id, at.toISOString(), {

@@ -37,7 +37,8 @@ import { archiveTask } from '../../src/app/archive.ts';
 import { returnCounts } from '../../src/app/course-check.ts';
 import { dispatchTasks, moveLeft } from '../../src/app/dispatch.ts';
 import { mayCount } from '../../src/app/external-rounds.ts';
-import { editInboundComment, recordInboundBlockMessage } from '../../src/app/blocks.ts';
+import { editInboundComment, openBlock, recordInboundBlockMessage } from '../../src/app/blocks.ts';
+import { taskSubject } from '../../src/app/subject.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { markTaskChanged } from '../../src/app/board-utils.ts';
 import { openTempStore, rawDatabase } from '../support/store.ts';
@@ -6766,6 +6767,45 @@ describe('mode switch', () => {
           ]);
         },
       );
+
+      it.each(
+        MODES.flatMap((mode) => endings.map(([name, , patch]) => [mode, name, patch] as const)),
+      )('closes the open blocks as the task enters Done (%s, %s)', async (mode, _name, patch) => {
+        const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        const block = await ctx.store.transaction((trx) =>
+          openBlock(
+            trx,
+            taskSubject(task),
+            'needs_input',
+            'Which head?',
+            {
+              actor: REV,
+              at: ctx.at(),
+            },
+            ctx.config(),
+          ),
+        );
+        // A move to another column leaves the block open.
+        await ctx.reviewPr({ ...firstRound[1], updatedAt: '2026-11-04T08:30:00.000Z' });
+        expect(worked(await reviewTask(ctx))).toBe('author');
+        const stateOf = () =>
+          ctx.store.db
+            .selectFrom('block')
+            .select(['state', 'outcome', 'unblocked_by'])
+            .where('id', '=', block.id)
+            .executeTakeFirstOrThrow();
+        expect(await stateOf()).toMatchObject({ state: 'open' });
+        await ctx.reviewPr(patch);
+        expect(worked(await reviewTask(ctx))).toBe('done');
+        expect(await reviewTask(ctx)).toMatchObject({ membership: 'active' });
+        expect(await stateOf()).toEqual({
+          state: 'unblocked',
+          outcome: 'archived',
+          unblocked_by: 'system',
+        });
+      });
 
       it('archives a Done reviews task at the archive slot, not at the merge', async () => {
         const ctx = await started(ON);
