@@ -1,4 +1,5 @@
 import {
+  columnOrchestrator,
   parseActorId,
   turnHandedSchema,
   type ActorId,
@@ -89,10 +90,7 @@ export async function openTurn(
     .executeTakeFirst();
   if (unclosed?.column === task.column && unclosed.epoch === task.column_epoch) return unclosed;
   if (unclosed !== undefined) await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
-  const orchestrator =
-    config.projects
-      .find((project) => project.id === task.project)
-      ?.columns.find((column) => column.id === task.column)?.orchestrator ?? 'none';
+  const orchestrator = columnOrchestrator(config, task.project, task.column);
   const hasLiveWorker =
     orchestrator === 'none' && (await linkedSession(trx, task.id, 'worker')) !== undefined;
   const role = turnExecutor(task.column, orchestrator, hasLiveWorker);

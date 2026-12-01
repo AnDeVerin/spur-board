@@ -5,6 +5,7 @@ import {
   eventPayloadSchemas,
   ok,
   type ActorId,
+  type AnyColumnId,
   type CheckGateColumn,
   type ColumnId,
   type EventKind,
@@ -12,6 +13,8 @@ import {
   type PrFacts,
   type PrPoller,
   type PrReviewRule,
+  type ReviewsDoneReason,
+  type ReviewsMoveReason,
   type SessionFacts,
   type TicketFacts,
   CHECKS_IGNORED_NOTE,
@@ -125,6 +128,8 @@ type Options = {
   hostLoadSessions?: number;
   /** Gives `proj` a `flows.reviews` block with this mode; no block when unset. */
   reviewsMode?: 'on' | 'shadow';
+  /** The `flows.reviews.orchestrator` of `proj`: the Spur project running agent-review. */
+  reviewsOrchestrator?: string;
   /** Gives the `sharedRepo` project `web` a `flows.reviews` block in shadow. */
   sharedReviews?: boolean;
 };
@@ -193,7 +198,16 @@ function boardConfig(options: Options = {}) {
         dispatcher: { mode: options.mode ?? 'on' },
         ...(options.reviewsMode === undefined
           ? {}
-          : { flows: { reviews: { mode: options.reviewsMode } } }),
+          : {
+              flows: {
+                reviews: {
+                  mode: options.reviewsMode,
+                  ...(options.reviewsOrchestrator === undefined
+                    ? {}
+                    : { orchestrator: options.reviewsOrchestrator }),
+                },
+              },
+            }),
       },
       ...(options.unrelatedProject === true
         ? [
@@ -324,6 +338,22 @@ function prFacts(patch: Partial<PrFacts> = {}): PrFacts {
     feedbackComplete: true,
     ...patch,
   };
+}
+
+/** PR #12 of `repo` by another author, found for review on the operator's request, with `patch`. */
+function reviewFacts(patch: Partial<PrFacts> = {}, repo = 'o/r'): PrFacts {
+  return prFacts({
+    repo,
+    number: 12,
+    url: `https://github.com/${repo}/pull/12`,
+    title: 'A teammate change',
+    author: 'teammate',
+    headBranch: 'teammate-change',
+    ticketKeys: [],
+    foundBy: 'review',
+    reviewRequests: [{ kind: 'user', id: 'agent-bot', asCodeOwner: false }],
+    ...patch,
+  });
 }
 
 function ticketFacts(status = 'open', inFilter = true): TicketFacts {
@@ -816,23 +846,17 @@ function board(options: Options = {}) {
     },
     /**
      * A complete poll of `github:<project>:<repo>` that reads PR #12 of `repo` by another author,
-     * found for review on the operator's request, with `patch` over its facts.
+     * found for review on the operator's request, with `patch` over its facts; `blind` reports
+     * the source blind with the poll.
      */
-    reviewPr: (patch: Partial<PrFacts> = {}, repo = 'o/r', project = 'proj') => {
-      const facts = prFacts({
-        repo,
-        number: 12,
-        url: `https://github.com/${repo}/pull/12`,
-        title: 'A teammate change',
-        author: 'teammate',
-        headBranch: 'teammate-change',
-        ticketKeys: [],
-        foundBy: 'review',
-        reviewRequests: [{ kind: 'user', id: 'agent-bot', asCodeOwner: false }],
-        ...patch,
-      });
-      return observe(`github:${project}:${repo}`, [{ kind: 'pr', facts }]);
-    },
+    reviewPr: (patch: Partial<PrFacts> = {}, repo = 'o/r', project = 'proj', blind = false) =>
+      observe(
+        `github:${project}:${repo}`,
+        [{ kind: 'pr', facts: reviewFacts(patch, repo) }],
+        true,
+        undefined,
+        blind,
+      ),
     /** The operator's reads and membership commands on the task with key `key`. */
     keyed: (key: string) => ({
       get: () => query(registry['task.get'], { task: key }, 'operator'),
@@ -6599,6 +6623,446 @@ describe('mode switch', () => {
         (await journal(ctx, taskId))
           .filter((event) => event.kind === 'task_shadow_moved')
           .map((event) => JSON.parse(event.payload) as unknown);
+      const MODES = ['on', 'shadow'] as const;
+      /** Reviews on, with `rev` running agent-review. */
+      const ON = { reviewsMode: 'on', reviewsOrchestrator: 'rev' } as const;
+      const DAY = 86_400_000;
+      /** The column the dispatcher works the task from: the shadow column in shadow mode. */
+      const worked = (task: { column: string; shadow_column: string | null }) =>
+        task.shadow_column ?? task.column;
+      /** The task's real moves with their actor. */
+      const realMoves = async (ctx: Board, taskId: number) =>
+        (await journal(ctx, taskId))
+          .filter((event) => event.kind === 'task_moved')
+          .map((event) => ({ actor: event.actor, ...(JSON.parse(event.payload) as object) }));
+      /** The task's moves of the column `mode` moves, as journaled. */
+      const movesOf = async (ctx: Board, taskId: number, mode: 'on' | 'shadow') =>
+        (await journal(ctx, taskId))
+          .filter((event) => event.kind === (mode === 'on' ? 'task_moved' : 'task_shadow_moved'))
+          .map((event) => JSON.parse(event.payload) as unknown);
+      const reviewTurns = (ctx: Board, taskId: number) =>
+        ctx.store.db
+          .selectFrom('turn')
+          .selectAll()
+          .where('task_id', '=', taskId)
+          .orderBy('id')
+          .execute();
+      const openReviewTurn = async (ctx: Board, taskId: number) =>
+        (await reviewTurns(ctx, taskId)).find((turn) => turn.closed_at === null) ?? null;
+      /** The weekly archive slot passes: four days on, an unchanged poll of the repo, a tick. */
+      async function slot(ctx: Board, facts: Partial<PrFacts>) {
+        ctx.wait(4 * DAY);
+        await ctx.reviewPr(facts);
+        await ctx.tick();
+      }
+      /** `firstRound[0]` merged with no review of ours. */
+      const merged = {
+        ...firstRound[0],
+        reviewRequests: [],
+        state: 'merged',
+        mergedAt: LATER,
+        updatedAt: LATER,
+      } satisfies Partial<PrFacts>;
+      /** The request to us withdrawn with no review of ours. */
+      const withdrawn = {
+        reviewRequests: [],
+        requestEvents: [requested(T0), { ...requested(T1), type: 'removed' }],
+        ownReviews: [],
+        updatedAt: T1,
+      } satisfies Partial<PrFacts>;
+      const requestedAfterWithdrawal = {
+        ...asked,
+        requestEvents: [requested(T0), { ...requested(T1), type: 'removed' }, requested(T2)],
+        ownReviews: [],
+        updatedAt: T2,
+      } satisfies Partial<PrFacts>;
+      /** After `firstRound`, a review is asked of us again. */
+      const requestedAgain = {
+        ...asked,
+        requestEvents: [requested(T0), requested(T2)],
+        ownReviews: [changesRequested],
+        updatedAt: T2,
+      } satisfies Partial<PrFacts>;
+
+      it('opens no turn and rings nobody in shadow with an orchestrator and a curator bound', async () => {
+        const ctx = await started({
+          reviewsMode: 'shadow',
+          reviewsOrchestrator: 'rev',
+          curator: true,
+        });
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        await ctx.reviewPr(firstRound[1]);
+        await ctx.reviewPr(requestedAgain);
+        await ctx.tick();
+        await ctx.ring();
+        expect(await reviewTask(ctx)).toMatchObject({
+          column: 'agent-review',
+          shadow_column: 'agent-review',
+        });
+        expect(await shadowMoves(ctx, task.id)).toEqual([
+          { from: 'agent-review', to: 'author', reason: 'verdict' },
+          { from: 'author', to: 'agent-review', reason: 'review_due' },
+        ]);
+        expect(await taskRows(ctx, task.id)).toEqual([[], [], [], [], []]);
+      });
+
+      // How a PR ends a reviews task, over the first request `firstRound[0]`.
+      const endings: [string, ReviewsDoneReason, Partial<PrFacts>][] = [
+        ['merged after a review of ours', 'merged', { ...merged, ownReviews: [changesRequested] }],
+        ['merged with no review of ours', 'merged_before_review', merged],
+        ['closed', 'closed', { ...firstRound[0], state: 'closed', updatedAt: LATER }],
+        ['withdrawn', 'request_withdrawn', withdrawn],
+      ];
+      const TAILS: Record<string, string> = {
+        closed: '; a reopen returns it',
+        request_withdrawn: '; a new review request returns it',
+      };
+      it.each(
+        MODES.flatMap((mode) =>
+          endings.map(([name, reason, patch]) => [mode, name, reason, patch] as const),
+        ),
+      )(
+        'ends the task in Done with its reason and keeps it on the board (%s, %s)',
+        async (mode, _name, reason, patch) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.reviewPr(patch);
+          const task = await reviewTask(ctx);
+          expect(task).toMatchObject({ membership: 'active', archive_reason: null });
+          expect(worked(task)).toBe('done');
+          expect(task.terminal_at).not.toBeNull();
+          expect(await movesOf(ctx, task.id, mode)).toEqual([
+            { from: 'agent-review', to: 'done', reason },
+          ]);
+          expect(await openReviewTurn(ctx, task.id)).toBeNull();
+          expect((await ctx.statusRows()).find((row) => row.key === 'o/r#12')).toMatchObject({
+            flow: 'reviews',
+            doneReason: reason,
+          });
+          expect((await ctx.keyed('o/r#12').get()).task).toEqual({
+            key: 'o/r#12',
+            project: 'proj',
+            column: task.column,
+            membership: 'active',
+            flow: 'reviews',
+            doneReason: reason,
+          });
+          expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+            kind: 'done',
+            actor: null,
+            text: `nothing: o/r#12 ended (${reason})${TAILS[reason] ?? ''}`,
+          });
+          // A dev row carries neither field.
+          const dev = (await ctx.statusRows()).find((row) => row.key === KEY);
+          expect(dev).toBeDefined();
+          expect(dev).not.toHaveProperty('flow');
+          expect(dev).not.toHaveProperty('doneReason');
+          expect(Object.keys((await ctx.get()).task)).toEqual([
+            'key',
+            'project',
+            'column',
+            'membership',
+          ]);
+        },
+      );
+
+      it('archives a Done reviews task at the archive slot, not at the merge', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        await ctx.reviewPr(merged);
+        await ctx.tick();
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({ column: 'done', membership: 'active' });
+        await slot(ctx, merged);
+        expect(await reviewTask(ctx)).toMatchObject({
+          column: 'done',
+          membership: 'archived',
+          archive_reason: 'done',
+        });
+        const archived = (await journal(ctx, task.id)).filter((e) => e.kind === 'task_archived');
+        expect(archived.map((event) => JSON.parse(event.payload) as unknown)).toEqual([
+          { reason: 'done' },
+        ]);
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'archived',
+          actor: null,
+          text: 'nothing: o/r#12 ended (merged_before_review)',
+        });
+      });
+
+      // Reopened PRs, closed while `firstRound[0]` asked us, with the facts of the reopen.
+      const reopens: [string, Partial<PrFacts>, AnyColumnId, ReviewsMoveReason][] = [
+        [
+          'our changes requested',
+          { reviewRequests: [], ownReviews: [changesRequested] },
+          'author',
+          'verdict',
+        ],
+        [
+          'our approval',
+          { reviewRequests: [], ownReviews: [{ ...changesRequested, state: 'approved' }] },
+          'approved',
+          'verdict',
+        ],
+        ['a round due', {}, 'agent-review', 'review_due'],
+        [
+          'only a comment of ours',
+          { reviewRequests: [], ownReviews: [{ ...changesRequested, state: 'commented' }] },
+          'agent-review',
+          'no_verdict',
+        ],
+      ];
+      it.each(
+        MODES.flatMap((mode) =>
+          reopens.map(
+            ([name, patch, column, reason]) => [mode, name, patch, column, reason] as const,
+          ),
+        ),
+      )(
+        "a reopen returns a Done task to the rules' column as a system move (%s, after %s)",
+        async (mode, _name, patch, column, reason) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          const open = { ...firstRound[0], ...patch };
+          await ctx.reviewPr({ ...open, state: 'closed', updatedAt: LATER });
+          const done = await reviewTask(ctx);
+          expect(worked(done)).toBe('done');
+          await ctx.reviewPr({ ...open, updatedAt: LATEST });
+          const task = await reviewTask(ctx);
+          expect(task).toMatchObject({ membership: 'active', terminal_at: null });
+          expect(worked(task)).toBe(column);
+          expect((await movesOf(ctx, task.id, mode)).at(-1)).toEqual({
+            from: 'done',
+            to: column,
+            reason,
+          });
+          const kind = mode === 'on' ? 'task_moved' : 'task_shadow_moved';
+          expect((await journal(ctx, task.id)).findLast((e) => e.kind === kind)?.actor).toBe(
+            'system',
+          );
+          const turn = await openReviewTurn(ctx, task.id);
+          if (mode === 'on' && reason === 'review_due')
+            expect(turn).toMatchObject({
+              column: 'agent-review',
+              role: 'orchestrator:agent-review',
+            });
+          else expect(turn).toBeNull();
+          if (mode === 'on' && column === 'author')
+            expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+              kind: 'merge',
+              actor: 'human',
+              text: 'merge or close of o/r#12 (a human)',
+            });
+          expect((await ctx.keyed('o/r#12').get()).task).not.toHaveProperty('doneReason');
+        },
+      );
+
+      it.each(['on', 'shadow'] as const)(
+        'a new request returns a Done task to agent-review as a system move (%s)',
+        async (mode) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.reviewPr(withdrawn);
+          await ctx.reviewPr(requestedAfterWithdrawal);
+          const task = await reviewTask(ctx);
+          expect(worked(task)).toBe('agent-review');
+          expect(await movesOf(ctx, task.id, mode)).toEqual([
+            { from: 'agent-review', to: 'done', reason: 'request_withdrawn' },
+            { from: 'done', to: 'agent-review', reason: 'review_due' },
+          ]);
+          const turn = await openReviewTurn(ctx, task.id);
+          if (mode === 'on')
+            expect(turn).toMatchObject({
+              column: 'agent-review',
+              role: 'orchestrator:agent-review',
+            });
+          else expect(turn).toBeNull();
+        },
+      );
+
+      it.each(['on', 'shadow'] as const)(
+        'a reopen whose request was withdrawn stays in Done and shows request_withdrawn (%s)',
+        async (mode) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          const closed = {
+            state: 'closed',
+            reviewRequests: [],
+            requestEvents: [requested(T0), { ...requested(T1), type: 'removed' }],
+            ownReviews: [],
+            updatedAt: LATER,
+          } satisfies Partial<PrFacts>;
+          await ctx.reviewPr(closed);
+          const task = await reviewTask(ctx);
+          expect(worked(task)).toBe('done');
+          expect(await movesOf(ctx, task.id, mode)).toEqual([
+            { from: 'agent-review', to: 'done', reason: 'closed' },
+          ]);
+          const events = (await journal(ctx, task.id)).length;
+          await ctx.reviewPr({ ...closed, state: 'open', updatedAt: LATEST });
+          expect(worked(await reviewTask(ctx))).toBe('done');
+          expect(
+            (await journal(ctx, task.id))
+              .slice(events)
+              .filter((e) => e.kind === 'task_moved' || e.kind === 'task_shadow_moved'),
+          ).toEqual([]);
+          expect((await ctx.keyed('o/r#12').get()).task.doneReason).toBe('request_withdrawn');
+          expect((await ctx.statusRows()).find((row) => row.key === 'o/r#12')?.doneReason).toBe(
+            'request_withdrawn',
+          );
+          expect((await ctx.keyed('o/r#12').why()).waitsFor).toMatchObject({
+            kind: 'done',
+            text: 'nothing: o/r#12 ended (request_withdrawn); a new review request returns it',
+          });
+        },
+      );
+
+      // A task the slot archived from Done, and the read that brings it back.
+      const revivals: [string, Partial<PrFacts>, Partial<PrFacts>, AnyColumnId, string, string][] =
+        [
+          [
+            'reopen',
+            { ...firstRound[1], state: 'closed', updatedAt: LATER },
+            { ...firstRound[1], updatedAt: LATEST },
+            'author',
+            'verdict',
+            'Back in author: PR o/r#12 reopened (verdict)',
+          ],
+          [
+            'new request',
+            withdrawn,
+            requestedAfterWithdrawal,
+            'agent-review',
+            'review_due',
+            'Back in agent-review: PR o/r#12 requested for review again (review_due)',
+          ],
+        ];
+      it.each(MODES.flatMap((mode) => revivals.map((row) => [mode, ...row] as const)))(
+        "revives a task the slot archived from Done into the rules' column, naming the cause (%s, %s)",
+        async (mode, cause, end, back, column, reason, summary) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.reviewPr(end);
+          await slot(ctx, end);
+          const archived = await reviewTask(ctx);
+          expect(archived).toMatchObject({ membership: 'archived', archive_reason: 'done' });
+          expect(worked(archived)).toBe('done');
+          await ctx.reviewPr(back);
+          const task = await reviewTask(ctx);
+          expect(task).toMatchObject({
+            membership: 'active',
+            archive_reason: null,
+            terminal_at: null,
+          });
+          expect(worked(task)).toBe(column);
+          const added = () =>
+            journal(ctx, task.id).then((events) =>
+              events
+                .filter((e) => e.kind === 'task_added')
+                .map((e) => JSON.parse(e.payload) as unknown),
+            );
+          expect(await added()).toEqual([
+            expect.objectContaining({ column: 'agent-review', foundBy: 'review' }),
+            {
+              column,
+              repo: 'o/r',
+              pr: 12,
+              reason,
+              ...(cause === 'reopen' ? { reopened: true } : {}),
+            },
+          ]);
+          expect((await movesOf(ctx, task.id, mode)).at(-1)).toEqual({
+            from: 'done',
+            to: column,
+            reason,
+          });
+          expect((await ctx.keyed('o/r#12').history()).events.map((e) => e.summary)).toContain(
+            summary,
+          );
+          // Further unchanged reads bring nothing back again.
+          await ctx.reviewPr(back);
+          await ctx.reviewPr(back);
+          expect(await added()).toHaveLength(2);
+        },
+      );
+
+      it('a board-archived task whose rules give Done stays archived across unchanged reads and slots', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        await ctx.reviewPr(withdrawn);
+        await slot(ctx, withdrawn);
+        const task = await reviewTask(ctx);
+        expect(task).toMatchObject({ membership: 'archived', archive_reason: 'done' });
+        const events = (await journal(ctx, task.id)).length;
+        for (let read = 0; read < 3; read++) await ctx.reviewPr(withdrawn);
+        await ctx.tick();
+        ctx.wait(7 * DAY);
+        await ctx.reviewPr(withdrawn);
+        await ctx.tick();
+        expect(await reviewTask(ctx)).toMatchObject({
+          membership: 'archived',
+          archive_reason: 'done',
+        });
+        expect((await journal(ctx, task.id)).slice(events)).toEqual([]);
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'archived',
+          actor: null,
+          text: 'nothing: o/r#12 ended (request_withdrawn); a new review request brings the task back',
+        });
+      });
+
+      // A task 1.9.0 archived at its PR's end, with its column still agent-review.
+      it.each<[string, Partial<PrFacts>, ReviewsDoneReason]>([
+        ['merged with round facts', merged, 'merged_before_review'],
+        [
+          'closed with round facts',
+          { ...firstRound[0], state: 'closed', updatedAt: LATER },
+          'closed',
+        ],
+        [
+          'merged without round facts',
+          { ...merged, requestEvents: undefined, ownReviews: undefined },
+          'merged',
+        ],
+        [
+          'closed without round facts',
+          { state: 'closed', updatedAt: LATER, requestEvents: undefined, ownReviews: undefined },
+          'closed',
+        ],
+      ])(
+        "a task the board archived at its PR's end with no move into Done shows its done reason (%s)",
+        async (_name, end, reason) => {
+          const ctx = await started({ reviewsMode: 'shadow' });
+          await ctx.reviewPr(firstRound[0]);
+          await scanTransaction(
+            ctx.store,
+            ctx.config(),
+            async (trx) => {
+              const task = await trx
+                .selectFrom('task')
+                .selectAll()
+                .where('key', '=', 'o/r#12')
+                .executeTakeFirstOrThrow();
+              await archiveTask(trx, { task, reason: 'done', actor: 'system', at: ctx.at() });
+            },
+            { now: () => Date.parse(ctx.at()) },
+          );
+          await ctx.reviewPr(end);
+          const task = await reviewTask(ctx);
+          expect(task).toMatchObject({ membership: 'archived', column: 'agent-review' });
+          expect(
+            (await journal(ctx, task.id)).filter(
+              (e) => e.kind === 'task_moved' || e.kind === 'task_shadow_moved',
+            ),
+          ).toEqual([]);
+          expect((await ctx.keyed('o/r#12').get()).task.doneReason).toBe(reason);
+          expect((await ctx.keyed('o/r#12').why()).waitsFor).toMatchObject({
+            kind: 'archived',
+            text: `nothing: o/r#12 ended (${reason})${reason === 'closed' ? '; a reopen brings the task back' : ''}`,
+          });
+        },
+      );
 
       it('follows the round rules in the shadow column', async () => {
         const ctx = await started({ reviewsMode: 'shadow' });
@@ -6725,23 +7189,26 @@ describe('mode switch', () => {
         );
       });
 
-      it('moves nothing with reviews on', async () => {
+      it('moves the column by the round rules with reviews on; unbound, it opens no turn', async () => {
         const ctx = await started({ reviewsMode: 'on' });
         for (const patch of firstRound) await ctx.reviewPr(patch);
         await ctx.tick();
         const task = await reviewTask(ctx);
-        expect(task).toMatchObject({ column: 'agent-review', shadow_column: null });
+        expect(task).toMatchObject({ column: 'author', shadow_column: null, column_epoch: 1 });
         expect(await shadowMoves(ctx, task.id)).toEqual([]);
+        expect(await realMoves(ctx, task.id)).toEqual([
+          { actor: 'system', from: 'agent-review', to: 'author', reason: 'verdict' },
+        ]);
         expect(await taskRows(ctx, task.id)).toEqual([[], [], [], [], []]);
       });
 
-      it('skips the reviews column copy on a switch to on', async () => {
-        const ctx = await started({ reviewsMode: 'shadow' });
+      it('adopts the reviews shadow column on a switch to on and closes reviews turns on the switch back', async () => {
+        const ctx = await started({ reviewsMode: 'shadow', reviewsOrchestrator: 'rev' });
         for (const patch of firstRound) await ctx.reviewPr(patch);
         const task = await reviewTask(ctx);
         expect(task).toMatchObject({ column: 'agent-review', shadow_column: 'author' });
         const events = (await ctx.events()).length;
-        ctx.restart({ reviewsMode: 'on' });
+        ctx.restart(ON);
         await ctx.tick();
         const after = (await ctx.events()).slice(events);
         expect(
@@ -6749,13 +7216,69 @@ describe('mode switch', () => {
             .filter((event) => event.kind === 'dispatcher_mode_changed')
             .map((event) => event.payload),
         ).toEqual([{ from: 'shadow', to: 'on', flow: 'reviews' }]);
-        expect(after.map((event) => event.kind)).not.toContain('task_moved');
+        expect(await realMoves(ctx, task.id)).toEqual([
+          { actor: 'system', from: 'agent-review', to: 'author', reason: 'mode_changed' },
+        ]);
+        expect(await reviewTask(ctx)).toMatchObject({
+          column: 'author',
+          shadow_column: null,
+          column_epoch: task.column_epoch + 1,
+        });
+        // A new request opens a round; the switch back to shadow closes its turn.
+        await ctx.reviewPr(requestedAgain);
+        expect(await openReviewTurn(ctx, task.id)).toMatchObject({
+          column: 'agent-review',
+          role: 'orchestrator:agent-review',
+        });
+        ctx.restart({ reviewsMode: 'shadow', reviewsOrchestrator: 'rev' });
+        await ctx.tick();
+        expect(await openReviewTurn(ctx, task.id)).toBeNull();
+        expect((await reviewTurns(ctx, task.id)).map((turn) => turn.closed_reason)).toContain(
+          'mode_changed',
+        );
         expect(await reviewTask(ctx)).toMatchObject({
           column: 'agent-review',
           shadow_column: null,
-          column_epoch: task.column_epoch,
         });
       });
+
+      it.each(['on', 'shadow'] as const)(
+        'a dev mode switch leaves reviews tasks, shadow columns and turns alone (reviews %s)',
+        async (reviews) => {
+          const ctx = await started({
+            mode: 'shadow',
+            reviewsMode: reviews,
+            reviewsOrchestrator: 'rev',
+          });
+          await ctx.reviewPr(firstRound[0]);
+          if (reviews === 'shadow') await ctx.reviewPr(firstRound[1]);
+          const task = await reviewTask(ctx);
+          const turns = await ctx.store.db
+            .selectFrom('turn')
+            .selectAll()
+            .where('task_id', '=', task.id)
+            .execute();
+          expect(turns).toHaveLength(reviews === 'on' ? 1 : 0);
+          ctx.restart({ mode: 'on', reviewsMode: reviews, reviewsOrchestrator: 'rev' });
+          await ctx.tick();
+          ctx.restart({ mode: 'shadow', reviewsMode: reviews, reviewsOrchestrator: 'rev' });
+          await ctx.tick();
+          expect(
+            (await ctx.events('dispatcher_mode_changed')).map((event) => event.payload),
+          ).toEqual([
+            { from: 'shadow', to: 'on', flow: 'dev' },
+            { from: 'on', to: 'shadow', flow: 'dev' },
+          ]);
+          expect(await reviewTask(ctx)).toEqual(task);
+          expect(
+            await ctx.store.db
+              .selectFrom('turn')
+              .selectAll()
+              .where('task_id', '=', task.id)
+              .execute(),
+          ).toEqual(turns);
+        },
+      );
 
       it('leaves the columns once the flow is removed', async () => {
         const ctx = await started({ reviewsMode: 'shadow' });
@@ -6775,54 +7298,176 @@ describe('mode switch', () => {
         expect(await shadowMoves(ctx, before.id)).toEqual(moves);
       });
 
-      it.each(['merged', 'closed'] as const)(
-        'ends the task when its PR is %s, and a reopen returns it',
-        async (state) => {
-          const ctx = await started({ reviewsMode: 'shadow' });
-          await ctx.reviewPr();
-          await ctx.reviewPr({
-            state,
-            updatedAt: LATER,
-            ...(state === 'merged' ? { mergedAt: LATER } : {}),
-          });
-          expect(await reviewTask(ctx)).toMatchObject({
-            membership: 'archived',
-            archive_reason: 'done',
-            column: 'agent-review',
-          });
-          expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
-            kind: 'archived',
-            actor: null,
-            text: 'nothing: o/r#12 is merged or closed; a reopen brings the task back',
-          });
-          await ctx.reviewPr({ state: 'open', updatedAt: LATEST });
-          const task = await reviewTask(ctx);
-          expect(task).toMatchObject({
-            membership: 'active',
-            archive_reason: null,
-            column: 'agent-review',
-          });
-          const added = (await journal(ctx, task.id)).filter((e) => e.kind === 'task_added');
-          expect(added.map((event) => JSON.parse(event.payload) as unknown)).toEqual([
-            expect.objectContaining({ column: 'agent-review', foundBy: 'review' }),
-            { column: 'agent-review', repo: 'o/r', pr: 12, reopened: true },
-          ]);
-          expect((await ctx.keyed('o/r#12').history()).events.map((e) => e.summary)).toContain(
-            'Back in agent-review: PR o/r#12 reopened',
-          );
-        },
-      );
+      it('opens one turn to the agent-review orchestrator on the head; a second request during the round opens none', async () => {
+        const ctx = await started({ ...ON, curator: true });
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        const [turn, ...more] = await reviewTurns(ctx, task.id);
+        expect(more).toEqual([]);
+        expect(turn).toMatchObject({
+          column: 'agent-review',
+          epoch: task.column_epoch,
+          seq: 1,
+          role: 'orchestrator:agent-review',
+          reason: `review due on ${A.slice(0, 7)}`,
+          head_sha: A,
+          closed_at: null,
+        });
+        const id = `T${String(turn?.id)}`;
+        // Idle sessions of every role: only the one running agent-review is rung.
+        for (const [session, project] of [
+          ['rev-1', 'rev'],
+          ['coord-1', 'coord'],
+          ['cur-1', 'cur'],
+          ['worker-1', 'worker'],
+        ] as const)
+          await ctx.session({ ...sessionFacts(session, project), health: 'waiting' });
+        await ctx.ring();
+        const bells = () =>
+          ctx.store.db
+            .selectFrom('notification')
+            .select(['kind', 'role', 'recipient_session'])
+            .where('task_id', '=', task.id)
+            .execute();
+        expect(await bells()).toEqual([
+          { kind: 'turn', role: 'orchestrator:agent-review', recipient_session: 'rev-1' },
+        ]);
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'turn',
+          actor: 'orchestrator:agent-review',
+          text: `agent-review turn ${id} (orchestrator:agent-review)`,
+        });
+        // A second request before the take, and another after it, open no turn.
+        const again = (at: string) => ({
+          ...asked,
+          requestEvents: [requested(T0), requested(at)],
+          updatedAt: at,
+        });
+        await ctx.reviewPr(again(T1));
+        await ctx.ack(REV, id);
+        await ctx.reviewPr(again(T2));
+        await ctx.tick();
+        await ctx.ring();
+        expect(await reviewTurns(ctx, task.id)).toEqual([
+          expect.objectContaining({ id: turn?.id, closed_at: null, acked_by: REV }),
+        ]);
+        // Neither the curator's session nor the worker's hears of the task.
+        expect((await bells()).map((bell) => bell.recipient_session)).toEqual(['rev-1']);
+      });
+
+      // After the orchestrator took the round's turn and submitted it on head A.
+      async function submitted(ctx: Board, task: { id: number }) {
+        const [turn] = await reviewTurns(ctx, task.id);
+        const id = `T${String(turn?.id)}`;
+        await ctx.ack(REV, id);
+        ctx.pollAnswers(
+          ok({ status: 'ok', facts: reviewFacts(firstRound[0]), observedAt: ctx.at() }),
+        );
+        await ctx.submit(REV, id, A);
+        return turn;
+      }
+      const comment = { ...changesRequested, state: 'commented' as const, submittedAt: LATER };
+      it('after a round: a comment round and a later request open seq 2', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        const first = await submitted(ctx, task);
+        expect(await openReviewTurn(ctx, task.id)).toBeNull();
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'work',
+          actor: null,
+          text: `a review of ours on o/r#12, or a new review request: the round on ${A.slice(0, 7)} ended without one`,
+        });
+        await ctx.reviewPr({
+          reviewRequests: [],
+          requestEvents: [requested(T0)],
+          ownReviews: [comment],
+          updatedAt: LATER,
+        });
+        expect(await openReviewTurn(ctx, task.id)).toBeNull();
+        expect((await reviewTask(ctx)).column).toBe('agent-review');
+        await ctx.reviewPr({
+          ...asked,
+          requestEvents: [requested(T0), requested(LATEST)],
+          ownReviews: [comment],
+          updatedAt: LATEST,
+        });
+        expect(await openReviewTurn(ctx, task.id)).toMatchObject({
+          column: 'agent-review',
+          epoch: first?.epoch,
+          seq: 2,
+        });
+      });
+
+      it('after a round: a lagging verdict moves to author without a turn', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        await submitted(ctx, task);
+        expect(await openReviewTurn(ctx, task.id)).toBeNull();
+        await ctx.reviewPr(firstRound[1]);
+        expect(await reviewTask(ctx)).toMatchObject({ column: 'author' });
+        expect(await reviewTurns(ctx, task.id)).toHaveLength(1);
+        expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
+          kind: 'merge',
+          actor: 'human',
+          text: 'merge or close of o/r#12 (a human)',
+        });
+      });
+
+      it('after a round: a submit without a review holds until a new request', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        await submitted(ctx, task);
+        const submit = (await journal(ctx, task.id)).find((e) => e.kind === 'task_submitted');
+        expect(JSON.parse(submit?.payload ?? '{}')).not.toHaveProperty('pending');
+        // The same facts read again, a tick and a ring open nothing.
+        await ctx.reviewPr({ ...firstRound[0], updatedAt: LATER });
+        await ctx.tick();
+        await ctx.ring();
+        expect(await reviewTask(ctx)).toMatchObject({ column: 'agent-review' });
+        expect(await reviewTurns(ctx, task.id)).toHaveLength(1);
+        await ctx.reviewPr({
+          ...asked,
+          requestEvents: [requested(T0), requested(LATEST)],
+          ownReviews: [],
+          updatedAt: LATEST,
+        });
+        expect(await openReviewTurn(ctx, task.id)).toMatchObject({ seq: 2 });
+      });
+
+      it('a blind GitHub source opens no reviews turn and moves nothing; recovery opens it', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0], 'o/r', 'proj', true);
+        const task = await reviewTask(ctx);
+        expect(await reviewTurns(ctx, task.id)).toEqual([]);
+        await ctx.reviewPr(firstRound[1], 'o/r', 'proj', true);
+        await ctx.tick();
+        expect(await reviewTask(ctx)).toMatchObject({ column: 'agent-review' });
+        expect(await realMoves(ctx, task.id)).toEqual([]);
+        expect(await reviewTurns(ctx, task.id)).toEqual([]);
+        await ctx.reviewPr({ ...firstRound[0], updatedAt: LATER });
+        expect(await openReviewTurn(ctx, task.id)).toMatchObject({
+          column: 'agent-review',
+          role: 'orchestrator:agent-review',
+        });
+      });
 
       it('a hand archive stays archived on reopen', async () => {
         const ctx = await started({ reviewsMode: 'shadow' });
-        await ctx.reviewPr();
+        for (const patch of firstRound) await ctx.reviewPr(patch);
         await ctx.keyed('o/r#12').archive();
-        await ctx.reviewPr({ state: 'closed', updatedAt: LATER });
-        await ctx.reviewPr({ state: 'open', updatedAt: LATEST });
+        const events = (await ctx.events()).length;
+        await ctx.reviewPr({ ...firstRound[1], state: 'closed', updatedAt: LATER });
+        await ctx.reviewPr({ ...firstRound[1], state: 'open', updatedAt: LATEST });
         expect(await reviewTask(ctx)).toMatchObject({
           membership: 'archived',
           archive_reason: 'manual',
         });
+        expect((await ctx.events()).slice(events).map((event) => event.kind)).not.toContain(
+          'task_added',
+        );
         expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
           kind: 'archived',
           actor: null,
@@ -6841,7 +7486,10 @@ describe('mode switch', () => {
         async (_case, membership, patch) => {
           const ctx = await started({ reviewsMode: 'shadow' });
           await ctx.reviewPr();
-          if (membership === 'archived') await ctx.reviewPr({ state: 'closed', updatedAt: LATER });
+          if (membership === 'archived') {
+            await ctx.reviewPr({ state: 'closed', updatedAt: LATER });
+            await slot(ctx, { state: 'closed', updatedAt: LATER });
+          }
           const before = await reviewTask(ctx);
           expect(before.membership).toBe(membership);
           const events = (await journal(ctx, before.id)).length;
@@ -6945,6 +7593,7 @@ describe('mode switch', () => {
             project: 'proj',
             column: 'agent-review',
             membership: 'active',
+            flow: 'reviews',
           });
         expect(await ctx.keyed('o/r#12').why()).toMatchObject({
           column: 'agent-review',
@@ -6962,9 +7611,14 @@ describe('mode switch', () => {
         );
         await ctx.reviewPr({ state: 'merged', mergedAt: LATER, updatedAt: LATER });
         expect((await ctx.keyed('o/r#12').why()).waitsFor).toEqual({
-          kind: 'archived',
+          kind: 'done',
           actor: null,
-          text: 'nothing: o/r#12 is merged or closed; a reopen brings the task back',
+          text: 'nothing: o/r#12 ended (merged)',
+        });
+        expect((await ctx.keyed('o/r#12').get()).task).toMatchObject({
+          column: 'done',
+          flow: 'reviews',
+          doneReason: 'merged',
         });
       });
 

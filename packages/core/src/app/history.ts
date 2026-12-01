@@ -301,10 +301,16 @@ const optional = (prefix: string, value: string | undefined) =>
 
 /** Summaries built from a row's payload; null falls back to the fixed text. */
 const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } = {
-  // A reviews task names its pull request; a dev task keeps the fixed text.
+  // A reviews task names its pull request; a dev task keeps the fixed text. A revival names its
+  // cause and the round rules' reason; one journaled before the reason has no reason.
   task_added: (p) => {
     if (p.repo === undefined || p.pr === undefined) return null;
-    if (p.reopened === true) return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reopened`;
+    const why = p.reason === undefined ? '' : ` (${p.reason})`;
+    if (p.reopened === true) return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reopened${why}`;
+    if (p.reason === 'review_due')
+      return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} requested for review again${why}`;
+    if (p.reason !== undefined)
+      return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reviewed by us${why}`;
     const from = p.requestedFrom;
     return `Added in ${p.column}: PR ${ref(p.repo, p.pr)} found for review${from === undefined ? '' : `, requested from ${from.kind === 'team' ? 'team ' : ''}${from.id}`}`;
   },

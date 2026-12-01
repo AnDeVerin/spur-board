@@ -581,12 +581,14 @@ export async function openReturnBlock(
     .executeTakeFirst();
 }
 
+/** A task as outputs show it; `flow` only on a reviews task, so a dev task's view is unchanged. */
 export function taskView(task: Task) {
   return {
     key: task.key,
     project: task.project,
     column: task.column,
     membership: task.membership,
+    ...(task.flow === 'reviews' ? { flow: task.flow } : {}),
   };
 }
 

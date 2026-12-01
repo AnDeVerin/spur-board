@@ -6,7 +6,7 @@ import type {
   Config,
   GrantRule,
 } from '@spur-board/contracts';
-import { assertNever, parseActorId } from '@spur-board/contracts';
+import { assertNever, columnOrchestrator, parseActorId } from '@spur-board/contracts';
 import { parseAddressee } from '../domain/blocks/blocks.ts';
 
 export interface AuthorizationTarget {
@@ -98,8 +98,7 @@ function orchestrator(
   config: Config,
   column: ColumnId,
 ): boolean {
-  const project = config.projects.find((entry) => entry.id === target.project);
-  const configured = project?.columns.find((entry) => entry.id === column)?.orchestrator;
+  const configured = columnOrchestrator(config, target.project, column);
   if (configured === 'operator') return isOperator(actor, config, target.project);
   const parsed = parseActorId(actor);
   return (
@@ -107,14 +106,17 @@ function orchestrator(
   );
 }
 
-/** A curator or orchestrator project of the board project; `none` and `operator` name no project. */
+/**
+ * A curator or orchestrator project of the board project, the reviews flow's included; `none` and
+ * `operator` name no project.
+ */
 function roleProject(name: string, projectId: string, config: Config): boolean {
   if (name === curatorProject(config, projectId)) return true;
   if (name === 'none' || name === 'operator') return false;
+  const project = config.projects.find((entry) => entry.id === projectId);
   return (
-    config.projects
-      .find((project) => project.id === projectId)
-      ?.columns.some((column) => column.orchestrator === name) === true
+    project?.columns.some((column) => column.orchestrator === name) === true ||
+    project?.flows?.reviews?.orchestrator === name
   );
 }
 

@@ -77,7 +77,7 @@ import { closeTurns, rerouteDemotedWorkerTurn } from './turns.ts';
 import { countCancelledChecks, NO_CANCELS, sameRun } from './cancelled-checks.ts';
 import { countedChecks } from '../domain/gates.ts';
 import { recordReviewRule } from './review-rule.ts';
-import { syncReviewTask } from './review-tasks.ts';
+import { syncReviewTask, workedColumn } from './review-tasks.ts';
 import { recordApprovalPairs } from './approval-watch.ts';
 
 function refKey(ref: EntityRef): string {
@@ -111,6 +111,17 @@ async function updateTerminal(
     .executeTakeFirstOrThrow();
   const project = config.projects.find((entry) => entry.id === task.project);
   if (project === undefined) return;
+  // A reviews task has no ticket: it is terminal while the column the dispatcher works it from
+  // is Done, since it entered Done. This keeps the mark in step after a mode switch.
+  if (task.flow === 'reviews') {
+    const done = workedColumn(task, project) === 'done';
+    await trx
+      .updateTable('task')
+      .set({ terminal_at: done ? (task.terminal_at ?? at) : null })
+      .where('id', '=', taskId)
+      .execute();
+    return;
+  }
   const ticket = await trx
     .selectFrom('ticket_snapshot')
     .select('status')
@@ -760,7 +771,7 @@ async function pr(
   }
   await applyPendingReopen(trx, fact, at);
   // Before the early return: a PR stored before the reviews flow gets its task on its next read.
-  await syncReviewTask(trx, project, fact, at);
+  await syncReviewTask(trx, project, fact, at, previous?.state);
   if (!changed && !confirmRow) return confirmed || ruled;
   const links = await trx
     .selectFrom('link')

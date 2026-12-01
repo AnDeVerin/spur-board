@@ -1,5 +1,6 @@
 import {
   assertNever,
+  columnOrchestrator,
   parseActorId,
   ringMarker,
   sessionFactsSchema,
@@ -727,16 +728,17 @@ async function noticeProject(
   return (await rowSubject(trx, { task_id: n.task_id, block_id: n.block_id ?? null })).project;
 }
 
-/** The Spur project orchestrating a column; null when no agent project does. */
+/**
+ * The Spur project orchestrating a column, the reviews flow's `agent-review` included; null when
+ * no agent project does.
+ */
 function columnOrchestratorProject(
   config: Config,
   projectId: string,
   column: string,
 ): string | null {
-  const name = config.projects
-    .find((project) => project.id === projectId)
-    ?.columns.find((entry) => entry.id === column)?.orchestrator;
-  return name === undefined || name === 'none' || name === 'operator' ? null : name;
+  const name = columnOrchestrator(config, projectId, column);
+  return name === 'none' || name === 'operator' ? null : name;
 }
 
 /**

@@ -9,7 +9,7 @@ import { sql, type Selectable } from 'kysely';
 import { dispatchHolds } from '../domain/dispatch.ts';
 import { flowOf, modeOf } from '../domain/flows.ts';
 import { evaluateGate, explainGates, HOLD_ONLY, type HoldOnlyReason } from '../domain/gates.ts';
-import { gateWaitsFor, reviewsWait, waitsFor } from '../domain/waits-for.ts';
+import { gateWaitsFor, waitsFor } from '../domain/waits-for.ts';
 import type { CommentTable, TaskTable } from '../store/schema.ts';
 import { authorize, isOperator, projectTarget } from './authorize.ts';
 import {
@@ -31,6 +31,7 @@ import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
 import { storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
+import { reviewsDoneReason, reviewsTaskWait } from './review-tasks.ts';
 import { submittedWithoutCommit } from './submit-without-commit.ts';
 import type { Query } from './queries.ts';
 import { blockSubject, rowSubject, taskSubject } from './subject.ts';
@@ -164,14 +165,7 @@ export function createTaskQueries(deps: {
     // which its key names.
     if (flowOf(task).factsReader !== 'task-pr')
       return {
-        waitsFor: reviewsWait(
-          task.key,
-          !archived
-            ? null
-            : task.archive_reason === 'done' && task.manual_exclude === 0
-              ? 'board'
-              : 'operator',
-        ),
+        waitsFor: await reviewsTaskWait(trx, task, project, open),
         ...shared,
         dispatcher: mode,
         holds: [],
@@ -337,10 +331,13 @@ export function createTaskQueries(deps: {
         if (views.length > 0) approvals.set(link.id, views);
       }
       const subject = taskSubject(task);
+      const project = config.projects.find((entry) => entry.id === task.project);
+      const doneReason =
+        project === undefined ? undefined : await reviewsDoneReason(trx, task, project);
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
-        task: taskView(task),
+        task: { ...taskView(task), ...(doneReason === undefined ? {} : { doneReason }) },
         ...(await taskTurns(trx, task, input.detail === true)),
         links: links.map(({ state, ...link }) => {
           const observed = PR_STATES.find((value) => value === state);
