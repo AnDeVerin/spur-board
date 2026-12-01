@@ -1,5 +1,5 @@
 {
-  "version": "5d1c54d771fbf6a6b4bf7eb8367592a2e57512128e4d622ac75bb6cf53a43b52",
+  "version": "881767c07b5a5046b6fe7e17dc49d52d890a29b0dc451a5d0dbdab3fcf506b1a",
   "grants": [
     "operator",
     "project-agent",
@@ -6654,6 +6654,7 @@
                         "mode_changed",
                         "review_due",
                         "verdict",
+                        "approval_dismissed",
                         "request_withdrawn",
                         "closed",
                         "returned",
@@ -6661,7 +6662,7 @@
                         "manual",
                         "mirrored"
                       ],
-                      "description": "Why it moved: a dispatcher reason, review_due, verdict, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                     },
                     "gate": {
                       "type": "array",
@@ -12859,6 +12860,7 @@
                     "mode_changed",
                     "review_due",
                     "verdict",
+                    "approval_dismissed",
                     "request_withdrawn",
                     "closed",
                     "returned",
@@ -12866,7 +12868,7 @@
                     "manual",
                     "mirrored"
                   ],
-                  "description": "Why it moved: a dispatcher reason, review_due, verdict, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                 },
                 "gate": {
                   "type": "array",
@@ -14228,6 +14230,7 @@
                                       "request_withdrawn",
                                       "not_draft",
                                       "review_requested",
+                                      "approval_dismissed",
                                       "new_head_after_approve"
                                     ],
                                     "description": "Condition identifier."

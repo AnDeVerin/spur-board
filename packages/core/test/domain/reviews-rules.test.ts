@@ -213,6 +213,12 @@ const changesThenB = facts({
   ownReviews: [review('changes_requested', A, T2)],
 });
 const OFF: ReviewsOptions = { ...AGENT, roundOnNewHeadAfterApprove: false };
+const dismissedOnHead = facts({
+  requestEvents: [requested(T1)],
+  ownReviews: [review('dismissed', A, T2)],
+});
+const withdrawnAfter = (ownReviews: Review[], headSha = A) =>
+  facts({ headSha, requestEvents: [requested(T1), removed(T4)], ownReviews });
 const ROWS: [string, Case[]][] = [
   [
     'first request',
@@ -326,11 +332,33 @@ const ROWS: [string, Case[]][] = [
         placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
       ],
       [dismissedThenComment, OFF, placed(null, null, { headMoved: true })],
-      // A dismissed review on the head makes no round due.
+      // A dismissed review on the head makes no round due; it goes to Author.
+      [dismissedOnHead, AGENT, placed('author', 'approval_dismissed')],
+    ],
+  ],
+  [
+    'approval dismissed on the head',
+    [
+      [dismissedOnHead, AGENT, placed('author', 'approval_dismissed')],
+      [dismissedOnHead, OFF, placed('author', 'approval_dismissed')],
+      // A new request after the dismissal makes a round due.
       [
-        facts({ requestEvents: [requested(T1)], ownReviews: [review('dismissed', A, T2)] }),
+        facts({
+          reviewRequests: pending(),
+          requestEvents: [requested(T1), requested(T3)],
+          ownReviews: [review('dismissed', A, T2)],
+        }),
         AGENT,
-        placed(null, null),
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
+      // A dismissed review hides our older changes requested on the head as well.
+      [
+        facts({
+          requestEvents: [requested(T1)],
+          ownReviews: [review('changes_requested', A, T2), review('dismissed', A, T3)],
+        }),
+        AGENT,
+        placed('author', 'approval_dismissed'),
       ],
     ],
   ],
@@ -418,6 +446,27 @@ const ROWS: [string, Case[]][] = [
         AGENT,
         placed('author', 'verdict'),
       ],
+      // A comment is no verdict: the request answered only by comments and withdrawn ends it.
+      [withdrawnAfter([review('commented', A, T2)]), AGENT, placed('done', 'request_withdrawn')],
+      [
+        withdrawnAfter([review('commented', A, T2), review('commented', A, T3)]),
+        AGENT,
+        placed('done', 'request_withdrawn'),
+      ],
+      [withdrawnAfter([review('approved', A, T2)]), AGENT, placed('approved', 'verdict')],
+      // A dismissed review was a verdict when given: the withdrawal does not end the task.
+      [withdrawnAfter([review('dismissed', A, T2)]), AGENT, placed('author', 'approval_dismissed')],
+      // An approval dismissed by a push, then the request withdrawn: the new-head rule as today.
+      [
+        withdrawnAfter([review('dismissed', A, T2)], B),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
+      ],
+      [
+        withdrawnAfter([review('dismissed', A, T2)], B),
+        OFF,
+        placed(null, null, { headMoved: true }),
+      ],
     ],
   ],
   [
@@ -480,5 +529,13 @@ describe('reviewsConditionText', () => {
     });
     expect(on).not.toEqual(off);
     expect(off).toContain('false');
+  });
+
+  it('names the dismissed approval and the verdicts a withdrawal counts', () => {
+    const settings = { roundOnNewHeadAfterApprove: true };
+    expect(reviewsConditionText('approval_dismissed', settings)).toContain('dismissed');
+    expect(reviewsConditionText('request_withdrawn', settings)).toContain(
+      'no approval or changes requested of ours',
+    );
   });
 });

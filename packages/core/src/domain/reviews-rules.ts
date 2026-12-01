@@ -131,17 +131,18 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  * 3. a review is due when a request to us is pending with no review of ours after the latest
  *    request event naming that same reviewer (with no such event, any review of ours answers it);
  * 4. with no request to us pending, a reviewer whose latest request event is a removal, with no
- *    review of ours after its latest request, makes the task done;
+ *    verdict of ours after its latest request (a comment is none), makes the task done;
  * 5. a review is due when the setting starts a round on a new head, no review of ours is on the
  *    head and our latest verdict is an approval or was dismissed on another commit (GitHub
  *    dismisses a stale approval on a push);
- * 6. our latest verdict places it: changes requested in Author, approved in Approved;
+ * 6. our latest verdict places it: changes requested in Author, approved in Approved, dismissed
+ *    on the head in Author (`approval_dismissed`);
  * 7. otherwise it holds, as after only a comment.
  * A due review goes to Review for the agent, to Yours for the operator; a draft gets no round.
  * Our latest verdict is our latest review approved, changes requested or dismissed; a dismissed
- * one is no verdict and hides every older one, and a comment never decides or hides one. A review
- * counts as after a request only when it was submitted strictly later; request events keep their
- * journal order.
+ * one on an older commit places nothing and hides every older one, and a comment never decides
+ * or hides one. A review counts as after a request only when it was submitted strictly later;
+ * request events keep their journal order.
  */
 export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): ReviewsPlacement {
   const lastVerdict = facts.ownReviews.findLast(
@@ -162,15 +163,18 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     headMoved,
     draftHeld: facts.draft,
   };
-  const answered = (reviewer: Reviewer) => {
+  type OwnReview = ReviewsFacts['ownReviews'][number];
+  const anyReview = () => true;
+  const verdict = (review: OwnReview) => review.state !== 'commented';
+  const answered = (reviewer: Reviewer, counts: (review: OwnReview) => boolean) => {
     const since = facts.requestEvents.findLast(
       (event) => event.type === 'requested' && sameReviewer(event.reviewer, reviewer),
     );
-    return since === undefined
-      ? facts.ownReviews.length > 0
-      : facts.ownReviews.some((review) => after(review.submittedAt, since.at));
+    return facts.ownReviews.some(
+      (review) => counts(review) && (since === undefined || after(review.submittedAt, since.at)),
+    );
   };
-  if (facts.requests.some((request) => !answered(request))) return due;
+  if (facts.requests.some((request) => !answered(request, anyReview))) return due;
   const withdrawn = (event: ReviewsFacts['requestEvents'][number]) =>
     event.type === 'removed' &&
     facts.requestEvents.findLast((other) => sameReviewer(other.reviewer, event.reviewer)) ===
@@ -178,7 +182,7 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     facts.requestEvents.some(
       (other) => other.type === 'requested' && sameReviewer(other.reviewer, event.reviewer),
     ) &&
-    !answered(event.reviewer);
+    !answered(event.reviewer, verdict);
   if (facts.requests.length === 0 && facts.requestEvents.some(withdrawn))
     return { ...base, column: 'done', reason: 'request_withdrawn' };
   if (
@@ -187,6 +191,8 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     !facts.ownReviews.some((review) => review.commitSha === facts.headSha)
   )
     return due;
+  if (lastVerdict?.state === 'dismissed' && !headMoved)
+    return { ...base, column: 'author', reason: 'approval_dismissed' };
   if (lastVerdict !== undefined && lastVerdict.state !== 'dismissed')
     return {
       ...base,
@@ -206,7 +212,7 @@ export const REVIEWS_COLUMN_CONDITIONS: Readonly<
   'agent-review': ['not_draft', 'review_submitted', 'request_withdrawn'],
   yours: ['review_submitted', 'request_withdrawn'],
   author: ['review_requested'],
-  approved: ['review_requested', 'new_head_after_approve'],
+  approved: ['review_requested', 'approval_dismissed', 'new_head_after_approve'],
   done: [],
 } satisfies Record<ReviewsColumnId, readonly ReviewsCondition[]>;
 
@@ -219,7 +225,9 @@ export function reviewsConditionText(
     case 'review_submitted':
       return 'A review of ours is submitted after each pending request to us was last made.';
     case 'request_withdrawn':
-      return 'The request to us is withdrawn with no review of ours since it: the task is done.';
+      return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done.';
+    case 'approval_dismissed':
+      return 'Our approval on the head is dismissed: the task goes to Author until a new request.';
     case 'not_draft':
       return 'The pull request is not a draft: a draft gets no review round.';
     case 'review_requested':

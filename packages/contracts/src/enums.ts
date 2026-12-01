@@ -363,6 +363,7 @@ export const REVIEWS_CONDITIONS = [
   'request_withdrawn',
   'not_draft',
   'review_requested',
+  'approval_dismissed',
   'new_head_after_approve',
 ] as const;
 export type ReviewsCondition = (typeof REVIEWS_CONDITIONS)[number];

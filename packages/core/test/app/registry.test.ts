@@ -212,7 +212,14 @@ it('describes the reviews flow columns from the descriptor', async () => {
     ],
     ['yours', 'Yours', 'operator', null, ['review_submitted', 'request_withdrawn'], false],
     ['author', 'Author', 'none', null, ['review_requested'], false],
-    ['approved', 'Approved', 'none', null, ['review_requested', 'new_head_after_approve'], false],
+    [
+      'approved',
+      'Approved',
+      'none',
+      null,
+      ['review_requested', 'approval_dismissed', 'new_head_after_approve'],
+      false,
+    ],
     ['done', 'Done', 'none', null, [], false],
   ]);
   expect(flow?.columns[0]?.executor.text).toContain('no orchestrator is bound');

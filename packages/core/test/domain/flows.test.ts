@@ -134,7 +134,7 @@ describe('REVIEWS_FLOW', () => {
       'agent-review': ['not_draft', 'review_submitted', 'request_withdrawn'],
       yours: ['review_submitted', 'request_withdrawn'],
       author: ['review_requested'],
-      approved: ['review_requested', 'new_head_after_approve'],
+      approved: ['review_requested', 'approval_dismissed', 'new_head_after_approve'],
       done: [],
     });
     for (const column of REVIEWS_FLOW.columns)
