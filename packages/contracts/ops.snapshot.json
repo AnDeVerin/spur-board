@@ -1,5 +1,5 @@
 {
-  "version": "3754ca52d45dcf1955b50f75566609f22ed180eb9e85a4f4b79fb70692cd55fc",
+  "version": "5d1c54d771fbf6a6b4bf7eb8367592a2e57512128e4d622ac75bb6cf53a43b52",
   "grants": [
     "operator",
     "project-agent",
@@ -696,6 +696,35 @@
         "retryTiming": "After fixing the cause."
       },
       "docs": "docs/errors.md#order_anchor_invalid",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "order_not_allowed": {
+      "status": 409,
+      "exit": 1,
+      "message": "The task's flow keeps its own column order.",
+      "hint": "Leave the order of this task to its flow; reorder only dev flow tasks.",
+      "recovery": {
+        "action": "Leave the order to the flow; reorder only dev flow tasks.",
+        "sideEffects": "none",
+        "maxRetries": 0,
+        "retryTiming": "After fixing the cause."
+      },
+      "docs": "docs/errors.md#order_not_allowed",
       "context": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6586,6 +6615,10 @@
                         "external-review",
                         "qa",
                         "ready-to-merge",
+                        "agent-review",
+                        "yours",
+                        "author",
+                        "approved",
                         "done"
                       ],
                       "description": "Column the task left."
@@ -6602,6 +6635,10 @@
                         "external-review",
                         "qa",
                         "ready-to-merge",
+                        "agent-review",
+                        "yours",
+                        "author",
+                        "approved",
                         "done"
                       ],
                       "description": "Column the task entered."
@@ -6615,12 +6652,16 @@
                         "ticket_done_no_pr",
                         "ticket_reopened",
                         "mode_changed",
+                        "review_due",
+                        "verdict",
+                        "request_withdrawn",
+                        "closed",
                         "returned",
                         "corrected",
                         "manual",
                         "mirrored"
                       ],
-                      "description": "Why it moved: a dispatcher reason, returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                      "description": "Why it moved: a dispatcher reason, review_due, verdict, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                     },
                     "gate": {
                       "type": "array",
@@ -12779,6 +12820,10 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ],
                   "description": "Column the task left."
@@ -12795,6 +12840,10 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ],
                   "description": "Column the task entered."
@@ -12808,12 +12857,16 @@
                     "ticket_done_no_pr",
                     "ticket_reopened",
                     "mode_changed",
+                    "review_due",
+                    "verdict",
+                    "request_withdrawn",
+                    "closed",
                     "returned",
                     "corrected",
                     "manual",
                     "mirrored"
                   ],
-                  "description": "Why it moved: a dispatcher reason, returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                  "description": "Why it moved: a dispatcher reason, review_due, verdict, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                 },
                 "gate": {
                   "type": "array",
@@ -12876,6 +12929,7 @@
         "not_found",
         "not_implemented",
         "order_anchor_invalid",
+        "order_not_allowed",
         "task_archived",
         "idempotency_key_mismatch",
         "identity_unavailable",
@@ -14094,6 +14148,114 @@
                     "additionalProperties": false
                   },
                   "description": "Enabled columns only, in canonical order."
+                },
+                "flows": {
+                  "description": "Flows the project runs besides dev, such as reviews; absent when it runs only dev. The fields above describe the dev flow.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "enum": ["dev", "reviews"],
+                        "description": "Flow identifier."
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": ["shadow", "on"],
+                        "description": "Dispatcher mode of this flow, apart from the dev mode: shadow records only a shadow position."
+                      },
+                      "operatorOrder": {
+                        "type": "boolean",
+                        "description": "Whether the operator may reorder its columns; false refuses board order."
+                      },
+                      "columns": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "enum": [
+                                "todo",
+                                "triage",
+                                "ready-for-dev",
+                                "dev",
+                                "review",
+                                "product-review",
+                                "external-review",
+                                "qa",
+                                "ready-to-merge",
+                                "agent-review",
+                                "yours",
+                                "author",
+                                "approved",
+                                "done"
+                              ],
+                              "description": "Column of the flow, in flow order."
+                            },
+                            "name": { "type": "string", "description": "Human column name." },
+                            "executor": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["orchestrator", "operator", "none"],
+                                  "description": "Who runs the column: an orchestrator, the operator, or nobody."
+                                },
+                                "project": {
+                                  "description": "Spur project bound to the column, or null when none is bound.",
+                                  "type": ["string", "null"]
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "description": "Who takes the column and what happens without a binding."
+                                }
+                              },
+                              "required": ["kind", "project", "text"],
+                              "additionalProperties": false,
+                              "description": "Executor from the flow descriptor."
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "enum": [
+                                      "review_submitted",
+                                      "request_withdrawn",
+                                      "not_draft",
+                                      "review_requested",
+                                      "new_head_after_approve"
+                                    ],
+                                    "description": "Condition identifier."
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "description": "What the condition means under the project settings."
+                                  }
+                                },
+                                "required": ["id", "text"],
+                                "additionalProperties": false
+                              },
+                              "description": "Conditions that move a task out of the column; empty when none."
+                            },
+                            "draftsLast": {
+                              "type": "boolean",
+                              "description": "Whether draft pull requests sort last in the column."
+                            }
+                          },
+                          "required": ["id", "name", "executor", "conditions", "draftsLast"],
+                          "additionalProperties": false
+                        },
+                        "description": "Every column of the flow, in flow order."
+                      }
+                    },
+                    "required": ["id", "mode", "operatorOrder", "columns"],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [

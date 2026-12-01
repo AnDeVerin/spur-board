@@ -818,6 +818,40 @@ Example:
 }
 ```
 
+## order_not_allowed
+
+The task's flow keeps its own column order.
+
+HTTP: 409  
+Exit code: 1  
+Hint: Leave the order of this task to its flow; reorder only dev flow tasks.  
+Recovery: Leave the order to the flow; reorder only dev flow tasks.  
+Side effects: none  
+Retry: maximum 0; After fixing the cause.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "order_not_allowed",
+    "requestId": "req-example-123",
+    "message": "The task's flow keeps its own column order.",
+    "hint": "Leave the order of this task to its flow; reorder only dev flow tasks.",
+    "docs": "docs/errors.md#order_not_allowed",
+    "recovery": {
+      "action": "Leave the order to the flow; reorder only dev flow tasks.",
+      "sideEffects": "none",
+      "maxRetries": 0,
+      "retryTiming": "After fixing the cause."
+    },
+    "context": {}
+  }
+}
+```
+
 ## task_archived
 
 The task is archived, so it cannot change.
