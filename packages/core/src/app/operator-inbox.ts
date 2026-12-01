@@ -315,13 +315,8 @@ async function endedTurns(
       if (row.role === 'operator') return [row.id, { ref }];
       const bound = taskColumnOrchestrator(config, row, 'agent-review');
       const holder = row.acked_by === null ? null : parseActorId(row.acked_by);
-      const spur =
-        bound !== 'none'
-          ? bound
-          : holder?.actor === 'agent'
-            ? holder.actorRef.project
-            : 'its Spur project';
-      return [row.id, { ref, spur }];
+      const own = holder?.actor === 'agent' ? holder.actorRef.project : 'its Spur project';
+      return [row.id, { ref, spur: bound === 'none' ? own : bound }];
     }),
   );
 }
