@@ -6991,9 +6991,9 @@ describe('mode switch', () => {
         const ctx = await started({ reviewsMode: 'shadow' });
         await ctx.reviewPr();
         const task = await reviewTask(ctx);
-        const { id: _id, ...first } = await ctx.store.db
+        const first = await ctx.store.db
           .selectFrom('event')
-          .selectAll()
+          .select(['at', 'project', 'task_id', 'kind', 'actor', 'actor_ref', 'v'])
           .where('task_id', '=', task.id)
           .where('kind', '=', 'task_added')
           .executeTakeFirstOrThrow();
