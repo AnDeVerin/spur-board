@@ -7437,6 +7437,21 @@ describe('mode switch', () => {
         expect(await openReviewTurn(ctx, task.id)).toMatchObject({ seq: 2 });
       });
 
+      it('refuses the operator inbox ack of a reviews turn with takeover_required; the orchestrator takes it', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        const [turn] = await reviewTurns(ctx, task.id);
+        const id = `T${String(turn?.id)}`;
+        const rows = await ctx.rows();
+        const events = (await ctx.events()).length;
+        await expect(ctx.ack('operator', id)).rejects.toMatchObject({ code: 'takeover_required' });
+        expect(await ctx.rows()).toEqual(rows);
+        expect(await ctx.events()).toHaveLength(events);
+        await expect(ctx.ack(REV, id)).resolves.toEqual({ acked: [id] });
+        expect(await openReviewTurn(ctx, task.id)).toMatchObject({ id: turn?.id, acked_by: REV });
+      });
+
       it('a blind GitHub source opens no reviews turn and moves nothing; recovery opens it', async () => {
         const ctx = await started(ON);
         await ctx.reviewPr(firstRound[0], 'o/r', 'proj', true);

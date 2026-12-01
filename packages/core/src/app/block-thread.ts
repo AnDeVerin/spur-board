@@ -1,5 +1,6 @@
 import {
   assertNever,
+  columnOrchestrator,
   parseActorId,
   type ActorId,
   type AddresseeRole,
@@ -19,10 +20,31 @@ type Task = Selectable<TaskTable>;
 type Block = Selectable<BlockTable>;
 
 export function orchestrator(config: Config, task: Task): string | null {
-  const name = config.projects
-    .find((project) => project.id === task.project)
-    ?.columns.find((column) => column.id === task.column)?.orchestrator;
-  return name === undefined || name === 'none' ? null : name;
+  const name = columnOrchestrator(config, task.project, task.column);
+  return name === 'none' ? null : name;
+}
+
+/** The curator of a task's project; a reviews task has none, so no curator path reaches it. */
+export function taskCurator(config: Config, task: Pick<Task, 'project' | 'flow'>): string | null {
+  return task.flow === 'reviews' ? null : curatorProject(config, task.project);
+}
+
+/**
+ * The addressee of a reviews task for `role`: a reviews task has no worker and no curator, so
+ * either goes to the `agent-review` orchestrator, or to the operator when the flow has none or
+ * `author` is that orchestrator. Other roles, and every role on a dev task, stay as they are.
+ */
+export function reviewsAddressee(
+  config: Config,
+  task: Pick<Task, 'project' | 'flow'>,
+  role: AddresseeRole,
+  author: ActorId,
+): AddresseeRole {
+  if (task.flow !== 'reviews' || (role !== 'worker' && role !== 'curator')) return role;
+  const bound = columnOrchestrator(config, task.project, 'agent-review');
+  const parsed = parseActorId(author);
+  const own = parsed?.actor === 'agent' && parsed.actorRef.project === bound;
+  return bound === 'none' || own ? 'operator' : 'orchestrator:agent-review';
 }
 
 /**
@@ -36,7 +58,9 @@ export function authorRole(config: Config, subject: BlockSubject, actor: ActorId
   const { task } = subject;
   if (task !== null && parsed.actorRef.project === orchestrator(config, task))
     return `orchestrator:${task.column}`;
-  return parsed.actorRef.project === curatorProject(config, subject.project) ? 'curator' : 'worker';
+  const curator =
+    task === null ? curatorProject(config, subject.project) : taskCurator(config, task);
+  return parsed.actorRef.project === curator ? 'curator' : 'worker';
 }
 
 function personaRole(role: AddresseeRole): Persona['role'] {

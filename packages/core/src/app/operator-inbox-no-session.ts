@@ -69,7 +69,7 @@ export async function waitingTurns(trx: Trx, items: readonly Item[]): Promise<Wa
 /**
  * The text of a `no-session:` item: while open, its stored text with the waiting turns and the
  * whole minutes since `fact_at` read now; a cleared one keeps its stored text. The action names
- * the column's Spur project.
+ * the column's Spur project, and a takeover except for the reviews column `agent-review`.
  */
 export function noSessionText(
   item: Item,
@@ -79,7 +79,10 @@ export function noSessionText(
 ): { condition: string; action: string } {
   const { project, column } = noSessionColumn(item.item_key);
   const spur = columnTurnTimings(config, project, column)?.orchestrator;
-  const action = `start a session in ${spur === undefined ? 'its Spur project' : `Spur project ${spur}`}, or take over its turns with board inbox ack`;
+  const session = `start a session in ${spur === undefined ? 'its Spur project' : `Spur project ${spur}`}`;
+  // The operator cannot take over a reviews-flow turn (`takeover_required`).
+  const action =
+    column === 'agent-review' ? session : `${session}, or take over its turns with board inbox ack`;
   const since = item.fact_at === null ? NaN : Date.parse(item.fact_at);
   if (item.cleared_at !== null || Number.isNaN(since)) return { condition: item.text, action };
   const minutes = Math.max(0, Math.floor((now - since) / 60_000));

@@ -8,7 +8,8 @@ operator. Routing avoids asking yourself; curators ask the operator.
 A `code` block goes to the worker; `dependency` or `external` block stays with
 its author's role. Escalation: column orchestrator to curator to
 operator; other blocks escalate straight to the operator. Keyed
-`board escalate <block>` if its addressee cannot resolve it.
+`board escalate <block>` if its addressee cannot resolve it. A reviews task has no curator and
+no worker: see its [addressees](how-board-works-reviews.md#addressees).
 
 Taskless: all roles, operator only:
 `board project ask <project> <text> --to operator --key <key>`.

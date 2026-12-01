@@ -26,8 +26,21 @@ import {
   priorAddressees,
   type CurrentBlock,
 } from '../domain/blocks/blocks.ts';
-import { authorize, curatorProject, projectTarget, type ResolvedTarget } from './authorize.ts';
-import { authorRole, orchestrator, personaFor, queueBlockOpen } from './block-thread.ts';
+import {
+  authorize,
+  curatorProject,
+  isOperator,
+  projectTarget,
+  type ResolvedTarget,
+} from './authorize.ts';
+import {
+  authorRole,
+  orchestrator,
+  personaFor,
+  queueBlockOpen,
+  reviewsAddressee,
+  taskCurator,
+} from './block-thread.ts';
 import { emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext, type Mutation } from './commands.ts';
 import {
@@ -287,22 +300,26 @@ async function hasWorker(trx: Trx, task: Task): Promise<boolean> {
   return link !== undefined;
 }
 
-/** The addressee a block gets from current config and links. */
+/**
+ * The addressee a block gets from current config and links. A reviews task has no curator and no
+ * worker: a block for either goes to its `agent-review` orchestrator or the operator.
+ */
 async function routeBlock(
   trx: Trx,
   task: Task,
   block: Pick<Block, 'type' | 'author'>,
   config: Config,
 ): Promise<AddresseeRole> {
-  return blockAddressee({
+  const role = blockAddressee({
     type: block.type,
     author: block.author,
     authorRole: authorRole(config, taskSubject(task), block.author),
     column: task.column,
     orchestrator: orchestrator(config, task),
-    curator: curatorProject(config, task.project),
-    hasWorker: await hasWorker(trx, task),
+    curator: taskCurator(config, task),
+    hasWorker: task.flow !== 'reviews' && (await hasWorker(trx, task)),
   });
+  return reviewsAddressee(config, task, role, block.author);
 }
 
 function holdsBlock(config: Config, actor: ActorId, target: ResolvedTarget): boolean {
@@ -343,10 +360,8 @@ export async function reconcileQuestionAddressees(
     if (task === null || task.membership === 'archived') continue;
     const target = await subjectTarget(trx, subject, block);
     if (!holdsBlock(config, block.author, target)) continue;
-    const next = escalateBlock(
-      current(block),
-      curatorProject(config, subject.project) !== null,
-      (role) => holdsBlock(config, block.author, atAddressee(target, role)),
+    const next = escalateBlock(current(block), taskCurator(config, task) !== null, (role) =>
+      holdsBlock(config, block.author, atAddressee(target, role)),
     );
     if (!next.changed) continue;
     await moveBlockToAddressee(trx, {
@@ -1008,7 +1023,7 @@ export function createBlockMutations(config: Config) {
         await routeBlock(trx, task, block, config),
         block.addressee_role,
         block.type,
-        curatorProject(config, task.project) !== null,
+        taskCurator(config, task) !== null,
       );
       for (const role of priors) {
         const prior = atAddressee(target, role);
@@ -1021,7 +1036,9 @@ export function createBlockMutations(config: Config) {
       const subject = await blockSubject(trx, block);
       const { task } = subject;
       if (task !== null) active(task);
-      const hasCurator = curatorProject(config, subject.project) !== null;
+      const hasCurator =
+        (task === null ? curatorProject(config, subject.project) : taskCurator(config, task)) !==
+        null;
       const target = await subjectTarget(trx, subject, block);
       const next = rule(() =>
         escalateBlock(current(block), hasCurator, (role) =>
@@ -1192,6 +1209,7 @@ export function createBlockMutations(config: Config) {
           addressee = block.addressee_role;
         }
       }
+      addressee = reviewsAddressee(config, task, addressee, ctx.actor);
       const comment = await addComment(trx, subject, block, input.text, ctx, addressee, config);
       return { comment: commentView(comment, subject) };
     },
@@ -1283,10 +1301,23 @@ export function createBlockMutations(config: Config) {
   /**
    * Takes a turn; a turn the caller took or was rung for before it closed is already handled.
    * Taking the Dev turn of a return also reads the return's open `code` block
-   * (`openReturnBlock`), so its rings stop and it never raises `worker_not_reading`.
+   * (`openReturnBlock`), so its rings stop and it never raises `worker_not_reading`. The operator
+   * cannot take over a reviews-flow turn (`takeover_required`): it belongs to its orchestrator.
    */
   async function ackTurn(trx: Trx, id: number, ctx: CommandContext): Promise<AckResult> {
     const at = new Date(ctx.at);
+    const reviews = await trx
+      .selectFrom('turn')
+      .innerJoin('task', 'task.id', 'turn.task_id')
+      .select('task.project')
+      .where('turn.id', '=', id)
+      .where('task.flow', '=', 'reviews')
+      .executeTakeFirst();
+    if (reviews !== undefined && isOperator(ctx.actor, config, reviews.project))
+      throw new CommandError(
+        'takeover_required',
+        `Leave T${String(id)} to the agent-review orchestrator: the operator cannot take over a reviews-flow turn.`,
+      );
     const taken = await takeTurn(trx, { turnId: id, actor: ctx.actor, at, config });
     if (taken) {
       const turn = await trx

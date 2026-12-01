@@ -1,0 +1,182 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { configSchema, type ActorId, type ColumnId } from '@spur-board/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApply, createBlockMutations, openStore, type Store } from '../../src/index.ts';
+import { openBlock } from '../../src/app/blocks.ts';
+import { taskSubject } from '../../src/app/subject.ts';
+import { sampleRows } from '../store/sample-rows.ts';
+import { SLACK_ON } from '../support/config.ts';
+
+// The addressees of blocks and comments on a reviews task: it has no curator and no worker, so
+// only its agent-review orchestrator and the operator hear of it.
+
+const NOW = Date.parse('2026-11-03T10:00:00.000Z');
+const clock = { now: () => NOW };
+const WORKER: ActorId = 'agent:web/worker-1';
+const FREE_WORKER: ActorId = 'agent:free-web/worker-2';
+const CURATOR: ActorId = 'agent:cur/cur-1';
+const REVIEWER: ActorId = 'agent:rev/rev-1';
+/** `proj` binds `rev` to agent-review; `free` runs the reviews flow with no orchestrator. */
+const BOUND = 'o/r#12';
+const UNBOUND = 'o/f#12';
+/** A project with the reviews flow on; its Spur project names start with `prefix`. */
+const project = (id: string, repo: string, prefix: string, bound: boolean) => ({
+  id,
+  tracker: { type: 'github-issues', repo, label: 'board' },
+  repos: [repo],
+  operatorGithubLogin: 'operator',
+  spurProjects: [
+    { name: `${prefix}web`, role: 'worker' },
+    { name: `${prefix}rev`, role: 'orchestrator' },
+    { name: `${prefix}cur`, role: 'curator' },
+  ],
+  columns: [
+    { id: 'todo' },
+    { id: 'dev' },
+    { id: 'review', orchestrator: `${prefix}rev` },
+    { id: 'done' },
+  ],
+  flows: { reviews: { mode: 'on', ...(bound ? { orchestrator: `${prefix}rev` } : {}) } },
+});
+const config = configSchema.parse({
+  projects: [project('proj', 'o/r', '', true), project('free', 'o/f', 'free-', false)],
+  operator: { slack: 'operator' },
+  slack: SLACK_ON,
+  digest: { tz: 'UTC' },
+});
+const ops = createBlockMutations(config);
+const stores: Store[] = [];
+
+afterEach(async () => {
+  for (const store of stores.splice(0)) await store.close();
+});
+
+/** A reviews task in agent-review for each project, each with a linked worker session. */
+async function seeded() {
+  const store = openStore(join(mkdtempSync(join(tmpdir(), 'core-blocks-reviews-')), 'board.db'));
+  stores.push(store);
+  await store.transaction(async (trx) => {
+    for (const [id, key, projectId] of [
+      [1, BOUND, 'proj'],
+      [2, UNBOUND, 'free'],
+    ] as const) {
+      await trx
+        .insertInto('task')
+        .values({
+          ...sampleRows.task,
+          id,
+          project: projectId,
+          tracker_kind: 'pr',
+          tracker_id: key,
+          key,
+          membership: 'active',
+          archive_reason: null,
+          flow: 'reviews',
+          // A reviews column under the stored dev `ColumnId` type, as the dispatcher writes it.
+          column: 'agent-review' as ColumnId,
+          shadow_column: null,
+          position: id,
+        })
+        .execute();
+      await trx
+        .insertInto('link')
+        .values({
+          ...sampleRows.link,
+          id,
+          task_id: id,
+          entity: 'session',
+          repo: null,
+          number: null,
+          pr_state: null,
+          session_id: `worker-${String(id)}`,
+          role: 'worker',
+        })
+        .execute();
+    }
+  });
+  const apply = createApply({ store, clock, config });
+  let keys = 0;
+  return {
+    store,
+    ask: async (actor: ActorId, task = BOUND) =>
+      (await apply(ops.ask, { task, text: 'Which head?' }, actor, `ask-${String(++keys)}`)).block,
+    /** The addressee of a block `actor` opens: `code` comes from a return, so no op opens it. */
+    opened: (actor: ActorId, type: 'code' | 'dependency' | 'needs_input', task = BOUND) =>
+      store.transaction(async (trx) => {
+        const row = await trx
+          .selectFrom('task')
+          .selectAll()
+          .where('key', '=', task)
+          .executeTakeFirstOrThrow();
+        const ctx = { actor, at: new Date(NOW).toISOString() };
+        return (await openBlock(trx, taskSubject(row), type, 'Needs work.', ctx, config))
+          .addressee_role;
+      }),
+    escalate: async (actor: ActorId, block: string) =>
+      (await apply(ops.escalate, { block }, actor, `escalate-${String(++keys)}`)).block,
+    /** The addressee `comment.add` journals for the comment. */
+    comment: async (actor: ActorId, task = BOUND, block?: string) => {
+      const { comment } = await apply(
+        ops.add,
+        { task, text: 'A note.', ...(block === undefined ? {} : { block }) },
+        actor,
+        `comment-${String(++keys)}`,
+      );
+      const event = await store.db
+        .selectFrom('event')
+        .select('payload')
+        .where('kind', '=', 'comment_added')
+        .orderBy('id', 'desc')
+        .executeTakeFirstOrThrow();
+      const payload = JSON.parse(event.payload) as { comment: string; addressee: string };
+      expect(payload.comment).toBe(comment.id);
+      return payload.addressee;
+    },
+  };
+}
+
+describe('reviews flow addressees', () => {
+  it('sends a question to the orchestrator, its own to the operator, and escalates past no curator', async () => {
+    const board = await seeded();
+    const fromWorker = await board.ask(WORKER);
+    expect(fromWorker.addressee).toBe('orchestrator:agent-review');
+    expect((await board.ask(CURATOR)).addressee).toBe('orchestrator:agent-review');
+    expect((await board.ask(REVIEWER)).addressee).toBe('operator');
+    expect((await board.escalate(REVIEWER, fromWorker.id)).addressee).toBe('operator');
+    expect((await board.ask(FREE_WORKER, UNBOUND)).addressee).toBe('operator');
+    const rung = await board.store.db
+      .selectFrom('notification')
+      .select('role')
+      .distinct()
+      .execute();
+    expect(rung.map((row) => row.role).sort()).not.toContain('curator');
+  });
+
+  it('opens a system block to the orchestrator, else the operator, never the linked worker', async () => {
+    const board = await seeded();
+    expect(await board.opened('system', 'needs_input')).toBe('orchestrator:agent-review');
+    expect(await board.opened('system', 'needs_input', UNBOUND)).toBe('operator');
+  });
+
+  it('sends code and dependency blocks to the orchestrator, else the operator', async () => {
+    const board = await seeded();
+    expect(await board.opened(WORKER, 'code')).toBe('orchestrator:agent-review');
+    expect(await board.opened(WORKER, 'dependency')).toBe('orchestrator:agent-review');
+    expect(await board.opened(REVIEWER, 'code')).toBe('operator');
+    expect(await board.opened(FREE_WORKER, 'code', UNBOUND)).toBe('operator');
+    expect(await board.opened(FREE_WORKER, 'dependency', UNBOUND)).toBe('operator');
+  });
+
+  it('addresses comments to the orchestrator, else the operator, with or without a block', async () => {
+    const board = await seeded();
+    expect(await board.comment('operator')).toBe('orchestrator:agent-review');
+    expect(await board.comment(WORKER)).toBe('orchestrator:agent-review');
+    expect(await board.comment(REVIEWER)).toBe('operator');
+    expect(await board.comment('operator', UNBOUND)).toBe('operator');
+    const asked = await board.ask(WORKER);
+    expect(await board.comment('operator', BOUND, asked.id)).toBe('orchestrator:agent-review');
+    expect(await board.comment(REVIEWER, BOUND, asked.id)).toBe('operator');
+  });
+});

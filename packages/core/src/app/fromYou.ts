@@ -1,4 +1,5 @@
 import {
+  columnOrchestrator,
   columnTurnTimings,
   entityRefSchema,
   parseActorId,
@@ -66,7 +67,7 @@ import {
   moveBlockToAddressee,
   selectNotificationRecipient,
 } from './doorbells.ts';
-import { curatorProject } from './authorize.ts';
+import { taskCurator } from './block-thread.ts';
 import { TASKLESS_ITEM_URL, type RaiseItemInput } from './item-raise.ts';
 import { externalQuietItems } from './external-quiet.ts';
 import { hostDiskItems } from './host-disk.ts';
@@ -826,9 +827,13 @@ export async function reconcileItems(
             )
           : undefined;
     if (executor === undefined && turn.acked_at === null) {
-      const project = config.projects.find((entry) => entry.id === task.project);
-      const target = project?.columns.find((entry) => entry.id === turn.column)?.orchestrator;
-      executor = await stoppedExecutor(trx, task.id, turn.role, target);
+      const target = columnOrchestrator(config, task.project, turn.column);
+      executor = await stoppedExecutor(
+        trx,
+        task.id,
+        turn.role,
+        target === 'none' ? undefined : target,
+      );
     }
     if (executor === undefined || executor.ended_at !== null || executor.absent_since !== null) {
       await observeTurnEpisode(trx, turn.id, null);
@@ -1340,7 +1345,7 @@ async function raiseAnomaly(
   if (active !== undefined) return active;
   const toCurator =
     input.itemKey.startsWith('turn-stall:') &&
-    curatorProject(config, task.project) !== null &&
+    taskCurator(config, task) !== null &&
     (await curatorSession(trx, config, task.project))?.id !== executorId;
   const block = await openSystemBlock(trx, {
     task,

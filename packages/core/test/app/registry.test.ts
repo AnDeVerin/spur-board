@@ -236,6 +236,43 @@ it('describes the reviews flow columns from the descriptor', async () => {
   expect(off?.columns).toEqual(on?.columns);
 });
 
+it('names the bound reviews orchestrator as the agent-review executor', async () => {
+  const reviews = configSchema.parse({
+    ...config,
+    projects: [
+      {
+        ...config.projects[0],
+        spurProjects: [
+          ...(config.projects[0]?.spurProjects ?? []),
+          { name: 'reviewer', role: 'orchestrator' },
+        ],
+        flows: { reviews: { mode: 'on', orchestrator: 'reviewer' } },
+      },
+      config.projects[1],
+    ],
+  });
+  const store = openTempStore('board-column-policy-').store;
+  stores.push(store);
+  const registry = createOperationRegistry({ config: reviews, clock, completeSince: new Map() });
+  const query = createQuery({ store, config: reviews, clock });
+  const [project] = (await query(registry['columns.describe'], {}, 'operator')).projects;
+  const executors = project?.flows?.[0]?.columns.map((column) => [
+    column.id,
+    column.executor.kind,
+    column.executor.project,
+  ]);
+  expect(executors).toEqual([
+    ['agent-review', 'orchestrator', 'reviewer'],
+    ['yours', 'operator', null],
+    ['author', 'none', null],
+    ['approved', 'none', null],
+    ['done', 'none', null],
+  ]);
+  const text = project?.flows?.[0]?.columns[0]?.executor.text;
+  expect(text).toContain('Spur project reviewer runs the review round');
+  expect(text).not.toContain('no orchestrator is bound');
+});
+
 it.each([
   ['dev', ['approved', 'review_rule_satisfied']],
   ['external-review', ['checks_green', 'approved', 'review_rule_satisfied']],

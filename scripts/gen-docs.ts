@@ -108,7 +108,7 @@ function setupExample(path: string, command: CliCommand): string {
 
 /** What each `why.waitsFor.kind` means, with an example text; one row per kind in cli.md. */
 const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
-  turn: 'An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`.',
+  turn: 'An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`. A reviews task: `agent-review turn T4 (orchestrator:agent-review)`.',
   merge:
     'A human merges the PR, `merge of acme/web#42 (a human)`; with a done ticket and no live worker, `merge of acme/web#42 or close it unmerged (a human)`, or another open linked PR to merge or close. A reviews task: `merge or close of acme/web#42 (a human)`.',
   approval:
@@ -122,11 +122,11 @@ const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
     'The board: the first poll of the PR, a submit confirmation, the full comment history, fresh polls of Spur and every GitHub repository before a done ticket completes the task, or the next dispatcher pass.',
   answer:
     'An answer to the blocks of an open cycle-limit or course-check item: `answer to B4 (curator)`.',
-  work: 'Work to start in the To Do group, `work to start: an open PR or a live worker` (only an open PR after a reopen), or a worker session to end before a done ticket completes the task.',
+  work: 'Work to start in the To Do group, `work to start: an open PR or a live worker` (only an open PR after a reopen), or a worker session to end before a done ticket completes the task. A reviews task whose round was submitted with no review of ours posted: `a review of ours on acme/web#42, or a new review request: the round on <head7> ended without one`.',
   gate: "The column's exit conditions: `Review exit: no_review_on_head`.",
-  done: 'Nothing: the task is done.',
+  done: 'Nothing: the task is done. A reviews task in `done`: `nothing: acme/web#42 ended (<reason>)`, the reason `merged`, `merged_before_review`, `closed` or `request_withdrawn`; `; a reopen returns it` follows `closed`, `; a new review request returns it` follows `request_withdrawn`.',
   archived:
-    'Nothing while the task is archived: the dispatcher skips it; unarchive it to resume. A reviews task the Board ended reads `nothing: <repo>#<n> is merged or closed; a reopen brings the task back`: a reopen of its PR returns it, and `task add` refuses its key. One you archived reads `nothing: the operator archived the task; a reopen of <repo>#<n> does not bring it back`. No gate carries a `waitsFor` text.',
+    'Nothing while the task is archived: the dispatcher skips it; unarchive it to resume. A reviews task the Board archived from `done` reads `nothing: <repo>#<n> ended (<reason>)`, with `; a reopen brings the task back` after `closed` or `; a new review request brings the task back` after `request_withdrawn`; `task add` refuses its key. One you archived reads `nothing: the operator archived the task; a reopen of <repo>#<n> does not bring it back`. No gate carries a `waitsFor` text.',
   config: 'The project is gone from `config.yaml`: `the project in config.yaml (operator)`.',
 };
 

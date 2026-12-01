@@ -71,8 +71,8 @@ export async function curatorSessions(db: Trx, config: Config): Promise<CuratorS
 }
 
 /**
- * Configured orchestrators, where each binding comes from, and the same live session selected
- * for their rings.
+ * Configured orchestrators, where each binding comes from, the columns they take (the reviews
+ * flow's `agent-review` included), and the same live session selected for their rings.
  */
 export async function orchestratorSessions(db: Trx, config: Config) {
   const entries: {
@@ -96,7 +96,8 @@ export async function orchestratorSessions(db: Trx, config: Config) {
               column.orchestrator !== 'operator' &&
               column.orchestrator === spur.name,
           )
-          .map((column) => column.id),
+          .map((column): string => column.id)
+          .concat(project.flows?.reviews?.orchestrator === spur.name ? ['agent-review'] : []),
       });
     }
   }

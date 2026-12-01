@@ -1,0 +1,100 @@
+# Reviews flow
+
+## Reviews tasks
+
+A pull request found for review (`projects[].flows.reviews`) becomes a reviews task in Review
+(`agent-review`), with no ticket. Its columns are `agent-review`, `yours`, `author`, `approved`
+and `done`; `board columns describe` lists them under `flows`. `board order` refuses a reviews
+task (`order_not_allowed`), and `task add` refuses its key. Once `flows.reviews` is removed, the
+task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
+
+## Round rules
+
+Ours means `reviewerLogin` (default: the operator's GitHub login) or a team in `teams`. The
+rules place the task on each read of its PR:
+
+- a pending request to us with no review of ours since goes to `agent-review` (`review_due`);
+- our changes requested go to `author`, our approval to `approved` (`verdict`);
+- a new head after our approval is due again unless `roundOnNewHeadAfterApprove` is false;
+- a draft gets no round;
+- a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
+  ours; a close as `closed`; a request withdrawn before our review as `request_withdrawn`.
+
+Otherwise the task stays where it is. A read without request events and reviews of ours (facts
+stored before the flow) applies only the merge and close rules.
+
+## Modes
+
+In `shadow` mode the column stays and the shadow column follows the rules (`task_shadow_moved`):
+no turn, ring, block or item. In `on` mode the column moves (`task_moved`, a new visit whose
+turns close `moved`). A switch of `flows.reviews.mode` to `on` copies each shadow column into the
+column (`mode_changed`); a switch back to `shadow` closes the flow's turns (`mode_changed`) and
+is the emergency stop. Neither switch touches dev tasks, and a dev mode switch leaves reviews
+tasks alone. A blind GitHub source freezes the flow: nothing moves and no turn opens until it
+reads again. The first complete poll after a restart in `on` opens a turn for every due task.
+
+## Done is not final
+
+`board status` rows and `board task <task>` carry `flow: reviews` on a reviews task, and
+`doneReason` while it is in `done` (its shadow column in `shadow` mode) or archived by the Board.
+The shown reason comes from the current facts: the rules' reason when they still give `done`,
+else the last move into `done`, else the PR state. So it can differ from the last history line,
+which keeps the moves: a reopen with the request withdrawn shows `request_withdrawn` and stays
+in `done`, while history ends with `closed`.
+
+A task in `done` is placed anew whenever the rules give another column. A new request returns
+it to `agent-review` (`review_due`); a reopen places it by the rules: `author` or `approved`
+after our verdict, `agent-review` when a round is due, and `agent-review` with reason
+`no_verdict` (no turn) when the only review of ours is a comment. It stays in `done` only when
+the rules give `done`. `board task <task> --why` reads `nothing: <repo>#<n> ended (<reason>)`,
+with `; a reopen returns it` after `closed` or `; a new review request returns it` after
+`request_withdrawn`.
+
+The weekly archive slot archives a task in `done`, after complete polls of its repos. A read of
+its open PR that the rules place outside `done` brings it back, journaled `task_added`; history
+reads `Back in author: PR o/r#12 reopened (verdict)` or `Back in agent-review: PR o/r#12
+requested for review again (review_due)`. An unchanged read whose rules give `done` leaves it
+archived. A task you archived stays archived on a reopen or a request. A task archived at its
+PR's end before this version counts as in `done` for the return.
+
+## Orchestrator and turns
+
+`projects[].flows.reviews.orchestrator` names the project's Spur project with role
+`orchestrator` that runs `agent-review`; a curator is refused. A board-wide `spurProjects[]`
+orchestrator with `agent-review` in its `columns` fills it when unset. `board columns describe`
+names it as the `agent-review` executor, and doctor's `orchestrator.sessions` lists
+`agent-review` for it; `board config get` does not list it yet. Without one, tasks move in `on`
+mode but no turn opens.
+
+In `on` mode a due round in `agent-review` opens one turn for the orchestrator
+(`orchestrator:agent-review`), reason `review due on <head7>`, on the current head. A second
+request during the round opens none, whether or not the turn is taken. The orchestrator takes
+it with keyed `board inbox ack <entries>` and closes it with keyed `board submit <turn> <sha>`
+naming the current head; a reviews submit is never pending. A taken turn holds the task in
+`agent-review` until its submit; an untaken one closes `moved` when the facts move the task.
+
+After a submit, the next turn waits for the facts: a review of ours posted since the turn
+opened, or a new request after it closed. Our changes requested or approval move the task to
+`author` or `approved` with no turn; a comment round followed by a new request opens the next
+turn (seq 2) in the same visit. A submit with no review of ours posted leaves the task in
+`agent-review` with no turn until a new request; `--why` reads `a review of ours on
+<repo>#<n>, or a new review request: the round on <head7> ended without one`.
+
+## Addressees
+
+A reviews task has no curator and no worker. Its questions, blocks and comments go to the
+`agent-review` orchestrator (`orchestrator:agent-review`), or to the operator when the flow has
+no orchestrator or the orchestrator itself is the author; escalation skips the curator. The
+board's own questions go to the orchestrator, else the operator, never to a linked worker. With
+no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review`
+item asks you to start a session in its Spur project.
+
+The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
+with `takeover_required` and changes nothing, in the web [Turn](web-ui-task-turn.md) section too.
+Leave the turn to the orchestrator.
+
+## Rollback
+
+Before a rollback to a version without reviews turns, set `flows.reviews.mode` to `shadow`,
+restart, then archive each reviews task: an older version cannot read the reviews moves, turns,
+reasons and the `orchestrator:agent-review` addressee (see `flows` in `docs/configuration.md`).

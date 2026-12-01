@@ -4438,6 +4438,44 @@ describe('turns', () => {
       },
     );
 
+    it('raises a no-session item for the reviews column agent-review after noRecipientAfterMs', async () => {
+      const dev = policyBoard('none');
+      const config = configSchema.parse({
+        ...dev,
+        projects: dev.projects.map((project) => ({
+          ...project,
+          flows: { reviews: { mode: 'on', orchestrator: 'qa' } },
+        })),
+      });
+      // A reviews task in agent-review, as the dispatcher stores it under the dev type.
+      const ctx = await setup({ config, column: 'agent-review' as ColumnId });
+      await ctx.store.db.updateTable('task').set({ flow: 'reviews' }).where('id', '=', 1).execute();
+      await health(ctx, 'worker-1', 'web', 'working', ctx.now());
+      await open(ctx);
+      const ring = (await notices(ctx))[0];
+      expect(ring).toEqual(
+        expect.objectContaining({ kind: 'turn', role: 'orchestrator:agent-review' }),
+      );
+      ctx.advance(NO_RECIPIENT - 1);
+      await reconcile(ctx);
+      expect(await noSession(ctx)).toEqual([]);
+
+      ctx.advance(1);
+      await reconcile(ctx);
+      expect(await noSession(ctx)).toEqual([
+        expect.objectContaining({
+          item_key: 'no-session:proj:agent-review',
+          task_id: 1,
+          cleared_at: null,
+          text: `proj agent-review: turns wait for a live session of Spur project qa; oldest T1 since ${ring?.created_at ?? ''}`,
+        }),
+      ]);
+
+      await liveQa(ctx, 'qa-1');
+      await reconcile(ctx);
+      expect(await active(ctx)).toEqual([]);
+    });
+
     it('raises nothing for a session gap shorter than noRecipientAfterMs', async () => {
       // A ring with no session that a session takes up before the threshold.
       const late = await waitingBoard();

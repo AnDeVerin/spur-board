@@ -149,6 +149,19 @@ describe('generated public references', () => {
     expect(task).toContain('`--all` — With --why on a terminal');
   });
 
+  it('cli.md names the reviews task waits and their texts', () => {
+    const section = cli.split('## Why a task waits')[1]?.split('\n## ')[0] ?? '';
+    for (const text of [
+      '`agent-review turn T4 (orchestrator:agent-review)`',
+      'the round on <head7> ended without one',
+      '`nothing: acme/web#42 ended (<reason>)`',
+      '`merged_before_review`',
+      '`; a reopen returns it`',
+      '`; a new review request brings the task back`',
+    ])
+      expect(section).toContain(text);
+  });
+
   it('cli.md names the review rule waits and their texts', () => {
     const section = cli.split('## Why a task waits')[1]?.split('\n## ')[0];
     expect(section).toContain('`approvalRule: github-rules` on External Review only');

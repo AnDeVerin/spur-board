@@ -60,11 +60,10 @@ act only on a current turn; reread after `turn_closed`.
 
 An operator finds turns addressed to it in `board inbox operator`, not `board inbox`.
 An operator takes a turn addressed to it, or takes over an open orchestrator
-turn, taken or not, with keyed
-`board inbox ack <entries>`, then submits or returns it, or does both from the web
-[Turn](web-ui-task-turn.md) section. The earlier holder gets
-`not_turn_taker`, then `turn_closed`. The addressed
-orchestrator can ack the turn back.
+turn, taken or not, but no reviews one (`takeover_required`), with keyed
+`board inbox ack <entries>`, then submits or returns it, or in the web
+[Turn](web-ui-task-turn.md) section. The earlier holder gets `not_turn_taker`,
+then `turn_closed`; the orchestrator can retake it.
 
 Open-turn executors in `needs_input`, `error`, `rate_limited` or `stopped` raise
 one question after `health.turnStallAfterMs` (default 600000): curator unless self, else

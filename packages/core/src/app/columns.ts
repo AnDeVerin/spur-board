@@ -3,6 +3,7 @@ import {
   COLUMNS,
   COLUMN_IDS,
   FLOW_COLUMN_IDS,
+  columnOrchestrator,
   columnTurnTimings,
   encodeActorId,
   externalQuietAfterMs,
@@ -299,11 +300,14 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
     columns,
     ...(project.flows?.reviews === undefined
       ? {}
-      : { flows: [describeReviews(project, project.flows.reviews)] }),
+      : { flows: [describeReviews(config, project, project.flows.reviews)] }),
   };
 }
 
-/** The executor text of a reviews column, by the descriptor's executor kind. */
+/**
+ * The executor text of a reviews column, by the descriptor's executor kind; `orchestrator` is the
+ * text of an unbound `agent-review` (`boundReviewsText` when bound).
+ */
 const REVIEWS_EXECUTOR_TEXT = {
   orchestrator:
     'An orchestrator runs the review round here, but no orchestrator is bound to this column yet, so no round starts.',
@@ -311,8 +315,17 @@ const REVIEWS_EXECUTOR_TEXT = {
   none: 'Nobody takes a turn here; the task waits for the pull request to change.',
 } as const;
 
+/** The executor text of `agent-review` bound to the Spur project `name`. */
+function boundReviewsText(name: string): string {
+  return `Spur project ${name} runs the review round here: with the reviews flow on, each due round opens one turn for it on the current head. The operator cannot take such a turn over.`;
+}
+
 /** The reviews flow of `project`, read from its descriptor and the project's reviews settings. */
-function describeReviews(project: Project, settings: { roundOnNewHeadAfterApprove: boolean }) {
+function describeReviews(
+  config: Config,
+  project: Project,
+  settings: { roundOnNewHeadAfterApprove: boolean },
+) {
   return {
     id: REVIEWS_FLOW.id,
     mode: modeOf(project, 'reviews'),
@@ -320,10 +333,15 @@ function describeReviews(project: Project, settings: { roundOnNewHeadAfterApprov
     columns: REVIEWS_FLOW.columns.map((column) => {
       const kind: keyof typeof REVIEWS_EXECUTOR_TEXT =
         column.executor !== null && 'kind' in column.executor ? column.executor.kind : 'none';
+      const bound =
+        kind === 'orchestrator' ? columnOrchestrator(config, project.id, column.id) : 'none';
       return {
         id: column.id,
         name: ALL_COLUMNS.find((entry) => entry.id === column.id)?.name ?? column.id,
-        executor: { kind, project: null, text: REVIEWS_EXECUTOR_TEXT[kind] },
+        executor:
+          bound === 'none'
+            ? { kind, project: null, text: REVIEWS_EXECUTOR_TEXT[kind] }
+            : { kind, project: bound, text: boundReviewsText(bound) },
         conditions: (REVIEWS_COLUMN_CONDITIONS[column.id] ?? []).map((id) => ({
           id,
           text: reviewsConditionText(id, settings),
