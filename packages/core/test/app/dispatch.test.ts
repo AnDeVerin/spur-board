@@ -7535,6 +7535,34 @@ describe('mode switch', () => {
         });
       });
 
+      it('a push before the take closes the untaken turn and opens one on the new head; a push after the take keeps it', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        const [untaken] = await reviewTurns(ctx, task.id);
+        expect(untaken).toMatchObject({ seq: 1, head_sha: A, closed_at: null });
+        await ctx.reviewPr({ ...firstRound[0], headSha: B, updatedAt: LATER });
+        expect(await reviewTask(ctx)).toMatchObject({ column: 'agent-review' });
+        const [closed, fresh, ...more] = await reviewTurns(ctx, task.id);
+        expect(more).toEqual([]);
+        expect(closed).toMatchObject({ id: untaken?.id, closed_reason: 'moved', acked_at: null });
+        expect(fresh).toMatchObject({
+          epoch: untaken?.epoch,
+          seq: 2,
+          head_sha: B,
+          reason: `review due on ${B.slice(0, 7)}`,
+          closed_at: null,
+        });
+        // Taken, the turn runs on past a new head; its submit names the current head.
+        await ctx.ack(REV, `T${String(fresh?.id)}`);
+        await ctx.reviewPr({ ...firstRound[0], headSha: 'c'.repeat(40), updatedAt: LATEST });
+        await ctx.tick();
+        expect(await reviewTurns(ctx, task.id)).toEqual([
+          expect.objectContaining({ id: untaken?.id }),
+          expect.objectContaining({ id: fresh?.id, head_sha: B, acked_by: REV, closed_at: null }),
+        ]);
+      });
+
       it('refuses the operator inbox ack of a reviews turn with takeover_required; the orchestrator takes it', async () => {
         const ctx = await started(ON);
         await ctx.reviewPr(firstRound[0]);

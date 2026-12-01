@@ -78,7 +78,8 @@ it with keyed `board inbox ack <entries>` and closes it with keyed `board submit
 naming the current head; a reviews submit is never pending. A taken turn holds the task in
 `agent-review` until its submit, or until a merge or a close moves it and closes the turn
 `moved`; an untaken one closes `moved` when the facts move the task or no longer give a round
-due, as when the PR goes back to draft.
+due, as when the PR goes back to draft. A push before the take closes the untaken turn `moved`
+and opens the next turn of the visit on the new head; a push after the take leaves it running.
 
 After a submit, the next turn waits for the facts: a review of ours posted since the turn
 opened, or a new request after it closed. Our changes requested or approval move the task to
