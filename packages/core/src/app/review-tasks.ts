@@ -349,7 +349,8 @@ async function reviewsRoundHeld(
  * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere.
  * In shadow mode it moves the shadow column, journaled as `task_shadow_moved`, and opens no turn.
  * In `on` mode it moves the column as a new visit, closes the visit's turns and journals
- * `task_moved`; a running round (a taken, unclosed turn of the visit) keeps it in Review. Then a
+ * `task_moved`; a running round (a taken, unclosed turn of the visit) keeps it in Review, and an
+ * untaken turn closes `moved` when the facts no longer give a round due in the visit. Then a
  * due round in Review opens one turn for the bound orchestrator on the current head, unless the
  * visit's last round was submitted without an answer in the facts (`reviewsRoundHeld`). Each
  * column write sets `terminal_at`: the time it entered Done, else null.
@@ -405,6 +406,18 @@ export async function dispatchReviewTask(
       reason: move.reason,
     });
   }
+  // A turn nobody took holds nothing (trap 3): when the round is no longer due in the same
+  // visit, a draft for one, it closes `moved`. A taken turn runs on to its submit. Without round
+  // facts the rules cannot tell, so the turn stays.
+  if (
+    move === null &&
+    read.facts !== null &&
+    !roundDue &&
+    open !== undefined &&
+    open.closed_at === null &&
+    open.acked_at === null
+  )
+    await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
   const head = read.pr?.headSha.toLowerCase();
   if (
     current.column !== START_COLUMN ||

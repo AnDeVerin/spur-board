@@ -323,7 +323,8 @@ export type SubmissionBasis = (typeof SUBMISSION_BASES)[number];
  * when the task moved on (it also covers returns and mode switches recorded by older versions),
  * `corrected` by the operator's column correction, `rerouted` to another executor,
  * `mode_changed` by a dispatcher mode switch, `archived` with the task. `moved` also closes a
- * Done wrap-up turn whose holder session ended, or an untaken one with no recipient left.
+ * Done wrap-up turn whose holder session ended, or an untaken one with no recipient left, and an
+ * untaken reviews turn whose round is no longer due.
  */
 export const TURN_OUTCOMES = [
   'submitted',
