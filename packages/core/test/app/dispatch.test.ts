@@ -6987,6 +6987,34 @@ describe('mode switch', () => {
         },
       );
 
+      it('summarizes a stored revival with no reason and one on our verdict', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        await ctx.reviewPr();
+        const task = await reviewTask(ctx);
+        const { id: _id, ...first } = await ctx.store.db
+          .selectFrom('event')
+          .selectAll()
+          .where('task_id', '=', task.id)
+          .where('kind', '=', 'task_added')
+          .executeTakeFirstOrThrow();
+        // A revival journaled before the reason, then one the round rules place on our verdict.
+        for (const payload of [
+          { column: 'done', repo: 'o/r', pr: 12, reopened: true },
+          { column: 'approved', repo: 'o/r', pr: 12, reason: 'verdict' },
+        ])
+          await ctx.store.db
+            .insertInto('event')
+            .values({ ...first, payload: JSON.stringify(payload) })
+            .execute();
+        const summaries = (await ctx.keyed('o/r#12').history()).events
+          .filter((event) => event.kind === 'task_added')
+          .map((event) => event.summary);
+        expect(summaries.slice(1)).toEqual([
+          'Back in done: PR o/r#12 reopened',
+          'Back in approved: PR o/r#12 reviewed by us (verdict)',
+        ]);
+      });
+
       it('a board-archived task whose rules give Done stays archived across unchanged reads and slots', async () => {
         const ctx = await started(ON);
         await ctx.reviewPr(firstRound[0]);
