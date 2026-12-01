@@ -6765,6 +6765,44 @@ describe('mode switch', () => {
             .execute(),
         ).toEqual([{ task_id: (await ctx.task()).id, source: 'manual' }]);
       });
+
+      it('a teammate PR read for a hand link, not requested from us, creates no reviews task', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        // The on-demand read of `board link --pr` commits before the link: the adapter marks
+        // every PR by another author `review`, requested from us or not.
+        const unrequested = {
+          reviewRequests: [{ kind: 'user' as const, id: 'someone-else', asCodeOwner: false }],
+          reviews: [
+            {
+              reviewer: 'someone-else',
+              state: 'approved' as const,
+              commitSha: A,
+              submittedAt: LATER,
+            },
+          ],
+          ownReviews: [],
+        };
+        await ctx.reviewPr(unrequested);
+        const facts = prFacts({ number: 12, author: 'teammate', ticketKeys: [] });
+        ctx.pollAnswers(ok({ status: 'ok', facts, observedAt: ctx.at() }));
+        await ctx.linkPr(12);
+        await ctx.reviewPr(unrequested);
+        expect(await prTasks(ctx)).toEqual([]);
+        expect(
+          await ctx.store.db
+            .selectFrom('link')
+            .select(['task_id', 'source'])
+            .where('number', '=', 12)
+            .execute(),
+        ).toEqual([{ task_id: (await ctx.task()).id, source: 'manual' }]);
+        // A review by the reviewer is evidence too, as in discovery.
+        const reviewed = await started({ reviewsMode: 'shadow' });
+        await reviewed.reviewPr({
+          reviewRequests: [],
+          ownReviews: [{ id: 'r1', state: 'commented', commitSha: A, submittedAt: LATER }],
+        });
+        expect(await prTasks(reviewed)).toHaveLength(1);
+      });
     });
   });
 });

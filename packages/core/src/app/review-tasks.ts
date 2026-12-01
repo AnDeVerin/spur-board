@@ -38,9 +38,19 @@ function requestedFrom(project: Project, fact: PrFacts) {
 }
 
 /**
+ * Whether `fact` shows the PR selected for review by `project`, as discovery's `selectPr` does: a
+ * pending request to the reviewer or one of its teams, or a review by the reviewer. `foundBy`
+ * alone is no evidence: the adapter marks every PR by another author it reads, the on-demand read
+ * of `board link --pr` included.
+ */
+function selectedForReview(project: Project, fact: PrFacts): boolean {
+  return requestedFrom(project, fact) !== undefined || (fact.ownReviews?.length ?? 0) > 0;
+}
+
+/**
  * Keeps the reviews task of `fact`, a PR read by a source of `project`, in step with it: ends an
  * active task when the PR is merged or closed, brings back a task the board ended when the PR is
- * open and found for review again, and creates the task of an open PR found for review. A task
+ * open and found for review again, and creates the task of an open PR selected for review. A task
  * the operator archived stays archived. Creation skips a PR any task links and a key any task
  * holds, so a key names one task on the board.
  */
@@ -87,7 +97,12 @@ export async function syncReviewTask(
     });
     return;
   }
-  if (fact.foundBy !== 'review' || fact.state !== 'open' || project.flows?.reviews === undefined)
+  if (
+    fact.foundBy !== 'review' ||
+    fact.state !== 'open' ||
+    project.flows?.reviews === undefined ||
+    !selectedForReview(project, fact)
+  )
     return;
   const linked = await trx
     .selectFrom('link')
