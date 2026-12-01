@@ -888,6 +888,7 @@ function board(options: Options = {}) {
     /** The poll context core gives the GitHub adapter. */
     context: () => core.context(GITHUB),
     inbox: (actor: ActorId) => query(registry['inbox.get'], {}, actor),
+    operatorInbox: () => query(registry['inbox.operator'], {}, 'operator'),
     history: () => query(registry['task.history'], { task: KEY }, 'operator'),
     /** The task's `status.get` row. */
     async status(detail = false) {
@@ -7734,6 +7735,30 @@ describe('mode switch', () => {
         expect(await ctx.events()).toHaveLength(events);
         await expect(ctx.ack(REV, id)).resolves.toEqual({ acked: [id] });
         expect(await openReviewTurn(ctx, task.id)).toMatchObject({ id: turn?.id, acked_by: REV });
+      });
+
+      it('asks for a replacement orchestrator session when the holder of a reviews turn ends', async () => {
+        const ctx = await started(ON);
+        await ctx.reviewPr(firstRound[0]);
+        const task = await reviewTask(ctx);
+        const [turn] = await reviewTurns(ctx, task.id);
+        const id = `T${String(turn?.id)}`;
+        await ctx.ack(REV, id);
+        ctx.wait(1_000);
+        await ctx.spur('live', true, [], undefined, false, {}, [
+          sessionFacts('rev-1', 'rev', true),
+        ]);
+        await ctx.tick();
+        const items = (await ctx.operatorInbox()).items.filter(
+          (item) => item.kind === 'worker_ended',
+        );
+        // Neither a worker nor an archive serves: only the bound orchestrator takes the turn.
+        expect(items).toEqual([
+          expect.objectContaining({
+            task: 'o/r#12',
+            action: `start a replacement session in Spur project rev; it can take ${id} and finish the round`,
+          }),
+        ]);
       });
 
       it('a blind GitHub source opens no reviews turn and moves nothing; recovery opens it', async () => {

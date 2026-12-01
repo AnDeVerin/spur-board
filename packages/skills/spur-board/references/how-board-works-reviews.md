@@ -100,7 +100,8 @@ An answer rings its asker only as that orchestrator, in any column; a worker, cu
 agent that asked gets no answer ring.
 The board's own questions on a reviews task go to the operator, never to a curator or a worker. With
 no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review` item
-asks you to start a session in its Spur project.
+asks you to start a session in its Spur project. When the holder of a taken turn ends, its
+`worker_ended` item asks for the same: the new session takes the turn and finishes the round.
 
 The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
 with `takeover_required` and changes nothing, in the web [Turn](web-ui-task-turn.md) section too.
