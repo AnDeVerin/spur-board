@@ -190,9 +190,9 @@ export async function syncReviewTask(
  * Moves the shadow column of reviews task `task` where the round rules place it, journaled as
  * `task_shadow_moved`. Writes nothing while `project` has no reviews flow, the task has no PR
  * link or a readable snapshot of it, its GitHub source is blind, the read carries no round facts,
- * the rules hold, the column is unchanged, or the PR is merged or closed: the sync ends that task
- * before the dispatcher sees it. A withdrawn request moves the shadow column to Done and archives
- * nothing. No turn opens: the agent owns every task and no round runs yet.
+ * the rules hold or the column is unchanged. An end (a withdrawn request, a merge, a close) moves
+ * the shadow column to Done with its reason; Done is not final, the next pass places the task
+ * from its facts again. No turn opens: the agent owns every task and no round runs yet.
  */
 export async function shadowReviewTask(
   trx: Trx,
@@ -222,8 +222,7 @@ export async function shadowReviewTask(
   });
   const { column: to, reason } = placement;
   const from: AnyColumnId = task.shadow_column ?? task.column;
-  if (to === null || reason === null || reason === 'merged' || reason === 'closed' || to === from)
-    return;
+  if (to === null || reason === null || to === from) return;
   await emit(trx, 'task_shadow_moved', task.project, task.id, at.toISOString(), {
     from,
     to,

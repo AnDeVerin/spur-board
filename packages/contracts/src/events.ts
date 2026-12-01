@@ -114,9 +114,15 @@ export type MoveReason = (typeof MOVE_REASONS)[number];
 
 /**
  * Why the reviews flow moved a task's shadow column: a review round is due, our latest verdict
- * placed it, or the request to us was withdrawn.
+ * placed it, or it ended: the request to us was withdrawn or the PR closed (`merged` is in
+ * `MOVE_REASONS`).
  */
-export const REVIEWS_MOVE_REASONS = ['review_due', 'verdict', 'request_withdrawn'] as const;
+export const REVIEWS_MOVE_REASONS = [
+  'review_due',
+  'verdict',
+  'request_withdrawn',
+  'closed',
+] as const;
 export type ReviewsMoveReason = (typeof REVIEWS_MOVE_REASONS)[number];
 
 /** Version written to `v` by the current code. */

@@ -19,6 +19,9 @@ describe('reviews moves', () => {
   it('reads a task_shadow_moved between reviews columns with each reviews reason', () => {
     for (const reason of REVIEWS_MOVE_REASONS)
       expect(status('task_shadow_moved', { from: 'agent-review', to: 'done', reason })).toBe('ok');
+    expect(status('task_shadow_moved', { from: 'author', to: 'done', reason: 'merged' })).toBe(
+      'ok',
+    );
     expect(
       status('task_shadow_moved', { from: 'author', to: 'agent-review', reason: 'verdict' }),
     ).toBe('ok');

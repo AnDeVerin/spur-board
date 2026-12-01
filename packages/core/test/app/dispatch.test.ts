@@ -6575,6 +6575,7 @@ describe('mode switch', () => {
       const T1 = '2026-11-04T07:10:00.000Z';
       const T2 = '2026-11-04T07:20:00.000Z';
       const T3 = '2026-11-04T07:30:00.000Z';
+      const T4 = '2026-11-04T07:40:00.000Z';
       const us = { kind: 'user', id: 'agent-bot' } as const;
       const asked = { reviewRequests: [{ ...us, asCodeOwner: false }] };
       const requested = (at: string) => ({ type: 'requested' as const, reviewer: us, at });
@@ -6636,10 +6637,29 @@ describe('mode switch', () => {
           column_epoch: task.column_epoch,
           position: task.position,
         });
+        // Done is not final: a new request places the task in Review again.
+        await ctx.reviewPr({
+          ...asked,
+          headSha: B,
+          requestEvents: [
+            requested(T0),
+            requested(T2),
+            { ...requested(T3), type: 'removed' },
+            requested(T4),
+          ],
+          ownReviews: [changesRequested],
+          updatedAt: T4,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({
+          membership: 'active',
+          column: 'agent-review',
+          shadow_column: 'agent-review',
+        });
         const moves = [
           { from: 'agent-review', to: 'author', reason: 'verdict' },
           { from: 'author', to: 'agent-review', reason: 'review_due' },
           { from: 'agent-review', to: 'done', reason: 'request_withdrawn' },
+          { from: 'done', to: 'agent-review', reason: 'review_due' },
         ];
         expect(await shadowMoves(ctx, task.id)).toEqual(moves);
         expect(await taskRows(ctx, task.id)).toEqual(before);

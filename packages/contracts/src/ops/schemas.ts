@@ -145,7 +145,7 @@ export const moveViewSchema = z
         'mirrored',
       ])
       .describe(
-        'Why it moved: a dispatcher reason, review_due, verdict or request_withdrawn (a reviews task: a review round is due, our latest verdict, the request withdrawn), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror).',
+        'Why it moved: a dispatcher reason, review_due, verdict, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror).',
       ),
     gate: z
       .array(z.enum(GATE_REASONS))

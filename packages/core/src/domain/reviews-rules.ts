@@ -93,8 +93,8 @@ export interface ReviewsOptions {
 export interface ReviewsPlacement {
   /** The column, or null to hold where the task is. */
   column: AnyColumnId | null;
-  /** Why; `merged` and `closed` end the task, null with a hold. */
-  reason: ReviewsMoveReason | 'merged' | 'closed' | null;
+  /** Why; `merged`, `closed` and `request_withdrawn` end it in Done, null with a hold. */
+  reason: ReviewsMoveReason | 'merged' | null;
   /** A review round of the agent is due now. */
   roundDue: boolean;
   /** Our latest verdict was given on another commit than the head. */
