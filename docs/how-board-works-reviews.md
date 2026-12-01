@@ -56,11 +56,11 @@ with `; a reopen returns it` after `closed` or `; a new review request returns i
 `request_withdrawn`.
 
 The weekly archive slot archives a task in `done`, after complete polls of its repos. A read of
-its open PR that the rules place outside `done` brings it back, journaled `task_added`; history
-reads `Back in author: PR o/r#12 reopened (verdict)` or `Back in agent-review: PR o/r#12
-requested for review again (review_due)`. An unchanged read whose rules give `done` leaves it
-archived. A task you archived stays archived on a reopen or a request. A task archived at its
-PR's end before this version counts as in `done` for the return.
+its open PR that the rules place outside `done` brings it back to the column its `task_added`
+names; history reads `Back in author: PR o/r#12 reopened (verdict)` or `Back in agent-review:
+PR o/r#12 requested for review again (review_due)`. An unchanged read whose rules give `done`
+leaves it archived. A task you archived stays archived on a reopen or a request. A task archived
+at its PR's end before this version counts as in `done` for the return.
 
 ## Orchestrator and turns
 

@@ -241,6 +241,35 @@ function inDone(task: Row<'task'>, project: Project): boolean {
   return workedColumn(task, project) === 'done' || archivedByBoard(task);
 }
 
+/** The journal events that write a task's column or shadow column, or bring it back. */
+const COLUMN_EVENTS = [
+  'task_added',
+  'task_moved',
+  'task_shadow_moved',
+  'task_manually_moved',
+  'task_corrected',
+  'task_mirror_moved',
+] as const;
+
+/**
+ * Whether the board brought reviews task `task` back from its Done archive and no column write
+ * followed: its latest column event is a revival, a `task_added` with a reason. Revival judges
+ * the task as in Done, and the archived row may keep a column other than Done (a 1.9.0 archive,
+ * or a shadow Done a switch to `on` cleared), so the dispatcher judges it on the same basis.
+ */
+async function revivedFromDone(trx: Trx, task: Row<'task'>): Promise<boolean> {
+  const last = await trx
+    .selectFrom('event')
+    .select(['kind', 'payload'])
+    .where('task_id', '=', task.id)
+    .where('kind', 'in', COLUMN_EVENTS)
+    .orderBy('id', 'desc')
+    .executeTakeFirst();
+  if (last?.kind !== 'task_added') return false;
+  const parsed = eventPayloadSchemas.task_added.safeParse(JSON.parse(last.payload));
+  return parsed.success && parsed.data.reason !== undefined;
+}
+
 /**
  * The pull request of reviews task `task`, its stored facts and their round facts; null without
  * a PR link. `pr` is null without a readable snapshot, `facts` also when it carries no round
@@ -347,8 +376,9 @@ async function reviewsRoundHeld(
 /**
  * Places reviews task `task` by the round rules. Writes nothing while `project` has no reviews
  * flow, the task has no PR link or its GitHub source is blind, or the rules hold or keep the
- * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere.
- * In shadow mode it moves the shadow column, journaled as `task_shadow_moved`, and opens no turn.
+ * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere; a
+ * task the board revived from its Done archive counts as in Done until a column write follows
+ * (`revivedFromDone`), so it lands where its revival journaled it. In shadow mode it moves the shadow column, journaled as `task_shadow_moved`, and opens no turn.
  * In `on` mode it moves the column as a new visit, closes the visit's turns and journals
  * `task_moved`; a running round (a taken, unclosed turn of the visit) keeps it in Review, and an
  * untaken turn closes `moved` when the facts no longer give a round due in the visit or the head
@@ -376,7 +406,7 @@ export async function dispatchReviewTask(
     read.facts,
     placementOptions(project, {
       roundRunning: open !== undefined && open.closed_at === null && open.acked_at !== null,
-      inDone: from === 'done',
+      inDone: from === 'done' || (await revivedFromDone(trx, task)),
     }),
   );
   const move = column === null || reason === null || column === from ? null : { column, reason };

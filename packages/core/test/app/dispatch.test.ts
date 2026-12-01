@@ -131,6 +131,8 @@ type Options = {
   reviewsMode?: 'on' | 'shadow';
   /** The `flows.reviews.orchestrator` of `proj`: the Spur project running agent-review. */
   reviewsOrchestrator?: string;
+  /** The `flows.reviews.roundOnNewHeadAfterApprove` of `proj`; the default when unset. */
+  reviewsRoundOnNewHead?: boolean;
   /** Gives the `sharedRepo` project `web` a `flows.reviews` block in shadow. */
   sharedReviews?: boolean;
 };
@@ -206,6 +208,9 @@ function boardConfig(options: Options = {}) {
                   ...(options.reviewsOrchestrator === undefined
                     ? {}
                     : { orchestrator: options.reviewsOrchestrator }),
+                  ...(options.reviewsRoundOnNewHead === undefined
+                    ? {}
+                    : { roundOnNewHeadAfterApprove: options.reviewsRoundOnNewHead }),
                 },
               },
             }),
@@ -7129,6 +7134,134 @@ describe('mode switch', () => {
             kind: 'archived',
             text: `nothing: o/r#12 ended (${reason})${reason === 'closed' ? '; a reopen brings the task back' : ''}`,
           });
+        },
+      );
+
+      // How the board archived the task, whatever column the archived row kept, and the facts of
+      // the reopen. New-head rounds are off, so a dismissal on an older head places nothing.
+      const approval = { id: 'review-1', commitSha: A, submittedAt: T1 };
+      const approvedOnA = {
+        reviewRequests: [],
+        requestEvents: [requested(T0)],
+        ownReviews: [{ ...approval, state: 'approved' as const }],
+        updatedAt: T1,
+      } satisfies Partial<PrFacts>;
+      const closedApproved = {
+        ...approvedOnA,
+        state: 'closed',
+        updatedAt: LATER,
+      } satisfies Partial<PrFacts>;
+      const OFF = { ...ON, reviewsRoundOnNewHead: false } as const;
+      /** 1.9.0 archived a task at its PR's end and left its column as it was. */
+      const archiveAsIn190 = (ctx: Board) =>
+        scanTransaction(
+          ctx.store,
+          ctx.config(),
+          async (trx) => {
+            const task = await trx
+              .selectFrom('task')
+              .selectAll()
+              .where('key', '=', 'o/r#12')
+              .executeTakeFirstOrThrow();
+            await archiveTask(trx, { task, reason: 'done', actor: 'system', at: ctx.at() });
+          },
+          { now: () => Date.parse(ctx.at()) },
+        );
+      const archivals: [string, (ctx: Board) => Promise<void>][] = [
+        [
+          'Done in on',
+          async (ctx) => {
+            await ctx.reviewPr(firstRound[0]);
+            await ctx.reviewPr(approvedOnA);
+            await ctx.reviewPr(closedApproved);
+            await slot(ctx, closedApproved);
+          },
+        ],
+        [
+          'shadow Done cleared by a switch to on',
+          async (ctx) => {
+            await ctx.reviewPr(firstRound[0]);
+            await ctx.reviewPr(approvedOnA);
+            ctx.restart({ ...OFF, reviewsMode: 'shadow' });
+            await ctx.reviewPr(closedApproved);
+            await slot(ctx, closedApproved);
+            ctx.restart(OFF);
+            await ctx.tick();
+          },
+        ],
+        [
+          '1.9.0 archive in agent-review',
+          async (ctx) => {
+            await ctx.reviewPr(firstRound[0]);
+            await archiveAsIn190(ctx);
+            await ctx.reviewPr({ ...firstRound[0], state: 'closed', updatedAt: LATER });
+          },
+        ],
+        [
+          '1.9.0 archive in approved',
+          async (ctx) => {
+            await ctx.reviewPr(firstRound[0]);
+            await ctx.reviewPr(approvedOnA);
+            await archiveAsIn190(ctx);
+            await ctx.reviewPr(closedApproved);
+          },
+        ],
+      ];
+      const reopenFacts: [string, Partial<PrFacts>, AnyColumnId][] = [
+        [
+          'dismissed on an older head',
+          {
+            reviewRequests: [],
+            requestEvents: [requested(T0)],
+            ownReviews: [{ ...approval, state: 'dismissed' }],
+            headSha: B,
+          },
+          'agent-review',
+        ],
+        [
+          'only a comment of ours',
+          {
+            reviewRequests: [],
+            requestEvents: [requested(T0)],
+            ownReviews: [{ ...approval, state: 'commented' }],
+          },
+          'agent-review',
+        ],
+        ['our changes requested', { ...firstRound[1] }, 'author'],
+        ['our approval on the head', approvedOnA, 'approved'],
+      ];
+      it.each(
+        archivals.flatMap(([way, archive]) =>
+          reopenFacts.map(
+            ([facts, reopen, column]) => [way, facts, archive, reopen, column] as const,
+          ),
+        ),
+      )(
+        'a revived task lands where its revival journaled it and stays (%s; %s)',
+        async (_way, _facts, archive, reopen, column) => {
+          const ctx = await started(OFF);
+          await archive(ctx);
+          expect(await reviewTask(ctx)).toMatchObject({
+            membership: 'archived',
+            archive_reason: 'done',
+            shadow_column: null,
+          });
+          const back = { ...reopen, state: 'open', updatedAt: LATEST } satisfies Partial<PrFacts>;
+          await ctx.reviewPr(back);
+          const task = await reviewTask(ctx);
+          const added = (await journal(ctx, task.id)).filter((e) => e.kind === 'task_added');
+          expect(added).toHaveLength(2);
+          expect(JSON.parse(added[1]?.payload ?? '{}')).toMatchObject({ column, reopened: true });
+          expect(task).toMatchObject({ membership: 'active', column, shadow_column: null });
+          const events = (await journal(ctx, task.id)).length;
+          await ctx.reviewPr(back);
+          await ctx.tick();
+          expect(await reviewTask(ctx)).toMatchObject({ column, shadow_column: null });
+          expect(
+            (await journal(ctx, task.id))
+              .slice(events)
+              .filter((e) => e.kind === 'task_moved' || e.kind === 'task_shadow_moved'),
+          ).toEqual([]);
         },
       );
 
