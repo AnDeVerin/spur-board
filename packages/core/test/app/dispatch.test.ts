@@ -6625,6 +6625,38 @@ describe('mode switch', () => {
         });
       });
 
+      // A read after `flows.reviews` is removed carries no mark; the store carries the old one
+      // forward on the same source, whether a poll lists the PR or `task --refresh` reads it.
+      it.each([
+        ['a close read by a poll', 'active', { state: 'closed' }],
+        ['a merge read by a refresh', 'active', { state: 'merged', mergedAt: LATEST }],
+        ['a reopen read by a poll', 'archived', { state: 'open' }],
+      ] as const)(
+        'with the flow removed, %s leaves the %s task as it is',
+        async (_case, membership, patch) => {
+          const ctx = await started({ reviewsMode: 'shadow' });
+          await ctx.reviewPr();
+          if (membership === 'archived') await ctx.reviewPr({ state: 'closed', updatedAt: LATER });
+          const before = await reviewTask(ctx);
+          expect(before.membership).toBe(membership);
+          const events = (await journal(ctx, before.id)).length;
+          ctx.restart({});
+          await ctx.reviewPr({ ...patch, foundBy: undefined, updatedAt: LATEST });
+          const { membership: kept, archive_reason, column, shadow_column } = before;
+          expect(await reviewTask(ctx)).toMatchObject({
+            membership: kept,
+            archive_reason,
+            column,
+            shadow_column,
+          });
+          expect(
+            (await journal(ctx, before.id))
+              .slice(events)
+              .filter((event) => event.kind === 'task_archived' || event.kind === 'task_added'),
+          ).toEqual([]);
+        },
+      );
+
       it('skips a key held by another task', async () => {
         const ctx = await started({ reviewsMode: 'shadow' });
         await seedTask(ctx, 'o/r#12', 'todo');

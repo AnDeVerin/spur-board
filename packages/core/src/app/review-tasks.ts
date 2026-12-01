@@ -51,7 +51,8 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
  * Keeps the reviews task of `fact`, a PR read by a source of `project`, in step with it: ends an
  * active task when the PR is merged or closed, brings back a task the board ended when the PR is
  * open and found for review again, and creates the task of an open PR selected for review. A task
- * the operator archived stays archived. Creation skips a PR any task links and a key any task
+ * the operator archived stays archived, and every task stays as it is while `project` has no
+ * reviews flow. Creation skips a PR any task links and a key any task
  * holds, so a key names one task on the board.
  */
 export async function syncReviewTask(
@@ -60,6 +61,9 @@ export async function syncReviewTask(
   fact: PrFacts,
   at: string,
 ): Promise<void> {
+  // Once the flow is removed its tasks stay as they are: a read that still carries the mark,
+  // by a poll or by `task --refresh`, neither ends nor brings back a task.
+  if (project.flows?.reviews === undefined) return;
   const number = String(fact.number);
   // Stable across discoveries: the store keeps one task per (project, tracker kind, tracker id).
   const trackerId = `${fact.repo.toLowerCase()}#${number}`;
@@ -97,12 +101,7 @@ export async function syncReviewTask(
     });
     return;
   }
-  if (
-    fact.foundBy !== 'review' ||
-    fact.state !== 'open' ||
-    project.flows?.reviews === undefined ||
-    !selectedForReview(project, fact)
-  )
+  if (fact.foundBy !== 'review' || fact.state !== 'open' || !selectedForReview(project, fact))
     return;
   const linked = await trx
     .selectFrom('link')
