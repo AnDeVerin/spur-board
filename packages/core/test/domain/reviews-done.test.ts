@@ -75,10 +75,34 @@ describe('reviewsPlacement of a task in Done', () => {
       placed('agent-review', 'no_verdict', { headMoved: true }),
     ],
     [
+      'our approval dismissed on the head: Author, not no verdict',
+      facts({ requestEvents: [requested(T1)], ownReviews: [review('dismissed', A, T2)] }),
+      IN_DONE,
+      placed('author', 'approval_dismissed'),
+    ],
+    [
       'the request withdrawn: stays in Done',
       facts({ requestEvents: [requested(T1), removed(T2)] }),
       IN_DONE,
       placed('done', 'request_withdrawn'),
+    ],
+    [
+      'the request withdrawn after only a comment of ours: stays in Done',
+      facts({
+        requestEvents: [requested(T1), removed(T3)],
+        ownReviews: [review('commented', A, T2)],
+      }),
+      IN_DONE,
+      placed('done', 'request_withdrawn'),
+    ],
+    [
+      'the request withdrawn after our approval: Approved',
+      facts({
+        requestEvents: [requested(T1), removed(T3)],
+        ownReviews: [review('approved', A, T2)],
+      }),
+      IN_DONE,
+      placed('approved', 'verdict'),
     ],
     [
       'merged after a review of ours: stays in Done',
