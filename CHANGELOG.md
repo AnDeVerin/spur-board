@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.11.0](https://github.com/AnDeVerin/spur-board/compare/v1.10.0...v1.11.0) (2026-12-01)
+
+### Features
+
+* **core:** [#983](https://github.com/AnDeVerin/spur-board/issues/983) place a dismissed approval on the head and a withdrawal after only comments ([#984](https://github.com/AnDeVerin/spur-board/issues/984)) ([1c1580d](https://github.com/AnDeVerin/spur-board/commit/1c1580d78b55c959ef08aca5e0328e52007a773b))
+
 ## [1.10.0](https://github.com/AnDeVerin/spur-board/compare/v1.9.0...v1.10.0) (2026-12-01)
 
 ### Features
