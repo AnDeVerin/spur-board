@@ -34,10 +34,11 @@ In `shadow` mode its column stays `agent-review` and the shadow column (`task_sh
 follows the round rules: a pending request with no review of ours since goes to `agent-review`
 (`review_due`); our changes requested to `author`, our approval to `approved` (`verdict`); a new
 head after our approval is due again unless `roundOnNewHeadAfterApprove` is false; our approval
-dismissed on the head goes to `author` (`approval_dismissed`) until a new request or, unless
-`roundOnNewHeadAfterApprove` is false, a new head; a draft gets no round; a request withdrawn
-with no approval or changes requested of ours since goes to `done` (`request_withdrawn`): a
-comment of ours does not keep it. Ours means `reviewerLogin` or a team in `teams`. `board order` refuses a reviews task (`order_not_allowed`).
+dismissed on the head goes to `author` (`approval_dismissed`) until a new verdict of ours, a new
+request or, unless `roundOnNewHeadAfterApprove` is false, a new head; a draft gets no round; a
+request withdrawn with no approval or changes requested of ours since goes to `done`
+(`request_withdrawn`): a comment of ours does not keep it. Ours means `reviewerLogin` or a team
+in `teams`. `board order` refuses a reviews task (`order_not_allowed`).
 `board columns describe` lists the reviews columns under `flows`.
 
 ## Merged PR alerts

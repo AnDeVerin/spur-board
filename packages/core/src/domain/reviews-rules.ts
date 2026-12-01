@@ -131,7 +131,8 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  * 3. a review is due when a request to us is pending with no review of ours after the latest
  *    request event naming that same reviewer (with no such event, any review of ours answers it);
  * 4. with no request to us pending, a reviewer whose latest request event is a removal, with no
- *    verdict of ours after its latest request (a comment is none), makes the task done;
+ *    verdict of ours after its latest request (a comment is none) and no request to us after the
+ *    removal in journal order, makes the task done;
  * 5. a review is due when the setting starts a round on a new head, no review of ours is on the
  *    head and our latest verdict is an approval or was dismissed on another commit (GitHub
  *    dismisses a stale approval on a push);
@@ -176,8 +177,9 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     );
   };
   if (facts.requests.some((request) => !answered(request, anyReview))) return due;
-  const withdrawn = (event: ReviewsFacts['requestEvents'][number]) =>
+  const withdrawn = (event: ReviewsFacts['requestEvents'][number], index: number) =>
     event.type === 'removed' &&
+    !facts.requestEvents.slice(index + 1).some((other) => other.type === 'requested') &&
     facts.requestEvents.findLast((other) => sameReviewer(other.reviewer, event.reviewer)) ===
       event &&
     facts.requestEvents.some(
@@ -234,7 +236,7 @@ export function reviewsConditionText(
     case 'request_withdrawn':
       return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done.';
     case 'approval_dismissed':
-      return 'Our approval on the head is dismissed: the task goes to Author until a new request or, unless roundOnNewHeadAfterApprove is false, a new head.';
+      return 'Our approval on the head is dismissed: the task goes to Author until a new verdict of ours, a new request or, unless roundOnNewHeadAfterApprove is false, a new head.';
     case 'not_draft':
       return 'The pull request is not a draft: a draft gets no review round.';
     case 'review_requested':
