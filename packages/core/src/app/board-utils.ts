@@ -430,6 +430,14 @@ export function devShadowMove(move: EventPayload<'task_shadow_moved'>) {
   return { from, to, reason, ...(gate === undefined ? {} : { gate }) };
 }
 
+/** A journaled move on dev columns with a dev reason or none, or null for a reviews move. */
+export function devMove(move: EventPayload<'task_moved'>) {
+  const { from, to, reason } = move;
+  if (!isColumnId(from) || !isColumnId(to)) return null;
+  if (reason !== undefined && !isMoveReason(reason)) return null;
+  return { ...move, from, to, reason };
+}
+
 function moveView(row: Selectable<EventTable>): MoveView | null {
   const base = { at: row.at, actor: eventActor(row) };
   const payload: unknown = JSON.parse(row.payload);
@@ -536,6 +544,7 @@ export async function turnReturn(
     if (!parsed.success) continue;
     const { from, to, turn: returned, block } = parsed.data;
     if (returned === undefined || block === undefined || to !== turn.column) continue;
+    if (!isColumnId(from)) continue;
     if (!labels.has(returned) || !/^B\d+$/.test(block)) continue;
     const opened = await db
       .selectFrom('block')

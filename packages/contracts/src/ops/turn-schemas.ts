@@ -1,7 +1,13 @@
 // The turn shapes operations return: the handed feedback, the return that opened a Dev visit, the
 // turn as its executor reads it, as `task.get` lists it and as a `status.get` row shows it.
 import { z } from 'zod';
-import { ADDRESSEE_ROLES, COLUMN_IDS, SUBMISSION_BASES, TURN_OUTCOMES } from '../enums.ts';
+import {
+  ADDRESSEE_ROLES,
+  ANY_COLUMN_IDS,
+  COLUMN_IDS,
+  SUBMISSION_BASES,
+  TURN_OUTCOMES,
+} from '../enums.ts';
 import {
   APPROVAL_NOT_COUNTED,
   FEEDBACK_KINDS,
@@ -51,7 +57,11 @@ export const turnViewSchema = z
   .strictObject({
     id: turnIdSchema,
     task: taskKeySchema,
-    column: z.enum(COLUMN_IDS).describe('Board column the turn belongs to.'),
+    column: z
+      .enum(ANY_COLUMN_IDS)
+      .describe(
+        'Board column the turn belongs to: a dev column, or agent-review for a reviews-flow turn.',
+      ),
     addressee: z.enum(ADDRESSEE_ROLES).describe('Who executes the turn.'),
     reason: z.string().describe('Why the turn was handed to the executor.'),
     handed: z.array(turnHandedSchema).describe('Pull request feedback handed over with the turn.'),
@@ -164,7 +174,7 @@ export const statusReturnedSchema = z.strictObject({
 
 const submissionViewSchema = z
   .strictObject({
-    column: z.enum(COLUMN_IDS).describe('Column submitted from.'),
+    column: z.enum(ANY_COLUMN_IDS).describe('Column submitted from.'),
     sha: commitShaSchema.describe('Full submitted commit SHA.'),
     at: z.iso.datetime().describe('Submission time, ISO 8601 UTC.'),
     basis: z

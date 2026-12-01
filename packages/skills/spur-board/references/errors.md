@@ -15,6 +15,7 @@
 - `wrong_id_kind`: Pass the ID kind the operation expects, e.g. B<n> for a block or a task key for a task.
 - `github_unavailable`: Follow the message: ask the operator to fix what it names, or retry a read or link once GitHub answers the board's polls; repeat a submit only by task key in shadow mode.
 - `stale_comment_revision`: Read the latest comment revision, then acknowledge that revision.
+- `takeover_required`: Leave the turn to the project's agent-review orchestrator.
 - `idempotency_key_mismatch`: Use a new key for a new command, or repeat the earlier input with the same key.
 - `task_archived`: Ask an operator to add the task to the board again if work continues.
 - `block_not_open`: Read the task with `board task <KEY>` to see the current blocks.

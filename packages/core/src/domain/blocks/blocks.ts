@@ -52,7 +52,14 @@ export function blockAddressee(input: Routing): AddresseeRole {
 type ParsedAddressee =
   { kind: 'operator' | 'curator' | 'worker' } | { kind: 'orchestrator'; column: ColumnId };
 
-function orchestratorColumn(role: `orchestrator:${ColumnId}`): ColumnId {
+/**
+ * The column of an orchestrator role. `orchestrator:agent-review` yields the reviews column
+ * `agent-review` under the dev `ColumnId` type, as a task row's column does: callers compare it
+ * with a task's stored column and never index the dev board with it.
+ */
+function orchestratorColumn(
+  role: `orchestrator:${ColumnId}` | 'orchestrator:agent-review',
+): ColumnId {
   return role.slice('orchestrator:'.length) as ColumnId;
 }
 

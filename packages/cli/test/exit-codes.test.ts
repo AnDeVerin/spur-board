@@ -100,6 +100,7 @@ const SERVER_EXITS = {
   column_mirrored: { exit: 1, code: 'column_mirrored' },
   order_anchor_invalid: { exit: 1, code: 'order_anchor_invalid' },
   order_not_allowed: { exit: 1, code: 'order_not_allowed' },
+  takeover_required: { exit: 1, code: 'takeover_required' },
   task_archived: { exit: 1, code: 'task_archived' },
   link_conflict: { exit: 1, code: 'link_conflict' },
   retry_not_applicable: { exit: 1, code: 'retry_not_applicable' },

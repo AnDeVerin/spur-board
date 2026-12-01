@@ -852,6 +852,40 @@ Example:
 }
 ```
 
+## takeover_required
+
+A reviews-flow turn belongs to its orchestrator; the operator cannot take it over.
+
+HTTP: 409  
+Exit code: 1  
+Hint: Leave the turn to the project's agent-review orchestrator.  
+Recovery: Leave the turn to the agent-review orchestrator.  
+Side effects: none  
+Retry: maximum 0; After fixing the cause.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "takeover_required",
+    "requestId": "req-example-123",
+    "message": "A reviews-flow turn belongs to its orchestrator; the operator cannot take it over.",
+    "hint": "Leave the turn to the project's agent-review orchestrator.",
+    "docs": "docs/errors.md#takeover_required",
+    "recovery": {
+      "action": "Leave the turn to the agent-review orchestrator.",
+      "sideEffects": "none",
+      "maxRetries": 0,
+      "retryTiming": "After fixing the cause."
+    },
+    "context": {}
+  }
+}
+```
+
 ## task_archived
 
 The task is archived, so it cannot change.

@@ -277,12 +277,17 @@ export type BlockState = (typeof BLOCK_STATES)[number];
 export const BLOCK_OUTCOMES = ['done', 'reason', 'terminal', 'withdrawn', 'archived'] as const;
 export type BlockOutcome = (typeof BLOCK_OUTCOMES)[number];
 
-/** Who a block, comment or doorbell is addressed to. */
-export type AddresseeRole = 'operator' | 'curator' | 'worker' | `orchestrator:${ColumnId}`;
+/**
+ * Who a block, comment or doorbell is addressed to. `orchestrator:agent-review` is the reviews
+ * flow's orchestrator; the other orchestrator roles follow the dev columns.
+ */
+export type AddresseeRole =
+  'operator' | 'curator' | 'worker' | `orchestrator:${ColumnId}` | 'orchestrator:agent-review';
 export const ADDRESSEE_ROLES: readonly AddresseeRole[] = [
   'operator',
   'curator',
   ...COLUMN_IDS.map((id): AddresseeRole => `orchestrator:${id}`),
+  'orchestrator:agent-review',
   'worker',
 ];
 

@@ -787,7 +787,13 @@ describe('grants', () => {
     ['schema.get', 'query', 'any', null, []],
     ['inbox.get', 'query', [projectAgent, operator], null, ['not_found']],
     ['inbox.operator', 'query', [operator], null, []],
-    ['inbox.ack', 'mutation', [projectAgent, operator], null, [...id, 'stale_comment_revision']],
+    [
+      'inbox.ack',
+      'mutation',
+      [projectAgent, operator],
+      null,
+      [...id, 'stale_comment_revision', 'takeover_required'],
+    ],
     ['token.list', 'query', [operator], null, []],
     ['token.revoke', 'mutation', [operator], null, ['not_found']],
     ['task.add', 'mutation', [operator], null, id],
@@ -1102,8 +1108,12 @@ describe('snapshot', () => {
     // #957 adds the order_not_allowed code to task.order and widens task.get why and task.move
     // move views to the reviews columns and move reasons.
     // #983 adds the approval_dismissed move reason to the task.get why and task.move move views.
+    // #958 adds the takeover_required code to inbox.ack and names it in its guidance, the
+    // orchestrator:agent-review addressee, the agent-review turn, submission and inbox columns,
+    // the optional task flow and doneReason, the no_verdict and merged_before_review move
+    // reasons, flows.reviews.orchestrator and agent-review on board-wide spurProjects columns.
     expect(await catalogVersion(baseline)).toBe(
-      '0d0f8117c418c9dd0f14a7119515dfb86948c09fcbefb4a0575fa828b5cecfaa',
+      'aab79e092a21b754635977f985ea80b1d7fcf38d1bdedf7580110aff27aa28d7',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
