@@ -16,9 +16,12 @@ rules place the task on each read of its PR:
 - a pending request to us with no review of ours since goes to `agent-review` (`review_due`);
 - our changes requested go to `author`, our approval to `approved` (`verdict`);
 - a new head after our approval is due again unless `roundOnNewHeadAfterApprove` is false;
+- our approval dismissed on the head goes to `author` (`approval_dismissed`) until a new verdict
+  of ours, a new request or, unless `roundOnNewHeadAfterApprove` is false, a new head;
 - a draft gets no round;
 - a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
-  ours; a close as `closed`; a request withdrawn before our review as `request_withdrawn`.
+  ours; a close as `closed`; a request withdrawn with no approval or changes requested of ours
+  since as `request_withdrawn`: a comment of ours does not keep it.
 
 Otherwise the task stays where it is. A read without request events and reviews of ours (facts
 stored before the flow) applies only the merge and close rules.
@@ -44,9 +47,10 @@ in `done`, while history ends with `closed`.
 
 A task in `done` is placed anew whenever the rules give another column. A new request returns
 it to `agent-review` (`review_due`); a reopen places it by the rules: `author` or `approved`
-after our verdict, `agent-review` when a round is due, and `agent-review` with reason
-`no_verdict` (no turn) when the only review of ours is a comment. It stays in `done` only when
-the rules give `done`. `board task <task> --why` reads `nothing: <repo>#<n> ended (<reason>)`,
+after our verdict, `author` after our approval dismissed on the head, `agent-review` when a
+round is due, and `agent-review` with reason `no_verdict` (no turn) when the only review of ours
+is a comment. It stays in `done` only when the rules give `done`, as after a request withdrawn
+since only a comment of ours. `board task <task> --why` reads `nothing: <repo>#<n> ended (<reason>)`,
 with `; a reopen returns it` after `closed` or `; a new review request returns it` after
 `request_withdrawn`.
 
