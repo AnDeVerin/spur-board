@@ -21,8 +21,11 @@ const REVIEWER: ActorId = 'agent:rev/rev-1';
 /** `proj` binds `rev` to agent-review; `free` runs the reviews flow with no orchestrator. */
 const BOUND = 'o/r#12';
 const UNBOUND = 'o/f#12';
-/** A project with the reviews flow on; its Spur project names start with `prefix`. */
-const project = (id: string, repo: string, prefix: string, bound: boolean) => ({
+/**
+ * A project with the reviews flow on; its Spur project names start with `prefix`. The dev Done
+ * column, which both flows share, is bound to `done`.
+ */
+const project = (id: string, repo: string, prefix: string, bound: boolean, done: string) => ({
   id,
   tracker: { type: 'github-issues', repo, label: 'board' },
   repos: [repo],
@@ -36,12 +39,15 @@ const project = (id: string, repo: string, prefix: string, bound: boolean) => ({
     { id: 'todo' },
     { id: 'dev' },
     { id: 'review', orchestrator: `${prefix}rev` },
-    { id: 'done' },
+    { id: 'done', orchestrator: `${prefix}${done}` },
   ],
   flows: { reviews: { mode: 'on', ...(bound ? { orchestrator: `${prefix}rev` } : {}) } },
 });
 const config = configSchema.parse({
-  projects: [project('proj', 'o/r', '', true), project('free', 'o/f', 'free-', false)],
+  projects: [
+    project('proj', 'o/r', '', true, 'rev'),
+    project('free', 'o/f', 'free-', false, 'cur'),
+  ],
   operator: { slack: 'operator' },
   slack: SLACK_ON,
   digest: { tz: 'UTC' },
@@ -100,6 +106,8 @@ async function seeded() {
   let keys = 0;
   return {
     store,
+    /** Puts every task in `done`, the column both flows share. */
+    done: () => store.db.updateTable('task').set({ column: 'done' }).execute(),
     ask: async (actor: ActorId, task = BOUND) =>
       (await apply(ops.ask, { task, text: 'Which head?' }, actor, `ask-${String(++keys)}`)).block,
     /** The addressee of a block `actor` opens: `code` comes from a return, so no op opens it. */
@@ -178,5 +186,23 @@ describe('reviews flow addressees', () => {
     const asked = await board.ask(WORKER);
     expect(await board.comment('operator', BOUND, asked.id)).toBe('orchestrator:agent-review');
     expect(await board.comment(REVIEWER, BOUND, asked.id)).toBe('operator');
+  });
+
+  it('sends questions and system blocks on a task in done to the operator, never the dev Done orchestrator', async () => {
+    const board = await seeded();
+    await board.done();
+    expect((await board.ask(WORKER)).addressee).toBe('operator');
+    expect((await board.ask(FREE_WORKER, UNBOUND)).addressee).toBe('operator');
+    expect(await board.opened('system', 'needs_input')).toBe('operator');
+    expect(await board.opened('system', 'needs_input', UNBOUND)).toBe('operator');
+    expect(await board.opened(WORKER, 'code')).toBe('orchestrator:agent-review');
+    expect(await board.comment(WORKER)).toBe('orchestrator:agent-review');
+    const rung = await board.store.db
+      .selectFrom('notification')
+      .select('role')
+      .distinct()
+      .execute();
+    expect(rung.map((row) => row.role)).not.toContain('orchestrator:done');
+    expect(rung.map((row) => row.role)).not.toContain('curator');
   });
 });

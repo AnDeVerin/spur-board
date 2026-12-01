@@ -11,7 +11,7 @@ import type { Selectable } from 'kysely';
 import { parseAddressee } from '../domain/blocks/blocks.ts';
 import type { BlockTable, TaskTable } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
-import { curatorProject, isOperator } from './authorize.ts';
+import { curatorProject, isOperator, taskColumnOrchestrator } from './authorize.ts';
 import type { CommandContext } from './commands.ts';
 import { enqueueConversationOpen, enqueueConversationReply } from './outbox.ts';
 import type { BlockSubject } from './subject.ts';
@@ -20,7 +20,7 @@ type Task = Selectable<TaskTable>;
 type Block = Selectable<BlockTable>;
 
 export function orchestrator(config: Config, task: Task): string | null {
-  const name = columnOrchestrator(config, task.project, task.column);
+  const name = taskColumnOrchestrator(config, task, task.column);
   return name === 'none' ? null : name;
 }
 

@@ -138,7 +138,7 @@ export async function subjectTarget(
     kind: 'found',
     value: {
       project: subject.project,
-      task: task === null ? null : { id: task.id, column: task.column },
+      task: task === null ? null : { id: task.id, column: task.column, flow: task.flow },
       block:
         block === undefined
           ? null

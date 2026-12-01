@@ -69,7 +69,7 @@ async function target(trx: Trx, key: string) {
           kind: 'found' as const,
           value: {
             project: task.project,
-            task: { id: task.id, column: task.column },
+            task: { id: task.id, column: task.column, flow: task.flow },
             block: null,
             workers: [],
           },

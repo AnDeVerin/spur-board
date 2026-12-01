@@ -148,7 +148,7 @@ describe('catalog HTTP API', () => {
             kind: 'found',
             value: {
               project: 'board',
-              task: { id: 1, column: 'dev' },
+              task: { id: 1, column: 'dev', flow: 'dev' },
               block: null,
               workers: [{ session_id: 'session-1', role: 'worker', banned: 0 }],
             },
@@ -821,7 +821,7 @@ describe('catalog HTTP API', () => {
       async resolveTargets(trx, input) {
         const row = await trx
           .selectFrom('task')
-          .select(['id', 'project', 'column'])
+          .select(['id', 'project', 'column', 'flow'])
           .where('key', '=', input.task)
           .executeTakeFirst();
         return row === undefined
@@ -831,7 +831,7 @@ describe('catalog HTTP API', () => {
                 kind: 'found' as const,
                 value: {
                   project: row.project,
-                  task: { id: row.id, column: row.column },
+                  task: { id: row.id, column: row.column, flow: row.flow },
                   block: null,
                   workers: [],
                 },
