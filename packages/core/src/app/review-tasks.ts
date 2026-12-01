@@ -51,12 +51,14 @@ export async function syncReviewTask(
   at: string,
 ): Promise<void> {
   const number = String(fact.number);
+  // Stable across discoveries: the store keeps one task per (project, tracker kind, tracker id).
+  const trackerId = `${fact.repo.toLowerCase()}#${number}`;
   const task = await trx
     .selectFrom('task')
     .selectAll()
     .where('project', '=', project.id)
     .where('tracker_kind', '=', 'pr')
-    .where('tracker_id', '=', `${fact.repo.toLowerCase()}#${number}`)
+    .where('tracker_id', '=', trackerId)
     .executeTakeFirst();
   if (task !== undefined) {
     if (task.membership !== 'archived') {
@@ -110,7 +112,7 @@ export async function syncReviewTask(
     .values({
       project: project.id,
       tracker_kind: 'pr',
-      tracker_id: `${fact.repo.toLowerCase()}#${number}`,
+      tracker_id: trackerId,
       key,
       flow: 'reviews',
       membership: 'active',
