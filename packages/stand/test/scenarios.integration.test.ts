@@ -3944,16 +3944,16 @@ it('review-requests-shadow: the stand project has the reviews flow in shadow mod
   });
 }, 60_000);
 
-it('review-discovery: a request older than a pre-flow cursor is found by the re-list, a listed team and a review count, another reviewer does not, and only the author PR links', async () => {
+it('review-discovery: a request older than a pre-flow cursor is found by the re-list, a listed team and a review count, each becomes a reviews task, another reviewer does not, and the author PR links to its task', async () => {
   const repo = 'stand-org/board';
   await up();
   const { scenario } = await seed('review-discovery');
   expect(scenario.prs).toEqual({
-    requested: `${repo}#1`,
-    team: `${repo}#2`,
-    reviewed: `${repo}#3`,
-    other: `${repo}#4`,
-    own: `${repo}#5`,
+    requested: `${repo}#3`,
+    team: `${repo}#4`,
+    reviewed: `${repo}#5`,
+    other: `${repo}#6`,
+    own: `${repo}#7`,
   });
   interface Facts {
     foundBy?: string;
@@ -3962,7 +3962,7 @@ it('review-discovery: a request older than a pre-flow cursor is found by the re-
     reviewRequests: unknown[];
     ownReviews?: unknown[];
   }
-  const { snapshots, links, cursor } = await withStoreAt(current(), async (store) => ({
+  const { snapshots, links, cursor, reviewTasks } = await withStoreAt(current(), async (store) => ({
     snapshots: await store.db
       .selectFrom('pr_snapshot')
       .select(['number', 'detail'])
@@ -3982,33 +3982,47 @@ it('review-discovery: a request older than a pre-flow cursor is found by the re-
         .where('source', '=', prSourceId('stand', repo))
         .executeTakeFirstOrThrow()
     ).cursor,
+    reviewTasks: await store.db
+      .selectFrom('task')
+      .select(['key', 'flow', 'column'])
+      .where('tracker_kind', '=', 'pr')
+      .orderBy('key')
+      .execute(),
   }));
   const facts = new Map(snapshots.map((row) => [row.number, JSON.parse(row.detail) as Facts]));
-  expect([...facts.keys()]).toEqual([1, 2, 3, 5]);
-  expect([1, 2, 3, 5].map((number) => facts.get(number)?.foundBy)).toEqual([
+  expect([...facts.keys()]).toEqual([3, 4, 5, 7]);
+  expect([3, 4, 5, 7].map((number) => facts.get(number)?.foundBy)).toEqual([
     'review',
     'review',
     'review',
     'author',
   ]);
-  // #2 is selected through the team alone, #3 through its review alone.
-  expect(facts.get(2)?.reviewRequests).toEqual([
+  // #4 is selected through the team alone, #5 through its review alone.
+  expect(facts.get(4)?.reviewRequests).toEqual([
     { kind: 'team', id: 'Stand-Team', asCodeOwner: false },
   ]);
-  expect(facts.get(3)?.reviewRequests).toEqual([]);
-  expect(facts.get(3)?.ownReviews).toHaveLength(1);
-  // #1's branch names task #1, but no link pattern runs on another author's PR, so it has no keys
-  // and no link; the author PR #5 links to task #2.
+  expect(facts.get(5)?.reviewRequests).toEqual([]);
+  expect(facts.get(5)?.ownReviews).toHaveLength(1);
+  // Each PR found for review is a reviews task in agent-review.
+  expect(reviewTasks).toEqual(
+    [3, 4, 5].map((number) => ({
+      key: `${repo}#${String(number)}`,
+      flow: 'reviews',
+      column: 'agent-review',
+    })),
+  );
+  // #3's branch names task #1, but no link pattern runs on another author's PR, so it has no keys
+  // and links only to its reviews task; the author PR #7 links to task #2.
   const { tasks } = await status(current());
   expect(tasks.map(({ key }) => key)).toContain(`${repo}#1`);
-  expect(facts.get(1)?.ticketKeys).toEqual([]);
-  expect(links.filter(({ number }) => number === 1)).toEqual([]);
-  expect(links).toContainEqual({ number: 5, key: `${repo}#2` });
+  expect(facts.get(3)?.ticketKeys).toEqual([]);
+  expect(links.filter(({ number }) => number === 3)).toEqual([{ number: 3, key: `${repo}#3` }]);
+  expect(links).toContainEqual({ number: 7, key: `${repo}#2` });
   // The re-list kept the time the seed wrote, an hour after the PRs last changed, and tagged it
   // with the reviewer selection.
   expect(cursor).toMatch(/^[^|]+\|rv1:[0-9a-f]{16}$/);
   const at = Date.parse(cursor?.split('|')[0] ?? '');
-  const since = at - Date.parse(facts.get(1)?.updatedAt ?? '');
+  const since = at - Date.parse(facts.get(3)?.updatedAt ?? '');
   expect(since).toBeGreaterThanOrEqual(3_600_000);
   expect(since).toBeLessThan(3_600_000 + 30_000);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
