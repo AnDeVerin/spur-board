@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.9.0](https://github.com/AnDeVerin/spur-board/compare/v1.8.0...v1.9.0) (2026-12-01)
+
+### Features
+
+* **core:** [#956](https://github.com/AnDeVerin/spur-board/issues/956) make a reviews-flow task of each pull request found for review ([#980](https://github.com/AnDeVerin/spur-board/issues/980)) ([0003267](https://github.com/AnDeVerin/spur-board/commit/0003267d664e3ad832622036495c356470942493)), closes [stand-org/board#3](https://github.com/stand-org/board/issues/3)
+
 ## [1.8.0](https://github.com/AnDeVerin/spur-board/compare/v1.7.0...v1.8.0) (2026-12-01)
 
 ### Features
