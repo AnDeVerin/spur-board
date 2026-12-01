@@ -1,3 +1,4 @@
+import { COLUMNS } from '@spur-board/contracts/browser';
 import type { BannerVariant, IconName, StatusDotTone } from '../ds/index.ts';
 import type { Output } from '../lib/api.ts';
 import type { BoardConfig, BoardSnapshot } from './data.ts';
@@ -26,6 +27,12 @@ export interface BoardColumn {
   /** `status.get` source of a mirrored part, when the read lists it; it tells why it is blind. */
   read: BoardSource | undefined;
 }
+
+const DEV_COLUMNS: ReadonlySet<string> = new Set(COLUMNS.map(({ id }) => id));
+
+/** True for a column of the dev board; a reviews task sits in a reviews column, on no board yet. */
+export const isDevColumn = (column: string): column is BoardColumnConfig['id'] =>
+  DEV_COLUMNS.has(column);
 
 const MANUAL: PartSource = { kind: 'manual' };
 

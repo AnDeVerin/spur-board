@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ACTORS,
   ADDRESSEE_ROLES,
+  ANY_COLUMN_IDS,
   ARCHIVE_REASONS,
   BLOCK_OUTCOMES,
   BLOCK_TYPES,
@@ -9,6 +10,7 @@ import {
   DISPATCHER_MODES,
   FLOW_IDS,
   LINK_SOURCES,
+  PR_FOUND_BY,
   PR_LINK_STATES,
   SESSION_END_REASONS,
   SESSION_LINK_ROLES,
@@ -18,7 +20,7 @@ import {
 } from './enums.ts';
 import { actorIdSchema, actorPartSchema } from './ids.ts';
 import { sessionTransitionSchema } from './adapters.ts';
-import { prFactsSchema, sessionFactsSchema, ticketFactsSchema } from './facts.ts';
+import { prFactsSchema, REVIEWER_KINDS, sessionFactsSchema, ticketFactsSchema } from './facts.ts';
 
 export const EVENT_KINDS = [
   'head_moved',
@@ -177,7 +179,18 @@ export const eventPayloadSchemas = {
     z.looseObject({ entity: z.literal('pr'), repo: S, pr: N, reason: S.optional() }),
     z.looseObject({ entity: z.literal('ticket'), ticket: S, reason: S.optional() }),
   ]),
-  task_added: z.looseObject({ column: z.enum(COLUMN_IDS) }),
+  /**
+   * A task joined the board. A reviews task names its pull request, how it was found and whose
+   * request found it; `reopened` marks its return when the pull request reopens.
+   */
+  task_added: z.looseObject({
+    column: z.enum(ANY_COLUMN_IDS),
+    repo: S.optional(),
+    pr: N.optional(),
+    foundBy: z.enum(PR_FOUND_BY).optional(),
+    requestedFrom: z.looseObject({ kind: z.enum(REVIEWER_KINDS), id: S }).optional(),
+    reopened: z.literal(true).optional(),
+  }),
   task_archived: z.looseObject({ reason: z.enum(ARCHIVE_REASONS) }),
   task_submitted: z.looseObject({
     basis: z.enum(SUBMISSION_BASES).optional(),

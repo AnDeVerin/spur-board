@@ -2,7 +2,17 @@
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { quiet } from '../src/ds/index.ts';
-import { config, daemon, deferred, envelope, failure, inbox, never } from './board-fixtures.ts';
+import {
+  config,
+  daemon,
+  deferred,
+  envelope,
+  failure,
+  inbox,
+  never,
+  row,
+  status,
+} from './board-fixtures.ts';
 import { all, container, mount, mountEachTest, one, press, settle } from './board-harness.ts';
 
 mountEachTest();
@@ -101,6 +111,35 @@ describe('flow tabs', () => {
     expect(links()).toEqual([]);
     expect(all('[data-skeleton]')).toEqual([]);
     expect(tab('Reviews').getAttribute('aria-label')).toBeNull();
+  });
+
+  it('a reviews task gives no Dev card and no unknown columns; Reviews keeps its empty state', async () => {
+    const d = withTwoFlows();
+    d.routes['status.get'] = () =>
+      Promise.resolve(
+        envelope(
+          status([row('ex/repo#7', 'dev'), row('o/r#12', 'agent-review', { ticket: null })]),
+        ),
+      );
+    mount(d);
+    await settle();
+    expect(links().map((link) => link.title)).toContain('ex/repo#7');
+    expect(links().map((link) => link.title)).not.toContain('o/r#12');
+    expect(container().textContent).not.toContain('#12');
+    expect(container().textContent).not.toContain('unknown columns');
+    press(tab('Reviews'), 'click');
+    expect(panels()[0]?.textContent).toContain(TITLE);
+    expect(links()).toEqual([]);
+  });
+
+  it('only reviews tasks: the Dev tab shows its empty state', async () => {
+    const d = withTwoFlows();
+    d.routes['status.get'] = () =>
+      Promise.resolve(envelope(status([row('o/r#12', 'agent-review', { ticket: null })])));
+    mount(d);
+    await settle();
+    expect(panels()[0]?.textContent).toContain('No tasks in a yet');
+    expect(container().textContent).not.toContain('unknown columns');
   });
 
   it('reviews panel while status.get is pending: no skeletons and no aria-busy', async () => {

@@ -433,6 +433,16 @@ describe('parseEvent', () => {
     expect(parseEvent(event)).toEqual({ status: 'ok', event });
   });
 
+  it('reads the reviews task_added and link_added payloads', () => {
+    const requestedFrom = { kind: 'user', id: 'agent-bot' };
+    for (const [kind, payload] of [
+      ['task_added', { column: 'agent-review', ...pr, foundBy: 'review', requestedFrom }],
+      ['task_added', { column: 'agent-review', ...pr, reopened: true }],
+      ['link_added', { entity: 'pr', ...pr, state: 'active', source: 'review' }],
+    ] as const)
+      expect(parseEvent({ ...base, kind, payload }).status).toBe('ok');
+  });
+
   it('rejects a dispatcher_mode_changed flow outside the flows, with its path', () => {
     const result = parseEvent({
       ...samples.dispatcher_mode_changed,

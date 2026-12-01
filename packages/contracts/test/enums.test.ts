@@ -3,6 +3,7 @@ import {
   ACTORS,
   ADDRESSEE_ROLES,
   ALL_COLUMNS,
+  ANY_COLUMN_IDS,
   ARCHIVE_REASONS,
   BLOCK_OUTCOMES,
   BLOCK_STATES,
@@ -139,6 +140,7 @@ it('lists the flows and every column of each flow, with Done shared and last', (
   });
   expect(ALL_COLUMNS.filter((c) => c.flows.includes('dev')).map((c) => c.id)).toEqual(COLUMN_IDS);
   expect(ALL_COLUMNS.filter(({ id }) => isColumnId(id)).map((c) => c.id)).toEqual(COLUMN_IDS);
+  expect(ANY_COLUMN_IDS).toEqual(ALL_COLUMNS.map((c) => c.id));
 });
 
 it('keeps column ids and orchestrator roles distinct across flows', () => {
@@ -159,7 +161,7 @@ it('lists session link roles', () => {
 });
 
 it('lists link sources', () => {
-  expect(LINK_SOURCES).toEqual(['spawn_link', 'branch', 'manual']);
+  expect(LINK_SOURCES).toEqual(['spawn_link', 'branch', 'review', 'manual']);
 });
 
 it('lists PR link states', () => {

@@ -7,7 +7,13 @@ import {
   ticketBrowseHref,
 } from '../lib/links.ts';
 import type { BoardConfig, BoardHistory, BoardTask } from './data.ts';
-import { formatDataTime, shortKey, type BoardColumnConfig, type BoardRow } from './model.ts';
+import {
+  formatDataTime,
+  isDevColumn,
+  shortKey,
+  type BoardColumnConfig,
+  type BoardRow,
+} from './model.ts';
 import { age as cardAge, quickLinks } from './card.ts';
 
 type TaskWhy = NonNullable<BoardTask['why']>;
@@ -286,6 +292,9 @@ export function whyRows(
   holderUnknown = false,
 ): WhyRow[] {
   const { why } = value;
+  // A reviews task has no dev gates: it waits for its pull request.
+  if (why && !isDevColumn(why.column))
+    return [{ key: 'Waits for', value: why.waitsFor?.text ?? 'unknown', status: 'wait' }];
   const gate = currentGate(why);
   const rows: WhyRow[] = [];
   if (!why || !gate) rows.push({ key: 'Exit conditions unknown', status: 'unchecked' });
@@ -310,6 +319,7 @@ export function whyRows(
 
 /** The section summary: failed and waiting conditions of the current gate and open blocks. */
 export function whySummary(value: BoardTask): string {
+  if (value.why && !isDevColumn(value.why.column)) return value.why.waitsFor?.text ?? 'unknown';
   const gate = currentGate(value.why);
   const conditions = gate?.conditions ?? [];
   const failed = conditions.filter((condition) => condition.state === 'failed').length;
@@ -382,7 +392,8 @@ function linkChip(
 
 /**
  * Tickets, pull requests, then sessions, each kind in order. A held matching card supplies the
- * current ticket destination, inserting it if omitted and deduplicating it.
+ * current ticket destination, inserting it if omitted and deduplicating it; a reviews row, in no
+ * dev column, has no ticket.
  * A session links to the Spur UI at `spurUiOrigin` (`config.get` `web.spurUiOrigin`); a Jira
  * ticket links to `<ticketBrowseBase><key>` (`config.get` `projects[].ticketBrowseBase`) only when
  * its key has the Jira project prefix of `taskKey`, the open task; else it is plain.
@@ -395,8 +406,11 @@ export function linkChips(
   row?: BoardRow,
 ): LinkChip[] {
   const current = row?.key === taskKey ? row : undefined;
+  // A reviews task has no ticket: its key names its pull request.
   const all: readonly TaskLink[] =
-    current === undefined || links.some((link) => link.kind === 'ticket' && link.ref === taskKey)
+    current === undefined ||
+    !isDevColumn(current.column) ||
+    links.some((link) => link.kind === 'ticket' && link.ref === taskKey)
       ? links
       : [{ kind: 'ticket', ref: taskKey, role: null }, ...links];
   let seenCurrent = false;

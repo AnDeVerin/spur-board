@@ -202,6 +202,9 @@ export const ALL_COLUMNS: readonly FlowColumnSpec[] = [
   })),
 ];
 
+/** Every column id of every flow, in `ALL_COLUMNS` order: the ids a task's column may hold. */
+export const ANY_COLUMN_IDS: readonly AnyColumnId[] = ALL_COLUMNS.map((column) => column.id);
+
 /** Each flow's column ids in order; `dev` is `COLUMN_IDS`. */
 export const FLOW_COLUMN_IDS: {
   readonly dev: readonly ColumnId[];
@@ -286,7 +289,8 @@ export const ADDRESSEE_ROLES: readonly AddresseeRole[] = [
 export const SESSION_LINK_ROLES = ['worker', 'other', 'orchestrator'] as const;
 export type SessionLinkRole = (typeof SESSION_LINK_ROLES)[number];
 
-export const LINK_SOURCES = ['spawn_link', 'branch', 'manual'] as const;
+/** How a link was made; `review` is the PR of a reviews task, found for review. */
+export const LINK_SOURCES = ['spawn_link', 'branch', 'review', 'manual'] as const;
 export type LinkSource = (typeof LINK_SOURCES)[number];
 
 export const PR_LINK_STATES = ['active', 'conflict'] as const;
