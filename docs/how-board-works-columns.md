@@ -13,8 +13,8 @@ To Do, Dev, Done stay enabled. `triage` is off unless `columns` lists it.
 The Todo group is `todo`, `triage` and `ready-for-dev`: the dispatcher never moves a task between them.
 Open PR/live worker skips the group.
 
-A task has one flow, today always `dev` (above). Flow `reviews` has `agent-review`
-(named Review), `yours`, `author`, `approved` and `done`; no project enables it yet:
+A task's flow is `dev` (above), or `reviews` for a reviewed PR: `agent-review` (Review),
+`yours`, `author`, `approved`, `done`. A reviews task stays in `agent-review`;
 `projects[].columns` takes `dev` ids only. Ids are unique across flows; `done` is in both.
 
 Manual (operator-only): enabled Todo-group endpoints, else `move_outside_todo_group`;

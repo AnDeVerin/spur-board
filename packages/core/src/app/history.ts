@@ -301,6 +301,13 @@ const optional = (prefix: string, value: string | undefined) =>
 
 /** Summaries built from a row's payload; null falls back to the fixed text. */
 const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } = {
+  // A reviews task names its pull request; a dev task keeps the fixed text.
+  task_added: (p) => {
+    if (p.repo === undefined || p.pr === undefined) return null;
+    if (p.reopened === true) return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reopened`;
+    const from = p.requestedFrom;
+    return `Added in ${p.column}: PR ${ref(p.repo, p.pr)} found for review${from === undefined ? '' : `, requested from ${from.kind === 'team' ? 'team ' : ''}${from.id}`}`;
+  },
   task_manually_moved: (p) => `Manually moved ${p.from} → ${p.to}: ${p.reason}`,
   task_mirror_moved: (p) =>
     `Mirror moved ${p.from} → ${p.to}${p.shadow === true ? ' (shadow mode)' : ''}: ${p.source}`,

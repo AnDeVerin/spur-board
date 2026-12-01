@@ -77,6 +77,7 @@ import { closeTurns, rerouteDemotedWorkerTurn } from './turns.ts';
 import { countCancelledChecks, NO_CANCELS, sameRun } from './cancelled-checks.ts';
 import { countedChecks } from '../domain/gates.ts';
 import { recordReviewRule } from './review-rule.ts';
+import { syncReviewTask } from './review-tasks.ts';
 import { recordApprovalPairs } from './approval-watch.ts';
 
 function refKey(ref: EntityRef): string {
@@ -758,6 +759,8 @@ async function pr(
     }
   }
   await applyPendingReopen(trx, fact, at);
+  // Before the early return: a PR stored before the reviews flow gets its task on its next read.
+  await syncReviewTask(trx, project, fact, at);
   if (!changed && !confirmRow) return confirmed || ruled;
   const links = await trx
     .selectFrom('link')
@@ -1156,9 +1159,10 @@ async function session(
 }
 
 /**
- * The PRs of a GitHub source's repo that still have an unbanned link to a task that is not
+ * The PRs of a GitHub source's repo that still have an unbanned link to a dev task that is not
  * archived, one per ref key. A PR linked only to archived tasks is not polled; restoring the
- * task brings it back on the next poll. `out_of_filter` tasks keep their PRs.
+ * task brings it back on the next poll. `out_of_filter` tasks keep their PRs. A reviews task's PR
+ * is read as a PR found for review, only by its own project's source while it runs the flow.
  */
 async function linkedPrs(db: Trx, source: string): Promise<PrEntityRef[]> {
   if (!source.startsWith('github:')) return [];
@@ -1171,6 +1175,7 @@ async function linkedPrs(db: Trx, source: string): Promise<PrEntityRef[]> {
     .where(sql<boolean>`lower(link.repo) = ${repo.toLowerCase()}`)
     .where('link.banned', '=', 0)
     .where('task.membership', '!=', 'archived')
+    .where('task.flow', '=', 'dev')
     .execute();
   const prs = links.flatMap((link) =>
     link.repo === null || link.number === null

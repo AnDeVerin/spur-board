@@ -20,7 +20,7 @@ import { TaskTurn } from './TaskTurn.tsx';
 import { TaskApprovals } from './TaskApprovals.tsx';
 import { TaskWait } from './TaskWait.tsx';
 import { TaskSection, TaskSectionsProvider, type TaskSections } from './TaskSection.tsx';
-import { mirrorRefusal, shortKey, type BoardColumnConfig } from './model.ts';
+import { isDevColumn, mirrorRefusal, shortKey, type BoardColumnConfig } from './model.ts';
 import {
   actorDisplayName,
   age,
@@ -150,7 +150,9 @@ export function TaskView({
   // A move into or out of a mirrored part is refused; its button stays, disabled.
   const todo = columns.filter(({ group }) => group === 'todo');
   const parts = todo.map(({ id }) => id);
-  const from = value?.task.column;
+  // A reviews task's column is in no part, so it gets no move controls.
+  const column = value?.task.column;
+  const from = column !== undefined && isDevColumn(column) ? column : undefined;
   const moves =
     from !== undefined && value?.task.membership !== 'archived' && parts.includes(from)
       ? parts

@@ -1092,8 +1092,9 @@ describe('snapshot', () => {
     // description in config.get.
     // #955 adds the optional PR fact foundBy and rewords the operatorGithubLogin, flows and teams
     // descriptions in config.get.
+    // #956 adds the reviews columns to the task, why and status column ids.
     expect(await catalogVersion(baseline)).toBe(
-      '63bdb0a8e7e0cbe1708116135750b5fb0cc6e86b0348b9891856c349af445e7f',
+      'ad0b198d0c52856a649c7def020109e12233024d572c91d489b2421ab16ed563',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -7,6 +7,7 @@ import {
   chosenProject,
   flowOf,
   indicator,
+  isDevColumn,
   openHref,
   projectFlows,
   shownFlow,
@@ -34,16 +35,18 @@ function columnsView(snapshot: BoardSnapshot): ColumnsView {
     if (snapshot.readFailed) return { kind: 'failed' };
     return { kind: 'loading', names: project?.columns.map(({ id }) => id) ?? UNNAMED };
   }
-  if (snapshot.status.tasks.length === 0) return { kind: 'empty', project: snapshot.project ?? '' };
+  // The Dev tab shows the dev rows; a reviews task sits in a reviews column, on no board yet.
+  const rows = snapshot.status.tasks.filter((row) => isDevColumn(row.column));
+  if (rows.length === 0) return { kind: 'empty', project: snapshot.project ?? '' };
   const configured = project?.columns ?? [];
-  const ids = new Set(configured.map(({ id }) => id));
+  const ids = new Set<string>(configured.map(({ id }) => id));
   return {
     kind: 'columns',
-    columns: boardColumns(configured, snapshot.status.tasks, {
+    columns: boardColumns(configured, rows, {
       project: snapshot.project,
       sources: snapshot.status.sources,
     }),
-    unknown: snapshot.status.tasks.filter((row) => !ids.has(row.column)),
+    unknown: rows.filter((row) => !ids.has(row.column)),
   };
 }
 

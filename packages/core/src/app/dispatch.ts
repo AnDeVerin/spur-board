@@ -34,7 +34,7 @@ import {
   returnCauses,
   turnReason,
 } from '../domain/dispatch.ts';
-import { flowsOf, modeOf } from '../domain/flows.ts';
+import { flowOf, flowsOf, modeOf } from '../domain/flows.ts';
 import { countCycles, type GateMark } from '../domain/gates.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
@@ -673,16 +673,15 @@ async function unhandledFeedback(
  * turn `submitted` at the same instant in the same column visit, and a shadow submit has no turn.
  */
 async function handlingSubmits(db: Trx, taskIds: readonly number[], projects: readonly Project[]) {
-  const columns = projects.flatMap((project) =>
-    handlingColumns(project).map((column) => ({ project, column })),
-  );
-  if (taskIds.length === 0 || columns.length === 0) return [];
+  if (taskIds.length === 0 || projects.every((project) => handlingColumns(project).length === 0))
+    return [];
   const rows = await db
     .selectFrom('submission')
     .innerJoin('task', 'task.id', 'submission.task_id')
     .select([
       'submission.task_id',
       'task.project',
+      'task.flow',
       'submission.column',
       'submission.submitted_at',
       'submission.pr_repo',
@@ -693,14 +692,10 @@ async function handlingSubmits(db: Trx, taskIds: readonly number[], projects: re
     ])
     .where('submission.task_id', 'in', taskIds)
     .execute();
-  return rows.filter((row) =>
-    columns.some(
-      ({ project, column }) =>
-        project.id === row.project &&
-        column === row.column &&
-        (modeOf(project, 'dev') === 'shadow' || row.turned === 0),
-    ),
-  );
+  return rows.filter((row) => {
+    const project = projects.find((entry) => entry.id === row.project);
+    return project !== undefined && handlesFeedback(project, row);
+  });
 }
 
 /** Whether a submission was checked against `pr`; one recorded without its PR is on none. */
@@ -716,6 +711,38 @@ function handlingColumns(project: Project): ColumnId[] {
   return project.columns
     .filter((column) => column.id === 'dev' || column.orchestrator === 'none')
     .map((column) => column.id);
+}
+
+/**
+ * Whether a submission handles the feedback posted before it (`handlingSubmits`): it sits in a
+ * handling column, and in its task flow's `on` mode only a turnless submit counts.
+ */
+export function handlesFeedback(
+  project: Project,
+  row: { flow: FlowId; column: ColumnId; turned: number },
+): boolean {
+  return (
+    handlingColumns(project).includes(row.column) &&
+    (modeOf(project, row.flow) === 'shadow' || row.turned === 0)
+  );
+}
+
+/** Whether a poll confirms a task's pending submit (`dispatchPendingSubmits`): its flow is `on`. */
+export function confirmsPendingSubmit(project: Project, row: { flow: FlowId }): boolean {
+  return modeOf(project, row.flow) === 'on';
+}
+
+/**
+ * Whether a task is out of Done for `dispatchDoneTickets`: by its shadow column, falling back to
+ * the column, when its flow is in `shadow`, else by its column.
+ */
+export function outOfDone(
+  project: Project,
+  row: { flow: FlowId; column: ColumnId; shadow_column: ColumnId | null },
+): boolean {
+  const column =
+    modeOf(project, row.flow) === 'shadow' ? (row.shadow_column ?? row.column) : row.column;
+  return column !== 'done';
 }
 
 type FeedbackCursor = Awaited<ReturnType<typeof turnFeedbackCursors>>[number];
@@ -1420,6 +1447,8 @@ export async function dispatchTasks(
     if (task === undefined || task.membership === 'archived') continue;
     const project = ctx.config.projects.find((entry) => entry.id === task.project);
     if (project === undefined) continue;
+    // A flow without a facts reader has no dev gates to evaluate: dev logic leaves its tasks.
+    if (flowOf(task).factsReader === null) continue;
     const mode = modeOf(project, task.flow);
     // One replay of the task's course journal serves the recording, the dedupe and the threshold.
     const replay = replayOnce(trx, task.id, project);
@@ -1501,16 +1530,14 @@ export async function dispatchJournaled(trx: Trx, ctx: DispatchContext): Promise
 }
 
 /**
- * Evaluates the tasks of `on`-mode projects whose current visit has an unvoided pending submit:
- * its bound passes and a poll confirms it without a journal entry. A still-pending task gets no
- * write.
+ * Evaluates the tasks whose flow is `on` in their project and whose current visit has an unvoided
+ * pending submit (`confirmsPendingSubmit`): its bound passes and a poll confirms it without a
+ * journal entry. A still-pending task gets no write.
  */
 export async function dispatchPendingSubmits(trx: Trx, ctx: DispatchContext): Promise<void> {
-  const projects = ctx.config.projects
-    .filter((project) => modeOf(project, 'dev') === 'on')
-    .map((project) => project.id);
+  const projects = ctx.config.projects.map((project) => project.id);
   if (projects.length === 0) return;
-  const tasks = await trx
+  const rows = await trx
     .selectFrom('task')
     .innerJoin('submission', (join) =>
       join
@@ -1518,13 +1545,17 @@ export async function dispatchPendingSubmits(trx: Trx, ctx: DispatchContext): Pr
         .onRef('submission.column', '=', 'task.column')
         .onRef('submission.epoch', '=', 'task.column_epoch'),
     )
-    .select('task.id')
+    .select(['task.id', 'task.project', 'task.flow'])
     .distinct()
     .where('task.project', 'in', projects)
     .where('task.membership', '!=', 'archived')
     .where('submission.voided_at', 'is', null)
     .where('submission.pending_until', 'is not', null)
     .execute();
+  const tasks = rows.filter((row) => {
+    const project = ctx.config.projects.find((entry) => entry.id === row.project);
+    return project !== undefined && confirmsPendingSubmit(project, row);
+  });
   if (tasks.length === 0) return;
   await dispatchTasks(
     trx,
@@ -1574,20 +1605,21 @@ export async function dispatchDoneTickets(
     const tasks = await trx
       .selectFrom('task')
       .innerJoin('ticket_snapshot', 'ticket_snapshot.task_id', 'task.id')
-      .select(['task.id', 'ticket_snapshot.status'])
+      .select([
+        'task.id',
+        'task.flow',
+        'task.column',
+        'task.shadow_column',
+        'ticket_snapshot.status',
+      ])
       .where('task.project', '=', project.id)
       .where('task.membership', '!=', 'archived')
-      .where(
-        modeOf(project, 'dev') === 'shadow'
-          ? sql<string>`coalesce(task.shadow_column, task.column)`
-          : sql<string>`task.column`,
-        '!=',
-        'done',
-      )
       .execute();
     await dispatchTasks(
       trx,
-      tasks.filter((task) => ticketDone(project, task.status)).map((task) => task.id),
+      tasks
+        .filter((task) => outOfDone(project, task) && ticketDone(project, task.status))
+        .map((task) => task.id),
       ctx,
     );
   }

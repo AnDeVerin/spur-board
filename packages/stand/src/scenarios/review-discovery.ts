@@ -13,14 +13,16 @@ const request = (requestedReviewer: object) => ({ requestedReviewer, asCodeOwner
 
 /**
  * The reviews flow turned on after a poll: the PR source's cursor is a plain time written after
- * five PRs last changed, so only the re-list that a new reviewer selection starts finds them.
- * Colleague PRs #1-#3 ask stand-reviewer for a review (#1 by name, #2 through team Stand-Team,
- * #3 by its own review); #4 asks someone else. #1's branch names task #1, but no link pattern runs
- * on another author's PR, so it has no keys and no link; the operator's #5 links to task #2.
+ * five PRs last changed, so only the re-list that a new reviewer selection starts finds them. The
+ * PRs are #3-#7, after issues #1-#2, as GitHub numbers issues and PRs in one space. Colleague PRs
+ * #3-#5 ask stand-reviewer for a review (#3 by name, #4 through team Stand-Team, #5 by its own
+ * review) and each becomes a reviews task in agent-review, linked to its PR; #6 asks someone else.
+ * #3's branch names task #1, but no link pattern runs on another author's PR, so it has no keys
+ * and links only to its reviews task; the operator's #7 links to task #2.
  */
 export const reviewDiscovery: Scenario = {
   name: 'review-discovery',
-  summary: `The reviews flow on project stand with reviewer ${REVIEWER} and team stand-team, enabled after a poll: colleague PRs ${REPO}#1-#3 are found for review and stay unlinked, #4 asks another reviewer and is not found, and the operator's #5 links to task ${issueKey(2)}.`,
+  summary: `The reviews flow on project stand with reviewer ${REVIEWER} and team stand-team, enabled after a poll: colleague PRs ${REPO}#3-#5 are found for review and become reviews tasks in agent-review, #6 asks another reviewer and is not found, and the operator's #7 links to task ${issueKey(2)}.`,
   config: {
     stand: { flows: { reviews: { reviewerLogin: REVIEWER, teams: ['stand-team'] } } },
     // No scheduled poll between the cursor write and the seed's own poll.
@@ -56,7 +58,7 @@ export const reviewDiscovery: Scenario = {
       { headRefName: 'stand-2', reviewRequests: [], reviews: [] },
     ];
     for (const [i, seed] of seeds.entries())
-      await fakes.github('create', { repo: REPO, number: i + 1, seed: { ...seed, updatedAt } });
+      await fakes.github('create', { repo: REPO, number: i + 3, seed: { ...seed, updatedAt } });
     await board.direct(
       'PR source cursor of a poll before the reviews flow: no operation writes a source cursor',
       (db) =>
@@ -70,11 +72,11 @@ export const reviewDiscovery: Scenario = {
     return {
       tasks: { keyed: issueKey(1), authored: issueKey(2) },
       prs: {
-        requested: `${REPO}#1`,
-        team: `${REPO}#2`,
-        reviewed: `${REPO}#3`,
-        other: `${REPO}#4`,
-        own: `${REPO}#5`,
+        requested: `${REPO}#3`,
+        team: `${REPO}#4`,
+        reviewed: `${REPO}#5`,
+        other: `${REPO}#6`,
+        own: `${REPO}#7`,
       },
     };
   },
@@ -82,15 +84,18 @@ export const reviewDiscovery: Scenario = {
     const polled = await board.check('sources-polled');
     if (!polled.ok) return polled;
     const { tasks, unlinkedPrs } = await board.call('operator', 'status.get', { detail: true });
-    const review = (number: number) =>
-      unlinkedPrs.some((pr) => pr.repo === REPO && pr.number === number && pr.foundBy === 'review');
+    const reviews = (number: number) => {
+      const key = `${REPO}#${String(number)}`;
+      const task = tasks.find((row) => row.key === key);
+      return task?.column === 'agent-review' && task.prCount === 1
+        ? []
+        : [`${key} is no reviews task in agent-review with its PR`];
+    };
     const prCount = (number: number) =>
       tasks.find((task) => task.key === issueKey(number))?.prCount;
     return settledUnless([
-      ...[1, 2, 3].flatMap((number) =>
-        review(number) ? [] : [`${REPO}#${String(number)} not unlinked for review`],
-      ),
-      ...(unlinkedPrs.some((pr) => pr.repo === REPO && pr.number === 4) ? [`${REPO}#4 found`] : []),
+      ...[3, 4, 5].flatMap(reviews),
+      ...(unlinkedPrs.some((pr) => pr.repo === REPO && pr.number === 6) ? [`${REPO}#6 found`] : []),
       ...(prCount(1) === 0 ? [] : [`task ${issueKey(1)} has PR count ${String(prCount(1))}`]),
       ...(prCount(2) === 1 ? [] : [`task ${issueKey(2)} has PR count ${String(prCount(2))}`]),
     ]);

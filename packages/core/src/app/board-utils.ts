@@ -254,11 +254,17 @@ export function projectForSource(config: Config, source: string) {
 
 /** The one project whose tracker takes `key` by its form: Jira for `ABC-1`, GitHub for `#`. */
 export function projectForKey(config: Config, key: string): Config['projects'][number] | null {
+  const matched = trackerProjectsForKey(config, key);
+  return matched.length === 1 ? (matched[0] ?? null) : null;
+}
+
+/** Every project whose tracker takes `key` by its form; `projectForKey` wants exactly one. */
+export function trackerProjectsForKey(config: Config, key: string): Config['projects'] {
   const parsed = parseRef(key, 'task');
-  if (!parsed.ok || parsed.value.kind !== 'task') return null;
+  if (!parsed.ok || parsed.value.kind !== 'task') return [];
   const { form } = parsed.value;
   const lowerKey = key.toLowerCase();
-  const matched = config.projects.filter((project) => {
+  return config.projects.filter((project) => {
     const tracker = project.tracker;
     if (tracker.type === 'github-issues') {
       const repo = lowerKey.split('#')[0];
@@ -273,11 +279,39 @@ export function projectForKey(config: Config, key: string): Config['projects'][n
       (tracker.projectKeys.length === 0 || tracker.projectKeys.includes(prefix))
     );
   });
+}
+
+/**
+ * The one project with the reviews flow whose repos hold the repo of GitHub key `key`, with that
+ * repo as configured: `owner/repo#N` matches the full slug and `repo#N` the repo name, both
+ * without case. Null for a Jira key, for no such project, and for a repo two of them hold.
+ */
+export function reviewsProjectForKey(
+  config: Config,
+  key: string,
+): { project: Config['projects'][number]; repo: string } | null {
+  const parsed = parseRef(key, 'task');
+  if (!parsed.ok || parsed.value.kind !== 'task') return null;
+  const { form } = parsed.value;
+  if (form !== 'github' && form !== 'github-short') return null;
+  const name = key.slice(0, key.lastIndexOf('#')).toLowerCase();
+  const matched = config.projects.flatMap((project) =>
+    project.flows?.reviews === undefined
+      ? []
+      : repoSlugs(project)
+          .filter((repo) =>
+            form === 'github'
+              ? repo.toLowerCase() === name
+              : repo.toLowerCase().split('/')[1] === name,
+          )
+          .map((repo) => ({ project, repo })),
+  );
   return matched.length === 1 ? (matched[0] ?? null) : null;
 }
 
-/** The tracker page of a task: GitHub issue, Jira issue, or a GitHub fallback by key. */
+/** The page of a task: its pull request, GitHub issue, Jira issue, or a GitHub fallback by key. */
 export function taskUrl(task: Task, config: Config): string {
+  if (task.tracker_kind === 'pr') return `https://github.com/${task.key.replace('#', '/pull/')}`;
   if (task.tracker_kind === 'github-issues') {
     const match = /^(.+)#(\d+)$/.exec(task.key);
     if (match?.[1] !== undefined && match[2] !== undefined)

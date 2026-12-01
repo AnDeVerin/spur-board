@@ -1,5 +1,5 @@
 {
-  "version": "b0adf5e6f840ba5e34573f560712a6064856d9c1ce76dd5efef4c7eec498111c",
+  "version": "3754ca52d45dcf1955b50f75566609f22ed180eb9e85a4f4b79fb70692cd55fc",
   "grants": [
     "operator",
     "project-agent",
@@ -1948,6 +1948,10 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ],
                   "description": "Board column the task is in."
@@ -2151,6 +2155,10 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ]
                 },
@@ -4865,6 +4873,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -6007,6 +6019,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Column the dispatcher works from: the shadow column in shadow mode."
@@ -6810,6 +6826,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -8769,6 +8789,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -8873,6 +8897,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -11936,6 +11964,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -12121,6 +12153,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -12635,6 +12671,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."
@@ -13013,6 +13053,10 @@
                   "external-review",
                   "qa",
                   "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
                   "done"
                 ],
                 "description": "Board column the task is in."

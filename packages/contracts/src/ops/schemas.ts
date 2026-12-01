@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ADDRESSEE_ROLES,
+  ANY_COLUMN_IDS,
   BLOCK_OUTCOMES,
   BLOCK_STATES,
   BLOCK_TYPES,
@@ -62,7 +63,7 @@ export const taskViewSchema = z
   .strictObject({
     key: taskKeySchema,
     project: z.string().min(1).describe('Project the task belongs to.'),
-    column: z.enum(COLUMN_IDS).describe('Board column the task is in.'),
+    column: z.enum(ANY_COLUMN_IDS).describe('Board column the task is in.'),
     membership: z
       .enum(MEMBERSHIPS)
       .describe('Whether the task is on the board, outside the tracker filter, or archived.'),
@@ -174,7 +175,7 @@ export const taskWhySchema = z
       .optional()
       .describe('What the task waits for and who acts next; absent only from an older daemon.'),
     column: z
-      .enum(COLUMN_IDS)
+      .enum(ANY_COLUMN_IDS)
       .describe('Column the dispatcher works from: the shadow column in shadow mode.'),
     dispatcher: z
       .enum(DISPATCHER_MODES)
@@ -349,7 +350,7 @@ export const statusTaskSchema = taskViewSchema
       ),
     position: turns.columnPositionSchema,
     shadowColumn: z
-      .enum(COLUMN_IDS)
+      .enum(ANY_COLUMN_IDS)
       .optional()
       .describe(
         'Column the dispatcher works from in shadow mode: where the board would have the task. Present only while the project dispatcher is in shadow mode.',

@@ -3,7 +3,16 @@ import type { Mutation } from './commands.ts';
 import { CommandError } from './commands.ts';
 import { reconcileTaskPrs } from './pr-associations.ts';
 import { archiveTask } from './archive.ts';
-import { emit, projectForKey, taskView, taskChangeAt, type Trx } from './board-utils.ts';
+import { sql } from 'kysely';
+import {
+  emit,
+  projectForKey,
+  reviewsProjectForKey,
+  taskView,
+  trackerProjectsForKey,
+  taskChangeAt,
+  type Trx,
+} from './board-utils.ts';
 import { projectTarget } from './authorize.ts';
 import { authorizationTarget } from './blocks.ts';
 
@@ -25,13 +34,31 @@ export function canonicalKey(
 /**
  * The stored key a task key names, read as `task.get` reads it: only the short `repo#N` form needs
  * a configured project, so a task whose project left the config is still found by its full key.
+ * A short key no tracker takes names the PR of a reviews task when one reviewing project's repos
+ * hold its repo; a short key several trackers take stays an error.
  */
 export function storedKey(config: Config, key: string): string {
   const parsed = parseRef(key, 'task');
-  return parsed.ok && parsed.value.kind === 'task' && parsed.value.form === 'github-short'
+  if (!parsed.ok || parsed.value.kind !== 'task' || parsed.value.form !== 'github-short')
+    return key;
+  // Only a key no tracker takes: a key several trackers take keeps the ambiguity error.
+  const reviews =
+    trackerProjectsForKey(config, key).length === 0 ? reviewsProjectForKey(config, key) : null;
+  return reviews === null
     ? canonicalKey(config, key).key
-    : key;
+    : `${reviews.repo}#${key.split('#')[1] ?? ''}`;
 }
+
+/** The reviews task that holds `key` in any project, compared without case. */
+const reviewsTask = (trx: Trx, key: string) =>
+  trx
+    .selectFrom('task')
+    .selectAll()
+    .where(sql<boolean>`lower(key) = ${key.toLowerCase()}`)
+    .where('tracker_kind', '=', 'pr')
+    .executeTakeFirst();
+
+const REVIEWS_KEY = 'The key names a pull request on the reviews flow, not a tracker ticket.';
 
 async function target(trx: Trx, key: string) {
   const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
@@ -61,7 +88,8 @@ export function createMembershipMutations(config: Config): {
       // An existing key is its task's target; a new key is the project its tracker resolves to,
       // where `run` creates it. An unknown or ambiguous key has no project, so only the token,
       // the board-wide operator or, without one, a one-project board's operator reach `run`,
-      // which raises the key's own error.
+      // which raises the key's own error. A key a reviews task holds is that task's target, in
+      // any project, and `run` refuses it.
       async resolveTargets(trx, input) {
         let canonical;
         try {
@@ -69,6 +97,8 @@ export function createMembershipMutations(config: Config): {
         } catch {
           return [];
         }
+        const reviews = await reviewsTask(trx, canonical.key);
+        if (reviews !== undefined) return [await authorizationTarget(trx, reviews)];
         const task = await trx
           .selectFrom('task')
           .selectAll()
@@ -81,6 +111,8 @@ export function createMembershipMutations(config: Config): {
       },
       async run(trx, input, ctx) {
         const { project, key } = canonicalKey(config, input.task);
+        if ((await reviewsTask(trx, key)) !== undefined)
+          throw new CommandError('not_found', REVIEWS_KEY);
         let task = await trx
           .selectFrom('task')
           .selectAll()

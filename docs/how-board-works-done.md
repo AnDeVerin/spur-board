@@ -23,6 +23,13 @@ in flight. The move reason is `ticket_done_no_pr`; an effective merged PR, confl
 reason `merged`.
 Reopening a ticket finished without a PR returns the task to To Do.
 
+## Reviews tasks
+
+A pull request found for review (`projects[].flows.reviews`) is a reviews task in Review
+(`agent-review`), with no ticket. It never enters Done: it leaves the Board when its PR merges or
+closes, and comes back when the PR reopens, unless you archived it. Once `flows.reviews` is
+removed, the task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
+
 ## Merged PR alerts
 
 When the Board first observes a linked PR as merged on a GitHub Issue task, it waits to raise a

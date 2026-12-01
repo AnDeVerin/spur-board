@@ -166,6 +166,22 @@ function stopped(facts: Read): Wait | undefined {
   return undefined;
 }
 
+/**
+ * What a reviews task waits for: the merge or close of its pull request `ref`, which ends it;
+ * once the board ended it, a reopen that brings it back; once the operator archived it, nothing,
+ * since `task add` refuses its key and no reopen brings it back.
+ */
+export function reviewsWait(ref: string, archived: 'board' | 'operator' | null): WaitsFor {
+  if (archived === 'board')
+    return wait('archived', `nothing: ${ref} is merged or closed; a reopen brings the task back`);
+  if (archived === 'operator')
+    return wait(
+      'archived',
+      `nothing: the operator archived the task; a reopen of ${ref} does not bring it back`,
+    );
+  return wait('merge', `merge or close of ${ref}`, 'human');
+}
+
 /** What the task waits for: the first rung of the ladder that matches. */
 export function waitsFor(facts: WaitsForFacts): WaitsFor {
   if (facts.project === null) return wait('config', 'the project in config.yaml', 'operator');
