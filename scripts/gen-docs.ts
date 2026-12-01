@@ -110,7 +110,7 @@ function setupExample(path: string, command: CliCommand): string {
 const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
   turn: 'An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`.',
   merge:
-    'A human merges the PR, `merge of acme/web#42 (a human)`; with a done ticket and no live worker, `merge of acme/web#42 or close it unmerged (a human)`, or another open linked PR to merge or close.',
+    'A human merges the PR, `merge of acme/web#42 (a human)`; with a done ticket and no live worker, `merge of acme/web#42 or close it unmerged (a human)`, or another open linked PR to merge or close. A reviews task: `merge or close of acme/web#42 (a human)`.',
   approval:
     'A human approval on GitHub: an external review, required reviewers, the review rule or a new review after requested changes.',
   ticket:
@@ -126,7 +126,7 @@ const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
   gate: "The column's exit conditions: `Review exit: no_review_on_head`.",
   done: 'Nothing: the task is done.',
   archived:
-    'Nothing while the task is archived: the dispatcher skips it; unarchive it to resume. No gate carries a `waitsFor` text.',
+    'Nothing while the task is archived: the dispatcher skips it; unarchive it to resume. A reviews task the Board ended reads `nothing: <repo>#<n> is merged or closed; a reopen brings the task back`: a reopen of its PR returns it, and `task add` refuses its key. No gate carries a `waitsFor` text.',
   config: 'The project is gone from `config.yaml`: `the project in config.yaml (operator)`.',
 };
 
