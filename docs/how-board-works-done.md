@@ -36,6 +36,7 @@ follows the round rules: a pending request with no review of ours since goes to 
 head after our approval is due again unless `roundOnNewHeadAfterApprove` is false; a draft gets no
 round; a request withdrawn before our review goes to `done` (`request_withdrawn`). Ours means
 `reviewerLogin` or a team in `teams`. `board order` refuses a reviews task (`order_not_allowed`).
+`board columns describe` lists the reviews columns under `flows`.
 
 ## Merged PR alerts
 
