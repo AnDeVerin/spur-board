@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configSchema, type ActorId, type ColumnId } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createApply, createBlockMutations, openStore, type Store } from '../../src/index.ts';
+import {
+  createApply,
+  createBlockMutations,
+  createOperationRegistry,
+  createQuery,
+  openStore,
+  type Store,
+} from '../../src/index.ts';
 import { openBlock } from '../../src/app/blocks.ts';
 import { taskSubject } from '../../src/app/subject.ts';
 import { sampleRows } from '../store/sample-rows.ts';
@@ -53,6 +60,7 @@ const config = configSchema.parse({
   digest: { tz: 'UTC' },
 });
 const ops = createBlockMutations(config);
+const registry = createOperationRegistry({ config, clock, completeSince: new Map() });
 const stores: Store[] = [];
 
 afterEach(async () => {
@@ -103,9 +111,13 @@ async function seeded() {
     }
   });
   const apply = createApply({ store, clock, config });
+  const query = createQuery({ store, config, clock });
   let keys = 0;
   return {
     store,
+    /** The comment IDs `inbox.get` lists for `actor`. */
+    inboxComments: async (actor: ActorId) =>
+      (await query(registry['inbox.get'], {}, actor)).comments.map((comment) => comment.id),
     /** Puts every task in `done`, the column both flows share. */
     done: () => store.db.updateTable('task').set({ column: 'done' }).execute(),
     ask: async (actor: ActorId, task = BOUND) =>
@@ -142,6 +154,9 @@ async function seeded() {
       expect(payload.comment).toBe(comment.id);
       return payload.addressee;
     },
+    /** The ID of a comment without a block that `actor` adds to `task`. */
+    note: async (actor: ActorId, task = BOUND) =>
+      (await apply(ops.add, { task, text: 'A note.' }, actor, `note-${String(++keys)}`)).comment.id,
   };
 }
 
@@ -186,6 +201,22 @@ describe('reviews flow addressees', () => {
     const asked = await board.ask(WORKER);
     expect(await board.comment('operator', BOUND, asked.id)).toBe('orchestrator:agent-review');
     expect(await board.comment(REVIEWER, BOUND, asked.id)).toBe('operator');
+  });
+
+  it('lists a comment without a block to the orchestrator in its inbox, never to the linked worker or the curator', async () => {
+    const board = await seeded();
+    const fromOperator = await board.note('operator');
+    const fromWorker = await board.note(WORKER);
+    const own = await board.note(REVIEWER);
+    await board.note('operator', UNBOUND);
+    expect(await board.inboxComments(REVIEWER)).toEqual([fromOperator, fromWorker]);
+    expect(await board.inboxComments(WORKER)).toEqual([]);
+    expect(await board.inboxComments(FREE_WORKER)).toEqual([]);
+    expect(await board.inboxComments(CURATOR)).toEqual([]);
+    expect(await board.inboxComments('agent:free-rev/rev-2')).toEqual([]);
+    expect(await board.inboxComments(REVIEWER)).not.toContain(own);
+    // No ring for any role: a comment without a block rings nobody.
+    expect(await board.store.db.selectFrom('notification').selectAll().execute()).toEqual([]);
   });
 
   it('sends questions and system blocks on a task in done to the operator, never the dev Done orchestrator', async () => {

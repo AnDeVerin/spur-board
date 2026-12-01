@@ -55,6 +55,47 @@ export function reviewsAddressee(
 }
 
 /**
+ * The active reviews tasks of `projects` whose agent-review orchestrator runs `actor`'s Spur
+ * project: `inbox.get` lists their comments without a block to it, never to a session linked as a
+ * worker.
+ */
+export async function orchestratedReviewTasks(
+  trx: Trx,
+  config: Config,
+  projects: ReadonlySet<string>,
+  actor: ActorId,
+): Promise<Task[]> {
+  const parsed = parseActorId(actor);
+  if (parsed?.actor !== 'agent') return [];
+  const reviewing = [...projects].filter(
+    (id) => columnOrchestrator(config, id, 'agent-review') === parsed.actorRef.project,
+  );
+  if (reviewing.length === 0) return [];
+  return trx
+    .selectFrom('task')
+    .selectAll()
+    .where('project', 'in', reviewing)
+    .where('flow', '=', 'reviews')
+    .where('membership', '=', 'active')
+    .execute();
+}
+
+/**
+ * Whether a comment without a block by `author` on `task` is read by the reader `inbox.get`
+ * lists it to: on a reviews task only when `reviewsAddressee` sends it to the orchestrator.
+ */
+export function reviewsReader(
+  config: Config,
+  task: Pick<Task, 'project' | 'flow'>,
+  author: ActorId,
+): boolean {
+  return (
+    task.flow !== 'reviews' ||
+    reviewsAddressee(config, task, 'worker', author) === 'orchestrator:agent-review'
+  );
+}
+
+/**
  * The role an actor speaks for on a block's subject. On a project-level block, which has no
  * column, an agent is the curator or a worker.
  */

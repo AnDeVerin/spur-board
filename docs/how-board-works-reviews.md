@@ -90,12 +90,13 @@ turn (seq 2) in the same visit. A submit with no review of ours posted leaves th
 
 A reviews task has no curator and no worker. A question asked while it is in `agent-review` goes
 to the `agent-review` orchestrator (`orchestrator:agent-review`), in any other column to the
-operator. Its other blocks and its comments go to that orchestrator in any column. Either goes to
-the operator when the flow has no orchestrator or the orchestrator itself is the author;
-escalation skips the curator. The dev Done orchestrator never gets a reviews task in `done`. The
-board's own questions on a reviews task go to the operator, never to a curator or a worker. With
-no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review`
-item asks you to start a session in its Spur project.
+operator. Its other blocks and its comments go to that orchestrator in any column: its inbox
+lists a comment without a block, a session linked to the task as a worker never does.
+Either goes to the operator when the flow has no orchestrator or the orchestrator itself is the
+author; escalation skips the curator. The dev Done orchestrator never gets a reviews task in `done`.
+The board's own questions on a reviews task go to the operator, never to a curator or a worker. With
+no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review` item
+asks you to start a session in its Spur project.
 
 The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
 with `takeover_required` and changes nothing, in the web [Turn](web-ui-task-turn.md) section too.

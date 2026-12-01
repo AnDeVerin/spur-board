@@ -26,6 +26,7 @@ import { approvalViews, type ApprovalView } from './approval-watch.ts';
 import { linkView, moveViews, parsePr, taskView, type Trx } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { holdBlocks } from './hold-blocks.ts';
+import { orchestratedReviewTasks, reviewsReader } from './block-thread.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
@@ -442,17 +443,20 @@ export function createTaskQueries(deps: {
       }
       const parsedActor = parseActorId(actor);
       if (parsedActor?.actor === 'agent') {
+        // A reviews task has no worker: its orchestrator reads its comments (`reviewsReader`).
         const linkedTasks = await trx
           .selectFrom('task')
           .innerJoin('link', 'link.task_id', 'task.id')
           .selectAll('task')
           .where('task.project', 'in', [...projects])
+          .where('task.flow', '!=', 'reviews')
           .where('link.entity', '=', 'session')
           .where('link.role', '=', 'worker')
           .where('link.banned', '=', 0)
           .where('link.session_id', '=', parsedActor.actorRef.session)
           .execute();
-        const tasksById = new Map(linkedTasks.map((task) => [task.id, task]));
+        const reviewTasks = await orchestratedReviewTasks(trx, config, projects, actor);
+        const tasksById = new Map([...linkedTasks, ...reviewTasks].map((task) => [task.id, task]));
         if (tasksById.size > 0) {
           const taskComments = await trx
             .selectFrom('comment')
@@ -469,7 +473,8 @@ export function createTaskQueries(deps: {
               task === undefined ||
               listed.has(comment.id) ||
               comment.author === actor ||
-              comment.acked_revision === comment.revision
+              comment.acked_revision === comment.revision ||
+              !reviewsReader(config, task, comment.author)
             )
               continue;
             comments.push(commentView(comment, taskSubject(task)));
