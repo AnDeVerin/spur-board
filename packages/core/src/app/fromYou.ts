@@ -616,13 +616,14 @@ export async function reconcileItems(
   // before the newest merge of any link kind, which superseded them, even beside an active merge. It
   // is held until every repo completed a poll since the last close, so a replacement PR is seen
   // first. A raised one also ends the merged PR's suppression below, so the two always agree.
+  // A reviews task has none: its PR closed unmerged ends it in Done (`dispatchReviewTask`).
   const prClosed = new Map<
     number,
     { held: true; key: string } | { held: false; item: ItemCandidate; closedAt: number }
   >();
   for (const task of tasks) {
     const state = taskPrs[String(task.id)];
-    if (state === undefined || state.hasOpenPr) continue;
+    if (state === undefined || state.hasOpenPr || task.flow === 'reviews') continue;
     const mergedSince = Date.parse(mergedAt.get(task.id) ?? '');
     const closed = prs
       .filter((pr) => pr.task_id === task.id && pr.state === 'closed')

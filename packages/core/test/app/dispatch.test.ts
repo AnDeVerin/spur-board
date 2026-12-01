@@ -6812,6 +6812,31 @@ describe('mode switch', () => {
         });
       });
 
+      // A reviews task in Done stays active until the archive slot; its closed PR is the end
+      // of the task, not a dev anomaly for the operator.
+      it.each(MODES)(
+        'raises no pr-closed item or block for a reviews PR closed unmerged (%s)',
+        async (mode) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          const closed = { ...firstRound[0], state: 'closed', updatedAt: LATER } as const;
+          await ctx.reviewPr(closed);
+          const task = await reviewTask(ctx);
+          expect(worked(task)).toBe('done');
+          // Complete polls of the repo after the close, then a tick that derives the inbox.
+          ctx.wait(DAY);
+          await ctx.reviewPr(closed);
+          await ctx.tick();
+          ctx.wait(DAY);
+          await ctx.reviewPr(closed);
+          await ctx.tick();
+          expect(await reviewTask(ctx)).toMatchObject({ membership: 'active' });
+          const [, , blocks, items] = await taskRows(ctx, task.id);
+          expect(blocks).toEqual([]);
+          expect(items?.map((item) => item.item_key)).toEqual([]);
+        },
+      );
+
       it('archives a Done reviews task at the archive slot, not at the merge', async () => {
         const ctx = await started(ON);
         await ctx.reviewPr(firstRound[0]);
