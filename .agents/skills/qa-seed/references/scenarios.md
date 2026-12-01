@@ -53,8 +53,9 @@
   `pnpm stand demo reset`, which seeds again. Guide: `docs/contributing/demo-walkthrough.md`.
 - `review-requests` creates colleague PR `stand-org/board#1` (author `stand-colleague`):
   `stand-reviewer` is requested, reviews it `COMMENTED` on the head, and is requested again. The
-  board does not discover another author's PR before #955, so no task or item appears; read the
-  request events only through the fake's GraphQL `timelineItems` (`references/github-fake.md`).
+  flow sets no `reviewerLogin`, so its reviewer is `stand-agent`, discovery skips the PR and no
+  task or item appears; read the request events only through the fake's GraphQL `timelineItems`
+  (`references/github-fake.md`).
   The `stand` project has both flows, reviews `on`, so the web shows the `Dev`/`Reviews` tabs;
   `stand-jira` has only dev.
 - `review-requests-shadow` is `review-requests` with the `stand` reviews flow in `shadow`.
@@ -63,3 +64,8 @@
   `stand-reviewer`, reviewed `COMMENTED` on the head and requested again. It stays unlinked;
   read `requestEvents` and `ownReviews` with `pnpm stand board status --detail --json`
   (`unlinkedPrs`).
+- `review-discovery` turns `flows.reviews` on for project `stand` (reviewer `stand-reviewer`,
+  team `stand-team`) after a poll, with a plain cursor newer than its PRs, so the poll re-lists
+  them. Colleague PRs #1-#3 (by name, team, own review) are found for review and stay unlinked,
+  #1 with no keys though its branch names task #1; #4 asks someone else and is not found; the
+  operator's #5 links to task #2. Read `foundBy` in `unlinkedPrs` of `pnpm stand board status --detail --json`.

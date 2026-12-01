@@ -7,8 +7,8 @@ const REVIEWER = 'stand-reviewer';
 /**
  * The stand project with the reviews flow, reviewer stand-reviewer. The operator's own PR, with
  * green checks, is requested from stand-reviewer, reviewed by it on the head, then requested
- * again, so its facts carry two request events and one own review. The board does not discover
- * another author's PR yet (#955), so the PR is the operator's and stays unlinked.
+ * again, so its facts carry two request events and one own review. The PR is the operator's,
+ * found by its author, and stays unlinked: no task holds its key.
  */
 export const reviewRequestEvents: Scenario = {
   name: 'review-request-events',

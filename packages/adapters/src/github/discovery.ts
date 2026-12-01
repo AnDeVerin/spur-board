@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
 import {
   defaultBranchFactSchema,
   sourceCursorSchema,
   type Batch,
+  type PrFacts,
   type SourceCursor,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { checkState, contextName, latestContexts } from './checks.ts';
 import { DEFAULT_BRANCH_READS, type GraphError } from './client.ts';
+import { reviewer as reviewerOf, reviewerWire } from './reviewRequests.ts';
 
 const timestamp = z
   .string()
@@ -19,9 +22,104 @@ export const discoveryNodeWire = z.object({
   updatedAt: timestamp,
   author: z.object({ login: z.string() }).nullable(),
 });
+// A reviews-flow source's listing node: the pending review requests, of which only the first
+// page is read, and the reviewer's submitted reviews, of which one is enough.
+export const reviewDiscoveryNodeWire = discoveryNodeWire.extend({
+  reviewRequests: z.object({
+    nodes: z.array(z.object({ requestedReviewer: reviewerWire })),
+    pageInfo: z.object({ hasNextPage: z.boolean() }),
+  }),
+  reviews: z.object({ nodes: z.array(z.unknown()) }),
+});
 export const baselineNodeWire = z.object({ updatedAt: timestamp });
 type DiscoveryNode = z.output<typeof discoveryNodeWire>;
+type ReviewDiscoveryNode = z.output<typeof reviewDiscoveryNodeWire>;
+type ListedNode = DiscoveryNode & Partial<Pick<ReviewDiscoveryNode, 'reviewRequests' | 'reviews'>>;
 type BaselineNode = z.output<typeof baselineNodeWire>;
+
+type FoundBy = NonNullable<PrFacts['foundBy']>;
+/** The reviewer of a reviews-flow source: `reviewerLogin` (or the operator) and its teams. */
+export interface ReviewSelection {
+  login: string;
+  teams: readonly string[];
+}
+/**
+ * The login of a PR's author. GitHub returns a deleted account as a null author, and names it
+ * `ghost` in its REST API and web pages; discovery and the detail read both use that name, so a
+ * PR of a deleted account is read like any other author's.
+ */
+export function authorLogin(author: { login?: string | undefined } | null | undefined): string {
+  return author?.login ? author.login : 'ghost';
+}
+/** Whether `author` is `login`, in any letter case; a deleted account is nobody. */
+export function isAuthor(author: string | undefined, login: string): boolean {
+  return author !== undefined && author.toLowerCase() === login.toLowerCase();
+}
+/**
+ * Whether discovery keeps a listed PR, and how it found it: `author` for the operator's own PR,
+ * first; with a `reviewer`, `review` for a PR with a pending request to the reviewer's login or
+ * one of its teams, with more requests than the listing read, or with a review by the reviewer.
+ * A null reviewer (a team the token cannot see) names nobody. A deleted account's PR is by
+ * `ghost` (`authorLogin`).
+ */
+export function selectPr(
+  node: ListedNode,
+  login: string,
+  reviewer?: ReviewSelection,
+): FoundBy | undefined {
+  if (isAuthor(authorLogin(node.author), login)) return 'author';
+  if (reviewer === undefined || node.reviewRequests === undefined) return undefined;
+  if (node.reviewRequests.pageInfo.hasNextPage || (node.reviews?.nodes.length ?? 0) > 0)
+    return 'review';
+  const teams = new Set(reviewer.teams.map((team) => team.toLowerCase()));
+  const requested = node.reviewRequests.nodes.some(({ requestedReviewer }) => {
+    if (requestedReviewer === null) return false;
+    const { kind, id } = reviewerOf(requestedReviewer);
+    return kind === 'team' ? teams.has(id.toLowerCase()) : isAuthor(id, reviewer.login);
+  });
+  return requested ? 'review' : undefined;
+}
+
+/**
+ * How far before its cursor a reviews-flow source's incremental listing reads. A submitted review
+ * moves the PR's `updatedAt` some seconds later, so another PR's newer time may already have
+ * moved the cursor past it. PRs read again inside the window reuse their cached facts.
+ */
+const REVIEW_LOOKBACK_MS = 120_000;
+/** The cutoff of an incremental listing: `REVIEW_LOOKBACK_MS` before `at` on a reviews flow. */
+export function listingCutoff(at: SourceCursor, reviews: boolean): SourceCursor {
+  const ms = Date.parse(at);
+  if (!reviews || Number.isNaN(ms)) return at;
+  return sourceCursorSchema.parse(new Date(ms - REVIEW_LOOKBACK_MS).toISOString());
+}
+// A reviews-flow source's cursor carries a token of its reviewer and teams after `|`: a cursor
+// without it, or with another one, lists the open PRs again once. The token is never parsed.
+const TOKEN_SEPARATOR = '|';
+const TOKEN_VERSION = 'rv1:';
+/** The time part and the selection token of a stored cursor. */
+export function readCursor(cursor: SourceCursor | undefined): {
+  at: SourceCursor | undefined;
+  token: string | undefined;
+} {
+  if (cursor === undefined) return { at: undefined, token: undefined };
+  const split = cursor.indexOf(TOKEN_SEPARATOR);
+  if (split === -1) return { at: cursor, token: undefined };
+  return {
+    at: sourceCursorSchema.parse(cursor.slice(0, split)),
+    token: cursor.slice(split + 1),
+  };
+}
+export function writeCursor(at: SourceCursor, token?: string): SourceCursor {
+  return token === undefined ? at : sourceCursorSchema.parse(`${at}${TOKEN_SEPARATOR}${token}`);
+}
+/** The same for any order, letter case or repetition of the teams and the reviewer's case. */
+export function selectionToken(reviewer: ReviewSelection): string {
+  const teams = [...new Set(reviewer.teams.map((team) => team.toLowerCase()))].sort();
+  const digest = createHash('sha256')
+    .update(JSON.stringify([reviewer.login.toLowerCase(), teams]))
+    .digest('hex');
+  return `${TOKEN_VERSION}${digest.slice(0, 16)}`;
+}
 
 export interface Discovery {
   numbers: number[];
@@ -39,11 +137,15 @@ export function latestUpdatedAt(
   }
   return high;
 }
-/** The high-water cursor is an ISO timestamp. Equal timestamps are revisited. */
+/**
+ * The high-water cursor is an ISO timestamp. Equal timestamps are revisited. Without a
+ * `reviewer`, only the operator's PRs are kept (`selectPr`).
+ */
 export function discover(
-  nodes: readonly DiscoveryNode[],
+  nodes: readonly ListedNode[],
   previous: SourceCursor | undefined,
   login: string,
+  reviewer?: ReviewSelection,
 ): Discovery {
   let high = previous;
   const numbers = new Set<number>();
@@ -54,7 +156,7 @@ export function discover(
     if (high === undefined || updatedMs > Date.parse(high)) high = updated;
     if (previous !== undefined && updatedMs < Date.parse(previous)) continue;
     states.set(node.number, node.state);
-    if (node.author?.login.toLowerCase() !== login.toLowerCase()) continue;
+    if (selectPr(node, login, reviewer) === undefined) continue;
     numbers.add(node.number);
   }
   return { numbers: [...numbers], states, ...(high === undefined ? {} : { cursor: high }) };

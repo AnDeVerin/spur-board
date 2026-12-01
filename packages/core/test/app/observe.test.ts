@@ -321,6 +321,64 @@ describe('accepted observation', () => {
     expect(status.items.map((item) => item.summary)).toContain('o/r#9: tracker returned not_found');
   });
 
+  it.each([
+    ['an unmarked read of a hand-linked review PR', () => prFact(), 0],
+    [
+      'the same facts with keys in another order',
+      () => Object.fromEntries(Object.entries({ ...prFact(), foundBy: 'review' }).reverse()),
+      0,
+    ],
+    ['a moved head', () => prFact('b'.repeat(40)), 1],
+  ] as const)('journals PR facts only on a real change: %s', async (_name, next, changes) => {
+    const { store, core, apply, mutations } = setup();
+    await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+    const github = 'github:board:o/r';
+    const observe = (facts: PrFacts) =>
+      core.observe(github, {
+        batch: {
+          source: github,
+          observedAt: new Date(now).toISOString(),
+          complete: true,
+          items: [{ kind: 'pr', facts }],
+          entities: [],
+        },
+        effectiveComplete: true,
+        state: { lastCompleteAt: new Date(now).toISOString(), gone: [] },
+        outcomes: [],
+      });
+    const journaled = async () =>
+      (
+        await store.db
+          .selectFrom('event')
+          .select('id')
+          .where('kind', '=', 'pr_facts_changed')
+          .execute()
+      ).length;
+    await observe({ ...prFact(), foundBy: 'review' });
+    await store.db
+      .insertInto('link')
+      .values({
+        task_id: 1,
+        entity: 'pr',
+        repo: 'o/r',
+        number: 7,
+        pr_state: 'active',
+        pr_open: 1,
+        session_id: null,
+        role: null,
+        source: 'manual',
+        ticket_key: null,
+        created_at: at,
+      })
+      .execute();
+    now += 1_000;
+    await observe({ ...prFact(), foundBy: 'review' });
+    const before = await journaled();
+    now += 1_000;
+    await observe(next() as PrFacts);
+    expect((await journaled()) - before).toBe(changes);
+  });
+
   it('journals changed PR facts once and replay includes the latest linked facts', async () => {
     const { store, core, apply, mutations } = setup();
     await apply(mutations.add, { task: 'o/r#9' }, 'operator');
@@ -6563,13 +6621,24 @@ describe('source-specific terminal PR processing', () => {
     source: string,
     state: PrFacts['state'],
     keys: string[],
+    foundBy?: PrFacts['foundBy'],
   ) =>
     core.observe(source, {
       batch: {
         source,
         observedAt: new Date(now).toISOString(),
         complete: true,
-        items: [{ kind: 'pr', facts: { ...prFact(), state, ticketKeys: keys } }],
+        items: [
+          {
+            kind: 'pr',
+            facts: {
+              ...prFact(),
+              state,
+              ticketKeys: keys,
+              ...(foundBy === undefined ? {} : { foundBy }),
+            },
+          },
+        ],
         entities: [],
       },
       effectiveComplete: true,
@@ -6582,6 +6651,72 @@ describe('source-specific terminal PR processing', () => {
     await b.apply(b.mutations.add, { task: 'WEBDEV-1' }, 'operator');
     return b;
   }
+  it('requests an open unlinked PR this source found for review, and no other unlinked PR', async () => {
+    const reviewing = configSchema.parse({
+      ...shared,
+      projects: shared.projects.map((project) =>
+        project.id === 'board' ? { ...project, flows: { reviews: { mode: 'shadow' } } } : project,
+      ),
+    });
+    const { store, core } = setup(reviewing);
+    const requested = async (src: string) => (await core.context(src)).observe.prs;
+    await observe(core, first, 'open', [], 'review');
+    expect(await requested(first)).toEqual([ref]);
+    // Another project's source never reads it, so it never rewrites the mark.
+    expect(await requested(second)).toEqual([]);
+    // With the flow removed, a flow-less read would drop the mark and let the PR link by key.
+    const flowless = createObservationCore({ store, config: shared, clock });
+    expect((await flowless.context(first)).observe.prs).toEqual([]);
+    await observe(core, first, 'closed', [], 'review');
+    expect(await requested(first)).toEqual([]);
+    for (const foundBy of ['author', undefined] as const) {
+      await observe(core, first, 'open', [], foundBy);
+      expect(await requested(first)).toEqual([]);
+    }
+  });
+  it.each([
+    ['an open read', 'open', 'open', 'review', []],
+    ['a reopen', 'closed', 'open', 'review', []],
+    ['a merge', 'open', 'merged', 'review', []],
+    ['an unmarked control', 'open', 'open', undefined, ['o/r#9']],
+  ] as const)(
+    'keeps the review mark of this source through %s without a mark and links only by author',
+    async (_read, stored, incoming, mark, keys) => {
+      // `shared` has no reviews flow: the flow was removed after the PR was found for review.
+      const { store, core } = await board();
+      await observe(core, first, stored, [], mark);
+      await observe(core, first, incoming, ['o/r#9']);
+      const linked = await store.db
+        .selectFrom('link')
+        .innerJoin('task', 'task.id', 'link.task_id')
+        .select('task.key')
+        .where('link.entity', '=', 'pr')
+        .execute();
+      expect(linked.map((row) => row.key)).toEqual(keys);
+      const row = await store.db
+        .selectFrom('pr_snapshot')
+        .select('detail')
+        .executeTakeFirstOrThrow();
+      expect(JSON.parse(row.detail)).toMatchObject({ state: incoming, ticketKeys: ['o/r#9'] });
+      expect((JSON.parse(row.detail) as PrFacts).foundBy).toBe(mark);
+    },
+  );
+  // One repo in two projects shares one snapshot row: the mark of the last writer decides.
+  it('lets a later source of another project link a PR one source marked review', async () => {
+    const { store, core } = await board();
+    const links = () =>
+      store.db
+        .selectFrom('link')
+        .innerJoin('task', 'task.id', 'link.task_id')
+        .select(['task.project', 'task.key'])
+        .where('link.entity', '=', 'pr')
+        .where('link.number', '=', 7)
+        .execute();
+    await observe(core, first, 'open', ['o/r#9'], 'review');
+    expect(await links()).toEqual([]);
+    await observe(core, second, 'open', ['WEBDEV-1']);
+    expect(await links()).toEqual([{ project: 'web', key: 'WEBDEV-1' }]);
+  });
   it.each(['merged', 'closed'] as const)(
     'scopes final %s suppression to sources that processed their own project links',
     async (state) => {

@@ -38,6 +38,7 @@ import {
 
 const SHA = 'a'.repeat(40);
 const AT = '2026-01-01T00:00:00.000Z';
+const NOW_ISO = new Date(NOW).toISOString();
 const CONNECTIONS = {
   pullRequests: true,
   reviews: true,
@@ -115,6 +116,8 @@ describe('adapter queries', () => {
   it.each(booleans)('knows PrBatch for bootstrap %s', (bootstrap) => {
     expect(isKnownShape(discoveryQuery(bootstrap))).toBe(true);
     expect(isKnownShape(discoveryQuery(bootstrap, false))).toBe(true);
+    expect(isKnownShape(discoveryQuery(bootstrap, true, true))).toBe(true);
+    expect(isKnownShape(discoveryQuery(bootstrap, false, true))).toBe(true);
   });
 
   it('knows the identity/state-only probe', () => {
@@ -151,6 +154,58 @@ describe('adapter queries', () => {
       expect(isKnownShape(pageQuery(field, bootstrap))).toBe(true);
     },
   );
+
+  it.each(booleans)('knows the reviews-flow discovery page for bootstrap %s', (bootstrap) => {
+    expect(isKnownShape(pageQuery('pullRequests', bootstrap, true))).toBe(true);
+  });
+
+  it('answers a reviews-flow listing with requests and the reviews filtered by author and state', async () => {
+    const review = (login: string, state: string) => ({
+      author: { __typename: 'User', login },
+      state,
+      commit: null,
+      submittedAt: AT,
+    });
+    created(1, {
+      reviewRequests: [
+        { requestedReviewer: null, asCodeOwner: false },
+        { requestedReviewer: { __typename: 'Team', slug: 'stand-team' }, asCodeOwner: true },
+      ],
+      reviews: [
+        review('someone-else', 'APPROVED'),
+        review('Stand-Reviewer', 'PENDING'),
+        review('stand-reviewer', 'COMMENTED'),
+      ],
+    });
+    const variables = { owner: 'stand-org', repo: 'board', login: 'STAND-REVIEWER' };
+    const response = await postQuery(
+      fakeFetch(fakes),
+      discoveryQuery(false, false, true),
+      variables,
+    );
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as {
+      data: { repository: { pullRequests: { nodes: Record<string, unknown>[] } } };
+      errors?: unknown;
+    };
+    expect(answer.errors).toBeUndefined();
+    expect(answer.data.repository.pullRequests.nodes).toEqual([
+      {
+        number: 1,
+        updatedAt: NOW_ISO,
+        author: { login: 'stand-agent' },
+        state: 'OPEN',
+        reviewRequests: {
+          nodes: [
+            { requestedReviewer: null },
+            { requestedReviewer: { __typename: 'Team', slug: 'stand-team' } },
+          ],
+          pageInfo: { hasNextPage: false },
+        },
+        reviews: { nodes: [{ state: 'COMMENTED' }] },
+      },
+    ]);
+  });
 });
 
 describe('matching', () => {

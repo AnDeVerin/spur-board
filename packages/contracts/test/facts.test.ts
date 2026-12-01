@@ -164,6 +164,7 @@ describe('fixtures', () => {
           },
           { id: 'PRR_2', state: 'approved', commitSha: sha, submittedAt: '2026-11-01T11:00:00Z' },
         ],
+        foundBy: 'review',
       },
     ],
     ['a Jira ticket', ticketFactsSchema, ticketFacts()],
@@ -269,6 +270,11 @@ describe('invalid facts', () => {
       ownReviews: [{ ...review, commitSha: 'abc123' }],
     });
     expect(pathLines(error)).toContain('→ at ownReviews[0].commitSha');
+  });
+
+  it('rejects an unknown foundBy at its path', () => {
+    const error = errorFor(prFactsSchema, { ...prFacts(), foundBy: 'other' });
+    expect(pathLines(error)).toContain('→ at foundBy');
   });
 
   it('rejects an end time without an end reason', () => {

@@ -21,6 +21,9 @@
   REVIEW_REQUEST_REMOVED_EVENT])`, newest last, ids `RRE_<n>_<i>` and `RRRE_<n>_<i>`, older
   ones through a `PrPage` with `before:`, and the index with `timelineItems(last: 1, ...)`
   selecting only `createdAt`. Scenario `review-request-events` turns the flow on.
+- A reviews-flow source's discovery listing reads `reviewRequests` and
+  `reviews(author:, states:)` of each PR; the fake filters `reviews` by author login in any case
+  and by state.
 - `fake github pr <n> merge` changes only the PR: issues in its `closingIssuesReferences` stay
   open. A scenario closes them with `fakes.github('issue-close', ...)`, by hand
   `fake github issue <n> close`.

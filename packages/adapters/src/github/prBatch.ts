@@ -26,6 +26,7 @@ import {
   type SuiteListWire,
 } from './checks.ts';
 import { branchRuleOf, branchRuleWire } from './branchRule.ts';
+import { authorLogin, isAuthor } from './discovery.ts';
 import {
   inlineComments,
   linkOf,
@@ -424,7 +425,10 @@ function reviewThread(node: ThreadWire): PrFacts['reviewThreads'][number] {
 /**
  * `feedbackComplete` says whether the comments in `value`, with the `held` comments an earlier
  * poll read, reach back to the cursor or start. `reviewsLogin`, the reviewer of a reviews-flow
- * source, adds that reviewer's reviews; a read with the request events adds them.
+ * source, adds that reviewer's reviews; a read with the request events adds them. With
+ * `keysOnlyFor`, the operator's login on a reviews-flow source, another author's PR has no ticket
+ * keys and `rule`'s patterns never run on its title or branch: it cannot link to a dev task, and
+ * the patterns are trusted only on the operator's own PRs.
  */
 export function normalizePr(
   repo: string,
@@ -433,6 +437,7 @@ export function normalizePr(
   feedbackComplete: boolean,
   held: readonly PrFeedback[] = [],
   reviewsLogin?: string,
+  keysOnlyFor?: string,
 ): PrFacts {
   const wire = parseWire(prWire, value, 'Malformed GitHub PR response');
   const checks = latestChecks(
@@ -459,7 +464,7 @@ export function normalizePr(
     number: wire.number,
     url: wire.url,
     title,
-    author: wire.author?.login,
+    author: authorLogin(wire.author),
     headSha: wire.headRefOid,
     headBranch,
     state,
@@ -478,7 +483,10 @@ export function normalizePr(
     ...(reviewsLogin === undefined
       ? {}
       : { ownReviews: ownReviewsOf(wire.reviews.nodes, reviewsLogin) }),
-    ticketKeys: prKeys(rule, title, headBranch, closingRefs(wire.closingIssuesReferences)),
+    ticketKeys:
+      keysOnlyFor === undefined || isAuthor(authorLogin(wire.author), keysOnlyFor)
+        ? prKeys(rule, title, headBranch, closingRefs(wire.closingIssuesReferences))
+        : [],
     updatedAt: wire.updatedAt,
     ...(state === 'merged' && wire.mergedAt !== null ? { mergedAt: wire.mergedAt } : {}),
     ...(state === 'closed' && wire.closedAt !== null ? { closedAt: wire.closedAt } : {}),

@@ -1,5 +1,5 @@
 {
-  "version": "1705a72fa8a2a096319d95acc0e15a1c83f808b8f6a509c38e81079e7ef70bc8",
+  "version": "b0adf5e6f840ba5e34573f560712a6064856d9c1ce76dd5efef4c7eec498111c",
   "grants": [
     "operator",
     "project-agent",
@@ -2676,6 +2676,11 @@
                           "additionalProperties": false
                         }
                       },
+                      "foundBy": {
+                        "description": "How a reviews-flow source found the PR (author or review); missing without one.",
+                        "type": "string",
+                        "enum": ["author", "review"]
+                      },
                       "ticketKeys": {
                         "type": "array",
                         "items": {
@@ -3884,6 +3889,11 @@
                     "required": ["id", "state", "commitSha", "submittedAt"],
                     "additionalProperties": false
                   }
+                },
+                "foundBy": {
+                  "description": "How a reviews-flow source found the PR (author or review); missing without one.",
+                  "type": "string",
+                  "enum": ["author", "review"]
                 },
                 "ticketKeys": {
                   "type": "array",

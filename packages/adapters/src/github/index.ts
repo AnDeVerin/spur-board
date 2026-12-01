@@ -42,10 +42,17 @@ import {
   defaultBranchFact,
   discover,
   discoveryNodeWire,
+  isAuthor,
   latestUpdatedAt,
+  listingCutoff,
   nextPage,
   pastCursor,
+  readCursor,
+  reviewDiscoveryNodeWire,
+  selectionToken,
+  writeCursor,
   type Discovery,
+  type ReviewSelection,
 } from './discovery.ts';
 import {
   commentWire,
@@ -58,6 +65,9 @@ import { indexEntry, reusable, type CachedPr, type IndexEntry } from './prIndex.
 
 const MALFORMED = 'Malformed GitHub response';
 const discoveryRootWire = z.object({ pullRequests: connectionWire(discoveryNodeWire) });
+const reviewDiscoveryRootWire = z.object({
+  pullRequests: connectionWire(reviewDiscoveryNodeWire),
+});
 const baselineRootWire = z.object({
   mergedBaseline: z.object({ nodes: z.array(baselineNodeWire) }),
 });
@@ -157,6 +167,11 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
       const reviews = project.flows?.reviews;
       const reviewsLogin =
         reviews === undefined ? undefined : (reviews.reviewerLogin ?? project.operatorGithubLogin);
+      // Their discovery also keeps other authors' PRs that ask this reviewer for a review.
+      const reviewer: ReviewSelection | undefined =
+        reviews === undefined || reviewsLogin === undefined
+          ? undefined
+          : { login: reviewsLogin, teams: reviews.teams };
       // Per source: the facts of each requested or discovered PR's last full read, keyed by
       // number. Kept in memory only. A discovered PR core does not request, also each one at the
       // cursor tie after a restart, gets two full reads (the first without a fingerprint, the
@@ -206,7 +221,7 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
                 pairCache,
                 pairPause,
                 reviewRule,
-                reviewsLogin,
+                reviewer,
                 watchDefaultBranch,
               }),
             ),
@@ -215,6 +230,7 @@ export function githubSources(config: Config, options: GithubOptions): GithubSou
               pollOnePr({
                 id,
                 repo,
+                login: project.operatorGithubLogin,
                 keys,
                 client,
                 now: options.now,
@@ -533,6 +549,8 @@ interface PrScope {
   reviewRule: boolean;
   /** The reviewer of a reviews-flow source, whose own reviews items carry; undefined otherwise. */
   reviewsLogin: string | undefined;
+  /** The operator's login: on a reviews-flow source, items by it are found by `author`. */
+  login: string;
 }
 function malformed(acc: Accumulator, error: AdapterError, ref?: PrEntityRef): void {
   acc.parseError ??= error;
@@ -620,7 +638,7 @@ async function processPr(
     comments: { ...full.pr.comments, nodes: feedback.nodes },
     ...(suitesDenied && rollup ? { statusCheckRollup: { ...rollup, commit: null } } : {}),
   };
-  const facts = content(() =>
+  const normalized = content(() =>
     normalizePr(
       ref?.repo ?? scope.repo,
       pr,
@@ -628,12 +646,24 @@ async function processPr(
       feedback.complete,
       feedback.held,
       scope.reviewsLogin,
+      scope.reviewsLogin === undefined ? undefined : scope.login,
     ),
   );
-  if (facts instanceof AdapterError) {
-    malformed(acc, facts, ref);
+  if (normalized instanceof AdapterError) {
+    malformed(acc, normalized, ref);
     return undefined;
   }
+  // A reviews-flow source marks every PR it emits, cached ones too, by the same author test as
+  // discovery's `selectPr`: a PR it reads without listing it carries the mark as well.
+  const facts =
+    scope.reviewsLogin === undefined
+      ? normalized
+      : {
+          ...normalized,
+          foundBy: isAuthor(normalized.author, scope.login)
+            ? ('author' as const)
+            : ('review' as const),
+        };
   const reviewRule = scope.reviewRule
     ? content(() => normalizeReviewRule(pr, ruleDenied))
     : undefined;
@@ -751,13 +781,17 @@ const aliasesOf = (numbers: readonly number[]): string[] => numbers.map((_, i) =
 interface DiscoveryResult {
   ok: boolean;
   found: Discovery;
-  bootstrapCursor: SourceCursor | undefined;
+  /** The time part of the next cursor, without a selection token. */
+  cursor: SourceCursor | undefined;
   defaultBranch: Batch['defaultBranch'];
 }
 /**
  * Lists the repository's PRs since the cursor; a transient failure leaves `ok` false. The first
  * response also gives the default-branch colour, whatever the PR listing's outcome, unless
  * `watchDefaultBranch` is false: then the fields are not requested and the colour is undefined.
+ * A reviews-flow source whose cursor lacks its `reviewer`'s token (the flow is new, or its
+ * reviewer or teams changed) lists every open PR once, as bootstrap does, and keeps the cursor's
+ * time, so the next incremental listing still finds what changed since.
  */
 async function readDiscovery(
   scope: RequestScope,
@@ -765,14 +799,28 @@ async function readDiscovery(
   ctx: PollContext,
   login: string,
   watchDefaultBranch: boolean,
+  reviewer: ReviewSelection | undefined,
 ): Promise<DiscoveryResult> {
-  const bootstrap = ctx.cursor === undefined;
-  const response = await attempt(scope, discoveryQuery(bootstrap, watchDefaultBranch));
+  const { at, token } = readCursor(ctx.cursor);
+  const bootstrap = at === undefined;
+  const relist = !bootstrap && reviewer !== undefined && token !== selectionToken(reviewer);
+  // Bootstrap and relist list open PRs with no cutoff; incremental stops past `since`, or a
+  // lookback window before it on a reviews-flow source.
+  const since = bootstrap || relist ? undefined : at;
+  const reviews = reviewer !== undefined;
+  const cutoff = since === undefined ? undefined : listingCutoff(since, reviews);
+  const variables: Record<string, string> = reviews ? { login: reviewer.login } : {};
+  const rootWire = reviews ? reviewDiscoveryRootWire : discoveryRootWire;
+  const response = await attempt(
+    scope,
+    discoveryQuery(since === undefined, watchDefaultBranch, reviews),
+    variables,
+  );
   if (response === undefined)
     return {
       ok: false,
-      found: discover([], ctx.cursor, login),
-      bootstrapCursor: undefined,
+      found: discover([], since, login),
+      cursor: undefined,
       defaultBranch: undefined,
     };
   acc.budget = response.budget;
@@ -783,16 +831,19 @@ async function readDiscovery(
   rejectUnscoped(errors, ['repository']);
   let ok = scoped(errors, 'repository').length === 0;
   const first = ok
-    ? parseWire(discoveryRootWire, response.data.repository, MALFORMED, ['data', 'repository'])
-        .pullRequests
+    ? parseWire(rootWire, response.data.repository, MALFORMED, ['data', 'repository']).pullRequests
     : undefined;
-  const nodes = first === undefined ? [] : [...first.nodes];
-  let cursor = first === undefined || pastCursor(nodes, ctx.cursor) ? undefined : nextPage(first);
+  const nodes: z.output<typeof rootWire>['pullRequests']['nodes'] =
+    first === undefined ? [] : [...first.nodes];
+  let cursor = first === undefined || pastCursor(nodes, cutoff) ? undefined : nextPage(first);
   const seenPages = new Set<string>();
   while (cursor !== undefined && ok) {
     if (seenPages.has(cursor)) throw new AdapterError('transient', 'Malformed GitHub pagination');
     seenPages.add(cursor);
-    const page = await attempt(scope, pageQuery('pullRequests', bootstrap), { after: cursor });
+    const page = await attempt(scope, pageQuery('pullRequests', since === undefined, reviews), {
+      ...variables,
+      after: cursor,
+    });
     if (page === undefined) {
       ok = false;
       break;
@@ -803,23 +854,27 @@ async function readDiscovery(
       ok = false;
       break;
     }
-    const connection = parseWire(discoveryRootWire, page.data.repository, MALFORMED, [
+    const connection = parseWire(rootWire, page.data.repository, MALFORMED, [
       'data',
       'repository',
     ]).pullRequests;
     nodes.push(...connection.nodes);
-    cursor = pastCursor(connection.nodes, ctx.cursor) ? undefined : nextPage(connection);
+    cursor = pastCursor(connection.nodes, cutoff) ? undefined : nextPage(connection);
   }
-  const found = discover(nodes, ctx.cursor, login);
-  const bootstrapCursor =
-    bootstrap && ok
-      ? (latestUpdatedAt(
-          parseWire(baselineRootWire, response.data.repository, MALFORMED, ['data', 'repository'])
-            .mergedBaseline.nodes,
-          found.cursor,
-        ) ?? sourceCursorSchema.parse('1970-01-01T00:00:00.000Z'))
-      : undefined;
-  return { ok, found, bootstrapCursor, defaultBranch };
+  const found = discover(nodes, cutoff, login, reviewer);
+  const next = relist
+    ? at
+    : bootstrap
+      ? ok
+        ? (latestUpdatedAt(
+            parseWire(baselineRootWire, response.data.repository, MALFORMED, ['data', 'repository'])
+              .mergedBaseline.nodes,
+            found.cursor,
+          ) ?? sourceCursorSchema.parse('1970-01-01T00:00:00.000Z'))
+        : undefined
+      : // The cursor still advances from `since`, never back to the lookback cutoff.
+        latestUpdatedAt(nodes, since);
+  return { ok, found, cursor: next, defaultBranch };
 }
 /** Reads the light index of `numbers`; a PR left out of the map is read in full. */
 async function readIndex(
@@ -861,7 +916,8 @@ interface PollArgs {
   pairCache: Map<number, CachedPairs>;
   pairPause: PairPause;
   reviewRule: boolean;
-  reviewsLogin: string | undefined;
+  /** The reviewer of a reviews-flow source; undefined otherwise. */
+  reviewer: ReviewSelection | undefined;
   watchDefaultBranch: boolean;
 }
 async function pollRepository({
@@ -877,11 +933,11 @@ async function pollRepository({
   pairCache,
   pairPause,
   reviewRule,
-  reviewsLogin,
+  reviewer,
   watchDefaultBranch,
 }: PollArgs): Promise<Batch> {
   const observedAt = sourceCursorSchema.parse(new Date(now()).toISOString());
-  const bootstrap = ctx.cursor === undefined;
+  const reviewsLogin = reviewer?.login;
   const [owner, name] = repo.split('/');
   if (!owner || !name) throw new AdapterError('config', 'Invalid repository');
   const requested = ctx.observe.prs.filter((ref) => ref.repo.toLowerCase() === repo.toLowerCase());
@@ -890,7 +946,7 @@ async function pollRepository({
   const acc = accumulator(true);
   const requests: Requests = { failed: 0, succeeded: 0, firstError: undefined };
   const request: RequestScope = { client, owner, name, signal: ctx.signal, requests };
-  const discovery = await readDiscovery(request, acc, ctx, login, watchDefaultBranch);
+  const discovery = await readDiscovery(request, acc, ctx, login, watchDefaultBranch, reviewer);
   if (!discovery.ok) acc.complete = false;
   const { found } = discovery;
   const terminal = new Map(
@@ -993,6 +1049,7 @@ async function pollRepository({
     states: true,
     reviewRule,
     reviewsLogin,
+    login,
   };
   let discoveredOk = true;
   // A chunk given up, deferred for budget or never sent: its PRs are unread, not missing.
@@ -1067,7 +1124,11 @@ async function pollRepository({
   }));
   if (fullReadProbes.some((probe) => probe.status === 'no_access')) acc.complete = false;
   const prProbes = [...probes, ...fullReadProbes];
-  const nextCursor = bootstrap ? discovery.bootstrapCursor : found.cursor;
+  // Every cursor of a reviews-flow source carries its selection token; others stay plain.
+  const nextCursor =
+    discovery.cursor === undefined
+      ? undefined
+      : writeCursor(discovery.cursor, reviewer && selectionToken(reviewer));
   return {
     source: id,
     observedAt,
@@ -1237,6 +1298,7 @@ async function readApprovalPairs(
 interface PrArgs {
   id: string;
   repo: string;
+  login: string;
   keys: KeyRule;
   client: GithubClient;
   now: () => number;
@@ -1252,6 +1314,7 @@ interface PrArgs {
 async function pollOnePr({
   id,
   repo,
+  login,
   keys,
   client,
   now,
@@ -1285,6 +1348,7 @@ async function pollOnePr({
     states: false,
     reviewRule,
     reviewsLogin,
+    login,
   };
   await processPr(
     scope,

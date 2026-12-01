@@ -117,12 +117,17 @@ export function mergedBefore(fact: PrFacts, reopenedAt: string | null): boolean 
   );
 }
 
+/**
+ * The one path of automatic PR links: the observe key loop and `reconcileTaskPrs` both call it.
+ * A PR a reviews-flow source found for review is not the operator's work and never links here.
+ */
 export async function linkPrToTask(
   trx: Trx,
   task: Row<'task'>,
   fact: PrFacts,
   at: string,
 ): Promise<void> {
+  if (fact.foundBy === 'review') return;
   const linked = await trx
     .selectFrom('link')
     .selectAll()

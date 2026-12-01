@@ -103,8 +103,9 @@ Before Spur 1.64.0, `spur init` may use `sudo` to install Tailscale.
 ### Sign GitHub in and set a Git identity
 
 Sign in as the user that runs the Spur sessions, with the GitHub account you will put in
-`operatorGithubLogin`. The agents push branches and open pull requests under it; the Board sees
-only pull requests by this author.
+`operatorGithubLogin`. The agents push branches and open pull requests under it; the Board links
+pull requests to tasks automatically only when this account authored them, and with
+`flows.reviews` it also tracks pull requests that ask your reviewer for a review.
 
 ```sh
 gh auth login

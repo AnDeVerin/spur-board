@@ -1090,8 +1090,10 @@ describe('snapshot', () => {
     // says status.get sources[].defaultBranch is null for a repo with watchDefaultBranch false.
     // #954 adds the optional PR facts requestEvents and ownReviews and rewords the flows
     // description in config.get.
+    // #955 adds the optional PR fact foundBy and rewords the operatorGithubLogin, flows and teams
+    // descriptions in config.get.
     expect(await catalogVersion(baseline)).toBe(
-      '4bd22a268c5926cedc408ff610069498cef6b63ea168bc06e70e5c39057b3e6a',
+      '63bdb0a8e7e0cbe1708116135750b5fb0cc6e86b0348b9891856c349af445e7f',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

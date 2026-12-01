@@ -63,6 +63,14 @@ and `describe('PR index cache')` in `packages/adapters/test/github/prBatch.test.
   a merge or close moves `updatedAt`, so an unlinked operator PR's new state reaches core
   through its detail read. The bootstrap `mergedBaseline` reads the newest `MERGED, CLOSED` PR, so
   the first cursor sits past the history later polls list.
+- A reviews-flow source's listing (`discoveryQuery` with `reviews`) also reads `reviewRequests`
+  and the reviewer's `reviews`; `selectPr` adds other authors' PRs requested from the reviewer or a
+  listed team, or reviewed by it, and each PR item gets `foundBy`. Its cursor ends
+  `|rv1:<selectionToken>`; a missing or other token re-lists open PRs once, keeping the time.
+  Its incremental listing reads `REVIEW_LOOKBACK_MS` before the cursor. Other authors' PRs get
+  `ticketKeys: []`; link patterns never run on them.
+  Without `read:org`, any team request on a listed PR, in `teams` or not, makes discovery `auth`.
+  Tests: `packages/adapters/test/github/review-discovery.test.ts`.
 - A transient failure (5xx, cut-off body, timeout) of discovery, an index chunk or a detail
   chunk counts toward `MAX_FAILED_REQUESTS` per poll; an aliased chunk is resent as two halves
   down to one PR. At the cap nothing more is sent. If no request succeeded, rethrow the first

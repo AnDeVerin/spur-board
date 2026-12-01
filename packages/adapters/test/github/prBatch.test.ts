@@ -406,6 +406,49 @@ describe('GitHub PR batch', () => {
         expect(selection).toContain(fragment);
     }
   });
+  it('pins the reviews-flow discovery queries', () => {
+    const reviewFields =
+      'reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on Bot { login } ... on Mannequin { login } ... on User { login } ... on Team { slug } ... on EnterpriseTeam { slug } } } pageInfo { hasNextPage } }';
+    const ownReview =
+      'reviews(first: 1, author: $login, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes { state } }';
+    for (const [name, query, hash] of [
+      [
+        'incremental',
+        discoveryQuery(false, true, true),
+        'ae86e120f1c72a54205c65f96faa8f19119b76a5c7a42baedae1ac517c420497',
+      ],
+      [
+        'incremental unwatched',
+        discoveryQuery(false, false, true),
+        'da1974fd006a5b1b692b849fcaacc6e0c900807d9aff938aa837e63332fa909c',
+      ],
+      [
+        'bootstrap',
+        discoveryQuery(true, true, true),
+        '5a79952d61183a230a5abc3dc2f5312d444a58a6ddd297580e215d8880dc2f07',
+      ],
+      [
+        'bootstrap unwatched',
+        discoveryQuery(true, false, true),
+        '37fe6b55b31cc90abd02dd836ea7bfd1025312a18aed4eccad110e429e06dc7a',
+      ],
+      [
+        'page',
+        pageQuery('pullRequests', false, true),
+        '4d088fbfb21ff9779efeaf28766cb990a21b3423fbe30f69f2652b63bbfd18b7',
+      ],
+      [
+        'bootstrap page',
+        pageQuery('pullRequests', true, true),
+        'e70e4057fb85912fc090e76277bb2c678363f769628cf0dcfeb9497cba9fea13',
+      ],
+    ] as const) {
+      expect(createHash('sha256').update(query).digest('hex'), name).toBe(hash);
+      expect(query, name).toContain('$repo: String!, $login: String!');
+      expect(query, name).toContain(reviewFields);
+      expect(query, name).toContain(ownReview);
+    }
+  });
   it('maps each requested reviewer type to its kind and id', () => {
     const pr = {
       ...wire(),
@@ -5286,6 +5329,98 @@ describe('review request events', () => {
     expect(sentQueries(fetcher).every((query) => !query.includes('timelineItems'))).toBe(true);
     expect(factsOf(batch)).not.toHaveProperty('requestEvents');
     expect(factsOf(batch)).not.toHaveProperty('ownReviews');
+    expect(factsOf(batch)).not.toHaveProperty('foundBy');
+  });
+  it("runs no link pattern on another author's PR on a reviews-flow source", async () => {
+    const branch = /^[A-Za-z]+-([1-9][0-9]*)/;
+    const title = /^#([1-9][0-9]*)/;
+    const rule: KeyRule = {
+      type: 'issues',
+      repo: 'demo/widgets',
+      sources: ['branch', 'title'],
+      branch,
+      title,
+    };
+    const branchExec = vi.spyOn(branch, 'exec');
+    const titleExec = vi.spyOn(title, 'exec');
+    const pr = (login: string) => ({
+      ...wire(),
+      author: { login },
+      headRefName: 'stand-12',
+      timelineItems: back([]),
+    });
+    const colleague = normalizePr(
+      'demo/widgets',
+      pr('colleague'),
+      rule,
+      true,
+      [],
+      'reviewer',
+      'operator',
+    );
+    expect(colleague.ticketKeys).toEqual([]);
+    expect(branchExec).not.toHaveBeenCalled();
+    expect(titleExec).not.toHaveBeenCalled();
+    const own = normalizePr('demo/widgets', pr('Operator'), rule, true, [], 'reviewer', 'operator');
+    expect(own.ticketKeys).toEqual(['demo/widgets#12']);
+    expect(branchExec).toHaveBeenCalledWith('stand-12');
+    // Without the flow, every PR's keys are read as before.
+    expect(normalizePr('demo/widgets', pr('colleague'), rule, true).ticketKeys).toEqual([
+      'demo/widgets#12',
+    ]);
+
+    // Through the poll: the colleague's PR keeps its matching title out of its keys.
+    const fetcher = byOperation((operation, numbers) => {
+      if (operation === 'PrBatch') return discoveryAnswer();
+      if (operation === 'PrDetails')
+        return response(
+          aliased(numbers, (n) => ({
+            pullRequest: {
+              ...wire(n),
+              author: { login: n === 8 ? 'colleague' : 'operator' },
+              timelineItems: back([]),
+            },
+          })),
+        );
+      return failure();
+    });
+    const batch = await adapter(fetcher, reviewsConfig('reviewer')).poll(
+      context([refOf(7), refOf(8)], time),
+    );
+    expect(factsFor(batch, 7)).toMatchObject({ foundBy: 'author', ticketKeys: ['DEMO-42'] });
+    expect(factsFor(batch, 8)).toMatchObject({ foundBy: 'review', ticketKeys: [] });
+  });
+  it('marks own PRs author and others review on a reviews-flow source', async () => {
+    const authorOf = (n: number) => (n === 8 ? 'colleague' : 'Operator');
+    const fetcher = byOperation((operation, numbers) => {
+      if (operation === 'PrBatch') return discoveryAnswer();
+      if (operation === 'PrIndex')
+        return response(aliased(numbers, (n) => indexPr(n, { timelineItems: { nodes: [] } })));
+      if (operation === 'PrDetails')
+        return response(
+          aliased(numbers, (n) => ({
+            pullRequest: { ...wire(n), author: { login: authorOf(n) }, timelineItems: back([]) },
+          })),
+        );
+      return failure();
+    });
+    const source = adapter(fetcher, reviewsConfig('reviewer'), 0, () => Date.parse(time));
+    const poll = async () => {
+      fetcher.mockClear();
+      return source.poll(context([refOf(7), refOf(8)], time));
+    };
+    const marks = (batch: Batch) =>
+      [7, 8].map((n) => (factsFor(batch, n) as { foundBy?: string } | undefined)?.foundBy);
+    expect(marks(await poll())).toEqual(['author', 'review']);
+    expect(numbersSent(fetcher, 'PrDetails').flat()).toEqual([7, 8]);
+    const reused = await poll();
+    expect(numbersSent(fetcher, 'PrDetails').flat()).toEqual([]);
+    expect(marks(reused)).toEqual(['author', 'review']);
+    if (source.pollPr === undefined) throw new Error('Missing pollPr');
+    const one = await source.pollPr(refOf(8), { signal: new AbortController().signal });
+    expect((factsFor(one, 8) as { foundBy?: string }).foundBy).toBe('review');
+    const own = await source.pollPr(refOf(7), { signal: new AbortController().signal });
+    expect((factsFor(own, 7) as { foundBy?: string }).foundBy).toBe('author');
   });
   it.each([
     ['an omitted timeline is malformed and nothing is emitted', undefined],

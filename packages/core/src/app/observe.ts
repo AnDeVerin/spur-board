@@ -8,6 +8,7 @@ import {
   savePrPolling,
 } from './pr-associations.ts';
 import { scanTransaction } from './secrets.ts';
+import { canonical } from './commands.ts';
 import {
   JIRA_PROJECT_KEY,
   REF_NUMBER,
@@ -569,14 +570,15 @@ async function ticket(
     await reconcileTaskPrs(trx, config, task.id, at);
 }
 
-/** Only these top-level refresh timestamps are immaterial to the journal. */
+/**
+ * Only these top-level refresh timestamps are immaterial to the journal. Key order is too: a
+ * stored fact and a rebuilt one (a carried review mark) differ only in it.
+ */
 function comparableFacts(
   facts: TicketFacts | PrFacts | SessionFacts,
   timestamp: 'updatedAt' | 'lastActivityAt',
 ): string {
-  return JSON.stringify(
-    Object.fromEntries(Object.entries(facts).filter(([key]) => key !== timestamp)),
-  );
+  return canonical(Object.fromEntries(Object.entries(facts).filter(([key]) => key !== timestamp)));
 }
 
 /**
@@ -591,7 +593,7 @@ function comparableFacts(
 async function pr(
   trx: Trx,
   config: Config,
-  fact: PrFacts,
+  observed: PrFacts,
   at: string,
   acceptedAt: string,
   source: string,
@@ -602,15 +604,21 @@ async function pr(
   await trx
     .deleteFrom('source_miss')
     .where('source', '=', source)
-    .where('ref_key', '=', refKey({ kind: 'pr', repo: fact.repo, number: fact.number }))
+    .where('ref_key', '=', refKey({ kind: 'pr', repo: observed.repo, number: observed.number }))
     .execute();
   const old = await trx
     .selectFrom('pr_snapshot')
     .selectAll()
-    .where(sql<boolean>`lower(repo) = ${fact.repo.toLowerCase()}`)
-    .where('number', '=', fact.number)
+    .where(sql<boolean>`lower(repo) = ${observed.repo.toLowerCase()}`)
+    .where('number', '=', observed.number)
     .executeTakeFirst();
   const previous = old === undefined ? null : parseJson(prFactsSchema, old.detail);
+  // A PR this source found for review stays so when a later read carries no mark (the flow was
+  // removed, or a probe or reopen read it): otherwise its key would link it to a dev task.
+  const fact: PrFacts =
+    observed.foundBy === undefined && old?.source === source && previous?.foundBy === 'review'
+      ? { ...observed, foundBy: 'review' }
+      : observed;
   const mergedSeenAt =
     fact.state !== 'merged' ? null : old?.state === 'merged' ? old.merged_seen_at : acceptedAt;
   const recheckAt =
@@ -1346,6 +1354,11 @@ export function createObservationCore(deps: {
       const linkedKeys = new Set(linked.map(refKey));
       const terminalPrs: NonNullable<PollContext['terminalPrs']>[number][] = [];
       const prRechecks: PrEntityRef[] = [];
+      // Open PRs this source found for review: read each poll, so a removed request or a close
+      // reaches the snapshot even when discovery no longer selects the PR. Only while the project
+      // runs the reviews flow: a flow-less read stamps no mark, and the PR would link by key.
+      const reviewsFlow = project?.flows?.reviews !== undefined;
+      const forReview: PrEntityRef[] = [];
       for (const row of snapshots) {
         let value: unknown;
         try {
@@ -1354,9 +1367,17 @@ export function createObservationCore(deps: {
           continue;
         }
         const parsed = prFactsSchema.safeParse(value);
-        if (!parsed.success || (parsed.data.state !== 'merged' && parsed.data.state !== 'closed'))
-          continue;
+        if (!parsed.success) continue;
         const ref: PrEntityRef = { kind: 'pr', repo: row.repo, number: row.number };
+        if (
+          reviewsFlow &&
+          row.source === source &&
+          parsed.data.foundBy === 'review' &&
+          parsed.data.state === 'open' &&
+          !linkedKeys.has(refKey(ref))
+        )
+          forReview.push(ref);
+        if (parsed.data.state !== 'merged' && parsed.data.state !== 'closed') continue;
         const processed =
           row.source === source
             ? {
@@ -1380,7 +1401,7 @@ export function createObservationCore(deps: {
           prRechecks.push(ref);
       }
       const terminal = new Set(terminalPrs.map(({ ref }) => refKey(ref)));
-      const requested = linked.filter((ref) => !terminal.has(refKey(ref)));
+      const requested = [...linked, ...forReview].filter((ref) => !terminal.has(refKey(ref)));
       const sessions =
         source === 'spur'
           ? (

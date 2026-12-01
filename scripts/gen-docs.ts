@@ -311,7 +311,7 @@ const SESSION_LINKS = [
   '',
   "Roles: a session links to a task once, and that link keeps its first role except for orchestrator demotion described above. A session linked by the branch rule, or by the pull request rule on the PR's head branch, becomes worker when the task has no worker, otherwise other. A session linked by the pull request rule off the PR's head branch is always other. After `board unlink` removes a session, no automatic rule links it to that task again; `board link` restores it with its original role.",
   '',
-  'For a GitHub Issues task, a PR in `tracker.repo` links to its issue through `link.sources`, and PR discovery keeps only PRs whose author is `operatorGithubLogin`. Until that PR is linked, a session with an ordinary branch name links only through an explicit label.',
+  'For a GitHub Issues task, a PR in `tracker.repo` links to its issue through `link.sources` automatically only when `operatorGithubLogin` authored it; `board link` with `--pr` attaches any PR by hand. A project with `flows.reviews` also discovers PRs that ask its reviewer for a review; they never link to a dev task automatically. Until that PR is linked, a session with an ordinary branch name links only through an explicit label.',
   '',
   'Setting the label: `spur spawn` cannot set links. Set it on the new session with `spur slots --session <id> --link board-worker=<url>`; inside the session, `$SPUR_SESSION` holds its ID. Build the URL from the task key: `o/r#12` is `https://github.com/o/r/issues/12`.',
   '',

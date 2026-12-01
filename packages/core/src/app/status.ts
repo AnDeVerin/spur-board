@@ -319,7 +319,8 @@ export async function getStatus(
     .execute();
   /** Why the link rules left an open tracker-repo PR unlinked, or undefined. */
   const unlinkedReason = (source: string, facts: PrFacts): string | undefined => {
-    if (facts.state !== 'open') return undefined;
+    // Found for review, not by author: the link rules do not apply to it.
+    if (facts.state !== 'open' || facts.foundBy === 'review') return undefined;
     const project = projectForSource(config, source);
     if (project === undefined || issuesRepo(project) !== facts.repo.toLowerCase()) return undefined;
     // The operator removed a link to this PR: the rules are not the reason.

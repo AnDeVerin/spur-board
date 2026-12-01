@@ -247,6 +247,16 @@ export function createGithubPrFake(options: {
       ...review,
       url: `${url}#pullrequestreview-${String(i)}`,
     }));
+    // `author` (a login, in any case) and `states` filter the reviews, as on GitHub.
+    const reviewsBy = (args: Args) => {
+      const author = (args['author'] as string | undefined)?.toLowerCase();
+      const states = args['states'] as readonly string[] | undefined;
+      return reviews.filter(
+        (review) =>
+          (author === undefined || review.author?.login.toLowerCase() === author) &&
+          (states === undefined || states.includes(review.state)),
+      );
+    };
     const comments = pr.comments.map((comment, i) => ({
       id: `IC_${n}_${String(i)}`,
       ...comment,
@@ -304,7 +314,7 @@ export function createGithubPrFake(options: {
                 checkSuites: (args: Args) => page('checkSuites', pr.checkSuites, args),
               },
             },
-      reviews: (args: Args) => page('reviews', reviews, args),
+      reviews: (args: Args) => page('reviews', reviewsBy(args), args),
       comments: (args: Args) =>
         args['first'] === undefined
           ? pageBack('comments', comments, args)
@@ -356,12 +366,8 @@ export function createGithubPrFake(options: {
         const nodes = own
           .filter((pr) => states.includes(pr.state))
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.number - a.number)
-          .map((pr) => ({
-            number: pr.number,
-            updatedAt: pr.updatedAt,
-            author: pr.author,
-            state: pr.state,
-          }));
+          // A reviews-flow listing also reads each PR's requests and reviews, as the detail does.
+          .map(prView);
         return page('pullRequests', nodes, args);
       },
       pullRequest: (args: Args) => {

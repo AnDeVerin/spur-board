@@ -20,6 +20,11 @@ const THREAD_FIELDS =
   'id isResolved isOutdated comments(last: 100) { nodes { id url lastEditedAt pullRequestReview { id } } }';
 const CLOSING_FIELDS = `nodes { number repository { nameWithOwner } } ${PAGE_INFO}`;
 const DISCOVERY_FIELDS = `nodes { number updatedAt author { login } state } ${PAGE_INFO}`;
+// A reviews-flow source's listing also reads each PR's pending requests and the reviewer's review.
+const REVIEW_DISCOVERY_FIELDS = `nodes { number updatedAt author { login } state reviewRequests(first: 100) { nodes { ${REQUESTED_REVIEWER} } pageInfo { hasNextPage } } reviews(first: 1, author: $login, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes { state } } } ${PAGE_INFO}`;
+const listing = (reviews: boolean): string =>
+  reviews ? REVIEW_DISCOVERY_FIELDS : DISCOVERY_FIELDS;
+const login = (reviews: boolean): string => (reviews ? ', $login: String!' : '');
 const RATE_LIMIT = 'rateLimit { cost limit remaining resetAt }';
 const ORDER = 'orderBy: {field: UPDATED_AT, direction: DESC}';
 // The suite id and workflow or app of a PR check run; the committed recordings select none.
@@ -40,17 +45,18 @@ const DEFAULT_BRANCH_ANCESTORS = Array.from(
     `defaultBranchParent${String(index + 1)}: defaultBranchRef { target { ... on Commit { oid ${'parents(first: 1) { nodes { '.repeat(index + 1)}${BRANCH_COMMIT}${' } }'.repeat(index + 1)} } } }`,
 ).join(' ');
 const DEFAULT_BRANCH = `${DEFAULT_BRANCH_HEAD} ${DEFAULT_BRANCH_ANCESTORS}`;
-// `branch` false is the discovery of a repository set to watchDefaultBranch: false.
-const prBatch = (states: string, baseline: string, branch = true): string =>
-  `query PrBatch($owner: String!, $repo: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], ${ORDER}) { ${DISCOVERY_FIELDS} }${baseline}${branch ? ` ${DEFAULT_BRANCH}` : ''} } }`;
+// `branch` false is the discovery of a repository set to watchDefaultBranch: false; `reviews` is
+// the listing of a reviews-flow source.
+const prBatch = (states: string, baseline: string, branch = true, reviews = false): string =>
+  `query PrBatch($owner: String!, $repo: String!${login(reviews)}) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, states: [${states}], ${ORDER}) { ${listing(reviews)} }${baseline}${branch ? ` ${DEFAULT_BRANCH}` : ''} } }`;
 const prIndex = (timeline = false): string =>
   `query PrIndex($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { number updatedAt state isDraft mergeable mergeStateStatus headRefOid statusCheckRollup { state contexts(first: 100) { totalCount nodes { ... on CheckRun { __typename name status conclusion completedAt } ... on StatusContext { __typename context state } } } } reviews(first: 100) { totalCount nodes { id state lastEditedAt } } reviewThreads(first: 100) { totalCount nodes { isResolved } } reviewRequests(first: 100) { totalCount nodes { ${REVIEWER_FIELDS} } } comments(last: 1) { totalCount nodes { id } } edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } }${timeline ? ` ${INDEX_TIMELINE}` : ''} } } }`;
 const prDetails = (closing: boolean, timeline = false): string =>
   `query PrDetails($owner: String!, $repo: String!) { ${RATE_LIMIT} ${prAlias(closing, timeline)} }`;
 const prPage = (field: string, cursor = 'after'): string =>
   `query PrPage($owner: String!, $repo: String!, $number: Int!, $${cursor}: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequest(number: $number) { ${field} } } }`;
-const discoveryPage = (states: string): string =>
-  `query DiscoveryPage($owner: String!, $repo: String!, $after: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, after: $after, states: [${states}], ${ORDER}) { ${DISCOVERY_FIELDS} } } }`;
+const discoveryPage = (states: string, reviews = false): string =>
+  `query DiscoveryPage($owner: String!, $repo: String!${login(reviews)}, $after: String!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequests(first: 100, after: $after, states: [${states}], ${ORDER}) { ${listing(reviews)} } } }`;
 const TREE = 'tree { entries { name type mode oid } }';
 const PR_COMMITS = `query PrCommits($owner: String!, $repo: String!, $number: Int!) { ${RATE_LIMIT} repository(owner: $owner, name: $repo) { pullRequest(number: $number) { baseRefName commits(last: 100) { totalCount pageInfo { hasPreviousPage } nodes { commit { oid ${TREE} parents(first: 100) { totalCount nodes { oid ${TREE} } } } } } } } }`;
 const PR_BASES = `query PrBases($owner: String!, $repo: String!) { ${RATE_LIMIT} pr0: repository(owner: $owner, name: $repo) { pullRequest(number: 1) { baseRefName } } }`;
@@ -96,9 +102,15 @@ const legacy = (query: string): string =>
     .replace('nodes { id state lastEditedAt }', 'nodes { id state }')
     .replace(` edited: comments(first: 1, ${ORDER}) { nodes { id updatedAt } }`, '');
 // The reads of a reviews-flow source: the detail read with the PR's review request timeline, its
-// older page, and the index with the latest event. No recording has them, so they have no legacy
-// form.
+// older page, the index with the latest event, and the listing with each PR's requests and the
+// reviewer's review. No recording has them, so they have no legacy form.
 const TIMELINE_DOCUMENTS = [
+  prBatch('OPEN, MERGED, CLOSED', '', true, true),
+  prBatch('OPEN', BASELINE, true, true),
+  prBatch('OPEN, MERGED, CLOSED', '', false, true),
+  prBatch('OPEN', BASELINE, false, true),
+  discoveryPage('OPEN, MERGED, CLOSED', true),
+  discoveryPage('OPEN', true),
   prDetails(false, true),
   prDetails(true, true),
   prIndex(true),
