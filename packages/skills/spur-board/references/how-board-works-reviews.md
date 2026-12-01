@@ -109,10 +109,16 @@ Leave the turn to the orchestrator.
 
 ## Rollback
 
-Before a rollback to a version without reviews turns, set `flows.reviews.mode` to `shadow`,
-restart, then archive each reviews task: an older version cannot read the reviews moves, turns,
-reasons and the `orchestrator:agent-review` addressee (see `flows` in `docs/configuration.md`).
-Before the rollback also remove `flows.reviews.orchestrator` from every project and
-`agent-review` from the `columns` of every board-wide `spurProjects[]` orchestrator, then drop
-each such entry that no longer fills a column in some project, an empty `columns` included: the
-older version's config refuses both.
+Before a rollback to a version without reviews turns, in this order:
+
+1. Set `flows.reviews.mode` to `shadow` and restart: the flow's turns close.
+2. Remove `flows.reviews` from every project and `agent-review` from the `columns` of every
+   board-wide `spurProjects[]` orchestrator, drop each such entry that no longer fills a column
+   in some project, an empty `columns` included, and restart. The older config refuses the
+   orchestrator and such entries, and with `flows.reviews` an older version that finds PRs for
+   review can bring back a task the weekly slot archived, then fail `board status` on its
+   `agent-review` submit.
+3. Archive each reviews task (`flow: reviews` in `board status`): an older version cannot read
+   the reviews moves, turns, reasons and the `orchestrator:agent-review` addressee.
+
+Then roll back (older versions: `flows` in `docs/configuration.md`).
