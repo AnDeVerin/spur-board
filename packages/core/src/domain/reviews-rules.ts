@@ -136,7 +136,8 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  *    head and our latest verdict is an approval or was dismissed on another commit (GitHub
  *    dismisses a stale approval on a push);
  * 6. our latest verdict places it: changes requested in Author, approved in Approved, dismissed
- *    on the head in Author (`approval_dismissed`);
+ *    on the head with no request to us since in Author (`approval_dismissed`); a request after
+ *    the dismissal opens a new round, which our next verdict places;
  * 7. otherwise it holds, as after only a comment.
  * A due review goes to Review for the agent, to Yours for the operator; a draft gets no round.
  * Our latest verdict is our latest review approved, changes requested or dismissed; a dismissed
@@ -191,7 +192,13 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     !facts.ownReviews.some((review) => review.commitSha === facts.headSha)
   )
     return due;
-  if (lastVerdict?.state === 'dismissed' && !headMoved)
+  if (
+    lastVerdict?.state === 'dismissed' &&
+    !headMoved &&
+    !facts.requestEvents.some(
+      (event) => event.type === 'requested' && after(event.at, lastVerdict.submittedAt),
+    )
+  )
     return { ...base, column: 'author', reason: 'approval_dismissed' };
   if (lastVerdict !== undefined && lastVerdict.state !== 'dismissed')
     return {
