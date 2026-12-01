@@ -11,95 +11,29 @@ import {
   type ReviewsOptions,
   type ReviewsPlacement,
 } from '../../src/domain/reviews-rules.ts';
-
-const A = 'a'.repeat(40);
-const B = 'b'.repeat(40);
-const C = 'c'.repeat(40);
-const T1 = '2026-11-04T08:00:00.000Z';
-const T2 = '2026-11-04T09:00:00.000Z';
-const T3 = '2026-11-04T10:00:00.000Z';
-const T4 = '2026-11-04T11:00:00.000Z';
-const OURS: Ours = { login: 'me', teams: ['core', 'infra'] };
-
-type Request = NonNullable<PrFacts['requestEvents']>[number];
-type Review = NonNullable<PrFacts['ownReviews']>[number];
-
-const me = { kind: 'user', id: 'me' } as const;
-const team = { kind: 'team', id: 'core' } as const;
-const infra = { kind: 'team', id: 'infra' } as const;
-const requested = (at: string, reviewer: Request['reviewer'] = me): Request => ({
-  type: 'requested',
-  reviewer,
-  at,
-});
-const removed = (at: string, reviewer: Request['reviewer'] = me): Request => ({
-  type: 'removed',
-  reviewer,
-  at,
-});
-const review = (state: Review['state'], commitSha: string, submittedAt: string): Review => ({
-  id: `review-${submittedAt}`,
-  state,
-  commitSha,
-  submittedAt,
-});
-
-function pr(patch: Partial<PrFacts> = {}): PrFacts {
-  return {
-    repo: 'o/r',
-    number: 12,
-    url: 'https://github.com/o/r/pull/12',
-    title: 'A teammate change',
-    author: 'teammate',
-    headSha: A,
-    headBranch: 'teammate-change',
-    state: 'open',
-    draft: false,
-    mergeable: 'mergeable',
-    mergeState: 'clean',
-    requiredChecks: [],
-    checks: [],
-    reviews: [],
-    reviewThreads: [],
-    reviewRequests: [],
-    requestEvents: [],
-    ownReviews: [],
-    ticketKeys: [],
-    updatedAt: T1,
-    feedback: [],
-    feedbackComplete: true,
-    foundBy: 'review',
-    ...patch,
-  };
-}
-
-const pending = (reviewer: { kind: 'user' | 'team' | 'bot'; id: string } = me) => [
-  { ...reviewer, asCodeOwner: false },
-];
-
-function facts(patch: Partial<PrFacts>): ReviewsFacts {
-  const read = reviewsFacts(pr(patch), OURS);
-  if (read === null) throw new Error('expected round facts');
-  return read;
-}
-
-const AGENT: ReviewsOptions = {
-  roundOnNewHeadAfterApprove: true,
-  owner: 'agent',
-  roundRunning: false,
-};
-const placed = (
-  column: ReviewsPlacement['column'],
-  reason: ReviewsPlacement['reason'],
-  rest: Partial<Pick<ReviewsPlacement, 'roundDue' | 'headMoved' | 'draftHeld'>> = {},
-): ReviewsPlacement => ({
-  column,
-  reason,
-  roundDue: false,
-  headMoved: false,
-  draftHeld: false,
-  ...rest,
-});
+import {
+  A,
+  B,
+  C,
+  T1,
+  T2,
+  T3,
+  T4,
+  OURS,
+  type Request,
+  type Review,
+  me,
+  team,
+  infra,
+  requested,
+  removed,
+  review,
+  pr,
+  pending,
+  facts,
+  AGENT,
+  placed,
+} from './reviews-rules-fixtures.ts';
 
 describe('isOurs', () => {
   it('matches a team by slug in teams and any other kind by login, without case', () => {
@@ -213,6 +147,22 @@ const changesThenB = facts({
   ownReviews: [review('changes_requested', A, T2)],
 });
 const OFF: ReviewsOptions = { ...AGENT, roundOnNewHeadAfterApprove: false };
+/** Requested at T1, dismissed on the head at T2, then our `answers`. */
+const dismissedOnHead = (answers: Review[] = []) =>
+  facts({ requestEvents: [requested(T1)], ownReviews: [review('dismissed', A, T2), ...answers] });
+/** Dismissed on the head at T2, then requested again at T3 and answered by `answers`. */
+const reAsked = (answers: Review[], reviewRequests: PrFacts['reviewRequests'] = []) =>
+  facts({
+    reviewRequests,
+    requestEvents: [requested(T1), requested(T3)],
+    ownReviews: [review('dismissed', A, T2), ...answers],
+  });
+/** Requested at T1 and withdrawn at T4, with our reviews in between. */
+const withdrawn = (ownReviews: Review[], headSha = A, reviewer: Request['reviewer'] = me) =>
+  facts({ headSha, requestEvents: [requested(T1, reviewer), removed(T4, reviewer)], ownReviews });
+/** The team request to us made at T1 and removed at T2, then a request to our login at T3. */
+const teamThenLogin = (ownReviews: Review[]) =>
+  facts({ requestEvents: [requested(T1, team), removed(T2, team), requested(T3)], ownReviews });
 const ROWS: [string, Case[]][] = [
   [
     'first request',
@@ -326,12 +276,32 @@ const ROWS: [string, Case[]][] = [
         placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
       ],
       [dismissedThenComment, OFF, placed(null, null, { headMoved: true })],
-      // A dismissed review on the head makes no round due.
+      // A dismissed review on the head makes no round due; it goes to Author.
+      [dismissedOnHead(), AGENT, placed('author', 'approval_dismissed')],
+    ],
+  ],
+  [
+    'approval dismissed on the head',
+    [
+      [dismissedOnHead(), OFF, placed('author', 'approval_dismissed')],
+      // A new request after the dismissal makes a round due.
+      [reAsked([], pending()), AGENT, placed('agent-review', 'review_due', { roundDue: true })],
+      // A dismissed review hides our older changes requested on the head as well.
       [
-        facts({ requestEvents: [requested(T1)], ownReviews: [review('dismissed', A, T2)] }),
+        facts({
+          requestEvents: [requested(T1)],
+          ownReviews: [review('changes_requested', A, T2), review('dismissed', A, T3)],
+        }),
         AGENT,
-        placed(null, null),
+        placed('author', 'approval_dismissed'),
       ],
+      // A new verdict of ours on the head places the task without a new request.
+      [dismissedOnHead([review('approved', A, T3)]), AGENT, placed('approved', 'verdict')],
+      // A request after the dismissal opens a new round: only a comment holds, as before #983.
+      [reAsked([review('commented', A, T4)]), AGENT, placed(null, null)],
+      [reAsked([review('commented', A, T4)]), OFF, placed(null, null)],
+      [reAsked([review('approved', A, T4)]), AGENT, placed('approved', 'verdict')],
+      [reAsked([review('changes_requested', A, T4)]), AGENT, placed('author', 'verdict')],
     ],
   ],
   [
@@ -418,6 +388,39 @@ const ROWS: [string, Case[]][] = [
         AGENT,
         placed('author', 'verdict'),
       ],
+      // A comment is no verdict: the request answered only by comments and withdrawn ends it.
+      [withdrawn([review('commented', A, T2)]), AGENT, placed('done', 'request_withdrawn')],
+      [
+        withdrawn([review('commented', A, T2), review('commented', A, T3)]),
+        AGENT,
+        placed('done', 'request_withdrawn'),
+      ],
+      [withdrawn([review('approved', A, T2)]), AGENT, placed('approved', 'verdict')],
+      // A dismissed review was a verdict when given: the withdrawal does not end the task.
+      [withdrawn([review('dismissed', A, T2)]), AGENT, placed('author', 'approval_dismissed')],
+      // An approval dismissed by a push, then the request withdrawn: the new-head rule as today.
+      [
+        withdrawn([review('dismissed', A, T2)], B),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
+      ],
+      [withdrawn([review('dismissed', A, T2)], B), OFF, placed(null, null, { headMoved: true })],
+      [
+        withdrawn([review('commented', A, T2)], A, team),
+        AGENT,
+        placed('done', 'request_withdrawn'),
+      ],
+      // A removal followed by a later request to us is no withdrawal: that request opens the round.
+      [teamThenLogin([review('commented', A, T4)]), AGENT, placed(null, null)],
+      [teamThenLogin([review('approved', A, T4)]), AGENT, placed('approved', 'verdict')],
+      [
+        facts({
+          reviewRequests: pending(team),
+          requestEvents: [requested(T1), removed(T2), requested(T3, team)],
+        }),
+        AGENT,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
     ],
   ],
   [
@@ -480,5 +483,16 @@ describe('reviewsConditionText', () => {
     });
     expect(on).not.toEqual(off);
     expect(off).toContain('false');
+  });
+
+  it('names the dismissed approval and the verdicts a withdrawal counts', () => {
+    const settings = { roundOnNewHeadAfterApprove: true };
+    const dismissed = reviewsConditionText('approval_dismissed', settings);
+    expect(dismissed).toContain('dismissed');
+    expect(dismissed).toContain('a new verdict of ours, a new request or');
+    expect(dismissed).toContain('roundOnNewHeadAfterApprove is false, a new head');
+    expect(reviewsConditionText('request_withdrawn', settings)).toContain(
+      'no approval or changes requested of ours',
+    );
   });
 });

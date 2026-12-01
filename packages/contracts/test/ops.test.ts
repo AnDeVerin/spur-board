@@ -1101,8 +1101,9 @@ describe('snapshot', () => {
     // #956 adds the reviews columns to the task, why and status column ids.
     // #957 adds the order_not_allowed code to task.order and widens task.get why and task.move
     // move views to the reviews columns and move reasons.
+    // #983 adds the approval_dismissed move reason to the task.get why and task.move move views.
     expect(await catalogVersion(baseline)).toBe(
-      'cdb649f329645c6af283bd1ada5bb3228c1897efc5b17d5d4e5cc0220be1c493',
+      '0d0f8117c418c9dd0f14a7119515dfb86948c09fcbefb4a0575fa828b5cecfaa',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -6676,6 +6676,55 @@ describe('mode switch', () => {
         );
       });
 
+      it('moves a dismissed approval on the head to author and back on a new request', async () => {
+        const ctx = await started({ reviewsMode: 'shadow' });
+        const approval = { id: 'review-1', commitSha: A, submittedAt: T1 };
+        await ctx.reviewPr({ ...asked, requestEvents: [requested(T0)], updatedAt: T0 });
+        const task = await reviewTask(ctx);
+        await ctx.reviewPr({
+          reviewRequests: [],
+          requestEvents: [requested(T0)],
+          ownReviews: [{ ...approval, state: 'approved' }],
+          updatedAt: T1,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({ shadow_column: 'approved' });
+        // GitHub keeps the review and changes its state; the head stays A.
+        await ctx.reviewPr({
+          reviewRequests: [],
+          requestEvents: [requested(T0)],
+          ownReviews: [{ ...approval, state: 'dismissed' }],
+          updatedAt: T2,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({
+          column: 'agent-review',
+          shadow_column: 'author',
+        });
+        await ctx.reviewPr({
+          ...asked,
+          requestEvents: [requested(T0), requested(T3)],
+          ownReviews: [{ ...approval, state: 'dismissed' }],
+          updatedAt: T3,
+        });
+        expect(await reviewTask(ctx)).toMatchObject({ shadow_column: 'agent-review' });
+        const moves = [
+          { from: 'agent-review', to: 'approved', reason: 'verdict' },
+          { from: 'approved', to: 'author', reason: 'approval_dismissed' },
+          { from: 'author', to: 'agent-review', reason: 'review_due' },
+        ];
+        expect(await shadowMoves(ctx, task.id)).toEqual(moves);
+        expect(
+          (await ctx.keyed('o/r#12').why()).moves.map(({ kind, from, to, reason }) => ({
+            kind,
+            from,
+            to,
+            reason,
+          })),
+        ).toEqual(moves.map((move) => ({ kind: 'task_shadow_moved', ...move })));
+        expect((await ctx.keyed('o/r#12').history()).events.map((e) => e.summary)).toContain(
+          'Would move approved → author (shadow mode): approval_dismissed',
+        );
+      });
+
       it('moves nothing with reviews on', async () => {
         const ctx = await started({ reviewsMode: 'on' });
         for (const patch of firstRound) await ctx.reviewPr(patch);
