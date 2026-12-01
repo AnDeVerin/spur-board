@@ -39,7 +39,8 @@ type DoorbellEvent =
       block: Block;
       commentId: number;
       revision: number;
-      authorRole: AddresseeRole;
+      /** The role the answer rings (`answerRole`); null rings nobody. */
+      authorRole: AddresseeRole | null;
       actor: ActorId;
     }
   | { kind: 'block_removed'; block: Block }
@@ -354,6 +355,7 @@ async function registerAnswerNotification(
   }
   const parsed = parseActorId(input.block.author);
   if (parsed?.actor !== 'agent' || input.actor === input.block.author) return;
+  if (input.authorRole === null) return;
   const actor = parseActorId(input.actor);
   // A later session of the same curator or orchestrator is not someone else answering.
   if (

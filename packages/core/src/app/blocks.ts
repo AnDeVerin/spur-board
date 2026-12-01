@@ -28,6 +28,8 @@ import {
 } from '../domain/blocks/blocks.ts';
 import { authorize, isOperator, projectTarget, type ResolvedTarget } from './authorize.ts';
 import {
+  answerAddressee,
+  answerRole,
   authorRole,
   orchestrator,
   personaFor,
@@ -436,7 +438,7 @@ async function addComment(
             block,
             commentId: row.id,
             revision: row.revision,
-            authorRole: authorRole(config, subject, block.author),
+            authorRole: answerRole(config, subject, block.author),
             actor: ctx.actor,
           },
       new Date(ctx.at),
@@ -741,7 +743,8 @@ export async function recordInboundBlockMessage(
   block: Block;
   subject: BlockSubject;
   answered: boolean;
-  authorRole: AddresseeRole;
+  /** The role the answer rings (`answerRole`); null rings nobody. */
+  authorRole: AddresseeRole | null;
 }> {
   const block = await trx
     .selectFrom('block')
@@ -765,7 +768,7 @@ export async function recordInboundBlockMessage(
     block,
     input.text,
     ctx,
-    authorRole(input.config, subject, block.author),
+    answerAddressee(input.config, subject, block.author, ctx.actor),
     input.config,
     {
       source: { conversationRef: input.conversationRef, messageRef: input.messageRef },
@@ -779,7 +782,7 @@ export async function recordInboundBlockMessage(
     block: updated,
     subject,
     answered,
-    authorRole: authorRole(input.config, subject, block.author),
+    authorRole: answerRole(input.config, subject, block.author),
   };
 }
 
@@ -845,7 +848,7 @@ async function reviseConversationOpening(
       block: revised,
       commentId: updated.id,
       revision: updated.revision,
-      authorRole: authorRole(input.config, subject, block.author),
+      authorRole: answerRole(input.config, subject, block.author),
       actor: input.actor,
     },
     new Date(input.at),
@@ -892,7 +895,7 @@ export async function editInboundComment(
         block,
         commentId: updated.id,
         revision: updated.revision,
-        authorRole: authorRole(input.config, subject, block.author),
+        authorRole: answerRole(input.config, subject, block.author),
         actor: input.actor,
       },
       new Date(input.at),
@@ -1080,7 +1083,7 @@ export function createBlockMutations(config: Config) {
       rule(() => {
         answerBlock(current(block));
       });
-      const role = authorRole(config, subject, block.author);
+      const role = answerAddressee(config, subject, block.author, ctx.actor);
       // An operator conversation stays open for follow-ups: the answer ends the rings so far,
       // before its comment, so the operator's own answer still rings the addressee.
       const conversation = block.addressee_spur_project !== null;
@@ -1113,7 +1116,7 @@ export function createBlockMutations(config: Config) {
       rule(() => {
         followUpBlock(current(block));
       });
-      const role = authorRole(config, subject, block.author);
+      const role = answerAddressee(config, subject, block.author, ctx.actor);
       const comment = await addComment(trx, subject, block, input.text, ctx, role, config);
       return { comment: commentView(comment, subject) };
     },

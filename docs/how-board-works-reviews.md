@@ -95,6 +95,8 @@ operator. Its other blocks and its comments go to that orchestrator in any colum
 lists a comment without a block, a session linked to the task as a worker never does.
 Either goes to the operator when the flow has no orchestrator or the orchestrator itself is the
 author; escalation skips the curator. The dev Done orchestrator never gets a reviews task in `done`.
+An answer rings its asker only as that orchestrator, in any column; a worker, curator or other
+agent that asked gets no answer ring.
 The board's own questions on a reviews task go to the operator, never to a curator or a worker. With
 no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review` item
 asks you to start a session in its Spur project.

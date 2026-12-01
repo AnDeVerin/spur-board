@@ -154,6 +154,47 @@ async function seeded() {
       expect(payload.comment).toBe(comment.id);
       return payload.addressee;
     },
+    /**
+     * `author` asks on `task` in agent-review, the task moves to `column`, and the operator
+     * answers: the answer comment's stored addressee and the roles of the rings it registered.
+     */
+    answered: async (author: ActorId, task: string, column: string) => {
+      const block = await store.transaction(async (trx) => {
+        const row = await trx
+          .selectFrom('task')
+          .selectAll()
+          .where('key', '=', task)
+          .executeTakeFirstOrThrow();
+        const ctx = { actor: author, at: new Date(NOW).toISOString() };
+        return openBlock(trx, taskSubject(row), 'needs_input', 'Which head?', ctx, config);
+      });
+      await store.db
+        .updateTable('task')
+        .set({ column: column as ColumnId })
+        .where('key', '=', task)
+        .execute();
+      const { comment } = await apply(
+        ops.answer,
+        { block: `B${String(block.id)}`, text: 'The new one.' },
+        'operator',
+        `answer-${String(++keys)}`,
+      );
+      const event = await store.db
+        .selectFrom('event')
+        .select('payload')
+        .where('kind', '=', 'comment_added')
+        .orderBy('id', 'desc')
+        .executeTakeFirstOrThrow();
+      const payload = JSON.parse(event.payload) as { comment: string; addressee: string };
+      expect(payload.comment).toBe(comment.id);
+      const rings = await store.db
+        .selectFrom('notification')
+        .select('role')
+        .where('kind', '=', 'answer')
+        .where('block_id', '=', block.id)
+        .execute();
+      return { addressee: payload.addressee, rings: rings.map((ring) => ring.role) };
+    },
     /** The ID of a comment without a block that `actor` adds to `task`. */
     note: async (actor: ActorId, task = BOUND) =>
       (await apply(ops.add, { task, text: 'A note.' }, actor, `note-${String(++keys)}`)).comment.id,
@@ -217,6 +258,44 @@ describe('reviews flow addressees', () => {
     expect(await board.inboxComments(REVIEWER)).not.toContain(own);
     // No ring for any role: a comment without a block rings nobody.
     expect(await board.store.db.selectFrom('notification').selectAll().execute()).toEqual([]);
+  });
+
+  // An answer rings its author only for the role the author holds in the flow: a session of the
+  // agent-review orchestrator in every column, never a worker or a curator, however linked.
+  const ORCHESTRATOR = {
+    addressee: 'orchestrator:agent-review',
+    rings: ['orchestrator:agent-review'],
+  };
+  const NO_ROLE_BOUND = { addressee: 'orchestrator:agent-review', rings: [] };
+  const NO_ROLE_UNBOUND = { addressee: 'operator', rings: [] };
+  const OPERATOR = { addressee: 'operator', rings: [] };
+  const authors = [
+    ['reviews orchestrator session', BOUND, REVIEWER, ORCHESTRATOR],
+    ['other review-project session', BOUND, 'agent:rev/rev-9', ORCHESTRATOR],
+    ['project worker', BOUND, WORKER, NO_ROLE_BOUND],
+    ['project curator', BOUND, CURATOR, NO_ROLE_BOUND],
+    ['unknown agent', BOUND, 'agent:ghost/ghost-1', NO_ROLE_BOUND],
+    ['operator', BOUND, 'operator', OPERATOR],
+    ['unbound orchestrator-role session', UNBOUND, 'agent:free-rev/rev-2', NO_ROLE_UNBOUND],
+    ['other unbound review-project session', UNBOUND, 'agent:free-rev/rev-3', NO_ROLE_UNBOUND],
+    ['project worker', UNBOUND, FREE_WORKER, NO_ROLE_UNBOUND],
+    ['project curator', UNBOUND, 'agent:free-cur/cur-2', NO_ROLE_UNBOUND],
+    ['unknown agent', UNBOUND, 'agent:ghost/ghost-1', NO_ROLE_UNBOUND],
+    ['operator', UNBOUND, 'operator', OPERATOR],
+  ] as const;
+  it.each(
+    authors.flatMap(([kind, task, author, expected]) =>
+      ['agent-review', 'author', 'approved', 'done'].map(
+        (column) => [kind, task, column, author, expected] as const,
+      ),
+    ),
+  )('answers a question by the %s on %s, moved to %s, for its role only', async (...row) => {
+    const [, task, column, author, expected] = row;
+    const board = await seeded();
+    const { addressee, rings } = await board.answered(author as ActorId, task, column);
+    expect({ addressee, rings }).toEqual(expected);
+    expect(rings).not.toContain('worker');
+    expect(rings).not.toContain('curator');
   });
 
   it('sends questions and system blocks on a task in done to the operator, never the dev Done orchestrator', async () => {
