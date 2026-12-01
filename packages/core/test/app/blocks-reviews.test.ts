@@ -292,7 +292,7 @@ describe('reviews flow addressees', () => {
   )('answers a question by the %s on %s, moved to %s, for its role only', async (...row) => {
     const [, task, column, author, expected] = row;
     const board = await seeded();
-    const { addressee, rings } = await board.answered(author as ActorId, task, column);
+    const { addressee, rings } = await board.answered(author, task, column);
     expect({ addressee, rings }).toEqual(expected);
     expect(rings).not.toContain('worker');
     expect(rings).not.toContain('curator');
