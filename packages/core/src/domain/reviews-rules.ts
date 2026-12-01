@@ -106,13 +106,22 @@ export interface ReviewsOptions {
   owner: 'agent' | 'operator';
   /** A review round of the agent is running; it finishes whatever the facts say. */
   roundRunning: boolean;
+  /**
+   * The task sits in Done, its shadow column in shadow mode, or the board archived it; absent
+   * means false. A task in Done leaves it whenever the rules give a column: where they would hold,
+   * it goes to Review with no round due (`no_verdict`).
+   */
+  inDone?: boolean;
 }
 
 /** Where a reviews task belongs, and why. */
 export interface ReviewsPlacement {
   /** The column, or null to hold where the task is. */
   column: AnyColumnId | null;
-  /** Why; `merged`, `closed` and `request_withdrawn` end it in Done, null with a hold. */
+  /**
+   * Why; `merged`, `merged_before_review`, `closed` and `request_withdrawn` end it in Done, null
+   * with a hold.
+   */
   reason: ReviewsMoveReason | 'merged' | null;
   /** A review round of the agent is due now. */
   roundDue: boolean;
@@ -126,7 +135,8 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
 
 /**
  * Places a reviews task by its round facts; the first rule that matches wins:
- * 1. a merged or closed pull request ends it;
+ * 1. a merged or closed pull request ends it: merged with no review of ours is
+ *    `merged_before_review`;
  * 2. a running round finishes in Review, a draft included;
  * 3. a review is due when a request to us is pending with no review of ours after the latest
  *    request event naming that same reviewer (with no such event, any review of ours answers it);
@@ -139,7 +149,8 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  * 6. our latest verdict places it: changes requested in Author, approved in Approved, dismissed
  *    on the head with no request to us since in Author (`approval_dismissed`); a request after
  *    the dismissal opens a new round, which our next verdict places;
- * 7. otherwise it holds, as after only a comment.
+ * 7. otherwise it holds, as after only a comment; a task in Done (`inDone`) goes to Review with
+ *    no round due instead (`no_verdict`), so a reopen leaves Done unless rule 1 or 4 ends it.
  * A due review goes to Review for the agent, to Yours for the operator; a draft gets no round.
  * Our latest verdict is our latest review approved, changes requested or dismissed; a dismissed
  * one on an older commit places nothing and hides every older one, and a comment never decides
@@ -155,6 +166,12 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
   );
   const headMoved = lastVerdict !== undefined && lastVerdict.commitSha !== facts.headSha;
   const base = { roundDue: false, headMoved, draftHeld: false };
+  if (facts.state === 'merged')
+    return {
+      ...base,
+      column: 'done',
+      reason: facts.ownReviews.length === 0 ? 'merged_before_review' : 'merged',
+    };
   if (facts.state !== 'open') return { ...base, column: 'done', reason: facts.state };
   if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
   const agent = options.owner === 'agent';
@@ -208,7 +225,25 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
       column: lastVerdict.state === 'approved' ? 'approved' : 'author',
       reason: 'verdict',
     };
+  if (options.inDone === true) return { ...base, column: 'agent-review', reason: 'no_verdict' };
   return { ...base, column: null, reason: null };
+}
+
+/**
+ * Whether the facts answered a finished round, so the next one may start: a review of ours
+ * submitted at or after the round's turn opened, or a request to us made after it closed. At or
+ * after, not strictly after: GitHub's clock and the board's may differ by a little.
+ */
+export function roundSettled(
+  facts: ReviewsFacts,
+  round: { openedAt: string; closedAt: string },
+): boolean {
+  return (
+    facts.ownReviews.some((review) => !after(round.openedAt, review.submittedAt)) ||
+    facts.requestEvents.some(
+      (event) => event.type === 'requested' && after(event.at, round.closedAt),
+    )
+  );
 }
 
 /** The reviews flow columns: its own ones and the shared Done. */

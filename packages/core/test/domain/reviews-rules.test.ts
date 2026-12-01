@@ -6,6 +6,7 @@ import {
   reviewsConditionText,
   reviewsFacts,
   reviewsPlacement,
+  roundSettled,
   type Ours,
   type ReviewsFacts,
   type ReviewsOptions,
@@ -163,6 +164,15 @@ const withdrawn = (ownReviews: Review[], headSha = A, reviewer: Request['reviewe
 /** The team request to us made at T1 and removed at T2, then a request to our login at T3. */
 const teamThenLogin = (ownReviews: Review[]) =>
   facts({ requestEvents: [requested(T1, team), removed(T2, team), requested(T3)], ownReviews });
+const IN_DONE: ReviewsOptions = { ...AGENT, inDone: true };
+const changesOnA = facts({
+  requestEvents: [requested(T1)],
+  ownReviews: [review('changes_requested', A, T2)],
+});
+const onlyComment = facts({
+  requestEvents: [requested(T1)],
+  ownReviews: [review('commented', A, T2)],
+});
 const ROWS: [string, Case[]][] = [
   [
     'first request',
@@ -429,7 +439,64 @@ const ROWS: [string, Case[]][] = [
       [
         facts({ state: 'merged', reviewRequests: pending(), requestEvents: [requested(T1)] }),
         AGENT,
+        placed('done', 'merged_before_review'),
+      ],
+    ],
+  ],
+  [
+    'merged after a review of ours',
+    [
+      [
+        facts({
+          state: 'merged',
+          requestEvents: [requested(T1)],
+          ownReviews: [review('commented', A, T2)],
+        }),
+        AGENT,
         placed('done', 'merged'),
+      ],
+      // A merge ends a task in Done the same way.
+      [
+        facts({
+          state: 'merged',
+          requestEvents: [requested(T1)],
+          ownReviews: [review('approved', A, T2)],
+        }),
+        IN_DONE,
+        placed('done', 'merged'),
+      ],
+    ],
+  ],
+  [
+    'reopened from Done',
+    [
+      [changesOnA, IN_DONE, placed('author', 'verdict')],
+      [
+        facts({ requestEvents: [requested(T1)], ownReviews: [review('approved', A, T2)] }),
+        IN_DONE,
+        placed('approved', 'verdict'),
+      ],
+      [
+        facts({
+          reviewRequests: pending(),
+          requestEvents: [requested(T1), requested(T3)],
+          ownReviews: [review('changes_requested', A, T2)],
+        }),
+        IN_DONE,
+        placed('agent-review', 'review_due', { roundDue: true }),
+      ],
+      [onlyComment, IN_DONE, placed('agent-review', 'no_verdict')],
+      // Control: outside Done only a comment of ours holds.
+      [onlyComment, AGENT, placed(null, null)],
+      [
+        dismissedThenB,
+        { ...OFF, inDone: true },
+        placed('agent-review', 'no_verdict', { headMoved: true }),
+      ],
+      [
+        facts({ requestEvents: [requested(T1), removed(T2)] }),
+        IN_DONE,
+        placed('done', 'request_withdrawn'),
       ],
     ],
   ],
@@ -472,6 +539,26 @@ describe('reviewsPlacement', () => {
         AGENT,
       ),
     ).toEqual(placed('agent-review', 'review_due', { roundDue: true }));
+  });
+});
+
+describe('roundSettled', () => {
+  // A round whose turn opened at T2 and closed at T3.
+  const round = { openedAt: T2, closedAt: T3 };
+  it.each([
+    ['a review of ours after the turn opened', { ownReviews: [review('commented', A, T3)] }, true],
+    ['a review of ours as the turn opened', { ownReviews: [review('approved', A, T2)] }, true],
+    ['a review of ours before the turn opened', { ownReviews: [review('approved', A, T1)] }, false],
+    [
+      'a request to us after the turn closed',
+      { requestEvents: [requested(T1), requested(T4)] },
+      true,
+    ],
+    ['a request to us as the turn closed', { requestEvents: [requested(T3)] }, false],
+    ['a removal after the turn closed', { requestEvents: [requested(T1), removed(T4)] }, false],
+    ['nothing new', { requestEvents: [requested(T1)] }, false],
+  ] satisfies [string, Partial<PrFacts>, boolean][])('%s', (_name, patch, settled) => {
+    expect(roundSettled(facts(patch), round)).toBe(settled);
   });
 });
 
