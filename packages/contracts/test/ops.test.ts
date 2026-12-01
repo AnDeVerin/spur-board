@@ -892,7 +892,13 @@ describe('grants', () => {
         'column_mirrored',
       ],
     ],
-    ['task.order', 'mutation', [operator], null, [...archived, 'order_anchor_invalid']],
+    [
+      'task.order',
+      'mutation',
+      [operator],
+      null,
+      [...archived, 'order_anchor_invalid', 'order_not_allowed'],
+    ],
     ['config.get', 'query', [operator, projectAgent], null, ['not_found']],
     ['columns.describe', 'query', [operator, projectAgent], null, ['not_found']],
   ];
@@ -1093,8 +1099,10 @@ describe('snapshot', () => {
     // #955 adds the optional PR fact foundBy and rewords the operatorGithubLogin, flows and teams
     // descriptions in config.get.
     // #956 adds the reviews columns to the task, why and status column ids.
+    // #957 adds the order_not_allowed code to task.order and widens task.get why and task.move
+    // move views to the reviews columns and move reasons.
     expect(await catalogVersion(baseline)).toBe(
-      'ad0b198d0c52856a649c7def020109e12233024d572c91d489b2421ab16ed563',
+      'cdb649f329645c6af283bd1ada5bb3228c1897efc5b17d5d4e5cc0220be1c493',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

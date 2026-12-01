@@ -1,4 +1,11 @@
-import { configSchema, type ActorId, type ColumnId, type PrPoller } from '@spur-board/contracts';
+import {
+  configSchema,
+  type ActorId,
+  type AnyColumnId,
+  type ColumnId,
+  type FlowId,
+  type PrPoller,
+} from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CommandError,
@@ -68,11 +75,12 @@ async function setup(options: { mirror?: boolean; todo?: number } = {}) {
   });
   const apply = createApply({ store, clock, config });
   const query = createQuery({ store, clock, config });
-  const insert = (key: string, column: ColumnId, extra: { project?: string } = {}) =>
+  const insert = (key: string, column: ColumnId, extra: { project?: string; flow?: FlowId } = {}) =>
     store.transaction(async (trx) => {
       await trx
         .insertInto('task')
         .values({
+          ...(extra.flow === undefined ? {} : { flow: extra.flow }),
           project: extra.project ?? 'proj',
           tracker_kind: 'github-issues',
           tracker_id: key,
@@ -336,6 +344,33 @@ describe('task.order refusals', () => {
     await expect(ctx.order({ mode: 'top', task: 'o/r#6' })).rejects.toMatchObject({
       code: 'task_archived',
     });
+    expect(await ctx.tables()).toEqual(before);
+  });
+
+  it('refuses a reviews task with order_not_allowed without writes', async () => {
+    const ctx = await setup();
+    // The store types a task's column as a dev column; a reviews task sits in a reviews column.
+    const agentReview: AnyColumnId = 'agent-review';
+    for (const key of ['o/r#7', 'o/r#8'])
+      await ctx.insert(key, agentReview as ColumnId, { flow: 'reviews' });
+    const before = await ctx.tables();
+    for (const input of [
+      { mode: 'top', task: 'o/r#8' },
+      { mode: 'bottom', task: 'o/r#7' },
+      { mode: 'before', task: 'o/r#8', anchor: 'o/r#7' },
+      { mode: 'after', task: 'o/r#7', anchor: 'o/r#8' },
+    ] as const) {
+      const error: unknown = await ctx.order(input).then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      expect(error, input.mode).toBeInstanceOf(CommandError);
+      if (!(error instanceof CommandError)) continue;
+      expect(error.code).toBe('order_not_allowed');
+      expect(error.hint).toBe(
+        `Task ${input.task} is in the reviews flow, which places its tasks itself; order a dev task instead.`,
+      );
+    }
     expect(await ctx.tables()).toEqual(before);
   });
 
