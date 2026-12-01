@@ -170,6 +170,65 @@ it("describes external-comments returns under External Review's courseCheck 0", 
   expect(returns('review')).toContain("count toward External Review's courseCheck");
 });
 
+it('describes the reviews flow columns from the descriptor', async () => {
+  const describe = async (roundOnNewHeadAfterApprove: boolean) => {
+    const reviews = configSchema.parse({
+      ...config,
+      projects: [
+        { ...config.projects[0], flows: { reviews: { roundOnNewHeadAfterApprove } } },
+        config.projects[1],
+      ],
+    });
+    const store = openTempStore('board-column-policy-').store;
+    stores.push(store);
+    const registry = createOperationRegistry({ config: reviews, clock, completeSince: new Map() });
+    const query = createQuery({ store, config: reviews, clock });
+    return (await query(registry['columns.describe'], {}, 'operator')).projects;
+  };
+  const [on, second] = await describe(true);
+  expect(second).not.toHaveProperty('flows');
+  expect(on?.dispatcher.mode).toBe('shadow');
+  expect(on?.columns.map((column) => column.id)).not.toContain('agent-review');
+  const flow = on?.flows?.[0];
+  expect(on?.flows).toHaveLength(1);
+  expect(flow).toMatchObject({ id: 'reviews', mode: 'shadow', operatorOrder: false });
+  expect(
+    flow?.columns.map((column) => [
+      column.id,
+      column.name,
+      column.executor.kind,
+      column.executor.project,
+      column.conditions.map((condition) => condition.id),
+      column.draftsLast,
+    ]),
+  ).toEqual([
+    [
+      'agent-review',
+      'Review',
+      'orchestrator',
+      null,
+      ['not_draft', 'review_submitted', 'request_withdrawn'],
+      true,
+    ],
+    ['yours', 'Yours', 'operator', null, ['review_submitted', 'request_withdrawn'], false],
+    ['author', 'Author', 'none', null, ['review_requested'], false],
+    ['approved', 'Approved', 'none', null, ['review_requested', 'new_head_after_approve'], false],
+    ['done', 'Done', 'none', null, [], false],
+  ]);
+  expect(flow?.columns[0]?.executor.text).toContain('no orchestrator is bound');
+  expect(flow?.columns[0]?.executor.text).toContain('no round starts');
+  const afterApprove = (project: typeof on) =>
+    project?.flows
+      ?.find((entry) => entry.id === 'reviews')
+      ?.columns.find((column) => column.id === 'approved')
+      ?.conditions.find((condition) => condition.id === 'new_head_after_approve')?.text;
+  const [off, offSecond] = await describe(false);
+  expect(offSecond).not.toHaveProperty('flows');
+  expect(afterApprove(on)).toContain('makes a new round due');
+  expect(afterApprove(off)).toContain('makes no round due');
+  expect(off?.columns).toEqual(on?.columns);
+});
+
 it.each([
   ['dev', ['approved', 'review_rule_satisfied']],
   ['external-review', ['checks_green', 'approved', 'review_rule_satisfied']],

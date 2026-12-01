@@ -1,4 +1,5 @@
 import {
+  ALL_COLUMNS,
   COLUMNS,
   COLUMN_IDS,
   FLOW_COLUMN_IDS,
@@ -12,8 +13,9 @@ import {
 } from '@spur-board/contracts';
 import { blockAddressee, escalateBlock, parseAddressee } from '../domain/blocks/blocks.ts';
 import { nextColumn, operatorWhenUnbound } from '../domain/dispatch.ts';
-import { modeOf } from '../domain/flows.ts';
+import { REVIEWS_FLOW, modeOf } from '../domain/flows.ts';
 import { describeConditions, threadsFrom } from '../domain/gates.ts';
+import { REVIEWS_COLUMN_CONDITIONS, reviewsConditionText } from '../domain/reviews-rules.ts';
 import { curatorProject } from './authorize.ts';
 import type { Trx } from './board-utils.ts';
 import { courseAddressee, externalColumn } from './course-check.ts';
@@ -295,6 +297,40 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
     resolvedThreadsFrom: from ?? null,
     completion: describeCompletion(project),
     columns,
+    ...(project.flows?.reviews === undefined
+      ? {}
+      : { flows: [describeReviews(project, project.flows.reviews)] }),
+  };
+}
+
+/** The executor text of a reviews column, by the descriptor's executor kind. */
+const REVIEWS_EXECUTOR_TEXT = {
+  orchestrator:
+    'An orchestrator runs the review round here, but no orchestrator is bound to this column yet, so no round starts.',
+  operator: 'The operator reviews the pull request here.',
+  none: 'Nobody takes a turn here; the task waits for the pull request to change.',
+} as const;
+
+/** The reviews flow of `project`, read from its descriptor and the project's reviews settings. */
+function describeReviews(project: Project, settings: { roundOnNewHeadAfterApprove: boolean }) {
+  return {
+    id: REVIEWS_FLOW.id,
+    mode: modeOf(project, 'reviews'),
+    operatorOrder: REVIEWS_FLOW.operatorOrder,
+    columns: REVIEWS_FLOW.columns.map((column) => {
+      const kind: keyof typeof REVIEWS_EXECUTOR_TEXT =
+        column.executor !== null && 'kind' in column.executor ? column.executor.kind : 'none';
+      return {
+        id: column.id,
+        name: ALL_COLUMNS.find((entry) => entry.id === column.id)?.name ?? column.id,
+        executor: { kind, project: null, text: REVIEWS_EXECUTOR_TEXT[kind] },
+        conditions: (REVIEWS_COLUMN_CONDITIONS[column.id] ?? []).map((id) => ({
+          id,
+          text: reviewsConditionText(id, settings),
+        })),
+        draftsLast: column.draftsLast === true,
+      };
+    }),
   };
 }
 

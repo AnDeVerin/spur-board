@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import {
+  ANY_COLUMN_IDS,
   CHECKS_GATE_COLUMNS,
   COLUMN_GROUPS,
   COLUMN_IDS,
+  DISPATCHER_MODES,
+  FLOW_IDS,
   GATE_CONDITIONS,
   ADDRESSEE_ROLES,
+  REVIEWS_CONDITIONS,
 } from '../enums.ts';
 import { configViewSchema } from './config-view-schema.ts';
 import { statusSessionFactsSchema } from './schemas.ts';
@@ -30,6 +34,48 @@ const destination = z.strictObject({
       'Project-selected live session, as in doctor; task-linked or author sessions can override it. Null when absent or task-specific.',
     ),
   text: z.string().describe('Routing and no-session behavior.'),
+});
+
+/** A flow other than dev that a project runs, read from its descriptor. */
+const flowDescription = z.strictObject({
+  id: z.enum(FLOW_IDS).describe('Flow identifier.'),
+  mode: z
+    .enum(DISPATCHER_MODES)
+    .describe(
+      'Dispatcher mode of this flow, apart from the dev mode: shadow records only a shadow position.',
+    ),
+  operatorOrder: z
+    .boolean()
+    .describe('Whether the operator may reorder its columns; false refuses board order.'),
+  columns: z
+    .array(
+      z.strictObject({
+        id: z.enum(ANY_COLUMN_IDS).describe('Column of the flow, in flow order.'),
+        name: z.string().describe('Human column name.'),
+        executor: z
+          .strictObject({
+            kind: z
+              .enum(['orchestrator', 'operator', 'none'])
+              .describe('Who runs the column: an orchestrator, the operator, or nobody.'),
+            project: z
+              .string()
+              .nullable()
+              .describe('Spur project bound to the column, or null when none is bound.'),
+            text: z.string().describe('Who takes the column and what happens without a binding.'),
+          })
+          .describe('Executor from the flow descriptor.'),
+        conditions: z
+          .array(
+            z.strictObject({
+              id: z.enum(REVIEWS_CONDITIONS).describe('Condition identifier.'),
+              text: z.string().describe('What the condition means under the project settings.'),
+            }),
+          )
+          .describe('Conditions that move a task out of the column; empty when none.'),
+        draftsLast: z.boolean().describe('Whether draft pull requests sort last in the column.'),
+      }),
+    )
+    .describe('Every column of the flow, in flow order.'),
 });
 
 export const columnsDescribeOutputSchema = z.strictObject({
@@ -226,6 +272,12 @@ export const columnsDescribeOutputSchema = z.strictObject({
             }),
           )
           .describe('Enabled columns only, in canonical order.'),
+        flows: z
+          .array(flowDescription)
+          .optional()
+          .describe(
+            'Flows the project runs besides dev, such as reviews; absent when it runs only dev. The fields above describe the dev flow.',
+          ),
       }),
     )
     .describe(
