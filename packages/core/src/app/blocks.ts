@@ -26,19 +26,14 @@ import {
   priorAddressees,
   type CurrentBlock,
 } from '../domain/blocks/blocks.ts';
-import {
-  authorize,
-  curatorProject,
-  isOperator,
-  projectTarget,
-  type ResolvedTarget,
-} from './authorize.ts';
+import { authorize, isOperator, projectTarget, type ResolvedTarget } from './authorize.ts';
 import {
   authorRole,
   orchestrator,
   personaFor,
   queueBlockOpen,
   reviewsAddressee,
+  subjectCurator,
   taskCurator,
 } from './block-thread.ts';
 import { emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
@@ -1036,9 +1031,7 @@ export function createBlockMutations(config: Config) {
       const subject = await blockSubject(trx, block);
       const { task } = subject;
       if (task !== null) active(task);
-      const hasCurator =
-        (task === null ? curatorProject(config, subject.project) : taskCurator(config, task)) !==
-        null;
+      const hasCurator = subjectCurator(config, subject) !== null;
       const target = await subjectTarget(trx, subject, block);
       const next = rule(() =>
         escalateBlock(current(block), hasCurator, (role) =>

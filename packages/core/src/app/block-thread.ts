@@ -29,6 +29,13 @@ export function taskCurator(config: Config, task: Pick<Task, 'project' | 'flow'>
   return task.flow === 'reviews' ? null : curatorProject(config, task.project);
 }
 
+/** The curator of a block's subject: its task's (`taskCurator`), or its project's. */
+export function subjectCurator(config: Config, subject: BlockSubject): string | null {
+  return subject.task === null
+    ? curatorProject(config, subject.project)
+    : taskCurator(config, subject.task);
+}
+
 /**
  * The addressee of a reviews task for `role`: a reviews task has no worker and no curator, so
  * either goes to the `agent-review` orchestrator, or to the operator when the flow has none or
@@ -58,9 +65,7 @@ export function authorRole(config: Config, subject: BlockSubject, actor: ActorId
   const { task } = subject;
   if (task !== null && parsed.actorRef.project === orchestrator(config, task))
     return `orchestrator:${task.column}`;
-  const curator =
-    task === null ? curatorProject(config, subject.project) : taskCurator(config, task);
-  return parsed.actorRef.project === curator ? 'curator' : 'worker';
+  return parsed.actorRef.project === subjectCurator(config, subject) ? 'curator' : 'worker';
 }
 
 function personaRole(role: AddresseeRole): Persona['role'] {

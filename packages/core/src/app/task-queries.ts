@@ -322,7 +322,8 @@ export function createTaskQueries(deps: {
           .orderBy('link.id')
           .execute(),
       ]);
-      const watch = config.projects.find((entry) => entry.id === task.project)?.approvalWatch;
+      const project = config.projects.find((entry) => entry.id === task.project);
+      const watch = project?.approvalWatch;
       const approvals = new Map<number, ApprovalView[]>();
       for (const link of links) {
         const fact = link.entity === 'pr' ? parsePr(link.detail ?? undefined) : null;
@@ -331,7 +332,6 @@ export function createTaskQueries(deps: {
         if (views.length > 0) approvals.set(link.id, views);
       }
       const subject = taskSubject(task);
-      const project = config.projects.find((entry) => entry.id === task.project);
       const doneReason =
         project === undefined ? undefined : await reviewsDoneReason(trx, task, project);
       return {

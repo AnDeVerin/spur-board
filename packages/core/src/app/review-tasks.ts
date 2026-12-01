@@ -22,6 +22,7 @@ import {
   roundSettled,
   type Ours,
   type ReviewsFacts,
+  type ReviewsOptions,
   type ReviewsPlacement,
 } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
@@ -69,15 +70,20 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
   return requestedFrom(project, fact) !== undefined || (fact.ownReviews?.length ?? 0) > 0;
 }
 
-/** The round rules' inputs for a task in Done, which no round runs in. */
-function inDoneOptions(project: Project) {
+/** The round rules' inputs for a task of `project`, which the agent owns. */
+function placementOptions(
+  project: Project,
+  state: Pick<ReviewsOptions, 'roundRunning' | 'inDone'>,
+): ReviewsOptions {
   return {
     roundOnNewHeadAfterApprove: project.flows?.reviews?.roundOnNewHeadAfterApprove ?? true,
-    owner: 'agent' as const,
-    roundRunning: false,
-    inDone: true,
+    owner: 'agent',
+    ...state,
   };
 }
+
+/** The round rules' inputs for a task in Done, which no round runs in. */
+const IN_DONE = { roundRunning: false, inDone: true } as const;
 
 /**
  * Keeps the reviews task of `fact`, a PR read by a source of `project`, in step with it: brings
@@ -116,7 +122,7 @@ export async function syncReviewTask(
     // rules keep in Done, and the dispatcher moves a revived task where it was revived to.
     const facts = reviewsFacts(fact, ours);
     if (facts === null) return;
-    const { column, reason } = reviewsPlacement(facts, inDoneOptions(project));
+    const { column, reason } = reviewsPlacement(facts, placementOptions(project, IN_DONE));
     if (column === null || column === 'done' || reason === null || reason === 'merged') return;
     // The dispatcher writes the column in the same batch: the revival journals `task_added`.
     await trx
@@ -266,7 +272,7 @@ const isDoneReason = (reason: string): reason is ReviewsDoneReason =>
 function placeReviewTask(
   pr: PrFacts | null,
   facts: ReviewsFacts | null,
-  options: Parameters<typeof reviewsPlacement>[1],
+  options: ReviewsOptions,
 ): Pick<ReviewsPlacement, 'column' | 'reason' | 'roundDue'> {
   if (facts !== null) return reviewsPlacement(facts, options);
   if (pr === null || pr.state === 'open') return { column: null, reason: null, roundDue: false };
@@ -287,7 +293,7 @@ export async function reviewsDoneReason(
   if (task.flow !== 'reviews' || !inDone(task, project)) return undefined;
   const read = await readReviewsPr(trx, task, project);
   if (read?.facts != null) {
-    const { column, reason } = reviewsPlacement(read.facts, inDoneOptions(project));
+    const { column, reason } = reviewsPlacement(read.facts, placementOptions(project, IN_DONE));
     if (column === 'done' && reason !== null && isDoneReason(reason)) return reason;
   }
   const moves = await trx
@@ -355,20 +361,21 @@ export async function dispatchReviewTask(
   blind: (source: string) => boolean,
   ctx: { at: Date; config: Config; actor?: ActorId | undefined },
 ): Promise<void> {
-  const flow = project.flows?.reviews;
-  if (flow === undefined) return;
+  if (project.flows?.reviews === undefined) return;
   const read = await readReviewsPr(trx, task, project);
   if (read === null || blind(prSourceId(project.id, read.link.repo))) return;
   const { at, config } = ctx;
   const shadow = modeOf(project, 'reviews') === 'shadow';
   const from = workedColumn(task, project);
   const open = shadow ? undefined : await visitTurn(trx, task);
-  const { column, reason, roundDue } = placeReviewTask(read.pr, read.facts, {
-    roundOnNewHeadAfterApprove: flow.roundOnNewHeadAfterApprove,
-    owner: 'agent',
-    roundRunning: open !== undefined && open.closed_at === null && open.acked_at !== null,
-    inDone: from === 'done',
-  });
+  const { column, reason, roundDue } = placeReviewTask(
+    read.pr,
+    read.facts,
+    placementOptions(project, {
+      roundRunning: open !== undefined && open.closed_at === null && open.acked_at !== null,
+      inDone: from === 'done',
+    }),
+  );
   const move = column === null || reason === null || column === from ? null : { column, reason };
   // The store types a column as a dev column; `writeTaskColumn` checks it is a reviews column.
   const to = move?.column as ColumnId;
