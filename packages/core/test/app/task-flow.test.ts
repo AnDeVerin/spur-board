@@ -260,7 +260,7 @@ describe('project-wide selections', () => {
                 ...base,
                 id: 2,
                 key: 'o/r#12',
-                tracker_kind: 'pr' as never,
+                tracker_kind: 'pr',
                 tracker_id: 'o/r#12',
                 column: agentReview,
                 shadow_column: reviewsMode === 'shadow' ? agentReview : null,
