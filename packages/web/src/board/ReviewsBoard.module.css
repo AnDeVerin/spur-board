@@ -1,0 +1,39 @@
+/* The line under the header. It sits outside the board, so it stays while the columns scroll. */
+.figures {
+  flex: none;
+  margin: 0;
+  padding: var(--space-1-5) max(var(--space-6), env(safe-area-inset-right, 0px)) var(--space-1-5)
+    max(var(--space-6), env(safe-area-inset-left, 0px));
+  border-bottom: var(--size-hairline) solid var(--color-border-subtle);
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+}
+.figures b {
+  font-weight: var(--weight-bold);
+  color: var(--color-text-primary);
+}
+
+/* A column narrows before the board scrolls, so five fit a 1440px window. */
+.column {
+  flex: 1 1 var(--size-column);
+  display: flex;
+  flex-direction: column;
+  min-width: var(--size-column-min);
+  max-width: var(--size-column);
+  min-height: 0;
+}
+.column[data-stale] {
+  opacity: var(--opacity-stale);
+}
+/* Done is a list of rows with their own borders. */
+.done {
+  gap: 0;
+}
+
+/* breakpoints.narrow */
+@media (max-width: 760px) {
+  .figures {
+    padding-right: max(var(--space-3), env(safe-area-inset-right, 0px));
+    padding-left: max(var(--space-3), env(safe-area-inset-left, 0px));
+  }
+}

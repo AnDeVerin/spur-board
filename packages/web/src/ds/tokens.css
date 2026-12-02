@@ -102,6 +102,7 @@
   --size-dot: 6px;
   --size-chevron: 16px;
   --size-column: 320px;
+  --size-column-min: 256px;
   --size-spine: 34px;
   --size-measure: 420px;
   --size-search: 36ch;
@@ -132,6 +133,7 @@
   /* the turn rail; equal to --opacity-stale by chance, kept apart on purpose */
   --opacity-rail: 0.55;
   --lines-title: 3;
+  --lines-request: 2;
   --lines-fold: 3;
   --duration-pulse: 2s;
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -191,6 +193,7 @@
 @media (max-width: 760px) {
   :root {
     --size-column: 248px;
+    --size-column-min: 198.4px;
   }
 }
 

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { Banner, Button, TabPanel } from '../ds/index.ts';
 import type { BoardData, BoardSnapshot, TaskState } from './data.ts';
 import {
@@ -7,8 +14,6 @@ import {
   chosenProject,
   flowOf,
   indicator,
-  isDevColumn,
-  isReviewsTask,
   openHref,
   projectFlows,
   shownFlow,
@@ -21,6 +26,8 @@ import { Columns, type ColumnsView } from './Columns.tsx';
 import { FLOW_TABS_ID, Header } from './Header.tsx';
 import { BlockPanel } from './BlockPanel.tsx';
 import { InboxPanel, type NoSessionClick } from './InboxPanel.tsx';
+import { Figures, ReviewsBoard } from './ReviewsBoard.tsx';
+import { isReviewRow, reviewColumns, reviewFigures, type ReviewColumn } from './reviews.ts';
 import { blockParam, taskParam } from './task-model.ts';
 import { TaskView, type TaskTitle } from './TaskView.tsx';
 import styles from './Board.module.css';
@@ -36,11 +43,8 @@ function columnsView(snapshot: BoardSnapshot): ColumnsView {
     if (snapshot.readFailed) return { kind: 'failed' };
     return { kind: 'loading', names: project?.columns.map(({ id }) => id) ?? UNNAMED };
   }
-  // The Dev tab shows the dev rows; a reviews task, in a reviews column or in Done, is on no board
-  // yet. A row without `flow` from an older daemon is told by its column.
-  const rows = snapshot.status.tasks.filter(
-    (row) => !isReviewsTask(row) && isDevColumn(row.column),
-  );
+  // The Dev tab shows every row that is not on the Reviews board.
+  const rows = snapshot.status.tasks.filter((row) => !isReviewRow(row));
   if (rows.length === 0) return { kind: 'empty', project: snapshot.project ?? '' };
   const configured = project?.columns ?? [];
   const ids = new Set<string>(configured.map(({ id }) => id));
@@ -52,6 +56,21 @@ function columnsView(snapshot: BoardSnapshot): ColumnsView {
     }),
     unknown: rows.filter((row) => !ids.has(row.column)),
   };
+}
+
+/** The Reviews view; `board` draws the columns, or what stands in their place. */
+function reviewsView(
+  snapshot: BoardSnapshot,
+  board: (columns: ReviewColumn[] | 'empty' | 'failed') => ReactNode,
+): ColumnsView {
+  if (snapshot.status === undefined)
+    return snapshot.readFailed ? { kind: 'failed' } : { kind: 'loading', names: UNNAMED };
+  const rows = snapshot.status.tasks.filter(isReviewRow);
+  if (rows.length === 0) return { kind: 'reviews', board: board('empty') };
+  const columns = reviewColumns(snapshot.columns, snapshot.project, rows);
+  return columns === 'pending'
+    ? { kind: 'loading', names: UNNAMED }
+    : { kind: 'reviews', board: board(columns) };
 }
 
 /** Whether the view shows a head for `column`: a column with tasks; a spine has none. */
@@ -226,7 +245,25 @@ export function Board({ data }: { data: BoardData }) {
   const list = banners(snapshot, flow);
   // The Dev view; the inbox's column help reads it whichever flow is shown.
   const view = columnsView(snapshot);
-  const shown: ColumnsView = flow === 'reviews' ? { kind: 'reviews' } : view;
+  const stale = list[0]?.variant === 'error';
+  const openTask = (key: string) => {
+    history.pushState(null, '', withParam(location.search, 'open', key));
+    setOpenKey(key);
+  };
+  const shown =
+    flow === 'reviews'
+      ? reviewsView(snapshot, (columns) => (
+          <ReviewsBoard
+            columns={columns}
+            sources={snapshot.status?.sources ?? []}
+            filter={filter}
+            stale={stale}
+            now={snapshot.lastGoodAt}
+            onOpen={openTask}
+          />
+        ))
+      : view;
+  const figures = snapshot.status && reviewFigures(snapshot.status.tasks);
   const requested =
     helpRequest !== null && snapshot.project === helpRequest.project ? helpRequest : null;
   const requestedHead = requested !== null && hasHead(view, requested.column);
@@ -334,14 +371,11 @@ export function Board({ data }: { data: BoardData }) {
           },
         }}
         filter={filter}
-        stale={list[0]?.variant === 'error'}
+        stale={stale}
         now={snapshot.lastGoodAt}
         spurUiOrigin={snapshot.config?.web.spurUiOrigin ?? null}
         ticketBrowseBase={chosen?.ticketBrowseBase ?? null}
-        onOpen={(key) => {
-          history.pushState(null, '', withParam(location.search, 'open', key));
-          setOpenKey(key);
-        }}
+        onOpen={openTask}
         moveIntent={data.moveIntent}
         orderIntent={data.orderIntent}
         moveUnavailable={unavailable(snapshot, MOVES)}
@@ -371,6 +405,7 @@ export function Board({ data }: { data: BoardData }) {
         flows={flows}
         flow={flow}
         onFlow={onFlow}
+        reviewsWaiting={figures?.us === 0 ? undefined : figures?.us}
         filter={filter}
         onFilter={setFilter}
         indicator={indicator(snapshot)}
@@ -384,6 +419,7 @@ export function Board({ data }: { data: BoardData }) {
           setOpenKey(null);
         }}
       />
+      {flow === 'reviews' && <Figures figures={figures} />}
       {list.length > 0 && (
         <div className={styles.banners}>{list.map((banner) => boardBanner(banner))}</div>
       )}

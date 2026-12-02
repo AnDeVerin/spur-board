@@ -165,6 +165,34 @@ it('places the flow tabs and the search in the header: centered wide, after the 
   ).not.toMatch(/\.(?:mode|filter|spacer)\b/);
 });
 
+it('narrows a reviews column between its two tokens and clamps a request title to two lines', () => {
+  expect(declarations('board/ReviewsBoard.module.css', '.column', false)).toMatchObject({
+    flex: '1 1 var(--size-column)',
+    'min-width': 'var(--size-column-min)',
+    'max-width': 'var(--size-column)',
+  });
+  expect(declarations('board/RequestCard.module.css', '.title', false)).toMatchObject({
+    display: '-webkit-box',
+    overflow: 'hidden',
+    '-webkit-line-clamp': 'var(--lines-request)',
+  });
+  // The figures line wraps beside the board, clear of a landscape notch.
+  const figures = declarations('board/ReviewsBoard.module.css', '.figures', false);
+  expect(figures.padding).toBe(
+    sides(
+      'var(--space-1-5)',
+      sideMax('--space-6', 'right'),
+      'var(--space-1-5)',
+      sideMax('--space-6', 'left'),
+    ),
+  );
+  expect(figures).not.toHaveProperty('white-space');
+  expect(declarations('board/ReviewsBoard.module.css', '.figures', true)).toEqual({
+    'padding-right': sideMax('--space-3', 'right'),
+    'padding-left': sideMax('--space-3', 'left'),
+  });
+});
+
 it('writes every env() in the web shell as a safe-area inset with a 0px fallback', () => {
   const root = new URL('../packages/web/src/', import.meta.url);
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) =>

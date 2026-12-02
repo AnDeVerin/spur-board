@@ -1,0 +1,386 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { focusRing, quiet } from '../src/ds/index.ts';
+import {
+  envelope,
+  failure,
+  hello,
+  never,
+  row,
+  source,
+  status,
+  type Daemon,
+} from './board-fixtures.ts';
+import { all, container, mount, mountEachTest, one, press, settle } from './board-harness.ts';
+import {
+  ago,
+  describeAnswer,
+  NOW,
+  request,
+  reviewsColumns,
+  reviewsDaemon,
+  STATES,
+  verdict,
+  type RequestRow,
+  type ReviewsState,
+} from './reviews-fixtures.ts';
+
+mountEachTest();
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+const INVALIDATE = 'event: invalidate\ndata: {"projects":["a"],"tasks":[]}\n\n';
+/** The stream names project `a`; the client reads it again after its 400 ms debounce. */
+async function invalidate(d: Daemon) {
+  d.send(INVALIDATE);
+  await settle();
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  await settle();
+}
+const tab = (name: 'Dev' | 'Reviews') => {
+  const found = all('[role="tab"]').find((item) => item.textContent.startsWith(name));
+  if (!found) throw new Error(`no tab ${name}`);
+  return found;
+};
+const tabName = () => tab('Reviews').getAttribute('aria-label') ?? tab('Reviews').textContent;
+const line = () => one('p[role="status"]');
+const section = (name: string) => {
+  const found = all('main section').find(
+    (column) => column.querySelector('h2')?.textContent === name,
+  );
+  if (!found) throw new Error(`no column ${name}`);
+  return found;
+};
+const cards = (name: string) => [...section(name).querySelectorAll<HTMLElement>('a[href]')];
+const card = (number: number) => one(`main a[href="?open=ex%2Frepo%23${String(number)}"]`);
+const described = (element: Element) =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? `no #${id}`)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** The Reviews board of `state`, read at `NOW`. */
+async function reviews(state: ReviewsState, url = '/?flow=reviews') {
+  history.replaceState(null, '', url);
+  const d = reviewsDaemon(state);
+  mount(d, {}, () => NOW);
+  await settle();
+  return d;
+}
+const board = (...rows: RequestRow[]): ReviewsState => ({ rows, figures: [0, 0] });
+
+describe('the listed states', () => {
+  it.each(Object.entries(STATES))(
+    '%s: the line and the tab count equal the cards',
+    async (_name, state) => {
+      const [us, author] = state.figures;
+      await reviews(state);
+      expect(line().textContent).toBe(
+        `${String(us)} wait for us · ${String(author)} wait for the author`,
+      );
+      expect(tabName()).toBe(us === 0 ? 'Reviews' : `Reviews ${String(us)}`);
+      if (state.rows.length === 0)
+        expect(one('main').textContent).toContain('Nobody is waiting for your review');
+      else {
+        // Counted from what is drawn: a card with a `draft` chip is in neither figure.
+        const live = (name: string) =>
+          cards(name).filter(
+            (item) => ![...item.querySelectorAll('span')].some((s) => s.textContent === 'draft'),
+          ).length;
+        expect([live('Review') + live('Yours'), live('Author')]).toEqual([us, author]);
+        expect(all('main a[href]')).toHaveLength(state.rows.length);
+      }
+      if (state.shows) expect(card(state.shows[0]).textContent).toContain(state.shows[1]);
+      const banner = all('[role="status"]').map((item) => item.textContent);
+      expect(banner.some((text) => text.startsWith('Shadow mode'))).toBe(state.mode === 'shadow');
+      expect(banner.some((text) => text.includes('has never completed a poll'))).toBe(
+        state.sources !== undefined,
+      );
+      expect(all('main [data-frozen]')).toHaveLength(state.sources ? state.rows.length : 0);
+      press(tab('Dev'), 'click');
+      expect(tabName()).toBe(us === 0 ? 'Reviews' : `Reviews ${String(us)}`);
+      expect(all('p[role="status"]')).toEqual([]);
+    },
+  );
+});
+
+describe('columns from columns.describe', () => {
+  it('follow its order, each with its count, executor line, tooltip and heading', async () => {
+    const d = reviewsDaemon(STATES['default'] ?? board());
+    const columns = reviewsColumns();
+    d.routes['columns.describe'] = () =>
+      Promise.resolve(envelope(describeAnswer([...columns].reverse())));
+    history.replaceState(null, '', '/?flow=reviews');
+    mount(d, {}, () => NOW);
+    await settle();
+    expect(all('main h2').map((item) => item.textContent)).toEqual([
+      'Done',
+      'Approved',
+      'Author',
+      'Yours',
+      'Review',
+    ]);
+    expect(section('Review').textContent).toContain('Review3the agent reviews');
+    expect(section('Done').textContent).toContain('Done2closed, with the reason');
+    expect(one('main [title="Review: the whole sentence."]').textContent).toBe('the agent reviews');
+    const head = section('Review').querySelector('h2')?.parentElement?.parentElement;
+    expect(head?.classList).toContain(quiet);
+    // No sort, help or other control: the operator has no order here.
+    expect(all('main button')).toEqual([]);
+  });
+
+  it('reads no orchestrator bound when Review has none', async () => {
+    const d = reviewsDaemon(STATES['default'] ?? board());
+    d.routes['columns.describe'] = () =>
+      Promise.resolve(envelope(describeAnswer(reviewsColumns(null))));
+    history.replaceState(null, '', '/?flow=reviews');
+    mount(d);
+    await settle();
+    expect(section('Review').textContent).toContain('no orchestrator bound');
+    expect(section('Review').textContent).not.toContain('the agent reviews');
+  });
+
+  it('an empty column is a spine with 0', async () => {
+    await reviews(board(request(1, 'author')));
+    const spine = section('Yours');
+    expect(spine.textContent).toBe('0Yours');
+    expect(spine.title).toBe('Yours: empty · you review; the agent does not start');
+    expect(spine.classList).toContain(quiet);
+    expect(cards('Yours')).toEqual([]);
+  });
+
+  it('skeletons and a blank line while status.get is pending', async () => {
+    history.replaceState(null, '', '/?flow=reviews');
+    const d = reviewsDaemon(STATES['default'] ?? board());
+    d.routes['status.get'] = never;
+    mount(d);
+    await settle();
+    expect(line().textContent).toBe('\u00a0');
+    expect(tabName()).toBe('Reviews');
+    expect(one('main').getAttribute('aria-busy')).toBe('true');
+    expect(all('[data-skeleton]').length).toBeGreaterThan(0);
+  });
+
+  it('skeletons under the figures while columns.describe is pending', async () => {
+    history.replaceState(null, '', '/?flow=reviews');
+    const d = reviewsDaemon(STATES['default'] ?? board());
+    d.routes['columns.describe'] = never;
+    mount(d);
+    await settle();
+    expect(line().textContent).toContain('3 wait for us');
+    expect(one('main').getAttribute('aria-busy')).toBe('true');
+    expect(all('[data-skeleton]').length).toBeGreaterThan(0);
+  });
+
+  it('a failed describe says so; the next read brings the columns', async () => {
+    const d = reviewsDaemon(STATES['default'] ?? board());
+    const answer = d.routes['columns.describe'];
+    d.routes['columns.describe'] = failure;
+    history.replaceState(null, '', '/?flow=reviews');
+    mount(d);
+    await settle();
+    expect(one('main').textContent).toBe('The columns could not be read. The board tries again.');
+    d.routes['columns.describe'] = answer;
+    d.send(hello);
+    await settle();
+    expect(section('Review')).toBeDefined();
+  });
+});
+
+describe('the request card', () => {
+  const TITLE = 'Keyboard shortcuts for the order list, with a help panel and a setting';
+  const full = request(12, 'author', {
+    pr: { title: TITLE, author: 'boris', headSha: `abc1234${'0'.repeat(33)}` },
+    review: {
+      round: 2,
+      enteredAt: ago(125),
+      verdict: verdict('changes_requested', {
+        findings: { p1: 0, p2: 1, p3: 0 },
+        boardOnly: true,
+      }),
+    },
+  });
+
+  it('shows number, title, author, round, head, age and marks, described to a screen reader', async () => {
+    await reviews(board(full));
+    const link = card(12);
+    expect(link.textContent).toContain(`#12${TITLE}`);
+    expect(link.title).toBe(TITLE);
+    expect(link.getAttribute('aria-label')).toBe(`#12 ${TITLE}`);
+    expect(link.dataset['rail']).toBe('attention');
+    for (const name of [quiet, focusRing]) expect(link.classList).toContain(name);
+    expect(described(link)).toBe(
+      'boris · round 2 · abc1234 2h 5m changes requested · 1 P2 · board only GitHub shows no such review',
+    );
+  });
+
+  it('names no round before one was taken, and only the key without facts', async () => {
+    await reviews(
+      board(request(1, 'author'), request(2, 'author', { row: { prs: [], review: undefined } })),
+    );
+    expect(described(card(1))).toBe('anna · aaaaaa1 1h');
+    expect(card(2).textContent.trim()).toBe('#2');
+    expect(card(2).getAttribute('aria-label')).toBe('#2');
+  });
+
+  it('a Done row shows its reason and author; only merged before review stands out', async () => {
+    const state = STATES['done-reasons'];
+    if (!state) throw new Error('no state');
+    await reviews(state);
+    expect(cards('Done').map(described)).toEqual([
+      'merged · anna',
+      'closed · anna',
+      'request withdrawn · anna',
+      'skipped: trivial change · anna',
+      'merged before review · anna',
+    ]);
+    expect(all('main [data-loud]').map((icon) => icon.closest('a'))).toEqual([card(84)]);
+    for (const item of cards('Done')) expect(item.classList).toContain(quiet);
+  });
+
+  it('opens the task panel; close keeps Reviews and focuses the card', async () => {
+    await reviews(board(full));
+    press(card(12), 'click');
+    await settle();
+    expect(location.search).toBe('?flow=reviews&open=ex%2Frepo%2312');
+    const close = document.querySelector('[role="dialog"] [aria-label="Close"]');
+    if (!close) throw new Error('no close');
+    press(close, 'click');
+    await settle();
+    expect(location.search).toBe('?flow=reviews');
+    expect(document.activeElement).toBe(card(12));
+  });
+
+  it('a filter miss dims the card and keeps the figures', async () => {
+    await reviews(STATES['default'] ?? board());
+    const input = one('input[aria-label="Filter tasks"]');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#12');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(card(12).dataset['dimmed']).toBeUndefined();
+    expect(card(13).dataset['dimmed']).toBe('');
+    expect(line().textContent).toContain('3 wait for us');
+  });
+});
+
+describe('live updates', () => {
+  it('the tab count follows the stream while Dev is open', async () => {
+    const d = await reviews(board(request(12, 'agent-review')), '/');
+    d.send(hello);
+    await settle();
+    expect(tab('Dev').getAttribute('aria-selected')).toBe('true');
+    expect(tabName()).toBe('Reviews 1');
+    d.routes['status.get'] = () =>
+      Promise.resolve(envelope(status([request(12, 'agent-review'), request(13, 'agent-review')])));
+    await invalidate(d);
+    expect(tabName()).toBe('Reviews 2');
+    d.routes['status.get'] = () => Promise.resolve(envelope(status([request(12, 'approved')])));
+    await invalidate(d);
+    expect(tabName()).toBe('Reviews');
+  });
+
+  it('a card moves column without a reload', async () => {
+    const d = await reviews(board(request(12, 'agent-review'), request(13, 'agent-review')));
+    d.send(hello);
+    await settle();
+    expect(cards('Review')).toHaveLength(2);
+    d.routes['status.get'] = () =>
+      Promise.resolve(envelope(status([request(12, 'author'), request(13, 'agent-review')])));
+    await invalidate(d);
+    expect(cards('Author')).toEqual([card(12)]);
+    expect(cards('Review')).toEqual([card(13)]);
+    expect(line().textContent).toBe('1 wait for us · 1 wait for the author');
+  });
+
+  it('a refresh that changes no figure keeps the text nodes of the line', async () => {
+    const d = await reviews(STATES['default'] ?? board());
+    d.send(hello);
+    await settle();
+    const nodes = () => {
+      const walker = document.createTreeWalker(line(), NodeFilter.SHOW_TEXT);
+      const found: Node[] = [];
+      while (walker.nextNode()) found.push(walker.currentNode);
+      return found;
+    };
+    const before = nodes();
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(line(), { childList: true, characterData: true, subtree: true });
+    let reads = 0;
+    const answer = d.routes['status.get'];
+    d.routes['status.get'] = (input) => {
+      reads += 1;
+      return answer(input);
+    };
+    await invalidate(d);
+    expect(reads).toBeGreaterThan(0);
+    expect(before.length).toBeGreaterThan(1);
+    const after = nodes();
+    expect(after).toHaveLength(before.length);
+    for (const [index, node] of before.entries()) expect(after[index]).toBe(node);
+    changes.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(changes).toEqual([]);
+  });
+});
+
+describe('old data', () => {
+  const BLIND = source('github:a:ex/repo', { blindReason: 'auth' });
+  it('a blind pull request source freezes the cards, not the heads and spines', async () => {
+    await reviews({ ...board(request(1, 'author')), sources: [BLIND] });
+    expect(container().textContent).toContain('github:a:ex/repo has never completed a poll.');
+    expect(all('[data-frozen]')).toEqual([card(1)]);
+    expect(all('[data-stale]')).toEqual([]);
+  });
+
+  it('a blind Spur alone freezes nothing', async () => {
+    await reviews({
+      ...board(request(1, 'author')),
+      sources: [source('spur', { blindReason: 'auth' })],
+    });
+    expect(container().textContent).toContain('Spur has never completed a poll.');
+    expect(all('[data-frozen]')).toEqual([]);
+  });
+
+  it.each([
+    ['alone', []],
+    ['with a blind source', [BLIND]],
+  ])('a failed read %s dims columns and spines once', async (_name, sources) => {
+    const d = await reviews({ ...board(request(1, 'author')), sources });
+    d.send(hello);
+    await settle();
+    d.routes['status.get'] = failure;
+    await invalidate(d);
+    expect(container().textContent).toContain('does not answer');
+    expect(all('[data-stale]')).toEqual(all('main section'));
+    expect(all('main section')).toHaveLength(5);
+    expect(all('[data-frozen]')).toEqual([]);
+  });
+
+  it('a failed first read shows only its banner and a blank line', async () => {
+    history.replaceState(null, '', '/?flow=reviews');
+    const d = reviewsDaemon(board());
+    d.routes['status.get'] = failure;
+    mount(d);
+    await settle();
+    expect(one('main').textContent).toBe('');
+    expect(line().textContent).toBe(' ');
+    expect(container().textContent).toContain('does not answer');
+  });
+});
+
+it('the open unknown-columns list of Dev survives a switch to Reviews and back', async () => {
+  await reviews({ rows: [row('ex/repo#99', 'qa'), request(1, 'author')], figures: [0, 1] }, '/');
+  const list = () => one('main button[aria-controls]');
+  press(list(), 'click');
+  expect(list().getAttribute('aria-expanded')).toBe('true');
+  press(tab('Reviews'), 'click');
+  expect(card(1)).toBeDefined();
+  press(tab('Dev'), 'click');
+  expect(list().getAttribute('aria-expanded')).toBe('true');
+});

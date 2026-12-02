@@ -48,10 +48,13 @@ are unavailable, the forms are disabled with a reason and retain their drafts.
 Archived tasks also disable the writes while keeping drafts. If a question closes or is
 reassigned, newer unsent answer text stays selectable, read-only.
 The header holds the project switcher,
-the Dev and Reviews flow tabs of a project with both flows, a key, session and block filter that dims and never hides cards, the live
+the Dev and Reviews flow tabs of a project with both flows (the Reviews tab counts the requests
+that wait for us), a key, session and block filter that dims and never hides cards, the live
 indicator and the inbox count; columns follow configuration order, empty ones collapse,
 adjacent Todo-group columns show under one Backlog band that folds into one column, and
-`done` lists every done task. The status bar holds one health button per service (daemon,
+`done` lists every done task. The Reviews tab shows the
+[Reviews board](web-ui-reviews.md): its columns from `columns.describe`, its cards from the
+`review` facts of the same `status.get` read. The status bar holds one health button per service (daemon,
 slack when a Slack gateway is configured, github, spur, and jira when configured), coloured from the `services` rows of
 `status.get`, the persistent Light/Dark/Auto theme choice and the daemon version; its services
 panel (`?open=services`) shows daemon and host rows, a gateway row when a Slack gateway is configured, and a spur row, then per-source rows grouped by project, from the same read. It uses local JetBrains Mono fonts and the

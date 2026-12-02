@@ -24,6 +24,7 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
 ## Screens
 
 - [Board](web-ui-board.md): the header, the inbox, the task columns and the Backlog group.
+- [Reviews board](web-ui-reviews.md): the review requests of a project with the reviews flow.
 - [Status bar and services](web-ui-status.md): service health and the services panel.
 - [Task view](web-ui-task-view.md): a card or `?open=<task key>` opens links, **Why it is here**,
   **Approvals**, **Blocks**, **Comments** and **History** (journal events with channel, e.g.
@@ -68,7 +69,8 @@ Screen times are UTC, `hh:mm dd/mm/yy`.
 - **Source blind**: a warning names unresponsive project sources and their last complete poll;
   warming-up sources are omitted. It also names a GitHub Project mirror that is blind or whose last
   read failed and says its part is frozen: tasks stay where they were until the mirror reads
-  again. Its Backlog part shows the frozen notice too.
+  again. Its Backlog part shows the frozen notice too. On Reviews the cards of a blind pull
+  request source dim.
 - **Shadow**: an info banner for the selected flow when its mode is shadow. Dev says the board
   computes columns and turns but does not act; Reviews says cards are tracked and the agent does
   not review.
