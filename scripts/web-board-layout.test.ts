@@ -171,6 +171,12 @@ it('narrows a reviews column between its two tokens and clamps a request title t
     'min-width': 'var(--size-column-min)',
     'max-width': 'var(--size-column)',
   });
+  // On narrow a column keeps its width and the board scrolls; the wide minimum would be wider.
+  expect(declarations('board/ReviewsBoard.module.css', '.column', true)).toEqual({
+    flex: 'none',
+    width: 'var(--size-column)',
+    'min-width': '0',
+  });
   expect(declarations('board/RequestCard.module.css', '.title', false)).toMatchObject({
     display: '-webkit-box',
     overflow: 'hidden',

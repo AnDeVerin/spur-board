@@ -36,4 +36,10 @@
     padding-right: max(var(--space-3), env(safe-area-inset-right, 0px));
     padding-left: max(var(--space-3), env(safe-area-inset-left, 0px));
   }
+  /* The narrow column is already small: it keeps its width and the board scrolls. */
+  .column {
+    flex: none;
+    width: var(--size-column);
+    min-width: 0;
+  }
 }

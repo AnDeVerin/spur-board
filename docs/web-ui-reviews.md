@@ -19,8 +19,8 @@ The `Reviews` tab of the [Board](web-ui-board.md), for a project with the
   `Nobody is waiting for your review`.
 - Longest in the column first, drafts last in Review, Done newest first. There is no sort, manual
   order or column help.
-- Columns narrow from 320px to 256px before the Board scrolls sideways (248px to 198px at 760px or
-  narrower).
+- Columns narrow from 320px to 256px before the Board scrolls sideways. At 760px or narrower they
+  stay 248px.
 
 ## Request card
 

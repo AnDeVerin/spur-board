@@ -193,7 +193,6 @@
 @media (max-width: 760px) {
   :root {
     --size-column: 248px;
-    --size-column-min: 198.4px;
   }
 }
 
