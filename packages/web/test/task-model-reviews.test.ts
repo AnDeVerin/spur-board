@@ -11,10 +11,10 @@ const COLUMNS: Parameters<typeof whyRows>[1] = [{ id: 'todo' }, { id: 'dev' }, {
 const BROWSE = 'https://jira.test/browse/';
 const PR = { kind: 'pr' as const, ref: 'o/r#12', role: null, state: 'open' as const };
 
-/** A parsed `status.get` row of project `a` in `column`, without a ticket. */
-function parsedRow(key: string, column: string) {
+/** A parsed `status.get` row of project `a` in `column`, without a ticket; `extra` over it. */
+function parsedRow(key: string, column: string, extra: Record<string, unknown> = {}) {
   const [first] = browserOperations['status.get'].output.parse(
-    status([row(key, column, { ticket: null })]),
+    status([row(key, column, { ticket: null, ...extra })]),
   ).tasks;
   if (first === undefined) throw new Error('missing row');
   return first;
@@ -56,5 +56,43 @@ describe('a reviews task', () => {
       { key: 'Waits for', value: 'unknown', status: 'wait' },
     ]);
     expect(whySummary(value)).toBe('unknown');
+  });
+});
+
+// Done is a dev column id: only `flow` tells a reviews task there from a dev one.
+describe('a reviews task in Done', () => {
+  const DONE = { key: 'o/r#12', project: 'a', column: 'done', membership: 'active' };
+
+  it('gets only its PR chip', () => {
+    const chips = linkChips(
+      [PR],
+      'o/r#12',
+      null,
+      BROWSE,
+      parsedRow('o/r#12', 'done', { flow: 'reviews', doneReason: 'merged_before_review' }),
+    );
+    expect(chips.map((chip) => chip.text)).toEqual(['PR #12']);
+  });
+
+  it('shows its wait, not dev gates', () => {
+    const text = 'nothing: o/r#12 ended (merged_before_review)';
+    const value = task(
+      { column: 'done', gates: [], waitsFor: { kind: 'done', text, actor: null } },
+      { task: { ...DONE, flow: 'reviews', doneReason: 'merged_before_review' } },
+    );
+    expect(whyRows(value, COLUMNS, NOW)).toEqual([
+      { key: 'Waits for', value: text, status: 'wait' },
+    ]);
+    expect(whySummary(value)).toBe(text);
+  });
+
+  it('a row without flow in Done keeps the dev view', () => {
+    const chips = linkChips([PR], 'o/r#12', null, BROWSE, parsedRow('o/r#12', 'done'));
+    expect(chips.map((chip) => chip.kind)).toEqual(['ticket', 'pr']);
+    const value = task(
+      { column: 'done', gates: [], waitsFor: { kind: 'done', text: 'nothing', actor: null } },
+      { task: DONE },
+    );
+    expect(whyRows(value, COLUMNS, NOW).map((entry) => entry.key)).not.toContain('Waits for');
   });
 });

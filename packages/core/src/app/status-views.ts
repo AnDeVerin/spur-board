@@ -4,6 +4,7 @@ import {
   COLUMN_GROUPS,
   TODO_GROUP_COLUMN_IDS,
   COLUMNS,
+  isColumnId,
   MIRROR_FAILURE_CODES,
   MIRROR_FAILURES,
   eventPayloadSchemas,
@@ -190,7 +191,7 @@ export async function readStatusReturns(db: Store['db'], projectIds: ReadonlySet
     const parsed = eventPayloadSchemas.task_moved.safeParse(JSON.parse(row.payload));
     if (!parsed.success) continue;
     const { from, to, turn, block, findings } = parsed.data;
-    if (turn === undefined || block === undefined || to !== 'dev') continue;
+    if (turn === undefined || block === undefined || to !== 'dev' || !isColumnId(from)) continue;
     returns.set(row.task_id, {
       from,
       at: row.at,

@@ -274,6 +274,13 @@ export const ERRORS = {
     hint: 'Leave the order of this task to its flow; reorder only dev flow tasks.',
     recovery: noRetry('Leave the order to the flow; reorder only dev flow tasks.'),
   }),
+  takeover_required: spec('takeover_required', {
+    status: 409,
+    exit: EXIT_CODES.refused,
+    message: 'A reviews-flow turn belongs to its orchestrator; the operator cannot take it over.',
+    hint: "Leave the turn to the project's agent-review orchestrator.",
+    recovery: noRetry('Leave the turn to the agent-review orchestrator.'),
+  }),
   task_archived: spec('task_archived', {
     status: 409,
     exit: EXIT_CODES.refused,

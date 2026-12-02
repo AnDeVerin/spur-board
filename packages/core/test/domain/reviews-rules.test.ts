@@ -429,6 +429,20 @@ const ROWS: [string, Case[]][] = [
       [
         facts({ state: 'merged', reviewRequests: pending(), requestEvents: [requested(T1)] }),
         AGENT,
+        placed('done', 'merged_before_review'),
+      ],
+    ],
+  ],
+  [
+    'merged after a review of ours',
+    [
+      [
+        facts({
+          state: 'merged',
+          requestEvents: [requested(T1)],
+          ownReviews: [review('commented', A, T2)],
+        }),
+        AGENT,
         placed('done', 'merged'),
       ],
     ],

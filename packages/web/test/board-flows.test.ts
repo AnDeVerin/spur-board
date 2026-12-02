@@ -142,6 +142,38 @@ describe('flow tabs', () => {
     expect(container().textContent).not.toContain('unknown columns');
   });
 
+  it('a reviews task in Done gives no Dev card', async () => {
+    const d = withTwoFlows();
+    d.routes['status.get'] = () =>
+      Promise.resolve(
+        envelope(
+          status([
+            row('ex/repo#7', 'done'),
+            row('o/r#12', 'done', { ticket: null, flow: 'reviews', doneReason: 'merged' }),
+          ]),
+        ),
+      );
+    mount(d);
+    await settle();
+    expect(links().map((link) => link.title)).toContain('ex/repo#7');
+    expect(links().map((link) => link.title)).not.toContain('o/r#12');
+    expect(container().textContent).not.toContain('#12');
+  });
+
+  it('only reviews tasks in Done: the Dev tab shows its empty state', async () => {
+    const d = withTwoFlows();
+    d.routes['status.get'] = () =>
+      Promise.resolve(
+        envelope(
+          status([row('o/r#12', 'done', { ticket: null, flow: 'reviews', doneReason: 'closed' })]),
+        ),
+      );
+    mount(d);
+    await settle();
+    expect(panels()[0]?.textContent).toContain('No tasks in a yet');
+    expect(links()).toEqual([]);
+  });
+
   it('reviews panel while status.get is pending: no skeletons and no aria-busy', async () => {
     history.replaceState(null, '', '/?flow=reviews');
     const d = withTwoFlows();

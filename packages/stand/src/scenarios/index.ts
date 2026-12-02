@@ -77,6 +77,7 @@ import { readyMirror } from './ready-mirror.ts';
 import { reviewDiscovery } from './review-discovery.ts';
 import { reviewRequestEvents } from './review-request-events.ts';
 import { reviewRequests, reviewRequestsShadow } from './review-requests.ts';
+import { reviewRound } from './review-round.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
 import { walkthrough } from './walkthrough.ts';
@@ -200,8 +201,18 @@ export interface Scenario {
       spurProjects?: Config['projects'][number]['spurProjects'];
       /** The approval freshness scenarios watch `back/` and `front/`. */
       approvalWatch?: Config['projects'][number]['approvalWatch'];
-      /** The review request scenarios give the project the reviews flow, so the web shows tabs. */
-      flows?: { reviews?: { mode?: 'shadow' | 'on'; reviewerLogin?: string; teams?: string[] } };
+      /**
+       * The review request scenarios give the project the reviews flow, so the web shows tabs;
+       * `review-round` binds its agent-review orchestrator.
+       */
+      flows?: {
+        reviews?: {
+          mode?: 'shadow' | 'on';
+          reviewerLogin?: string;
+          teams?: string[];
+          orchestrator?: string;
+        };
+      };
     };
   };
   seed(board: Board, fakes: ScenarioFakes, clock: { now(): number }): Promise<ScenarioEntities>;
@@ -241,6 +252,7 @@ export const SCENARIOS: readonly Scenario[] = [
   reviewRequestsShadow,
   reviewRequestEvents,
   reviewDiscovery,
+  reviewRound,
   dispatchReviewLoop,
   dispatchOrchestratorRole,
   dispatchCiRedAfterSubmit,

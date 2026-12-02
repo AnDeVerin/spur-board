@@ -403,7 +403,10 @@ export function createTurnMutations(deps: {
         { ...input, sha, task, column: turn.column, epoch: turn.epoch },
         ctx,
         completeSince,
-        config.projects.find((entry) => entry.id === task.project)?.dispatcher.submitConfirmMs,
+        // A reviews turn is never pending: no dispatcher pass confirms it later.
+        task.flow === 'reviews'
+          ? undefined
+          : config.projects.find((entry) => entry.id === task.project)?.dispatcher.submitConfirmMs,
       );
       // A confirmed submit answers the return that opened this visit; a pending one closes its
       // block when the dispatcher confirms it (`confirmSubmit`).

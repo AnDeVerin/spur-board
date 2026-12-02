@@ -1,5 +1,6 @@
 import {
   assertNever,
+  columnOrchestrator,
   parseActorId,
   ringMarker,
   sessionFactsSchema,
@@ -38,7 +39,8 @@ type DoorbellEvent =
       block: Block;
       commentId: number;
       revision: number;
-      authorRole: AddresseeRole;
+      /** The role the answer rings (`answerRole`); null rings nobody. */
+      authorRole: AddresseeRole | null;
       actor: ActorId;
     }
   | { kind: 'block_removed'; block: Block }
@@ -353,6 +355,7 @@ async function registerAnswerNotification(
   }
   const parsed = parseActorId(input.block.author);
   if (parsed?.actor !== 'agent' || input.actor === input.block.author) return;
+  if (input.authorRole === null) return;
   const actor = parseActorId(input.actor);
   // A later session of the same curator or orchestrator is not someone else answering.
   if (
@@ -727,16 +730,17 @@ async function noticeProject(
   return (await rowSubject(trx, { task_id: n.task_id, block_id: n.block_id ?? null })).project;
 }
 
-/** The Spur project orchestrating a column; null when no agent project does. */
+/**
+ * The Spur project orchestrating a column, the reviews flow's `agent-review` included; null when
+ * no agent project does.
+ */
 function columnOrchestratorProject(
   config: Config,
   projectId: string,
   column: string,
 ): string | null {
-  const name = config.projects
-    .find((project) => project.id === projectId)
-    ?.columns.find((entry) => entry.id === column)?.orchestrator;
-  return name === undefined || name === 'none' || name === 'operator' ? null : name;
+  const name = columnOrchestrator(config, projectId, column);
+  return name === 'none' || name === 'operator' ? null : name;
 }
 
 /**
@@ -1512,6 +1516,14 @@ export async function closeTurnNotification(trx: Trx, turnId: number, at: Date):
 }
 
 /**
+ * Ends every ring series of task `taskId` for good, read or not, as a reviews task's ended PR
+ * leaves nothing to ring about: acked, and each exhaustion item cleared by the system.
+ */
+export async function closeTaskNotifications(trx: Trx, taskId: number, at: Date): Promise<void> {
+  await closeOwnedNotifications(trx, 'task', taskId, at, 'system');
+}
+
+/**
  * Ends an operator conversation's block and follow-up rings, whoever answered or closed it: the
  * operation's grant already chose the actor. Exhaustion items are cleared by `actor`, and each
  * follow-up comment is marked read at its current revision.
@@ -1545,7 +1557,15 @@ const OWNED_KINDS = {
   block: ['block'],
   conversation: ['block', 'answer'],
   turn: ['turn', 'turn_reminder'],
+  task: ['answer', 'block', 'removed', 'turn', 'turn_reminder'],
 } as const satisfies Record<string, readonly Notification['kind'][]>;
+
+const OWNER_COLUMN = {
+  block: 'block_id',
+  conversation: 'block_id',
+  turn: 'turn_id',
+  task: 'task_id',
+} as const satisfies Record<keyof typeof OWNED_KINDS, keyof Notification>;
 
 async function closeOwnedNotifications(
   trx: Trx,
@@ -1557,7 +1577,7 @@ async function closeOwnedNotifications(
   const closed = await trx
     .updateTable('notification')
     .set({ acked_at: at.toISOString() })
-    .where(kind === 'turn' ? 'turn_id' : 'block_id', '=', ownerId)
+    .where(OWNER_COLUMN[kind], '=', ownerId)
     .where('kind', 'in', OWNED_KINDS[kind])
     .where('acked_at', 'is', null)
     .returning(['kind', 'source_key'])

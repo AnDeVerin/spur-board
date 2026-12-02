@@ -109,7 +109,7 @@ const block: NonNullable<AuthorizationTarget['block']> = {
 };
 const target: AuthorizationTarget = {
   project: 'proj',
-  task: { id: 1, column: 'dev' },
+  task: { id: 1, column: 'dev', flow: 'dev' },
   block,
   workers: [
     { session_id: 'worker-1', role: 'worker', banned: 0 },
@@ -517,7 +517,7 @@ describe('authorize catalog grants', () => {
     it('matches an orchestrator of any column of the project', () => {
       const moved: AuthorizationTarget = {
         ...target,
-        task: { id: 1, column: 'review' },
+        task: { id: 1, column: 'review', flow: 'dev' },
         workers: [],
         block: { ...block, type: 'needs_input', author: qaOne },
       };
@@ -685,7 +685,13 @@ const ack: Mutation<'inbox.ack'> = {
         const row = await trx
           .selectFrom('comment')
           .innerJoin('task', 'task.id', 'comment.task_id')
-          .select(['comment.id as commentId', 'task.id as taskId', 'task.project', 'task.column'])
+          .select([
+            'comment.id as commentId',
+            'task.id as taskId',
+            'task.project',
+            'task.column',
+            'task.flow',
+          ])
           .where('comment.id', '=', id)
           .executeTakeFirst();
         return row === undefined
@@ -695,7 +701,7 @@ const ack: Mutation<'inbox.ack'> = {
               id: `C${String(row.commentId)}`,
               value: {
                 project: row.project,
-                task: { id: row.taskId, column: row.column },
+                task: { id: row.taskId, column: row.column, flow: row.flow },
                 block: null,
                 workers: [],
               },

@@ -41,9 +41,10 @@ Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.
   `board return <turn> <reason>` naming what to change for Dev. Never push.
 - Done wrap-up: ack, wrap up, keyed `board submit <turn> <sha>` at the head the turn
   names (`head` null, no PR: `--reason <text>`); ack alone only takes it.
-- Operator (operator token or an operator Spur project's session): keyed
-  `board inbox ack <entries>` with a T<number> from `board inbox operator` (not
-  `board inbox`) or `board task <task>` takes an operator or open orchestrator turn, taken or not; then submit or return it.
+- Operator (operator token or operator project session): keyed `board inbox ack <entries>`
+  with a T<number> from `board inbox operator` (not `board inbox`) or `board task <task>` takes
+  an operator or open orchestrator turn, taken or not (reviews: `takeover_required`);
+  then submit or return.
 
 ## Worker flow
 
@@ -54,8 +55,8 @@ Read [the worker flow](references/worker-flow.md) for links, asks, updates, "bac
   `board inbox ack <entries>`. Keyed `board answer` handles its block; no ack follows.
 - A return: ack its Dev turn. Code a review finding only if it breaks the task's goal in its
   target setup or regresses the release, else PR Risk with a thread reply. Always clear a
-  failing gate that caused the return (red CI, draft, conflict), finding or not; then submit. The take reads its
-  `code` block, your confirmed submit closes it; no unblock. Keyed `board unblock <block> --done <ref>` after the fix only
+  failing gate that caused the return (red CI, draft, conflict), finding or not; then submit. Your
+  confirmed submit closes its `code` block; no unblock. Keyed `board unblock <block> --done <ref>` after the fix only
   if `board task <task>` shows it open with `addressee` worker, after your submit if a Dev
   turn is yours. Ack, `not_found`, `forbidden`: worker flow.
   While `board task <task> --why` lists `submit_pending` or another hold, wait. A hold that does not clear: keyed

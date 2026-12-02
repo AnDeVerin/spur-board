@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COLUMN_IDS, INBOX_KINDS, INBOX_SEVERITIES, VIAS } from '../enums.ts';
+import { ANY_COLUMN_IDS, INBOX_KINDS, INBOX_SEVERITIES, VIAS } from '../enums.ts';
 import { blockIdSchema, itemIdSchema, taskKeySchema, turnIdSchema } from '../ids.ts';
 
 // The entries of `inbox.operator`.
@@ -8,7 +8,9 @@ import { blockIdSchema, itemIdSchema, taskKeySchema, turnIdSchema } from '../ids
 export const inboxNoSessionSchema = z
   .strictObject({
     project: z.string().min(1).describe('Board project of the column.'),
-    column: z.enum(COLUMN_IDS).describe('Column whose orchestrator turns have no session to ring.'),
+    column: z
+      .enum(ANY_COLUMN_IDS)
+      .describe('Column whose orchestrator turns have no session to ring.'),
     spurProject: z
       .string()
       .min(1)
@@ -80,7 +82,10 @@ export const inboxEntrySchema = z
       ),
     at: z.iso.datetime().describe('When the entry was raised or opened, ISO 8601 UTC.'),
     task: taskKeySchema.nullable().describe('Task the entry is about; null when it has none.'),
-    column: z.enum(COLUMN_IDS).optional().describe('Column of a turn; absent on other entries.'),
+    column: z
+      .enum(ANY_COLUMN_IDS)
+      .optional()
+      .describe('Column of a turn; absent on other entries.'),
     answeredVia: z
       .enum(VIAS)
       .nullable()

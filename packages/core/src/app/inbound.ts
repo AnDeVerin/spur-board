@@ -280,13 +280,15 @@ async function ringAuthor(
     block: Row<'block'>;
     subject: BlockSubject;
     comment: Row<'comment'>;
-    authorRole: AddresseeRole;
+    authorRole: AddresseeRole | null;
     at: string;
     config: Config;
   },
 ): Promise<void> {
   // An operator conversation rings its addressee instead (`registerConversationFollowUp`).
   if (input.block.addressee_spur_project !== null) return;
+  // An author with no role on a reviews task gets no answer ring, so nobody misses one.
+  if (input.authorRole === null) return;
   // A ledger block asks for the operator's action, not an answer: its author is the board.
   const ledger = await trx
     .selectFrom('operator_item')

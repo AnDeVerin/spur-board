@@ -728,7 +728,7 @@ export const OPERATIONS = [
       'Mark comments, blocks addressed to the caller, turns or doorbell rings as read; acking a turn makes the caller its taker.',
     mcp: {
       whenToUse:
-        'Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not. Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet.',
+        'Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not, except a reviews-flow turn (takeover_required). Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet.',
       whenNotToUse:
         'Use inbox_get to inspect them first; the operator finds the turns addressed to it with inbox_operator.',
     },
@@ -736,7 +736,7 @@ export const OPERATIONS = [
     output: inboxAckOutputSchema,
     web: true,
     grants: [{ grant: 'project-agent' }, { grant: 'operator' }],
-    errors: ['wrong_id_kind', 'not_found', 'stale_comment_revision'],
+    errors: ['wrong_id_kind', 'not_found', 'stale_comment_revision', 'takeover_required'],
     cli: { command: 'inbox ack', args: ['entries'] },
     slack: null,
     examples: [

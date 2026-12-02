@@ -60,11 +60,10 @@ act only on a current turn; reread after `turn_closed`.
 
 An operator finds turns addressed to it in `board inbox operator`, not `board inbox`.
 An operator takes a turn addressed to it, or takes over an open orchestrator
-turn, taken or not, with keyed
-`board inbox ack <entries>`, then submits or returns it, or does both from the web
-[Turn](web-ui-task-turn.md) section. The earlier holder gets
-`not_turn_taker`, then `turn_closed`. The addressed
-orchestrator can ack the turn back.
+turn, taken or not, but no reviews one (`takeover_required`), with keyed
+`board inbox ack <entries>`, then submits or returns it, or in the web
+[Turn](web-ui-task-turn.md) section. The earlier holder gets `not_turn_taker`,
+then `turn_closed`; the orchestrator can retake it.
 
 Open-turn executors in `needs_input`, `error`, `rate_limited` or `stopped` raise
 one question after `health.turnStallAfterMs` (default 600000): curator unless self, else
@@ -74,11 +73,11 @@ replacement, removal, archive or turn closure withdraws it. Blind Spur opens non
 holds existing; gaps restart timing for new questions.
 
 An accepted ended session holding the current non-Done turn raises one
-`worker_ended` attention item immediately, with no stall block. Every end reason
-counts, including unknown; an open PR or another linked live session does not
-resolve the held turn. Start a replacement worker, retake an operator turn
-(`board inbox ack`), or archive the task. The item clears on turn closure,
-holder replacement, archive or departure from the column visit. Existing
+`worker_ended` attention item at once, with no stall block. Any end reason
+counts; an open PR or another linked live session leaves it held. Start a
+replacement worker, retake an operator turn (`board inbox ack`), or archive the
+task; for a reviews turn, start a session in its Spur project. It clears on turn
+closure, holder replacement, archive or leaving the column visit. Older
 ended-holder stall blocks withdraw with a recorded reason,
 even while Spur is blind. Removing a link alone leaves a taken turn unresolved.
 Stopped sessions with no end time keep stall timing;

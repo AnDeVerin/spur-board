@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { EVENT_VERSION, REVIEWS_MOVE_REASONS, parseEvent, type EventKind } from '../src/index.ts';
+import {
+  ADDRESSEE_ROLES,
+  EVENT_VERSION,
+  REVIEWS_DONE_REASONS,
+  REVIEWS_MOVE_REASONS,
+  parseEvent,
+  type EventKind,
+} from '../src/index.ts';
 
-// The reviews flow widens only `task_shadow_moved`; every other move stays on dev columns.
+// The reviews flow widens `task_shadow_moved`, `task_moved`, `turn_opened`, `task_submitted`
+// and `task_added`; corrections, manual and mirror moves and reorders stay on dev columns.
 
 const base = {
   id: 'evt-1',
@@ -36,7 +44,40 @@ describe('reviews moves', () => {
     );
   });
 
-  it.each(['task_moved', 'task_corrected', 'task_manually_moved', 'task_mirror_moved'] as const)(
+  it('reads a task_moved between reviews columns with each reviews reason', () => {
+    for (const reason of REVIEWS_MOVE_REASONS)
+      expect(status('task_moved', { from: 'agent-review', to: 'done', reason })).toBe('ok');
+    expect(status('task_moved', { from: 'done', to: 'author', reason: 'verdict' })).toBe('ok');
+    expect(status('task_moved', { from: 'agent-review', to: 'done', reason: 'merged' })).toBe('ok');
+    expect(status('task_moved', { from: 'agent-review', to: 'author', reason: 'sideways' })).toBe(
+      'invalid',
+    );
+  });
+
+  it('names every done reason as a reviews or dev move reason', () => {
+    const reasons: readonly string[] = [...REVIEWS_MOVE_REASONS, 'merged'];
+    for (const reason of REVIEWS_DONE_REASONS) expect(reasons).toContain(reason);
+  });
+
+  it('reads an agent-review turn opened for its orchestrator and its submit', () => {
+    expect(ADDRESSEE_ROLES).toContain('orchestrator:agent-review');
+    const turn = { turn: 'T1', column: 'agent-review', reason: 'review due on abc1234' };
+    expect(status('turn_opened', { ...turn, addressee: 'orchestrator:agent-review' })).toBe('ok');
+    expect(status('turn_opened', { ...turn, column: 'yours', addressee: 'operator' })).toBe('ok');
+    expect(status('turn_opened', { ...turn, addressee: 'orchestrator:author' })).toBe('invalid');
+    expect(status('task_submitted', { turn: 'T1', column: 'agent-review', sha: 'abc1234' })).toBe(
+      'ok',
+    );
+  });
+
+  it('reads the reason of a revived reviews task_added and rejects another', () => {
+    const added = { column: 'author', repo: 'o/r', pr: 12 };
+    expect(status('task_added', { ...added, reason: 'verdict', reopened: true })).toBe('ok');
+    expect(status('task_added', { ...added, reason: 'review_due' })).toBe('ok');
+    expect(status('task_added', { ...added, reason: 'gate_passed' })).toBe('invalid');
+  });
+
+  it.each(['task_corrected', 'task_manually_moved', 'task_mirror_moved'] as const)(
     'keeps %s on dev columns',
     (kind) => {
       const payload = { from: 'agent-review', to: 'author', reason: 'verdict', source: 'x' };

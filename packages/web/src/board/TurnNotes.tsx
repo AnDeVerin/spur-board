@@ -12,13 +12,16 @@ export function TurnNotes({
   turn,
   stale,
   formOpen,
+  reviews,
 }: {
   turn: Turn;
   stale: boolean;
   formOpen: boolean;
+  /** A reviews-flow turn: only its note. */
+  reviews: boolean;
 }) {
   if (stale) return null;
-  const { lead, rest } = turnNotes(turn, formOpen);
+  const { lead, rest } = turnNotes(turn, formOpen, reviews);
   const note = (text: string) => (
     <p key={text} className={styles.note}>
       {text}

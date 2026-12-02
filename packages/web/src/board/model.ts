@@ -34,6 +34,14 @@ const DEV_COLUMNS: ReadonlySet<string> = new Set(COLUMNS.map(({ id }) => id));
 export const isDevColumn = (column: string): column is BoardColumnConfig['id'] =>
   DEV_COLUMNS.has(column);
 
+/**
+ * True for a task of the reviews flow, by the `flow` of its `status.get` row or task view. A
+ * reviews task in Done sits in a dev column id, so only the flow tells it apart. Absent `flow`
+ * means dev: a dev task, or a task read from an older daemon.
+ */
+export const isReviewsTask = (task: { flow?: string | undefined }): boolean =>
+  task.flow === 'reviews';
+
 const MANUAL: PartSource = { kind: 'manual' };
 
 const executorLine = ({ executor }: BoardColumnConfig) =>

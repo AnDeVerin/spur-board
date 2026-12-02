@@ -98,7 +98,7 @@ it('lists block outcomes', () => {
   expect(BLOCK_OUTCOMES).toEqual(['done', 'reason', 'terminal', 'withdrawn', 'archived']);
 });
 
-it('lists addressee roles: operator, curator, one orchestrator per column id, worker', () => {
+it('lists addressee roles: operator, curator, one orchestrator per dev column and agent-review, worker', () => {
   expect(ADDRESSEE_ROLES).toEqual([
     'operator',
     'curator',
@@ -112,6 +112,7 @@ it('lists addressee roles: operator, curator, one orchestrator per column id, wo
     'orchestrator:qa',
     'orchestrator:ready-to-merge',
     'orchestrator:done',
+    'orchestrator:agent-review',
     'worker',
   ]);
 });

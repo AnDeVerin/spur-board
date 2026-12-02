@@ -70,3 +70,10 @@
   found for review and each becomes a reviews task in `agent-review` linked to its PR, #3 with no
   keys though its branch names task #1; #6 asks someone else and is not found; the operator's #7
   links to task #2. Open `?open=stand-org%2Fboard%233` in the web for the reviews task view.
+- `review-round` turns `flows.reviews` on for project `stand` (reviewer `stand-reviewer`) with
+  `stand-qa` bound as its `orchestrator` and `stand-curator` as the curator; worker, orchestrator
+  and curator sessions are `--state waiting`, so rings go out. Issue #1 is a dev task. Colleague
+  PR #2 is requested: its reviews task waits in `agent-review` on an open turn rung to
+  `--as orchestrator` only. Colleague PR #3 is requested, polled, then merged and polled: its turn
+  closes and the task sits in `done` with `doneReason: merged_before_review`. An operator
+  `board inbox ack T<n>` on the #2 turn is refused with `takeover_required`.

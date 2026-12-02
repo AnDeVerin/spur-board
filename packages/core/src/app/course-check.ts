@@ -15,7 +15,7 @@ import { countCycles, type CycleEvent, type ReturnCause } from '../domain/gates.
 import type { Row } from '../store/schema.ts';
 import { curatorProject } from './authorize.ts';
 import { openSystemBlock } from './blocks.ts';
-import { devShadowMove, parsePr, taskPr, taskUrl, type Trx } from './board-utils.ts';
+import { devMove, devShadowMove, parsePr, taskPr, taskUrl, type Trx } from './board-utils.ts';
 import { capPoints, raiseItem } from './feed.ts';
 
 // The course check: after `columns[].courseCheck` counted rounds under a column, the board holds
@@ -215,7 +215,8 @@ async function courseRounds(
       const since = enteredAt;
       enteredAt = Date.parse(row.at);
       const moved = eventPayloadSchemas.task_moved.safeParse(JSON.parse(row.payload));
-      const event = moved.success ? counted(moved.data, moved.data.block !== undefined) : null;
+      const dev = moved.success ? devMove(moved.data) : null;
+      const event = dev === null ? null : counted(dev, dev.block !== undefined);
       if (event?.kind !== 'return') continue;
       replay.cycle.push(event);
       if (countCycles([event], event.column, Infinity).count === 0) continue;

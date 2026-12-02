@@ -280,6 +280,23 @@ const columnId = z.enum(COLUMN_IDS, {
   error: (issue) => (typeof issue.input === 'string' ? columnIdError(issue.input) : undefined),
 });
 
+/** The reviews flow column a board-wide orchestrator may list besides the dev columns. */
+const BOARD_WIDE_REVIEWS_COLUMN = 'agent-review';
+
+/**
+ * A column a board-wide orchestrator executes: a built-in dev column or the reviews flow's
+ * agent-review; another reviews column names agent-review.
+ */
+const boardWideColumnId = z.enum([...COLUMN_IDS, BOARD_WIDE_REVIEWS_COLUMN], {
+  error: (issue) => {
+    if (typeof issue.input !== 'string') return undefined;
+    const flow = ALL_COLUMNS.find((column) => column.id === issue.input)?.flows;
+    return flow?.includes('reviews') === true
+      ? `Column ${JSON.stringify(issue.input)} of the reviews flow takes no board-wide orchestrator: of the reviews columns only ${BOARD_WIDE_REVIEWS_COLUMN} does`
+      : columnIdError(issue.input);
+  },
+});
+
 /** A GitHub Project as `owner/number`, the owner's login and the Project number. */
 const githubProjectRef = z
   .string()
@@ -551,6 +568,11 @@ const reviewsFlow = z.strictObject({
     .describe(
       'The dispatcher mode of the reviews flow, apart from dispatcher.mode, which stays the mode of the dev flow. shadow, the default: the board records where each reviews task would go and opens no turn. on: the board moves reviews tasks and hands out their turns. The daemon reads the mode at start, so a change takes effect after a restart.',
     ),
+  orchestrator: nonEmpty
+    .optional()
+    .describe(
+      "The Spur project that executes the reviews flow's agent-review column: a spurProjects name of this board project with role orchestrator, not the curator. In mode on it gets one turn per due review round. Without this key, a board-wide spurProjects orchestrator that lists agent-review in its columns; without either, reviews tasks still move and no turn opens.",
+    ),
   reviewerLogin: githubLogin
     .optional()
     .describe(
@@ -808,7 +830,7 @@ const projectSchema = z
       })
       .optional()
       .describe(
-        "Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. With the reviews flow, PR discovery in the project repos also keeps other authors' PRs requested from reviewerLogin or a team in teams, or reviewed by reviewerLogin, and reads their requests and reviewerLogin's review in the listing. Enabling the flow or changing reviewerLogin or teams lists the repos' open PRs again once, after a restart. The pull request reads of the project repos also read review request events and the reviews by reviewerLogin, which costs more GitHub points; when those repos have team review requests, removed ones included, the GitHub token needs read:org, or their sources go blind. Each pull request found for review becomes a reviews task in column agent-review, which leaves the board when the pull request merges or closes and comes back when it reopens. The board does not yet raise the reviews operator items or run reviews tasks. Reviews tasks stay stored after the key is removed, and a version without them cannot read their task_added rows. Before board rollback to a version without reviews tasks, remove the key from every project and restart, archive each reviews task with board task archive <key> (the tasks board status lists in column agent-review), then roll back: an older version cannot read an active reviews task and would move it to Done. Before board rollback to a version without review discovery, also wait for one complete poll of each of the project's repos after the restart, so their stored cursors are plain timestamps again. That version still cannot read the pull request facts this version stored for the reviews flow (foundBy, review request events, the reviewer's own reviews), and polling does not remove them: pull requests found for review keep their mark, linked ones included. So board status on that version fails while any of them is stored.",
+        "Flows of the project besides the dev flow, each with its own dispatcher mode. Without this key, the project has only the dev flow. The board records the mode each flow last ran with and journals a switch with the flow it applies to. With the reviews flow, PR discovery in the project repos also keeps other authors' PRs requested from reviewerLogin or a team in teams, or reviewed by reviewerLogin, and reads their requests and reviewerLogin's review in the listing. Enabling the flow or changing reviewerLogin or teams lists the repos' open PRs again once, after a restart. The pull request reads of the project repos also read review request events and the reviews by reviewerLogin, which costs more GitHub points; when those repos have team review requests, removed ones included, the GitHub token needs read:org, or their sources go blind. Each pull request found for review becomes a reviews task that the round rules place in agent-review, author, approved or done. A merge, a close or a withdrawn request ends it in done with a reason that board status and board task show: merged, merged_before_review (no review of ours), closed or request_withdrawn. done is not terminal in this flow: a reopen or a new request places the task anew by the rules, and it stays in done only when the rules give done. The weekly archive slot archives a reviews task in done; a reopen or a new request brings it back the same way, but not a task the operator archived. In mode on, the board opens one agent-review turn per due review round for flows.reviews.orchestrator, on the current head; the operator cannot take such a turn over (takeover_required). The board does not yet raise the reviews operator items. Reviews tasks stay stored after the key is removed, and a version without them cannot read their task_added rows. Before board rollback to a version without reviews turns, in this order: 1. set flows.reviews.mode to shadow and restart, which closes the flow's turns; 2. remove the key from every project and agent-review from the columns of every board-wide spurProjects orchestrator, drop each such entry that no longer fills a column in some board project, an empty columns list included, and restart: an older version's config refuses the orchestrator and such entries, an older version with the key and review discovery can bring back a reviews task the weekly slot archived and then fail board status on its agent-review submit, and one without reviews tasks cannot read an active one and would move it to Done; 3. archive each reviews task with board task archive <key> (the tasks board status lists with flow reviews): an older version cannot read the reviews moves, turns, reasons and the orchestrator:agent-review addressee this version journals; 4. before board rollback to a version without review discovery, also wait for one complete poll of each of the project's repos after the restart of step 2, so their stored cursors are plain timestamps again. Then roll back. That version still cannot read the pull request facts this version stored for the reviews flow (foundBy, review request events, the reviewer's own reviews), and polling does not remove them: pull requests found for review keep their mark, linked ones included. So board status on that version fails while any of them is stored.",
       ),
   })
   .superRefine((project, ctx) => {
@@ -856,6 +878,22 @@ const projectSchema = z
         message: `Unknown orchestrator ${JSON.stringify(orchestrator)}: use none, operator or a spurProjects name with role orchestrator or curator`,
       });
     });
+    const reviewsOrchestrator = project.flows?.reviews?.orchestrator;
+    if (reviewsOrchestrator !== undefined) {
+      const name = JSON.stringify(reviewsOrchestrator);
+      const role = project.spurProjects.find((p) => p.name === reviewsOrchestrator)?.role;
+      if (role !== 'orchestrator')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['flows', 'reviews', 'orchestrator'],
+          message:
+            role === undefined
+              ? `Unknown reviews orchestrator ${name}: use a spurProjects name with role orchestrator`
+              : role === 'curator'
+                ? `Reviews orchestrator ${name} is the curator: the curator takes no reviews flow turns; use a spurProjects name with role orchestrator`
+                : `Reviews orchestrator ${name} has role ${role}: use a spurProjects name with role orchestrator`,
+        });
+    }
     project.columns.forEach(({ source }, j) => {
       if (typeof source !== 'object' || project.tracker.type === 'github-issues') return;
       ctx.addIssue({
@@ -986,10 +1024,14 @@ const boardWideEntry = z.strictObject({
       "orchestrator: sessions execute the listed columns in every board project that enables the column and leaves its orchestrator at none. operator: sessions act as the operator of every board project that lists no operator of its own; a project's own operator acts only in its project. At most one operator.",
     ),
   columns: z
-    .array(columnId.describe('A built-in column this orchestrator executes.'))
+    .array(
+      boardWideColumnId.describe(
+        'A built-in dev column this orchestrator executes, or agent-review, the column of the reviews flow.',
+      ),
+    )
     .optional()
     .describe(
-      'Required for role orchestrator, not allowed for operator. The columns it executes board-wide. A project column whose orchestrator is set to anything but none keeps it, and a disabled column is never filled; it must fill at least one column in some board project.',
+      'Required for role orchestrator, not allowed for operator. The columns it executes board-wide. A project column whose orchestrator is set to anything but none keeps it, and a disabled column is never filled. agent-review fills flows.reviews.orchestrator of every project with a reviews flow that leaves it unset. It must fill at least one column or reviews flow in some board project.',
     ),
   shortName: spurProject.shape.shortName.describe(
     "The name the operator types as @<shortName> at the start of a new message in the orchestrators channel to start a conversation with this Spur project's live session. Unique across the board, top-level and projects[].spurProjects alike.",
@@ -1379,28 +1421,48 @@ function fills(entry: BoardWideEntry, column: ProjectConfig['columns'][number]):
   );
 }
 
+/** Whether a board-wide orchestrator takes the project's reviews flow: listed and left unset. */
+function fillsReviews(entry: BoardWideEntry, flows: ProjectConfig['flows']): boolean {
+  const reviews = flows?.reviews;
+  return (
+    reviews !== undefined &&
+    reviews.orchestrator === undefined &&
+    entry.columns?.includes(BOARD_WIDE_REVIEWS_COLUMN) === true
+  );
+}
+
 /**
  * One board project with the top-level entries applied: an orchestrator fills each listed
- * enabled column left at none, an operator joins a project without its own. Each entry that
- * binds the project is appended to its `spurProjects`.
+ * enabled column left at none and an unset reviews flow orchestrator, an operator joins a
+ * project without its own. Each entry that binds the project is appended once to its
+ * `spurProjects`.
  */
 function expandProject(project: ProjectConfig, entries: readonly BoardWideEntry[]): ProjectConfig {
   const ownOperator = project.spurProjects.some((spur) => spur.role === 'operator');
   let columns = project.columns;
+  let flows = project.flows;
   const added: SpurProjectConfig[] = [];
   for (const entry of entries) {
     if (entry.role === 'operator') {
       if (!ownOperator) added.push(boardWideCopy(entry));
       continue;
     }
-    if (!columns.some((column) => fills(entry, column))) continue;
+    const reviews = fillsReviews(entry, flows) ? flows?.reviews : undefined;
+    if (!columns.some((column) => fills(entry, column)) && reviews === undefined) continue;
     columns = columns.map((column) =>
       fills(entry, column) ? { ...column, orchestrator: entry.name } : column,
     );
+    if (reviews !== undefined)
+      flows = { ...flows, reviews: { ...reviews, orchestrator: entry.name } };
     added.push(boardWideCopy(entry));
   }
   if (added.length === 0) return project;
-  return { ...project, columns, spurProjects: [...project.spurProjects, ...added] };
+  return {
+    ...project,
+    columns,
+    ...(flows === undefined ? {} : { flows }),
+    spurProjects: [...project.spurProjects, ...added],
+  };
 }
 
 function expandBoardWide(config: ConfigObject): ConfigObject {
@@ -1433,7 +1495,9 @@ function checkBoardWideAgainstProjects(config: ConfigObject, ctx: z.RefinementCt
   entries.forEach((entry, i) => {
     const name = JSON.stringify(entry.name);
     if (entry.role === 'orchestrator') {
-      if (!config.projects.some((project) => project.columns.some((c) => fills(entry, c)))) {
+      const executes = (project: ProjectConfig) =>
+        project.columns.some((c) => fills(entry, c)) || fillsReviews(entry, project.flows);
+      if (!config.projects.some(executes)) {
         ctx.addIssue({
           code: 'custom',
           path: ['spurProjects', i, 'columns'],
@@ -1604,17 +1668,38 @@ export interface ColumnTurnTimings {
 }
 
 /**
+ * The orchestrator binding of a project column, as a turn's executor is looked up: a dev
+ * column's `orchestrator`, the reviews flow's for `agent-review`; `none` when the project, the
+ * column or the binding is missing.
+ */
+export function columnOrchestrator(config: Config, projectId: string, column: string): string {
+  const project = config.projects.find((candidate) => candidate.id === projectId);
+  if (column === BOARD_WIDE_REVIEWS_COLUMN) return project?.flows?.reviews?.orchestrator ?? 'none';
+  return project?.columns.find((candidate) => candidate.id === column)?.orchestrator ?? 'none';
+}
+
+/**
  * The effective turn timings of a project column, defaults applied; null when the column is
- * missing, disabled or not taken by a named Spur project.
+ * missing, disabled or not taken by a named Spur project. `agent-review` answers from the
+ * reviews flow's orchestrator with the default timings.
  */
 export function columnTurnTimings(
   config: Config,
   projectId: string,
   column: string,
 ): ColumnTurnTimings | null {
-  const entry = config.projects
-    .find((project) => project.id === projectId)
-    ?.columns.find((candidate) => candidate.id === column);
+  const project = config.projects.find((candidate) => candidate.id === projectId);
+  if (column === BOARD_WIDE_REVIEWS_COLUMN) {
+    const orchestrator = project?.flows?.reviews?.orchestrator;
+    return orchestrator === undefined
+      ? null
+      : {
+          orchestrator,
+          quietTurnAfterMs: config.health.idleInDevAfterMs,
+          noRecipientAfterMs: DEFAULT_NO_RECIPIENT_AFTER_MS,
+        };
+  }
+  const entry = project?.columns.find((candidate) => candidate.id === column);
   if (
     entry === undefined ||
     !entry.enabled ||

@@ -113,18 +113,35 @@ export const MOVE_REASONS = [
 export type MoveReason = (typeof MOVE_REASONS)[number];
 
 /**
- * Why the reviews flow moved a task's shadow column: a review round is due, our latest verdict
- * placed it, our latest verdict was dismissed on the head, or it ended: the request to us was
- * withdrawn or the PR closed (`merged` is in `MOVE_REASONS`).
+ * Why the reviews flow moved a task, or its shadow column: a review round is due, our latest
+ * verdict placed it, our latest verdict was dismissed on the head, a reopened PR has no verdict
+ * of ours to place it by (`no_verdict`), or it ended: the PR merged before any review of ours
+ * (`merged_before_review`), the request to us was withdrawn or the PR closed (`merged` is in
+ * `MOVE_REASONS`).
  */
 export const REVIEWS_MOVE_REASONS = [
   'review_due',
   'verdict',
   'approval_dismissed',
+  'no_verdict',
+  'merged_before_review',
   'request_withdrawn',
   'closed',
 ] as const;
 export type ReviewsMoveReason = (typeof REVIEWS_MOVE_REASONS)[number];
+
+/**
+ * Why a reviews task sits in Done: its PR merged after a review of ours or before any
+ * (`merged_before_review`), closed, or the request to us was withdrawn. Read from the round rules,
+ * else the last move into Done, else the PR state; never journaled on its own.
+ */
+export const REVIEWS_DONE_REASONS = [
+  'merged',
+  'merged_before_review',
+  'closed',
+  'request_withdrawn',
+] as const;
+export type ReviewsDoneReason = (typeof REVIEWS_DONE_REASONS)[number];
 
 /** Version written to `v` by the current code. */
 export const EVENT_VERSION = 1;
@@ -195,7 +212,9 @@ export const eventPayloadSchemas = {
   ]),
   /**
    * A task joined the board. A reviews task names its pull request, how it was found and whose
-   * request found it; `reopened` marks its return when the pull request reopens.
+   * request found it; `reopened` marks its return when the pull request reopens. A reviews task
+   * the board archived from Done and revived carries the column the round rules give and their
+   * `reason`; a first addition, and a revival journaled by an older version, has none.
    */
   task_added: z.looseObject({
     column: z.enum(ANY_COLUMN_IDS),
@@ -204,6 +223,7 @@ export const eventPayloadSchemas = {
     foundBy: z.enum(PR_FOUND_BY).optional(),
     requestedFrom: z.looseObject({ kind: z.enum(REVIEWER_KINDS), id: S }).optional(),
     reopened: z.literal(true).optional(),
+    reason: z.enum(REVIEWS_MOVE_REASONS).optional(),
   }),
   task_archived: z.looseObject({ reason: z.enum(ARCHIVE_REASONS) }),
   task_submitted: z.looseObject({
@@ -212,7 +232,8 @@ export const eventPayloadSchemas = {
     testedOrigin: S.optional(),
     reason: S.optional(),
     turn: S.optional(),
-    column: z.enum(COLUMN_IDS),
+    /** The turn's column: a dev column, or `agent-review` for a reviews-flow turn. */
+    column: z.enum(ANY_COLUMN_IDS),
     /** Absent for a submit without a commit: a turn outside Dev on a task with no linked PR. */
     sha: S.optional(),
     /** The head was confirmed by the board's newest poll; GitHub did not answer the submit. */
@@ -222,12 +243,13 @@ export const eventPayloadSchemas = {
     /** A pending submit settled without a turn: its PR merged at this head, not at `sha`. */
     supersededByMerge: S.optional(),
   }),
+  /** A move of either flow: a reviews move carries reviews columns and a reviews reason. */
   task_moved: z.looseObject({
-    from: z.enum(COLUMN_IDS),
-    to: z.enum(COLUMN_IDS),
+    from: z.enum(ANY_COLUMN_IDS),
+    to: z.enum(ANY_COLUMN_IDS),
     turn: S.optional(),
     block: S.optional(),
-    reason: z.enum(MOVE_REASONS).optional(),
+    reason: z.enum([...MOVE_REASONS, ...REVIEWS_MOVE_REASONS]).optional(),
     gate: z.array(z.enum(GATE_REASONS)).optional(),
     /** Number of review findings a return sent, when the returner gave it. */
     findings: z.int().min(0).optional(),
@@ -271,10 +293,13 @@ export const eventPayloadSchemas = {
     to: z.enum(DISPATCHER_MODES),
     flow: z.enum(FLOW_IDS).optional(),
   }),
-  /** `addressee` is the turn's executor; an empty `reason` is kept rather than refused. */
+  /**
+   * `addressee` is the turn's executor; an empty `reason` is kept rather than refused. `column` is
+   * a dev column, or `agent-review` for a reviews-flow turn.
+   */
   turn_opened: z.looseObject({
     turn: S,
-    column: z.enum(COLUMN_IDS),
+    column: z.enum(ANY_COLUMN_IDS),
     addressee: role,
     reason: z.string(),
   }),

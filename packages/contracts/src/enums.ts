@@ -277,12 +277,17 @@ export type BlockState = (typeof BLOCK_STATES)[number];
 export const BLOCK_OUTCOMES = ['done', 'reason', 'terminal', 'withdrawn', 'archived'] as const;
 export type BlockOutcome = (typeof BLOCK_OUTCOMES)[number];
 
-/** Who a block, comment or doorbell is addressed to. */
-export type AddresseeRole = 'operator' | 'curator' | 'worker' | `orchestrator:${ColumnId}`;
+/**
+ * Who a block, comment or doorbell is addressed to. `orchestrator:agent-review` is the reviews
+ * flow's orchestrator; the other orchestrator roles follow the dev columns.
+ */
+export type AddresseeRole =
+  'operator' | 'curator' | 'worker' | `orchestrator:${ColumnId}` | 'orchestrator:agent-review';
 export const ADDRESSEE_ROLES: readonly AddresseeRole[] = [
   'operator',
   'curator',
   ...COLUMN_IDS.map((id): AddresseeRole => `orchestrator:${id}`),
+  'orchestrator:agent-review',
   'worker',
 ];
 
@@ -318,7 +323,8 @@ export type SubmissionBasis = (typeof SUBMISSION_BASES)[number];
  * when the task moved on (it also covers returns and mode switches recorded by older versions),
  * `corrected` by the operator's column correction, `rerouted` to another executor,
  * `mode_changed` by a dispatcher mode switch, `archived` with the task. `moved` also closes a
- * Done wrap-up turn whose holder session ended, or an untaken one with no recipient left.
+ * Done wrap-up turn whose holder session ended, or an untaken one with no recipient left, and an
+ * untaken reviews turn whose round is no longer due.
  */
 export const TURN_OUTCOMES = [
   'submitted',

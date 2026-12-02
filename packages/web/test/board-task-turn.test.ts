@@ -44,6 +44,25 @@ describe('Turn section', () => {
     expect(summary()).toBe('T5 · taken by rev-1');
   });
 
+  it('shows a reviews turn without actions, naming the session to start, and a dev turn with them', async () => {
+    const { d } = await open(
+      orchestratorTaskGet(
+        { column: 'agent-review', addressee: 'orchestrator:agent-review' },
+        { task: { ...taskGet().task, column: 'agent-review', flow: 'reviews' } },
+      ),
+    );
+    expect(text()).toContain('T5');
+    // Only the fold chevron, which has no text.
+    expect(buttons().map((entry) => entry.textContent)).toEqual(['']);
+    expect(text()).toContain(
+      "Start a session in the review orchestrator's Spur project; an operator cannot take a reviews turn.",
+    );
+    expect(text()).not.toContain('You can close this turn yourself');
+    await reread(d, orchestratorTaskGet());
+    expect(button('Submit…').disabled).toBe(false);
+    expect(text()).not.toContain('an operator cannot take a reviews turn');
+  });
+
   it('shows no Turn section for a worker turn and no Return for a non-returnable column', async () => {
     const { d } = await open(taskGet());
     expect(section()).toBeUndefined();

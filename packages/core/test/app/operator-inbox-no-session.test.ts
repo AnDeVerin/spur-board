@@ -1,6 +1,11 @@
+import { configSchema } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { noSessionSummary } from '../../src/domain/fromYou.ts';
+import { noSessionText } from '../../src/app/operator-inbox-no-session.ts';
 import { createOperationRegistry, createQuery, type Store } from '../../src/index.ts';
+import type { Row } from '../../src/store/schema.ts';
+import { sampleRows } from '../store/sample-rows.ts';
+import { SLACK_ON } from '../support/config.ts';
 import { ago, clock, HOUR, item, mixed, task } from '../support/operator-inbox.ts';
 import { openTempStore } from '../support/store.ts';
 
@@ -316,6 +321,46 @@ describe('inbox.operator no-session items', () => {
       column: 'dev',
       oldestTask: 'o/first#1',
       since: ago(85),
+    });
+  });
+
+  it('names only the session for the agent-review column', () => {
+    const reviews = configSchema.parse({
+      projects: [
+        {
+          id: 'first',
+          tracker: { type: 'github-issues', repo: 'o/first', label: 'board' },
+          repos: ['o/first'],
+          operatorGithubLogin: 'operator',
+          spurProjects: [{ name: 'first-rev', role: 'orchestrator' }],
+          flows: { reviews: { mode: 'on', orchestrator: 'first-rev' } },
+        },
+      ],
+      operator: { slack: 'operator' },
+      slack: SLACK_ON,
+      digest: { tz: 'UTC' },
+    });
+    const text = 'first agent-review: turns wait for a live session of Spur project first-rev';
+    const row: Row<'operator_item'> = {
+      ...sampleRows.operator_item,
+      id: 1,
+      fingerprint: null,
+      priority: null,
+      source: null,
+      item_key: 'no-session:first:agent-review',
+      kind: 'board_observation',
+      text,
+      fact_at: ago(10),
+    };
+    const waiting = {
+      count: new Map([['first:agent-review', 1]]),
+      turnOf: new Map<string, { turn: number; rangAt: string }>(),
+      ids: new Set<number>(),
+    };
+    // The operator cannot take over a reviews-flow turn, so the action offers no ack.
+    expect(noSessionText(row, reviews, waiting, clock.now())).toEqual({
+      condition: `${text}; 1 waiting, no live session for 10 min`,
+      action: 'start a session in Spur project first-rev',
     });
   });
 });

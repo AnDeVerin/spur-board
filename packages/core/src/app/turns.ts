@@ -11,7 +11,7 @@ import { parseAddressee } from '../domain/blocks/blocks.ts';
 import { turnExecutor } from '../domain/dispatch.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
-import { isOperator } from './authorize.ts';
+import { isOperator, taskColumnOrchestrator } from './authorize.ts';
 import { emit, parsePr, taskPr, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import {
@@ -89,10 +89,7 @@ export async function openTurn(
     .executeTakeFirst();
   if (unclosed?.column === task.column && unclosed.epoch === task.column_epoch) return unclosed;
   if (unclosed !== undefined) await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
-  const orchestrator =
-    config.projects
-      .find((project) => project.id === task.project)
-      ?.columns.find((column) => column.id === task.column)?.orchestrator ?? 'none';
+  const orchestrator = taskColumnOrchestrator(config, task, task.column);
   const hasLiveWorker =
     orchestrator === 'none' && (await linkedSession(trx, task.id, 'worker')) !== undefined;
   const role = turnExecutor(task.column, orchestrator, hasLiveWorker);

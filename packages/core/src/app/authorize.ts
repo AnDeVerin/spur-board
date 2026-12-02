@@ -4,14 +4,19 @@ import type {
   BlockType,
   ColumnId,
   Config,
+  FlowId,
   GrantRule,
 } from '@spur-board/contracts';
-import { assertNever, parseActorId } from '@spur-board/contracts';
+import { assertNever, columnOrchestrator, parseActorId } from '@spur-board/contracts';
 import { parseAddressee } from '../domain/blocks/blocks.ts';
 
 export interface AuthorizationTarget {
   readonly project: string;
-  readonly task: { readonly id: number; readonly column: ColumnId } | null;
+  readonly task: {
+    readonly id: number;
+    readonly column: ColumnId;
+    readonly flow: FlowId;
+  } | null;
   readonly block: {
     readonly type: BlockType;
     readonly author: ActorId;
@@ -80,6 +85,21 @@ export function curatorProject(config: Config, projectId: string): string | null
   );
 }
 
+/**
+ * The orchestrator binding of `column` for a task of `flow` (`columnOrchestrator`). A reviews
+ * task has an executor in `agent-review` only: in `done`, which both flows share, it has none,
+ * so the dev Done orchestrator never reaches it.
+ */
+export function taskColumnOrchestrator(
+  config: Config,
+  task: { readonly project: string; readonly flow: FlowId },
+  column: string,
+): string {
+  return task.flow === 'reviews' && column !== 'agent-review'
+    ? 'none'
+    : columnOrchestrator(config, task.project, column);
+}
+
 function worker(actor: ActorId, target: AuthorizationTarget): boolean {
   const parsed = parseActorId(actor);
   return (
@@ -98,8 +118,10 @@ function orchestrator(
   config: Config,
   column: ColumnId,
 ): boolean {
-  const project = config.projects.find((entry) => entry.id === target.project);
-  const configured = project?.columns.find((entry) => entry.id === column)?.orchestrator;
+  const configured =
+    target.task === null
+      ? columnOrchestrator(config, target.project, column)
+      : taskColumnOrchestrator(config, { project: target.project, flow: target.task.flow }, column);
   if (configured === 'operator') return isOperator(actor, config, target.project);
   const parsed = parseActorId(actor);
   return (
@@ -107,14 +129,17 @@ function orchestrator(
   );
 }
 
-/** A curator or orchestrator project of the board project; `none` and `operator` name no project. */
+/**
+ * A curator or orchestrator project of the board project, the reviews flow's included; `none` and
+ * `operator` name no project.
+ */
 function roleProject(name: string, projectId: string, config: Config): boolean {
   if (name === curatorProject(config, projectId)) return true;
   if (name === 'none' || name === 'operator') return false;
+  const project = config.projects.find((entry) => entry.id === projectId);
   return (
-    config.projects
-      .find((project) => project.id === projectId)
-      ?.columns.some((column) => column.orchestrator === name) === true
+    project?.columns.some((column) => column.orchestrator === name) === true ||
+    project?.flows?.reviews?.orchestrator === name
   );
 }
 

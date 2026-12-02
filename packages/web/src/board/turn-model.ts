@@ -1,7 +1,7 @@
 // The texts and field rules of the task view's Turn section (`TaskTurn.tsx`).
 import { COLUMNS } from '@spur-board/contracts/browser';
 import type { BoardTask } from './data.ts';
-import type { BoardColumnConfig } from './model.ts';
+import { isReviewsTask, type BoardColumnConfig } from './model.ts';
 import { actorName, age, columnAfter } from './task-model.ts';
 import type { TurnPhase } from './turn-intent.ts';
 
@@ -53,18 +53,32 @@ export const NO_PR_COMMIT_HINT =
 /** The Reason hint of a submit without a commit. */
 export const NO_COMMIT_REASON_HINT = 'Required. Shown in the history.';
 
+/**
+ * The note of a reviews-flow turn, which has no actions: the server refuses the operator's take
+ * (`takeover_required`), so the section names what moves it instead.
+ */
+const REVIEWS_NOTE =
+  "Start a session in the review orchestrator's Spur project; an operator cannot take a reviews turn.";
+
+/** A reviews-flow turn: of a reviews task, or in `agent-review` when an older daemon sends no flow. */
+export const reviewsTurn = (task: BoardTask['task'], turn: { column: string }) =>
+  isReviewsTask(task) || turn.column === 'agent-review';
+
 /** The note of a turn addressed to the operator while the operator token does not hold it. */
 const OPERATOR_NOTE = 'No agent takes this turn, so it is yours to close.';
 
 /**
  * The notes under an open turn, split around the wait note: `lead` holds the hold line while the
  * operator token holds it, `rest` the note unless a form is open. An operator turn the token
- * holds shows its short hold line alone; one it does not hold leads with its own note.
+ * holds shows its short hold line alone; one it does not hold leads with its own note. A reviews
+ * turn shows only `REVIEWS_NOTE`.
  */
 export function turnNotes(
   turn: NonNullable<BoardTask['turn']>,
   formOpen: boolean,
+  reviews = false,
 ): { lead: string[]; rest: string[] } {
+  if (reviews) return { lead: [], rest: [REVIEWS_NOTE] };
   const held = turn.taken?.by === 'operator';
   if (turn.addressee === 'operator') {
     if (held) return { lead: [`You hold ${turn.id}.`], rest: [] };

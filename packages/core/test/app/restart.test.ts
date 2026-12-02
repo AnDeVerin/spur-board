@@ -61,7 +61,7 @@ const touch: Mutation<'block.ask'> = {
   async resolveTargets(trx, input) {
     const task = await trx
       .selectFrom('task')
-      .select(['id', 'project', 'column'])
+      .select(['id', 'project', 'column', 'flow'])
       .where('key', '=', input.task)
       .executeTakeFirst();
     return task === undefined

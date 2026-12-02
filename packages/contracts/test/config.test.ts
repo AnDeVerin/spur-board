@@ -13,6 +13,7 @@ import {
   configBindings,
   externalQuietAfterMs,
   configJsonSchema,
+  columnOrchestrator,
   columnTurnTimings,
   configSchema,
   defaultAddressee,
@@ -780,6 +781,46 @@ describe('board-wide spur projects', () => {
     expect(orchestrator(config, 1, 'review')).toBe('br');
   });
 
+  it('fills an unset reviews flow orchestrator from agent-review and keeps a set one', () => {
+    const rev = { name: 'rev', role: 'orchestrator', columns: ['agent-review'] };
+    const config = configSchema.parse(
+      boardWide(
+        [rev],
+        { flows: { reviews: {} } },
+        {
+          spurProjects: [{ name: 'own', role: 'orchestrator' }],
+          flows: { reviews: { orchestrator: 'own' } },
+        },
+      ),
+    );
+    expect(config.projects[0]?.flows?.reviews?.orchestrator).toBe('rev');
+    expect(config.projects[0]?.spurProjects).toEqual([{ name: 'rev', role: 'orchestrator' }]);
+    expect(config.projects[1]?.flows?.reviews?.orchestrator).toBe('own');
+    expect(config.projects[1]?.spurProjects).toEqual([{ name: 'own', role: 'orchestrator' }]);
+    expect(columnOrchestrator(config, 'web', 'agent-review')).toBe('rev');
+    expect(columnOrchestrator(config, 'api', 'agent-review')).toBe('own');
+    expect(columnTurnTimings(config, 'web', 'agent-review')).toEqual({
+      orchestrator: 'rev',
+      quietTurnAfterMs: 1_800_000,
+      noRecipientAfterMs: 600_000,
+    });
+  });
+
+  it('appends a board-wide orchestrator of a dev column and agent-review once', () => {
+    const config = configSchema.parse(
+      boardWide([{ ...br, columns: ['review', 'agent-review'] }], { flows: { reviews: {} } }),
+    );
+    expect(config.projects[0]?.spurProjects).toEqual([{ name: 'br', role: 'orchestrator' }]);
+    expect(columnOrchestrator(config, 'web', 'review')).toBe('br');
+    expect(columnOrchestrator(config, 'web', 'agent-review')).toBe('br');
+    expect(config.projects[1]).not.toHaveProperty('flows');
+    expect(columnOrchestrator(config, 'api', 'agent-review')).toBe('none');
+    expect(columnTurnTimings(config, 'api', 'agent-review')).toBeNull();
+    expect(columnOrchestrator(config, 'api', 'review')).toBe('br');
+    expect(columnOrchestrator(config, 'api', 'author')).toBe('none');
+    expect(columnOrchestrator(config, 'missing', 'review')).toBe('none');
+  });
+
   it('adds the board-wide operator only to board projects without their own', () => {
     const config = configSchema.parse(
       boardWide([{ name: 'hq', role: 'operator' }], {
@@ -1404,6 +1445,30 @@ describe('invalid configs', () => {
       'projects[0].flows.reviews.cancelAfterMs',
     ],
     [
+      'a reviews orchestrator that is the curator',
+      validConfig({
+        spurProjects: [{ name: 'cur', role: 'curator' }],
+        flows: { reviews: { orchestrator: 'cur' } },
+      }),
+      'Reviews orchestrator "cur" is the curator: the curator takes no reviews flow turns; use a spurProjects name with role orchestrator',
+      'projects[0].flows.reviews.orchestrator',
+    ],
+    [
+      'a reviews orchestrator with role worker',
+      validConfig({
+        spurProjects: [{ name: 'wk', role: 'worker' }],
+        flows: { reviews: { orchestrator: 'wk' } },
+      }),
+      'Reviews orchestrator "wk" has role worker: use a spurProjects name with role orchestrator',
+      'projects[0].flows.reviews.orchestrator',
+    ],
+    [
+      'an unknown reviews orchestrator',
+      validConfig({ flows: { reviews: { orchestrator: 'ghost' } } }),
+      'Unknown reviews orchestrator "ghost": use a spurProjects name with role orchestrator',
+      'projects[0].flows.reviews.orchestrator',
+    ],
+    [
       'a reviews team with its organization',
       validConfig({ flows: { reviews: { teams: ['org/core'] } } }),
       'Expected a team slug without the organization: drop the org/ prefix',
@@ -1802,6 +1867,18 @@ describe('invalid configs', () => {
       boardWide([{ ...br, columns: ['bogus'] }]),
       'Unknown column "bogus"',
       'spurProjects[0].columns[0]',
+    ],
+    [
+      'a board-wide reviews column other than agent-review',
+      boardWide([{ ...br, columns: ['yours'] }]),
+      'Column "yours" of the reviews flow takes no board-wide orchestrator: of the reviews columns only agent-review does',
+      'spurProjects[0].columns[0]',
+    ],
+    [
+      'a board-wide agent-review orchestrator with no reviews flow to fill',
+      boardWide([{ ...br, columns: ['agent-review'] }]),
+      'Board-wide orchestrator "br" executes no column',
+      'spurProjects[0].columns',
     ],
     [
       'a board-wide short name taken by a board project',

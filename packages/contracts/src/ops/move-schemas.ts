@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { COLUMN_IDS } from '../enums.ts';
 import { taskKeyInputSchema, taskKeySchema } from '../ids.ts';
-import { moveViewSchema, taskViewSchema } from './schemas.ts';
+import { moveViewSchema } from './move-view-schema.ts';
+import { taskViewSchema } from './schemas.ts';
 
 export const taskMoveInputSchema = z.discriminatedUnion('mode', [
   z.strictObject({

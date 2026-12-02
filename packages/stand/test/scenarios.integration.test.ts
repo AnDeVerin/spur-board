@@ -280,6 +280,7 @@ describe('scenarios', () => {
       'review-requests-shadow',
       'review-request-events',
       'review-discovery',
+      'review-round',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -4025,6 +4026,54 @@ it('review-discovery: a request older than a pre-flow cursor is found by the re-
   const since = at - Date.parse(facts.get(3)?.updatedAt ?? '');
   expect(since).toBeGreaterThanOrEqual(3_600_000);
   expect(since).toBeLessThan(3_600_000 + 30_000);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+it('review-round: a requested colleague PR opens one agent-review turn rung to its orchestrator only, and a PR merged before any review of ours ends in done', async () => {
+  const repo = 'stand-org/board';
+  const manifest = await up();
+  const { scenario } = await seed('review-round');
+  expect(scenario.prs).toEqual({ round: `${repo}#2`, merged: `${repo}#3` });
+  const { turns, rings } = await withStoreAt(current(), async (store) => ({
+    turns: await store.db
+      .selectFrom('turn')
+      .innerJoin('task', 'task.id', 'turn.task_id')
+      .select(['task.key', 'turn.column', 'turn.role', 'turn.closed_reason'])
+      .orderBy('turn.id')
+      .execute(),
+    rings: await store.db
+      .selectFrom('notification')
+      .innerJoin('task', 'task.id', 'notification.task_id')
+      .select(['task.key', 'notification.kind', 'notification.role'])
+      .orderBy('notification.id')
+      .execute(),
+  }));
+  // #3's round turn opened at its first poll and closed when the merge moved the task to done.
+  const role = 'orchestrator:agent-review';
+  expect(turns).toEqual([
+    { key: `${repo}#3`, column: 'agent-review', role, closed_reason: 'moved' },
+    { key: `${repo}#2`, column: 'agent-review', role, closed_reason: null },
+  ]);
+  expect(rings).toContainEqual({ key: `${repo}#2`, kind: 'turn', role });
+  expect(rings.filter((ring) => ring.role !== role)).toEqual([]);
+  const { sends } = await inspect(current());
+  expect(sends.filter((send) => send.session === manifest.roles.curator)).toEqual([]);
+  expect(
+    sends.some(
+      (send) => send.session === manifest.roles.orchestrator && send.message.includes(`${repo}#2`),
+    ),
+  ).toBe(true);
+  const { tasks } = await op<{
+    tasks: { key: string; column: string; flow?: string; doneReason?: string }[];
+  }>(current(), 'status.get', {});
+  const row = (key: string) => tasks.find((task) => task.key === key);
+  expect(row(`${repo}#1`)).not.toHaveProperty('flow');
+  expect(row(`${repo}#2`)).toMatchObject({ column: 'agent-review', flow: 'reviews' });
+  expect(row(`${repo}#3`)).toMatchObject({
+    column: 'done',
+    flow: 'reviews',
+    doneReason: 'merged_before_review',
+  });
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 

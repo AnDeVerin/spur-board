@@ -1,5 +1,5 @@
 {
-  "version": "881767c07b5a5046b6fe7e17dc49d52d890a29b0dc451a5d0dbdab3fcf506b1a",
+  "version": "8c50ef3f206f87c657d93205e36e5fc791af6bb256bf2fc826c7ab5de72a966a",
   "grants": [
     "operator",
     "project-agent",
@@ -725,6 +725,35 @@
         "retryTiming": "After fixing the cause."
       },
       "docs": "docs/errors.md#order_not_allowed",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "takeover_required": {
+      "status": 409,
+      "exit": 1,
+      "message": "A reviews-flow turn belongs to its orchestrator; the operator cannot take it over.",
+      "hint": "Leave the turn to the project's agent-review orchestrator.",
+      "recovery": {
+        "action": "Leave the turn to the agent-review orchestrator.",
+        "sideEffects": "none",
+        "maxRetries": 0,
+        "retryTiming": "After fixing the cause."
+      },
+      "docs": "docs/errors.md#takeover_required",
       "context": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1990,6 +2019,16 @@
                   "enum": ["active", "out_of_filter", "archived"],
                   "description": "Whether the task is on the board, outside the tracker filter, or archived."
                 },
+                "flow": {
+                  "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                  "type": "string",
+                  "enum": ["dev", "reviews"]
+                },
+                "doneReason": {
+                  "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                  "type": "string",
+                  "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                },
                 "submission": {
                   "description": "Latest submission; null when none, absent on older servers.",
                   "anyOf": [
@@ -2008,6 +2047,10 @@
                             "external-review",
                             "qa",
                             "ready-to-merge",
+                            "agent-review",
+                            "yours",
+                            "author",
+                            "approved",
                             "done"
                           ],
                           "description": "Column submitted from."
@@ -2090,6 +2133,10 @@
                             "external-review",
                             "qa",
                             "ready-to-merge",
+                            "agent-review",
+                            "yours",
+                            "author",
+                            "approved",
                             "done"
                           ],
                           "description": "Column submitted from."
@@ -2244,6 +2291,7 @@
                           "orchestrator:qa",
                           "orchestrator:ready-to-merge",
                           "orchestrator:done",
+                          "orchestrator:agent-review",
                           "worker"
                         ],
                         "description": "Who is expected to resolve the block."
@@ -3091,9 +3139,13 @@
                             "external-review",
                             "qa",
                             "ready-to-merge",
+                            "agent-review",
+                            "yours",
+                            "author",
+                            "approved",
                             "done"
                           ],
-                          "description": "Board column the turn belongs to."
+                          "description": "Board column the turn belongs to: a dev column, or agent-review for a reviews-flow turn."
                         },
                         "addressee": {
                           "type": "string",
@@ -3110,6 +3162,7 @@
                             "orchestrator:qa",
                             "orchestrator:ready-to-merge",
                             "orchestrator:done",
+                            "orchestrator:agent-review",
                             "worker"
                           ],
                           "description": "Who executes the turn."
@@ -4813,6 +4866,10 @@
                       "external-review",
                       "qa",
                       "ready-to-merge",
+                      "agent-review",
+                      "yours",
+                      "author",
+                      "approved",
                       "done"
                     ],
                     "description": "Column submitted from."
@@ -4914,6 +4971,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -4943,9 +5010,13 @@
                       "external-review",
                       "qa",
                       "ready-to-merge",
+                      "agent-review",
+                      "yours",
+                      "author",
+                      "approved",
                       "done"
                     ],
-                    "description": "Board column the turn belongs to."
+                    "description": "Board column the turn belongs to: a dev column, or agent-review for a reviews-flow turn."
                   },
                   "addressee": {
                     "type": "string",
@@ -4962,6 +5033,7 @@
                       "orchestrator:qa",
                       "orchestrator:ready-to-merge",
                       "orchestrator:done",
+                      "orchestrator:agent-review",
                       "worker"
                     ],
                     "description": "Who executes the turn."
@@ -5225,9 +5297,13 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ],
-                  "description": "Board column the turn belongs to."
+                  "description": "Board column the turn belongs to: a dev column, or agent-review for a reviews-flow turn."
                 },
                 "addressee": {
                   "type": "string",
@@ -5244,6 +5320,7 @@
                     "orchestrator:qa",
                     "orchestrator:ready-to-merge",
                     "orchestrator:done",
+                    "orchestrator:agent-review",
                     "worker"
                   ],
                   "description": "Who executes the turn."
@@ -5810,6 +5887,7 @@
                     "orchestrator:qa",
                     "orchestrator:ready-to-merge",
                     "orchestrator:done",
+                    "orchestrator:agent-review",
                     "worker"
                   ],
                   "description": "Who is expected to resolve the block."
@@ -6024,6 +6102,7 @@
                           "orchestrator:qa",
                           "orchestrator:ready-to-merge",
                           "orchestrator:done",
+                          "orchestrator:agent-review",
                           "worker",
                           "human"
                         ]
@@ -6299,9 +6378,13 @@
                           "external-review",
                           "qa",
                           "ready-to-merge",
+                          "agent-review",
+                          "yours",
+                          "author",
+                          "approved",
                           "done"
                         ],
-                        "description": "Board column the turn belongs to."
+                        "description": "Board column the turn belongs to: a dev column, or agent-review for a reviews-flow turn."
                       },
                       "addressee": {
                         "type": "string",
@@ -6318,6 +6401,7 @@
                           "orchestrator:qa",
                           "orchestrator:ready-to-merge",
                           "orchestrator:done",
+                          "orchestrator:agent-review",
                           "worker"
                         ],
                         "description": "Who executes the turn."
@@ -6655,6 +6739,8 @@
                         "review_due",
                         "verdict",
                         "approval_dismissed",
+                        "no_verdict",
+                        "merged_before_review",
                         "request_withdrawn",
                         "closed",
                         "returned",
@@ -6662,7 +6748,7 @@
                         "manual",
                         "mirrored"
                       ],
-                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, a reopened PR with no verdict of ours, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                     },
                     "gate": {
                       "type": "array",
@@ -6880,6 +6966,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -7503,6 +7599,7 @@
                     "orchestrator:qa",
                     "orchestrator:ready-to-merge",
                     "orchestrator:done",
+                    "orchestrator:agent-review",
                     "worker"
                   ],
                   "description": "Who is expected to resolve the block."
@@ -7604,9 +7701,13 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ],
-                  "description": "Board column the turn belongs to."
+                  "description": "Board column the turn belongs to: a dev column, or agent-review for a reviews-flow turn."
                 },
                 "addressee": {
                   "type": "string",
@@ -7623,6 +7724,7 @@
                     "orchestrator:qa",
                     "orchestrator:ready-to-merge",
                     "orchestrator:done",
+                    "orchestrator:agent-review",
                     "worker"
                   ],
                   "description": "Who executes the turn."
@@ -8093,6 +8195,10 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ]
                 },
@@ -8123,6 +8229,10 @@
                         "external-review",
                         "qa",
                         "ready-to-merge",
+                        "agent-review",
+                        "yours",
+                        "author",
+                        "approved",
                         "done"
                       ],
                       "description": "Column whose orchestrator turns have no session to ring."
@@ -8280,6 +8390,10 @@
                     "external-review",
                     "qa",
                     "ready-to-merge",
+                    "agent-review",
+                    "yours",
+                    "author",
+                    "approved",
                     "done"
                   ]
                 },
@@ -8310,6 +8424,10 @@
                         "external-review",
                         "qa",
                         "ready-to-merge",
+                        "agent-review",
+                        "yours",
+                        "author",
+                        "approved",
                         "done"
                       ],
                       "description": "Column whose orchestrator turns have no session to ring."
@@ -8384,6 +8502,7 @@
         "not_found",
         "not_implemented",
         "stale_comment_revision",
+        "takeover_required",
         "idempotency_key_mismatch",
         "identity_unavailable",
         "starting",
@@ -8393,7 +8512,7 @@
       "mcp": {
         "name": "inbox_ack",
         "key": "idempotencyKey",
-        "whenToUse": "Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not. Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet.",
+        "whenToUse": "Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not, except a reviews-flow turn (takeover_required). Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet.",
         "whenNotToUse": "Use inbox_get to inspect them first; the operator finds the turns addressed to it with inbox_operator.",
         "destructive": true
       },
@@ -8843,6 +8962,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -8951,6 +9080,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -9614,6 +9753,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -9831,6 +9971,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -10371,6 +10512,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -10600,6 +10742,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -10858,6 +11001,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -11311,6 +11455,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -11732,6 +11877,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -12018,6 +12164,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12207,6 +12363,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12271,6 +12437,7 @@
                   "orchestrator:qa",
                   "orchestrator:ready-to-merge",
                   "orchestrator:done",
+                  "orchestrator:agent-review",
                   "worker"
                 ],
                 "description": "Who is expected to resolve the block."
@@ -12725,6 +12892,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12861,6 +13038,8 @@
                     "review_due",
                     "verdict",
                     "approval_dismissed",
+                    "no_verdict",
+                    "merged_before_review",
                     "request_withdrawn",
                     "closed",
                     "returned",
@@ -12868,7 +13047,7 @@
                     "manual",
                     "mirrored"
                   ],
-                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, a reopened PR with no verdict of ours, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                 },
                 "gate": {
                   "type": "array",
@@ -13121,6 +13300,16 @@
                 "type": "string",
                 "enum": ["active", "out_of_filter", "archived"],
                 "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13801,6 +13990,7 @@
                                       "orchestrator:qa",
                                       "orchestrator:ready-to-merge",
                                       "orchestrator:done",
+                                      "orchestrator:agent-review",
                                       "worker"
                                     ],
                                     "description": "Runtime addressee role."
@@ -13967,6 +14157,7 @@
                                     "orchestrator:qa",
                                     "orchestrator:ready-to-merge",
                                     "orchestrator:done",
+                                    "orchestrator:agent-review",
                                     "worker"
                                   ],
                                   "description": "Runtime addressee role."

@@ -2,10 +2,12 @@ import {
   COLUMNS,
   isTodoGroupColumn,
   type AddresseeRole,
+  type AnyColumnId,
   type ColumnId,
   type FlowId,
   type GateReason,
   type PrState,
+  type ReviewsDoneReason,
   type TaskHold,
   type WaitsForKind,
 } from '@spur-board/contracts';
@@ -166,18 +168,55 @@ function stopped(facts: Read): Wait | undefined {
   return undefined;
 }
 
+/** What `why` reads about a reviews task. */
+interface ReviewsWaitFacts {
+  /** The task key: the pull request it names. */
+  ref: string;
+  /** Who archived the task, or null while it is on the board. */
+  archived: 'board' | 'operator' | null;
+  /** The column the dispatcher works from: the shadow column in shadow mode. */
+  column: AnyColumnId;
+  /** Why the task is in Done; undefined outside Done. */
+  doneReason: ReviewsDoneReason | undefined;
+  /** The open turn of the round. */
+  turn: { id: string; column: AnyColumnId; addressee: AddresseeRole } | null;
+  /** A round on `head` ended without a review of ours: no turn opens until one or a new request. */
+  held: boolean;
+  /** The head of the pull request, lowercase; null without a snapshot. */
+  head: string | null;
+}
+
+/** What brings an ended reviews task back, by why it ended; nothing after a merge. */
+const BACK: Partial<Record<ReviewsDoneReason, string>> = {
+  closed: 'a reopen',
+  request_withdrawn: 'a new review request',
+};
+
 /**
- * What a reviews task waits for: the merge or close of its pull request `ref`, which ends it;
- * once the board ended it, a reopen that brings it back; once the operator archived it, nothing,
- * since `task add` refuses its key and no reopen brings it back.
+ * What a reviews task waits for, by the first that holds: once the operator archived it, nothing,
+ * since `task add` refuses its key and no reopen brings it back; once it ended, nothing, with what
+ * returns it to the board or to the round rules; the open turn of its round; after a round that
+ * ended without a review of ours, that review or a new request; else the merge or close of its
+ * pull request `ref`, which ends it.
  */
-export function reviewsWait(ref: string, archived: 'board' | 'operator' | null): WaitsFor {
-  if (archived === 'board')
-    return wait('archived', `nothing: ${ref} is merged or closed; a reopen brings the task back`);
+export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
+  const { ref, archived, column, doneReason, turn } = facts;
   if (archived === 'operator')
     return wait(
       'archived',
       `nothing: the operator archived the task; a reopen of ${ref} does not bring it back`,
+    );
+  const back = doneReason === undefined ? undefined : BACK[doneReason];
+  const ended = `nothing: ${ref} ended (${doneReason ?? 'closed'})`;
+  if (archived === 'board')
+    return wait('archived', back === undefined ? ended : `${ended}; ${back} brings the task back`);
+  if (column === 'done')
+    return wait('done', back === undefined ? ended : `${ended}; ${back} returns it`);
+  if (turn !== null) return wait('turn', `${turn.column} turn ${turn.id}`, turn.addressee);
+  if (facts.held)
+    return wait(
+      'work',
+      `a review of ours on ${ref}, or a new review request: the round on ${(facts.head ?? '').slice(0, 7)} ended without one`,
     );
   return wait('merge', `merge or close of ${ref}`, 'human');
 }

@@ -9,7 +9,7 @@ import { sql, type Selectable } from 'kysely';
 import { dispatchHolds } from '../domain/dispatch.ts';
 import { flowOf, modeOf } from '../domain/flows.ts';
 import { evaluateGate, explainGates, HOLD_ONLY, type HoldOnlyReason } from '../domain/gates.ts';
-import { gateWaitsFor, reviewsWait, waitsFor } from '../domain/waits-for.ts';
+import { gateWaitsFor, waitsFor } from '../domain/waits-for.ts';
 import type { CommentTable, TaskTable } from '../store/schema.ts';
 import { authorize, isOperator, projectTarget } from './authorize.ts';
 import {
@@ -26,11 +26,13 @@ import { approvalViews, type ApprovalView } from './approval-watch.ts';
 import { linkView, moveViews, parsePr, taskView, type Trx } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { holdBlocks } from './hold-blocks.ts';
+import { orchestratedReviewTasks, reviewsReader } from './block-thread.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
 import { storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
+import { reviewsDoneReason, reviewsTaskWait } from './review-tasks.ts';
 import { submittedWithoutCommit } from './submit-without-commit.ts';
 import type { Query } from './queries.ts';
 import { blockSubject, rowSubject, taskSubject } from './subject.ts';
@@ -164,14 +166,7 @@ export function createTaskQueries(deps: {
     // which its key names.
     if (flowOf(task).factsReader !== 'task-pr')
       return {
-        waitsFor: reviewsWait(
-          task.key,
-          !archived
-            ? null
-            : task.archive_reason === 'done' && task.manual_exclude === 0
-              ? 'board'
-              : 'operator',
-        ),
+        waitsFor: await reviewsTaskWait(trx, task, project, open),
         ...shared,
         dispatcher: mode,
         holds: [],
@@ -328,7 +323,8 @@ export function createTaskQueries(deps: {
           .orderBy('link.id')
           .execute(),
       ]);
-      const watch = config.projects.find((entry) => entry.id === task.project)?.approvalWatch;
+      const project = config.projects.find((entry) => entry.id === task.project);
+      const watch = project?.approvalWatch;
       const approvals = new Map<number, ApprovalView[]>();
       for (const link of links) {
         const fact = link.entity === 'pr' ? parsePr(link.detail ?? undefined) : null;
@@ -337,10 +333,12 @@ export function createTaskQueries(deps: {
         if (views.length > 0) approvals.set(link.id, views);
       }
       const subject = taskSubject(task);
+      const doneReason =
+        project === undefined ? undefined : await reviewsDoneReason(trx, task, project);
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
-        task: taskView(task),
+        task: { ...taskView(task), ...(doneReason === undefined ? {} : { doneReason }) },
         ...(await taskTurns(trx, task, input.detail === true)),
         links: links.map(({ state, ...link }) => {
           const observed = PR_STATES.find((value) => value === state);
@@ -445,17 +443,20 @@ export function createTaskQueries(deps: {
       }
       const parsedActor = parseActorId(actor);
       if (parsedActor?.actor === 'agent') {
+        // A reviews task has no worker: its orchestrator reads its comments (`reviewsReader`).
         const linkedTasks = await trx
           .selectFrom('task')
           .innerJoin('link', 'link.task_id', 'task.id')
           .selectAll('task')
           .where('task.project', 'in', [...projects])
+          .where('task.flow', '!=', 'reviews')
           .where('link.entity', '=', 'session')
           .where('link.role', '=', 'worker')
           .where('link.banned', '=', 0)
           .where('link.session_id', '=', parsedActor.actorRef.session)
           .execute();
-        const tasksById = new Map(linkedTasks.map((task) => [task.id, task]));
+        const reviewTasks = await orchestratedReviewTasks(trx, config, projects, actor);
+        const tasksById = new Map([...linkedTasks, ...reviewTasks].map((task) => [task.id, task]));
         if (tasksById.size > 0) {
           const taskComments = await trx
             .selectFrom('comment')
@@ -472,7 +473,8 @@ export function createTaskQueries(deps: {
               task === undefined ||
               listed.has(comment.id) ||
               comment.author === actor ||
-              comment.acked_revision === comment.revision
+              comment.acked_revision === comment.revision ||
+              !reviewsReader(config, task, comment.author)
             )
               continue;
             comments.push(commentView(comment, taskSubject(task)));

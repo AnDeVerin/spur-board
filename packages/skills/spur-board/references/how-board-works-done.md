@@ -25,21 +25,8 @@ Reopening a ticket finished without a PR returns the task to To Do.
 
 ## Reviews tasks
 
-A pull request found for review (`projects[].flows.reviews`) is a reviews task in Review
-(`agent-review`), with no ticket. It never enters Done: it leaves the Board when its PR merges or
-closes, and comes back when the PR reopens, unless you archived it. Once `flows.reviews` is
-removed, the task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
-
-In `shadow` mode its column stays `agent-review` and the shadow column (`task_shadow_moved`)
-follows the round rules: a pending request with no review of ours since goes to `agent-review`
-(`review_due`); our changes requested to `author`, our approval to `approved` (`verdict`); a new
-head after our approval is due again unless `roundOnNewHeadAfterApprove` is false; our approval
-dismissed on the head goes to `author` (`approval_dismissed`) until a new verdict of ours, a new
-request or, unless `roundOnNewHeadAfterApprove` is false, a new head; a draft gets no round; a
-request withdrawn with no approval or changes requested of ours since goes to `done`
-(`request_withdrawn`): a comment of ours does not keep it. Ours means `reviewerLogin` or a team
-in `teams`. `board order` refuses a reviews task (`order_not_allowed`).
-`board columns describe` lists the reviews columns under `flows`.
+This page covers the dev flow, where Done is final. A reviews task's `done` is not final: see
+[Reviews flow](how-board-works-reviews.md).
 
 ## Merged PR alerts
 
