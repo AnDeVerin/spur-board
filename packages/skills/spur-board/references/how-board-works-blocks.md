@@ -117,7 +117,9 @@ Four items watch the reviews tasks of a project with `flows.reviews.mode: on`; `
   took its turn, or no turn opened: no orchestrator is bound, or the last round was submitted with
   no review. A push keeps the clock. A `no-session:` item beside it says no session can be rung.
 - `review-unreported:` - a verdict of ours, posted in a running round, has no report for
-  `waitAfterMs`; `waitAfterMs: 0` turns both off. One per round.
+  `waitAfterMs`; `waitAfterMs: 0` turns both off. One per round. A verdict is approved, changes
+  requested or dismissed: a comment-only review, thread replies included, never raises it. The
+  quiet-turn reminder and `stuck-turn:` cover a holder that stalls.
 - `review-missing:` - a report, late ones too, names a review GitHub does not show on that sha after
   a complete poll that started at or after the report.
 - `review-cancel:` - a cancelled turn is not confirmed for `cancelAfterMs` (default 5 min). It ends
