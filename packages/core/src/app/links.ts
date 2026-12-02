@@ -8,7 +8,8 @@ import { taskTarget } from './blocks.ts';
 import { CommandError, type Mutation } from './commands.ts';
 import { rerouteDemotedWorkerTurn } from './turns.ts';
 import { canonicalKey, storedKey } from './membership.ts';
-import { reviewsTaskLive, tasksWithPr } from './review-tasks.ts';
+import { tasksWithPr } from './review-rounds.ts';
+import { reviewsTaskLive } from './review-tasks.ts';
 import type { Config, PrPoller } from '@spur-board/contracts';
 import { refreshPrs } from './pr-refresh.ts';
 

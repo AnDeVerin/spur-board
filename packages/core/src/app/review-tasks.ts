@@ -8,7 +8,6 @@ import {
   type AnyColumnId,
   type ColumnId,
   type Config,
-  type FlowId,
   type PrFacts,
   type PrState,
   type ReviewsDoneReason,
@@ -31,11 +30,13 @@ import { REVIEW_COLUMN } from './review-reports.ts';
 import {
   cancellingTurn,
   isCancelling,
+  onDevTask,
   oursOf,
   readReviewsPr,
   reviewsRoundHeld,
   roundBlocked,
   roundFacts,
+  tasksWithPr,
   visitTurn,
 } from './review-rounds.ts';
 import { writeTaskColumn } from './task-column.ts';
@@ -83,53 +84,9 @@ function placementOptions(
 /** The round rules' inputs for a task in Done, which no round runs in. */
 const IN_DONE = { roundRunning: false, inDone: true } as const;
 
-/** The tasks of `flow` in `project`, not archived, that a PR link not removed ties to the PR. */
-export function tasksWithPr(
-  trx: Trx,
-  pr: { project: string; flow: FlowId; repo: string; number: number },
-): Promise<Row<'task'>[]> {
-  return trx
-    .selectFrom('task')
-    .innerJoin('link', 'link.task_id', 'task.id')
-    .selectAll('task')
-    .distinct()
-    .where('task.project', '=', pr.project)
-    .where('task.flow', '=', pr.flow)
-    .where('task.membership', '!=', 'archived')
-    .where('link.entity', '=', 'pr')
-    .where(sql<boolean>`lower(link.repo) = ${pr.repo.toLowerCase()}`)
-    .where('link.number', '=', pr.number)
-    .where('link.banned', '=', 0)
-    .orderBy('task.id')
-    .execute();
-}
-
 /** Whether reviews task `task` still works its PR: on the board and not in Done. */
 export function reviewsTaskLive(task: Row<'task'>, project: Project): boolean {
   return task.membership !== 'archived' && workedColumn(task, project) !== 'done';
-}
-
-/** The tasks of the other flow that hold a PR linked to `task`, as `task.get --why` names them. */
-export async function otherFlowTasks(trx: Trx, task: Row<'task'>) {
-  const flow: FlowId = task.flow === 'reviews' ? 'dev' : 'reviews';
-  const links = await trx
-    .selectFrom('link')
-    .select(['repo', 'number'])
-    .where('task_id', '=', task.id)
-    .where('entity', '=', 'pr')
-    .where('banned', '=', 0)
-    .orderBy('id')
-    .execute();
-  const alsoOn: { task: string; text: string }[] = [];
-  for (const { repo, number } of links) {
-    if (repo === null || number === null) continue;
-    for (const { key } of await tasksWithPr(trx, { project: task.project, flow, repo, number }))
-      alsoOn.push({
-        task: key,
-        text: `PR ${repo}#${String(number)} is also on the ${flow} task ${key}`,
-      });
-  }
-  return alsoOn.length === 0 ? {} : { alsoOn };
 }
 
 /**
@@ -362,16 +319,6 @@ async function revivedFromDone(trx: Trx, task: Row<'task'>): Promise<boolean> {
   if (last?.kind !== 'task_added') return false;
   const parsed = eventPayloadSchemas.task_added.safeParse(JSON.parse(last.payload));
   return parsed.success && parsed.data.reason !== undefined;
-}
-
-/** Whether a dev task on the board holds `pr`, the PR of a reviews task of `project`. */
-async function onDevTask(
-  trx: Trx,
-  project: Project,
-  pr: { repo: string; number: number },
-): Promise<boolean> {
-  const { repo, number } = pr;
-  return (await tasksWithPr(trx, { project: project.id, flow: 'dev', repo, number })).length > 0;
 }
 
 const isDoneReason = (reason: string): reason is ReviewsDoneReason =>
