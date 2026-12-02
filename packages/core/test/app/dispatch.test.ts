@@ -9174,17 +9174,24 @@ describe('mode switch', () => {
               },
             );
 
-            it('takes nothing from the review a report names when it is on another commit', async () => {
-              const { ctx, id } = await taken();
-              await ctx.report(REV, { turn: id, ...said('approve') });
-              const other = posted(ctx, { state: 'dismissed', commitSha: B, submittedAt: T1 });
-              const between = posted(ctx, { id: 'review-7', submittedAt: T2, url: undefined });
-              await ctx.reviewPr(read([T0], [other, between]));
-              expect(await review(ctx)).toMatchObject({
-                headMoved: false,
-                verdict: { ...kept.agent, boardOnly: true },
-              });
-            });
+            it.each([
+              ['state', false],
+              ['time', true],
+            ])(
+              'takes no %s from the review a report names when it is on another commit',
+              async (_what, withOperators) => {
+                const { ctx, id } = await taken();
+                await ctx.report(REV, { turn: id, ...said('approve') });
+                const other = posted(ctx, { state: 'dismissed', commitSha: B, submittedAt: T1 });
+                // The operator's verdict, between that review and the report.
+                const between = posted(ctx, { id: 'review-7', submittedAt: T2, url: undefined });
+                await ctx.reviewPr(read([T0], withOperators ? [other, between] : [other]));
+                expect(await review(ctx)).toMatchObject({
+                  headMoved: false,
+                  verdict: { ...kept.agent, boardOnly: true },
+                });
+              },
+            );
 
             it('takes a skip for no verdict', async () => {
               const { ctx, id } = await taken();
