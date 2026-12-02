@@ -4077,6 +4077,95 @@ it('review-round: a requested colleague PR opens one agent-review turn rung to i
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
+it('review-round: a report on a moved head is late, and one on the new head closes the round and moves the task', async () => {
+  const task = 'stand-org/board#2';
+  await up();
+  await seed('review-round');
+  const as = async <T>(id: string, input: object, key?: string): Promise<T> => {
+    const response = await fetch(`${current().daemonUrl}/v1/ops/${id}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-board-session': current().roles.orchestrator,
+      },
+      body: JSON.stringify({ input, ...(key === undefined ? {} : { key }) }),
+    });
+    const body = (await response.json()) as { value: T };
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    return body.value;
+  };
+  const github = (verb: string, args: object) =>
+    ok(current(), '/fake', {
+      system: 'github',
+      verb,
+      args: { repo: 'stand-org/board', number: 2, ...args },
+    });
+  const { turns } = await as<{ turns: { id: string; task: string; head: string | null }[] }>(
+    'inbox.get',
+    {},
+  );
+  const turn = turns.find((open) => open.task === task);
+  const sha = turn?.head ?? '';
+  expect(sha).toMatch(/^[0-9a-f]{40}$/);
+  await as('inbox.ack', { entries: [{ id: turn?.id }] }, randomUUID());
+
+  await github('review', { state: 'CHANGES_REQUESTED' });
+  const head = 'd'.repeat(40);
+  await github('push', { sha: head });
+  const counts = { p1: 1, p2: 0, p3: 2 };
+  const report = (input: object) =>
+    as<object>('review.report', { turn: turn?.id, ...input }, randomUUID());
+  const first = { sha, verdict: 'request_changes', reviewId: 'PRR_2_0', ...counts };
+  expect(await report(first)).toMatchObject({
+    late: true,
+    closed: false,
+    head,
+    task: { column: 'agent-review' },
+  });
+  await github('review', { state: 'APPROVED' });
+  const second = { sha: head, verdict: 'approve', reviewId: 'PRR_2_1', p1: 0, p2: 0, p3: 1 };
+  expect(await report({ ...second, note: 'one nit' })).toMatchObject({
+    late: false,
+    closed: true,
+    head,
+    task: { column: 'approved' },
+  });
+  // The next poll reads both reviews and changes nothing.
+  await ok(current(), '/poll');
+  const got = await op<{ task: { column: string }; turn: unknown; rounds: object[] }>(
+    current(),
+    'task.get',
+    { task },
+  );
+  expect(got).toMatchObject({ task: { column: 'approved' }, turn: null });
+  expect(got.rounds).toEqual([
+    expect.objectContaining({
+      number: 1,
+      turn: turn?.id,
+      head: sha,
+      startedBy: 'request',
+      outcome: 'submitted',
+      report: expect.objectContaining({
+        ...second,
+        note: 'one nit',
+        late: false,
+        url: expect.stringMatching(/#pullrequestreview-1$/) as unknown,
+      }) as unknown,
+    }),
+  ]);
+  const { events } = await op<{ events: { summary: string }[] }>(current(), 'task.history', {
+    task,
+  });
+  const id = String(turn?.id);
+  expect(
+    events.map((event) => event.summary).filter((summary) => summary.startsWith('Review report')),
+  ).toEqual([
+    `Review report ${id} on ${sha.slice(0, 7)}: request_changes, P1 1, P2 0, P3 2, late`,
+    `Review report ${id} on ddddddd: approve, P1 0, P2 0, P3 1, accepted — one nit`,
+  ]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
 describe('card scenario', () => {
   it('card-long: one row carries a long title, the operator and code blocks, returned findings and two PRs', async () => {
     await up();
