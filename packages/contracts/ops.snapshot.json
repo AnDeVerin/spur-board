@@ -1,5 +1,5 @@
 {
-  "version": "78f763edf1e578cfd310edde7333642cfcab1b780be8b9539ea2d1e6b1c353cf",
+  "version": "65d74089f9e4462ca7c21b98bb0aba29a0896b5a64113ed08029b9a71d25f5e4",
   "grants": [
     "operator",
     "project-agent",
@@ -7033,7 +7033,7 @@
                         "manual",
                         "mirrored"
                       ],
-                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, skipped, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due or the operator asked for one, our latest verdict, our approval dismissed on the head, no verdict of ours to place a reopened PR or a task the operator reviews that leaves Review, a trivial change reported skipped, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, skipped, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due or the operator asked for one, our latest verdict, our approval dismissed on the head, no verdict of ours to place a reopened PR or a task the operator reviews that leaves Review, Author or Approved, a trivial change reported skipped, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                     },
                     "gate": {
                       "type": "array",
@@ -14174,7 +14174,7 @@
                     "manual",
                     "mirrored"
                   ],
-                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, skipped, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due or the operator asked for one, our latest verdict, our approval dismissed on the head, no verdict of ours to place a reopened PR or a task the operator reviews that leaves Review, a trivial change reported skipped, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, skipped, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due or the operator asked for one, our latest verdict, our approval dismissed on the head, no verdict of ours to place a reopened PR or a task the operator reviews that leaves Review, Author or Approved, a trivial change reported skipped, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                 },
                 "gate": {
                   "type": "array",

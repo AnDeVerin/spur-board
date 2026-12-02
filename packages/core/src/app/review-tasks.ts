@@ -71,7 +71,7 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
 function placementOptions(
   project: Project,
   task: Row<'task'>,
-  state: Pick<ReviewsOptions, 'roundRunning' | 'inDone' | 'inReview'>,
+  state: Omit<ReviewsOptions, 'roundOnNewHeadAfterApprove' | 'owner'>,
 ): ReviewsOptions {
   return {
     roundOnNewHeadAfterApprove: project.flows?.reviews?.roundOnNewHeadAfterApprove ?? true,
@@ -224,6 +224,8 @@ export async function syncReviewTask(
         archive_reason: null,
         terminal_at: null,
         last_change_at: taskChangeAt(at),
+        // A round queued before the archive ended with it.
+        round_queued: 0,
       })
       .where('id', '=', task.id)
       .execute();
@@ -474,11 +476,13 @@ export async function reviewsRoundBlocked(
  * `moved` when the round is neither due nor asked for in the visit, or the head moved. Then a due
  * or asked round in Review opens one turn for the bound orchestrator on the current head; a due one
  * waits while the visit's last round was submitted without an answer in the facts
- * (`reviewsRoundHeld`). `round_queued` is cleared when the asked turn opens or the rules place the
- * task in Done. A task the operator reviews leaves Review also when the facts decide nothing. Each
- * column write sets `terminal_at`: the time it entered Done, else null. A move into Done closes the
- * task's open blocks with outcome `archived` (`retireTaskBlocks`); any read of a merged or closed
- * PR, in either mode, also ends its rings and cancels its unsent ones (`retireEndedTask`).
+ * (`reviewsRoundHeld`). `round_queued` is cleared when the asked turn opens, when a dev task holds
+ * the PR of a task in Done, and when the rules place the task in Done, unless only a draft delays
+ * the round. A task the operator reviews leaves Review also when the facts decide nothing, and
+ * Author or Approved when they also hold no verdict of ours. Each column write sets `terminal_at`:
+ * the time it entered Done, else null. A move into Done closes the task's open blocks with outcome
+ * `archived` (`retireTaskBlocks`); any read of a merged or closed PR, in either mode, also ends its
+ * rings and cancels its unsent ones (`retireEndedTask`).
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -500,11 +504,13 @@ export async function dispatchReviewTask(
   const holds =
     (unclosed !== undefined && unclosed.acked_at !== null) ||
     (open !== undefined && isCancelling(open));
-  const asked =
-    !shadow &&
-    !holds &&
-    (task.round_queued === 1 || unclosed?.started_by === 'operator') &&
-    roundBlocked(read.facts, { orchestrated, onDevTask: held }) === null;
+  const wanted =
+    !shadow && !holds && (task.round_queued === 1 || unclosed?.started_by === 'operator');
+  const blocked = (facts: ReviewsFacts | null) =>
+    roundBlocked(facts, { orchestrated, onDevTask: held }) !== null;
+  const asked = wanted && !blocked(read.facts);
+  // A draft alone delays the round, so it stays queued, in Done too.
+  const delayed = wanted && !blocked(read.facts && { ...read.facts, draft: false });
   const { column, reason, roundDue } = placeReviewTask(
     read.pr,
     read.facts,
@@ -512,6 +518,7 @@ export async function dispatchReviewTask(
       roundRunning: holds || asked,
       inDone: from === 'done' || (await revivedFromDone(trx, task)),
       inReview: from === START,
+      inVerdictColumn: from === 'author' || from === 'approved',
     }),
   );
   const move =
@@ -524,7 +531,7 @@ export async function dispatchReviewTask(
   const retire = { actor: 'system', at: at.toISOString() } as const;
   if (read.pr !== null && read.pr.state !== 'open') await retireEndedTask(trx, task, retire);
   else if (move?.column === 'done') await retireTaskBlocks(trx, task, retire);
-  if (task.round_queued === 1 && (asked || column === 'done'))
+  if (task.round_queued === 1 && (asked || held || (column === 'done' && !delayed)))
     await trx.updateTable('task').set({ round_queued: 0 }).where('id', '=', task.id).execute();
   if (shadow) {
     if (move === null) return;

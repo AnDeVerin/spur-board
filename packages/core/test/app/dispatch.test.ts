@@ -8875,6 +8875,91 @@ describe('mode switch', () => {
             expect(await open(ctx)).toMatchObject({ started_by: 'operator' });
           });
 
+          const DRAFT = { ...due, draft: true, updatedAt: LATER };
+          const HEAD_SKIPPED = { ...due, updatedAt: LATEST };
+          it.each<[string, Partial<PrFacts>, (ctx: Board) => Promise<unknown>, boolean]>([
+            ['its draft ends', DRAFT, (ctx) => ctx.reviewPr(HEAD_SKIPPED), true],
+            [
+              'its draft ends with the request withdrawn',
+              { ...withdrawn, draft: true, updatedAt: LATER },
+              (ctx) => ctx.reviewPr({ ...withdrawn, updatedAt: LATEST }),
+              true,
+            ],
+            ['the pull request merges', DRAFT, (ctx) => ctx.reviewPr(merged), false],
+            [
+              'a dev task held the pull request meanwhile',
+              DRAFT,
+              async (ctx) => {
+                ctx.pollAnswers(
+                  ok({ status: 'ok', facts: reviewFacts(DRAFT), observedAt: ctx.at() }),
+                );
+                await ctx.linkPr(12);
+                await ctx.reviewPr({ ...DRAFT, title: 'Held' });
+                await ctx.unlinkPr(12);
+                await ctx.reviewPr(HEAD_SKIPPED);
+              },
+              false,
+            ],
+            [
+              'the weekly archive took the task and a new head brings it back',
+              DRAFT,
+              async (ctx) => {
+                await slot(ctx, DRAFT);
+                expect((await reviewTask(ctx)).membership).toBe('archived');
+                await ctx.reviewPr({ ...HEAD_SKIPPED, headSha: B });
+              },
+              false,
+            ],
+          ])(
+            'a queued round of a draft reported skipped waits in Done until %s',
+            async (_what, facts, next, opens) => {
+              const { ctx, id } = await taken();
+              await ctx.keyed(PR).round();
+              await ctx.reviewPr(facts);
+              await ctx.report(REV, { turn: id, ...said('skipped') });
+              expect((await view(ctx)).column).toBe('done');
+              expect(await open(ctx)).toBeNull();
+              await next(ctx);
+              expect((await reviewTask(ctx)).round_queued).toBe(0);
+              expect((await open(ctx))?.started_by === 'operator').toBe(opens);
+              if (opens) expect((await view(ctx)).column).toBe('agent-review');
+            },
+          );
+
+          it.each([
+            ['approve', 'approved', 'approved'],
+            ['request_changes', 'changes_requested', 'author'],
+          ] as const)(
+            'a late %s report after the confirmation takes the task back to Yours when a comment answers the request',
+            async (verdict, state, placed) => {
+              const ctx = await started(ON);
+              const comment = withReview({ id: 'review-1', state: 'commented' });
+              await ctx.reviewPr(comment);
+              const { turn } = await ctx.keyed(PR).round();
+              await ctx.ack(REV, turn);
+              await ctx.keyed(PR).take(WHY);
+              const posted = withReview({ state, submittedAt: T2 }, LATEST).ownReviews;
+              await ctx.reviewPr({
+                ...comment,
+                ownReviews: [...comment.ownReviews, ...posted],
+                updatedAt: LATEST,
+              });
+              await expect(ctx.cancelled(REV, turn)).resolves.toMatchObject({
+                task: { column: placed },
+              });
+              await ctx.report(REV, { turn, ...said(verdict) });
+              await ctx.tick();
+              expect(await view(ctx)).toMatchObject({ column: 'yours', reviewOwner: 'operator' });
+              expect((await realMoves(ctx, (await reviewTask(ctx)).id)).at(-1)).toEqual({
+                actor: 'system',
+                from: placed,
+                to: 'yours',
+                reason: 'no_verdict',
+              });
+              expect(await open(ctx)).toBeNull();
+            },
+          );
+
           it.each([
             ['a queued round', (ctx: Board) => ctx.keyed(PR).round()],
             ['a cancelled turn', (ctx: Board) => ctx.keyed(PR).take(WHY)],

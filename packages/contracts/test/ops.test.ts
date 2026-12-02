@@ -1270,7 +1270,7 @@ describe('snapshot', () => {
     // optional inbox.get cancellations and rounds[].report.text, and rewords the inbox.get and
     // review.report guidance, the review_due and no_verdict move reasons and the flows texts.
     expect(await catalogVersion(baseline)).toBe(
-      'a0531978a4a5b29c42a6ed7f18409017dcdc1eba6889ded3ddcd0eb082666570',
+      'b011c9e8501245ec7d6948d59e768e2f45e8a090daf35201f27f4b8f7a448f43',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -123,9 +123,9 @@ export type MoveReason = (typeof MOVE_REASONS)[number];
  * Why the reviews flow moved a task, or its shadow column: a review round is due or the operator
  * asked for one (`review_due`), our latest verdict placed it, our latest verdict was dismissed on
  * the head, no verdict of ours places a reopened PR or a task the operator reviews that leaves
- * Review (`no_verdict`), or it ended: the agent reported a trivial change it did not review
- * (`skipped`), the PR merged before any review of ours (`merged_before_review`), the request to us
- * was withdrawn or the PR closed (`merged` is in `MOVE_REASONS`).
+ * Review, Author or Approved (`no_verdict`), or it ended: the agent reported a trivial change it did
+ * not review (`skipped`), the PR merged before any review of ours (`merged_before_review`), the
+ * request to us was withdrawn or the PR closed (`merged` is in `MOVE_REASONS`).
  */
 export const REVIEWS_MOVE_REASONS = [
   'review_due',

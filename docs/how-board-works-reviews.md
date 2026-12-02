@@ -34,10 +34,10 @@ review of yours on GitHub counts on either task:
 [Your own review](how-board-works-rounds.md#your-own-review).
 
 When no rule matches, the task stays where it is, but one the operator reviews leaves `agent-review`
-for `yours` (`no_verdict`). A read without request events and reviews of ours (facts stored before
-the flow) applies only the merge and close rules. An accepted
-[round report](how-board-works-rounds.md#the-round-report) counts as its review, shown on GitHub or
-not.
+for `yours` (`no_verdict`), and `author` or `approved` too with no verdict of ours in the facts. A
+read without request events and reviews of ours (facts stored before the flow) applies only the
+merge and close rules. An accepted [round report](how-board-works-rounds.md#the-round-report) counts
+as its review, shown on GitHub or not.
 
 ## Modes
 

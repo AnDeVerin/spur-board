@@ -476,6 +476,19 @@ describe('reviewsPlacement', () => {
     ).toMatchObject({ column: 'agent-review', reason: 'review_due', roundDue: false });
   });
 
+  it.each<['agent' | 'operator', Review[], ReviewsPlacement]>([
+    ['operator', [], placed('yours', 'no_verdict')],
+    ['agent', [], placed(null, null)],
+    ['operator', [review('approved', A, T2)], placed('approved', 'verdict')],
+    ['operator', [review('changes_requested', A, T2)], placed('author', 'verdict')],
+    ['operator', [review('dismissed', A, T2)], placed('author', 'approval_dismissed')],
+    ['operator', [review('dismissed', B, T2)], { ...placed(null, null), headMoved: true }],
+  ])('places a task of the %s in Author or Approved with verdicts %j', (owner, own, expected) => {
+    const ownReviews = [...own, review('commented', A, T3)];
+    const input = facts({ requestEvents: [requested(T1)], ownReviews });
+    expect(reviewsPlacement(input, { ...AGENT, owner, inVerdictColumn: true })).toEqual(expected);
+  });
+
   it('reads a pending request with no request event as answered by any review of ours', () => {
     const base = { reviewRequests: pending(), requestEvents: [] };
     expect(
