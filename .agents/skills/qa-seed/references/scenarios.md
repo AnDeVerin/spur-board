@@ -85,8 +85,8 @@
   `yours`, and operator keyed `board review round 'stand-org/board#2'` hands it back.
 - `reviews-board` has the reviews flow on with `stand-qa` bound and one colleague PR per request
   state; `scenario.prs` names them (`queued`, `new-commit`, `board-only`, `yours-approved`, ...).
-  `task.review_owner` of the taken-over ones is a direct write (`scenario.direct`). To make the due
-  rounds wait: `pnpm stand clock +20m`, then `pnpm stand poll`; they also wait 15 minutes after
-  the seed. For a blind PR source: `pnpm stand fake github fail auth`, then `pnpm stand poll`.
+  The `yours*` ones are taken over with `review.take`. To make the due rounds wait:
+  `pnpm stand clock +20m`, then `pnpm stand poll`; they also wait 15 minutes after the seed. For a
+  blind PR source: `pnpm stand fake github fail auth`, then `pnpm stand poll`.
 - `reviews-board-busy` is the same flow with forty requests; `reviews-board-shadow` has eight in
   `shadow` mode, placed by their shadow columns with no round. `review-requests` is the empty board.

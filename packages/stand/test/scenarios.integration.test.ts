@@ -4398,7 +4398,8 @@ it('reviews-board: each request carries the facts of its mark, a clock shift mak
   // The draft entered Review first, so only the rule puts it last.
   const entered = (name: string) => Date.parse(rows.get(name)?.review?.enteredAt ?? '');
   expect(entered('queued') - entered('draft')).toBeGreaterThan(40 * 60_000);
-  expect(stand?.manifest().scenario?.direct).toEqual([expect.stringContaining('#961')]);
+  // The take-overs are real operations, so no write goes around the API.
+  expect(stand?.manifest().scenario?.direct).toBeUndefined();
 
   // Prototype state `waiting-long`: a due round nobody took waits; the running, draft and
   // operator's ones do not.

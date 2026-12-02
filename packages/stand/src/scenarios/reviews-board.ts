@@ -14,8 +14,6 @@ const TURN_WAIT_MS = 20_000;
 // Between two groups of requests, so their ages differ. It stays under the Spur source's stale
 // window (2 s by `staleMultiplier` 1000).
 const GROUP_SHIFT_MS = 25 * 60_000;
-const TAKE_OVER_NOTE =
-  'task.review_owner = operator on the taken-over requests: no operation takes a request over before #961';
 
 /** Findings by priority: P1, P2, P3. With no P1 and no P2 the round approves. */
 type Findings = readonly [p1: number, p2: number, p3: number];
@@ -26,8 +24,7 @@ type Findings = readonly [p1: number, p2: number, p3: number];
  * - `{ round }`: a review on GitHub and its report; `{ unposted }`: a report that names a review
  *   GitHub does not show;
  * - `{ own }`: the operator's own review on GitHub, with no round running;
- * - `takeOver`: the operator owns the request; a later step must change the pull request, since
- *   the dispatcher moves the task only on a changed read;
+ * - `takeOver`: the operator takes the request over, with no round running;
  * - `again`: a new head and a new request to us;
  * - the rest are the GitHub fake's verbs, `withdraw` the removed request.
  */
@@ -121,7 +118,7 @@ async function report(board: Board, live: Live, found: Findings | 'skipped', rev
   if (late) throw new Error(`the report of ${turn} on ${live.key} is late`);
 }
 
-/** Plays `step` on `live`, `take` and `takeOver` aside, which `playGroup` batches. */
+/** Plays `step` on `live`, `take` aside, which `playGroup` batches. */
 async function play(board: Board, fakes: ScenarioFakes, live: Live, step: Step): Promise<void> {
   const github = (verb: string, args: object = {}) =>
     fakes.github(verb, { repo: REPO, number: live.number, ...args });
@@ -147,7 +144,14 @@ async function play(board: Board, fakes: ScenarioFakes, live: Live, step: Step):
   }
   switch (step) {
     case 'take':
+      return;
     case 'takeOver':
+      await board.call(
+        'operator',
+        'review.take',
+        { task: live.key, reason: 'I review this one myself.' },
+        `take-over-${live.key}`,
+      );
       return;
     case 'skip':
       return report(board, live, 'skipped');
@@ -193,17 +197,10 @@ async function playGroup(
   await board.poll();
   const waves = Math.max(...requests.map(({ steps }) => steps.length));
   for (let wave = 0; wave < waves; wave += 1) {
-    const at = (step: Step) => lives.filter(({ request }) => request.steps[wave] === step);
-    const takenOver = at('takeOver').map(({ key }) => key);
-    if (takenOver.length > 0)
-      await board.direct(TAKE_OVER_NOTE, (db) =>
-        db
-          .updateTable('task')
-          .set({ review_owner: 'operator' })
-          .where('key', 'in', takenOver)
-          .execute(),
-      );
-    await takeTurns(board, at('take'));
+    await takeTurns(
+      board,
+      lives.filter(({ request }) => request.steps[wave] === 'take'),
+    );
     for (const live of lives) {
       const step = live.request.steps[wave];
       if (step !== undefined) await play(board, fakes, live, step);
