@@ -205,6 +205,28 @@ describe('the request card', () => {
     );
   });
 
+  it('keeps the author apart from the round, the head and the reason, so only it shortens', async () => {
+    const author = 'a-long-author-name';
+    const done = request(13, 'done', { pr: { author }, row: { doneReason: 'skipped' } });
+    await reviews(
+      board(
+        request(12, 'author', {
+          pr: { author, headSha: 'abc1234'.padEnd(40, '0') },
+          review: { round: 2 },
+        }),
+        done,
+      ),
+    );
+    const beside = (number: number) => {
+      const name = card(number).querySelector(`[title="${author}"]`);
+      return [name?.previousElementSibling, name, name?.nextElementSibling].map(
+        (item) => item?.textContent,
+      );
+    };
+    expect(beside(12)).toEqual([undefined, author, ' · round 2 · abc1234']);
+    expect(beside(13)).toEqual(['skipped: trivial change', ` · ${author}`, undefined]);
+  });
+
   it('names no round before one was taken, and only the key without facts', async () => {
     await reviews(
       board(request(1, 'author'), request(2, 'author', { row: { prs: [], review: undefined } })),

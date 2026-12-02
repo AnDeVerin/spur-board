@@ -102,9 +102,13 @@ export function RequestCard({
           {time}
         </span>
         <span id={`${id}-meta`} className={styles.meta}>
-          {reason?.loud === true ? <Chip tone="warn">{reason.words}</Chip> : reason?.words}
+          {reason?.loud === true ? (
+            <Chip tone="warn">{reason.words}</Chip>
+          ) : (
+            reason && <span className={styles.whole}>{reason.words}</span>
+          )}
           {pr && (
-            <span className={styles.metaText}>
+            <span className={styles.author} title={pr.author}>
               {reason && ' · '}
               {pr.author}
             </span>
@@ -121,14 +125,17 @@ export function RequestCard({
         {pr?.title}
       </span>
       <span id={`${id}-meta`} className={styles.meta}>
-        <span className={styles.metaText}>
-          {pr &&
-            [
-              pr.author,
-              ...(round === null ? [] : [`round ${String(round)}`]),
-              pr.headSha.slice(0, 7),
-            ].join(' · ')}
-        </span>{' '}
+        {pr && (
+          <span className={styles.who}>
+            <span className={styles.author} title={pr.author}>
+              {pr.author}
+            </span>
+            <span className={styles.whole}>
+              {round !== null && ` · round ${String(round)}`}
+              {` · ${pr.headSha.slice(0, 7)}`}
+            </span>
+          </span>
+        )}{' '}
         {time}
       </span>
       {marked && <Marks marks={marks} id={`${id}-marks`} />}

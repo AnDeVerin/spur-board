@@ -182,6 +182,17 @@ it('narrows a reviews column between its two tokens and clamps a request title t
     overflow: 'hidden',
     '-webkit-line-clamp': 'var(--lines-request)',
   });
+  // Only the author shortens: the round, the head, a Done reason and the age stay whole.
+  const card = 'board/RequestCard.module.css';
+  expect(declarations(card, '.who', false)).toEqual({ display: 'flex', 'min-width': '0' });
+  expect(declarations(card, '.author', false)).toEqual({
+    'min-width': '0',
+    overflow: 'hidden',
+    'white-space': 'nowrap',
+    'text-overflow': 'ellipsis',
+  });
+  expect(declarations(card, '.whole', false)).toEqual({ flex: 'none', 'white-space': 'pre' });
+  expect(declarations(card, '.age', false)).toMatchObject({ flex: 'none' });
   // The figures line wraps beside the board, clear of a landscape notch.
   const figures = declarations('board/ReviewsBoard.module.css', '.figures', false);
   expect(figures.padding).toBe(

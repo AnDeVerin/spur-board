@@ -57,11 +57,21 @@
   font-size: var(--text-micro);
   color: var(--color-text-tertiary);
 }
-.metaText {
+.who {
+  display: flex;
+  min-width: 0;
+}
+/* The one part of the line that shortens; its tooltip is the whole name. */
+.author {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* The round and head, or a Done reason. `pre` keeps the space before the first separator. */
+.whole {
+  flex: none;
+  white-space: pre;
 }
 .age {
   flex: none;

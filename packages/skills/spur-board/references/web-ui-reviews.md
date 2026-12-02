@@ -24,8 +24,9 @@ The `Reviews` tab of the [Board](web-ui-board.md), for a project with the
 
 ## Request card
 
-Number and title (two lines, the whole title on hover), author, round once one was taken, head and
-time in the column. A click or Enter opens the task view. Marks, as they apply:
+Number and title (two lines, the whole title on hover), author (shortened when long, whole on
+hover), round once one was taken, head and time in the column. A click or Enter opens the task view.
+Marks, as they apply:
 
 - `round running`: a reviewer took the round. `re-requested`: the author asked again.
 - `queued`: an agent round is due and not started. Left out in shadow mode, on a draft, and beside
