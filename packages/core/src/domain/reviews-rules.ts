@@ -90,7 +90,8 @@ export interface RoundReport {
   at: string;
 }
 
-type OwnReview = NonNullable<PrFacts['ownReviews']>[number];
+/** A review of ours as the source gives it. */
+export type OwnReview = NonNullable<PrFacts['ownReviews']>[number];
 
 /** Whether `reviewId`, a node id or the number its web URL ends in, names `review`. */
 export function namesReview(reviewId: string, review: Pick<OwnReview, 'id' | 'url'>): boolean {

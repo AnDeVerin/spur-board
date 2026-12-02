@@ -8514,7 +8514,7 @@ describe('mode switch', () => {
               const again = ctx.at();
               await ctx.reviewPr(read([T0, again], [], asked));
               expect(await column(ctx)).toBe(owner === 'agent' ? 'agent-review' : 'yours');
-              const review = posted(ctx, { state, commitSha: A });
+              const review = posted(ctx, { state });
               await ctx.reviewPr(read([T0, again], [review]));
               expect(await column(ctx)).toBe(to);
               expect(await openReviewTurn(ctx, task.id)).toBeNull();

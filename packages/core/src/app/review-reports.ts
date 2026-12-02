@@ -1,15 +1,10 @@
-import {
-  prSourceId,
-  type AnyColumnId,
-  type ColumnId,
-  type Config,
-  type PrFacts,
-} from '@spur-board/contracts';
+import { prSourceId, type AnyColumnId, type ColumnId, type Config } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import {
   namesReview,
   reviewOrigin,
   type NamedReport,
+  type OwnReview,
   type RoundReport,
 } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
@@ -81,8 +76,6 @@ const namedReport = (row: Row<'review_report'>): NamedReport => ({
 export async function taskReports(trx: Trx, taskId: number): Promise<NamedReport[]> {
   return (await reportRows(trx, taskId)).map(namedReport);
 }
-
-type OwnReview = NonNullable<PrFacts['ownReviews']>[number];
 
 /**
  * The rounds of reviews task `taskId` as stored: its `agent-review` turns, oldest first, the
