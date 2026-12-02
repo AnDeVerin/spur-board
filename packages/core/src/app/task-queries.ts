@@ -32,7 +32,8 @@ import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
 import { storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
-import { otherFlowTasks, reviewsDoneReason, reviewsTaskWait } from './review-tasks.ts';
+import { inboxCancellations } from './review-rounds.ts';
+import { otherFlowTasks, reviewsTaskWait, reviewsView } from './review-tasks.ts';
 import { submittedWithoutCommit } from './submit-without-commit.ts';
 import type { Query } from './queries.ts';
 import { blockSubject, rowSubject, taskSubject } from './subject.ts';
@@ -334,12 +335,10 @@ export function createTaskQueries(deps: {
         if (views.length > 0) approvals.set(link.id, views);
       }
       const subject = taskSubject(task);
-      const doneReason =
-        project === undefined ? undefined : await reviewsDoneReason(trx, task, project);
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
-        task: { ...taskView(task), ...(doneReason === undefined ? {} : { doneReason }) },
+        task: { ...taskView(task), ...(await reviewsView(trx, task, project)) },
         ...(await taskTurns(trx, task, input.detail === true)),
         links: links.map(({ state, ...link }) => {
           const observed = PR_STATES.find((value) => value === state);
@@ -500,7 +499,8 @@ export function createTaskQueries(deps: {
           continue;
         blocks.push(blockView(block, subject));
       }
-      return { comments, blocks, turns: await inboxTurns(trx, projects, actor) };
+      const cancelled = await inboxCancellations(trx, config, projects, actor);
+      return { comments, blocks, turns: await inboxTurns(trx, projects, actor), ...cancelled };
     },
   };
   const block: Query<'block.get'> = {

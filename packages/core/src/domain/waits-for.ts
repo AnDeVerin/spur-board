@@ -178,6 +178,8 @@ interface ReviewsWaitFacts {
   column: AnyColumnId;
   /** Why the task is in Done; undefined outside Done. */
   doneReason: ReviewsDoneReason | undefined;
+  /** The cancelled turn whose reviewer is not confirmed stopped, as its ID. */
+  cancelling: string | null;
   /** The open turn of the round. */
   turn: { id: string; column: AnyColumnId; addressee: AddresseeRole } | null;
   /** A round on `head` ended without a review of ours: no turn opens until one or a new request. */
@@ -199,7 +201,7 @@ const BACK: Partial<Record<ReviewsDoneReason, string>> = {
  * What a reviews task waits for, by the first that holds: once the operator archived it, nothing,
  * since `task add` refuses its key and no reopen brings it back; once it ended, nothing, with what
  * returns it to the board or to the round rules unless a dev task holds its pull request; the
- * open turn of its round; after a round that ended without a review of ours, that review or a new
+ * confirmation that the reviewer of a cancelled turn stopped; the open turn of its round; after a round that ended without a review of ours, that review or a new
  * request; else the merge or close of its pull request `ref`, which ends it.
  */
 export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
@@ -215,6 +217,12 @@ export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
     return wait('archived', back === undefined ? ended : `${ended}; ${back} brings the task back`);
   if (column === 'done')
     return wait('done', back === undefined ? ended : `${ended}; ${back} returns it`);
+  if (facts.cancelling !== null)
+    return wait(
+      'turn',
+      `turn ${facts.cancelling} cancelled, its reviewer to be confirmed stopped`,
+      'orchestrator:agent-review',
+    );
   if (turn !== null) return wait('turn', `${turn.column} turn ${turn.id}`, turn.addressee);
   if (facts.held)
     return wait(

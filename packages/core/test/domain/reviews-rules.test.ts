@@ -455,6 +455,27 @@ describe('reviewsPlacement', () => {
       expect(reviewsPlacement(input, options)).toEqual(expected);
   });
 
+  it('takes a task the operator reviews out of Review where nothing decides; the agent holds it', () => {
+    const commented = facts({
+      requestEvents: [requested(T1)],
+      ownReviews: [review('commented', A, T2)],
+    });
+    const operator = { ...AGENT, owner: 'operator' } as const;
+    const inReview = (owner: typeof AGENT | typeof operator) => ({ ...owner, inReview: true });
+    expect(reviewsPlacement(commented, inReview(operator))).toEqual(placed('yours', 'no_verdict'));
+    expect(reviewsPlacement(commented, operator)).toEqual(placed(null, null));
+    expect(reviewsPlacement(commented, inReview(AGENT))).toEqual(placed(null, null));
+    // A verdict still places it, and a hold (a running, cancelled or asked round) keeps it.
+    const verdict = facts({
+      requestEvents: [requested(T1)],
+      ownReviews: [review('approved', A, T2)],
+    });
+    expect(reviewsPlacement(verdict, inReview(operator))).toEqual(placed('approved', 'verdict'));
+    expect(
+      reviewsPlacement(commented, { ...inReview(operator), roundRunning: true }),
+    ).toMatchObject({ column: 'agent-review', reason: 'review_due', roundDue: false });
+  });
+
   it('reads a pending request with no request event as answered by any review of ours', () => {
     const base = { reviewRequests: pending(), requestEvents: [] };
     expect(

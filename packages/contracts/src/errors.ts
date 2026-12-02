@@ -235,6 +235,13 @@ export const ERRORS = {
     hint: 'Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.',
     recovery: noRetry('Correct the turn, verdict, review id or counts and report again.'),
   }),
+  review_not_allowed: spec('review_not_allowed', {
+    status: 409,
+    exit: EXIT_CODES.refused,
+    message: 'The state of the reviews task does not allow this action.',
+    hint: 'Read `board task <KEY> --why`. A round needs a reviews task with an open pull request that is not a draft, the reviews flow in mode on, a readable GitHub source, a bound orchestrator and no cancellation waiting for its confirmation.',
+    recovery: noRetry('Read why the task is where it is and act on the named reason first.'),
+  }),
   move_not_allowed: spec('move_not_allowed', {
     status: 409,
     exit: EXIT_CODES.refused,

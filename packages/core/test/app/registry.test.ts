@@ -271,6 +271,7 @@ it('names the bound reviews orchestrator as the agent-review executor', async ()
   const text = project?.flows?.[0]?.columns[0]?.executor.text;
   expect(text).toContain('Spur project reviewer runs the review round');
   expect(text).not.toContain('no orchestrator is bound');
+  expect(text).toContain('each round the operator asks for with review.round');
 });
 
 it.each([

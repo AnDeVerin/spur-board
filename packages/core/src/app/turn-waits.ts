@@ -8,7 +8,7 @@ import type { Selectable } from 'kysely';
 import type { ItemCandidate } from '../domain/fromYou.ts';
 import type { Row, TaskTable } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
-import { registerTurnReminder, turnEndedKey, turnWakeKey } from './doorbells.ts';
+import { registerTurnReminder, turnCancelledKey, turnEndedKey, turnWakeKey } from './doorbells.ts';
 
 // The holder's wait on a taken turn (`task.wait`): how it ends, the operator's early end, the tick
 // that wakes it, the holders it keeps `worker_idle` off for, the operator item past the limits and
@@ -90,6 +90,18 @@ export async function endWaitEarly(
     at,
     turnEndedKey(turn.id, session, turn.wait_since),
   );
+}
+
+/**
+ * Rings the session that held the cancelled `turn` once, so it stops its reviewer. After
+ * `closeTurns`, which ends the turn's earlier rings. A session known to have ended gets none: the
+ * inbox of its project lists the turn.
+ */
+export async function ringCancelledHolder(trx: Trx, turn: Turn, at: Date): Promise<void> {
+  const session = holderSession(turn);
+  if (session === null || turn.acked_at === null || (await sessionEnded(trx, session))) return;
+  const key = turnCancelledKey(turn.id, session, turn.acked_at);
+  await registerTurnReminder(trx, turn, session, at, key);
 }
 
 /** Whether the turn's waits reached the count or the total time limit. */

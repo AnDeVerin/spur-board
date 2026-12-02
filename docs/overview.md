@@ -55,7 +55,8 @@ pull request and no live worker. A merged pull request alone holds the task unti
 
 A task has at most one open turn. The session that takes it with `board inbox ack` closes it with
 `board submit` or `board return` (`board report` for a reviews-flow `agent-review` turn); you can
-take over an orchestrator's turn, except an `agent-review` one (`takeover_required`).
+take over an orchestrator's turn, except an `agent-review` one (`takeover_required`): there
+`board review take` takes over the review request itself and cancels its taken turn.
 
 ## Who works on a task
 

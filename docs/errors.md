@@ -682,6 +682,40 @@ Example:
 }
 ```
 
+## review_not_allowed
+
+The state of the reviews task does not allow this action.
+
+HTTP: 409  
+Exit code: 1  
+Hint: Read `board task <KEY> --why`. A round needs a reviews task with an open pull request that is not a draft, the reviews flow in mode on, a readable GitHub source, a bound orchestrator and no cancellation waiting for its confirmation.  
+Recovery: Read why the task is where it is and act on the named reason first.  
+Side effects: none  
+Retry: maximum 0; After fixing the cause.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "review_not_allowed",
+    "requestId": "req-example-123",
+    "message": "The state of the reviews task does not allow this action.",
+    "hint": "Read `board task <KEY> --why`. A round needs a reviews task with an open pull request that is not a draft, the reviews flow in mode on, a readable GitHub source, a bound orchestrator and no cancellation waiting for its confirmation.",
+    "docs": "docs/errors.md#review_not_allowed",
+    "recovery": {
+      "action": "Read why the task is where it is and act on the named reason first.",
+      "sideEffects": "none",
+      "maxRetries": 0,
+      "retryTiming": "After fixing the cause."
+    },
+    "context": {}
+  }
+}
+```
+
 ## move_not_allowed
 
 The task cannot be corrected to that column.

@@ -25,6 +25,7 @@ import { createOrderMutations } from './order.ts';
 import { createOperatorInbox } from './operator-inbox.ts';
 import type { OperationHandlers } from './operations.ts';
 import type { Query } from './queries.ts';
+import { createReviewActions } from './review-actions.ts';
 import { createReviewReportMutation } from './review-report-command.ts';
 import { getStatus } from './status.ts';
 import { sourceHealth } from './status-services.ts';
@@ -123,6 +124,7 @@ export function createOperationRegistry(deps: {
     prPoller: deps.prPoller,
   });
   const turns = createTurnMutations({ config, prPoller: deps.prPoller, completeSince });
+  const reviewActions = createReviewActions(deps);
   const schema: Query<'schema.get'> = {
     id: 'schema.get',
     resolveTargets() {
@@ -340,6 +342,9 @@ export function createOperationRegistry(deps: {
     'task.return': turns.return,
     'task.wait': createTurnWaitMutation({ config }),
     'review.report': createReviewReportMutation(deps),
+    'review.take': reviewActions.take,
+    'review.round': reviewActions.round,
+    'review.cancelled': reviewActions.cancelled,
     'task.move': turns.move,
     'task.order': createOrderMutations(config).order,
   };

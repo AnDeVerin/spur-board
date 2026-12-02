@@ -202,6 +202,9 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
     kind: 'review_reported',
     payload: { turn: 'T4', sha: 'def2', verdict: 'approve', p1: 0, p2: 0, p3: 1, late: false },
   },
+  review_taken_over: { ...base, kind: 'review_taken_over', payload: { reason: 'mine' } },
+  review_round_requested: { ...base, kind: 'review_round_requested', payload: { queued: true } },
+  review_cancel_confirmed: { ...base, kind: 'review_cancel_confirmed', payload: { turn: 'T4' } },
   block_opened: {
     ...base,
     kind: 'block_opened',
@@ -267,8 +270,8 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
 };
 
 describe('event kinds', () => {
-  it('has a payload schema for each of the 53 kinds', () => {
-    expect(EVENT_KINDS).toHaveLength(53);
+  it('has a payload schema for each of the 56 kinds', () => {
+    expect(EVENT_KINDS).toHaveLength(56);
     expect(Object.keys(eventPayloadSchemas).sort()).toEqual([...EVENT_KINDS].sort());
   });
 

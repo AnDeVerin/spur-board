@@ -76,6 +76,8 @@ export interface TaskTable {
   flow: Generated<FlowId>;
   /** Who reviews a reviews task (migration 0035): the agent, or the operator who took it. */
   review_owner: Generated<'agent' | 'operator'>;
+  /** The operator asked for one more review round that has not opened yet (migration 0036). */
+  round_queued: Generated<Flag>;
 }
 
 export interface PrSnapshotTable {
@@ -221,6 +223,8 @@ export interface TurnTable {
   waited_ms: Generated<number>;
   /** What started the review round; null on every other turn and before migration 0034. */
   started_by: Generated<RoundStarter | null>;
+  /** When `review.cancelled` confirmed the stop of a `cancelled` turn (migration 0036); else null. */
+  cancel_confirmed_at: Generated<string | null>;
 }
 
 /**

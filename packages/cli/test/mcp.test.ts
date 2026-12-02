@@ -335,6 +335,7 @@ describe('board mcp', () => {
   it.each([
     ['forbidden', 403, 'Spur project "stray" is not listed in any spurProjects.'],
     ['link_conflict', 409, 'o/r#12 is tracked as a review request by task o/r#12.'],
+    ['review_not_allowed', 409, 'The pull request is a draft.'],
   ] as const)('carries the per-call hint of a %s refusal', async (code, status, hint) => {
     const daemon = await fakeDaemon((_request, response) => {
       response.writeHead(status, { 'content-type': 'application/problem+json' });
@@ -352,7 +353,7 @@ describe('board mcp', () => {
     });
   });
 
-  it('keeps the catalog hint for a code other than forbidden and link_conflict', async () => {
+  it('keeps the catalog hint for a code whose per-call hint MCP does not show', async () => {
     const daemon = await fakeDaemon((_request, response) => {
       response.writeHead(503, { 'content-type': 'application/problem+json' });
       response.end(

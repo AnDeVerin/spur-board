@@ -234,7 +234,10 @@ export interface ReviewsOptions {
   roundOnNewHeadAfterApprove: boolean;
   /** Who reviews the task: the agent, or the operator who took it. */
   owner: 'agent' | 'operator';
-  /** A review round of the agent is running; it finishes whatever the facts say. */
+  /**
+   * A review round of the agent is running, is cancelled with its stop not confirmed, or was asked
+   * for by the operator: the task is in Review whatever the facts of an open pull request say.
+   */
   roundRunning: boolean;
   /**
    * The task sits in Done, its shadow column in shadow mode, or the board archived it; absent
@@ -242,6 +245,11 @@ export interface ReviewsOptions {
    * it goes to Review, or to Yours for the operator, with no round due (`no_verdict`).
    */
   inDone?: boolean;
+  /**
+   * The task sits in Review, its shadow column in shadow mode; absent means false. For the operator
+   * it leaves to Yours where the rules would hold (`no_verdict`): no round runs for them.
+   */
+  inReview?: boolean;
 }
 
 /** Where a reviews task belongs, and why. */
@@ -308,7 +316,8 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
  * Places a reviews task by its round facts; the first rule that matches wins:
  * 1. a merged or closed pull request ends it: merged with no review of ours and no skip on the
  *    head is `merged_before_review`;
- * 2. a running round finishes in Review, a draft included;
+ * 2. a running round finishes in Review, a draft included; a cancellation not confirmed and a
+ *    round the operator asked for keep it there too (`roundRunning`);
  * 3. a review is due when a request to us is pending with no review of ours after the latest
  *    request event naming that same reviewer (with no such event, any review of ours answers it);
  *    the agent's skip of the head answers it as a review does;
@@ -325,7 +334,7 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
  *    the dismissal opens a new round, which our next verdict places;
  * 7. otherwise it holds, as after only a comment; a task in Done (`inDone`) goes to Review, or to
  *    Yours for the operator, with no round due instead (`no_verdict`), so a reopen leaves Done
- *    unless rule 1 or 4 ends it.
+ *    unless rule 1 or 4 ends it; a task in Review (`inReview`) goes to Yours for the operator too.
  * A due review goes to Review for the agent, to Yours for the operator; a draft gets no round.
  * Our latest verdict is our latest review approved, changes requested or dismissed; a dismissed
  * one on an older commit places nothing and hides every older one, and a comment never decides
@@ -397,7 +406,8 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
       column: lastVerdict.state === 'approved' ? 'approved' : 'author',
       reason: 'verdict',
     };
-  if (options.inDone === true) return { ...base, column: toReview, reason: 'no_verdict' };
+  if (options.inDone === true || (options.inReview === true && !agent))
+    return { ...base, column: toReview, reason: 'no_verdict' };
   return { ...base, column: null, reason: null };
 }
 
