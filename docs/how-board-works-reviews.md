@@ -21,8 +21,8 @@ rules place the task on each read of its PR:
 - our approval dismissed on the head goes to `author` (`approval_dismissed`) until a new verdict
   of ours, a new request or, unless `roundOnNewHeadAfterApprove` is false, a new head;
 - a draft gets no round;
-- a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request
-  or a verdict of ours;
+- a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request,
+  a verdict of ours or a take-over by the operator;
 - a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
   ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or
   changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it.

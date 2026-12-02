@@ -8926,6 +8926,67 @@ describe('mode switch', () => {
             },
           );
 
+          const pass = (ctx: Board, title: string) => ctx.reviewPr({ ...due, title });
+          const round = async (ctx: Board) => {
+            const { turn } = await ctx.keyed(PR).round();
+            await ctx.ack(REV, turn);
+            return turn;
+          };
+          it.each<[string, (ctx: Board) => Promise<unknown>, AnyColumnId]>([
+            ['nobody acts', () => Promise.resolve(), 'done'],
+            ['the operator takes the ended task over', (ctx) => ctx.keyed(PR).take(WHY), 'yours'],
+            [
+              'the operator takes over a new round, confirmed',
+              async (ctx) => {
+                const turn = await round(ctx);
+                await ctx.keyed(PR).take(WHY);
+                await ctx.cancelled(REV, turn);
+              },
+              'yours',
+            ],
+            [
+              'the operator hands the taken task back',
+              async (ctx) => {
+                await ctx.keyed(PR).take(WHY);
+                await round(ctx);
+              },
+              'agent-review',
+            ],
+          ])('after a skipped round, %s: the task stays there', async (_what, act, column) => {
+            const { ctx, id } = await taken();
+            await ctx.report(REV, { turn: id, ...said('skipped') });
+            expect((await view(ctx)).column).toBe('done');
+            await act(ctx);
+            for (const title of ['First pass', 'Second pass']) {
+              expect((await view(ctx)).column).toBe(column);
+              await pass(ctx, title);
+              await ctx.tick();
+            }
+            const task = await view(ctx);
+            expect(task.column).toBe(column);
+            expect(task.doneReason).toBe(column === 'done' ? 'skipped' : undefined);
+            const turn = await open(ctx);
+            if (column === 'agent-review') expect(turn).toMatchObject({ started_by: 'operator' });
+            else expect(turn).toBeNull();
+          });
+
+          it('brings a skipped task of the operator back from the archive as asked again, not as a new commit', async () => {
+            const { ctx, id } = await taken();
+            await ctx.report(REV, { turn: id, ...said('skipped') });
+            ctx.pollAnswers(ok({ status: 'ok', facts: reviewFacts(due), observedAt: ctx.at() }));
+            await ctx.linkPr(12);
+            await ctx.keyed(PR).take(WHY);
+            expect(await view(ctx)).toMatchObject({ column: 'done', doneReason: 'skipped' });
+            await slot(ctx, due);
+            expect((await reviewTask(ctx)).membership).toBe('archived');
+            await ctx.unlinkPr(12);
+            await pass(ctx, 'Free again');
+            expect(await view(ctx)).toMatchObject({ column: 'yours', membership: 'active' });
+            expect((await ctx.keyed(PR).history()).events.map((e) => e.summary)).toContain(
+              'Back in yours: PR o/r#12 requested for review again (review_due)',
+            );
+          });
+
           it.each([
             ['approve', 'approved', 'approved'],
             ['request_changes', 'changes_requested', 'author'],

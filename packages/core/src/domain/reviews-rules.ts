@@ -319,6 +319,15 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
 }
 
 /**
+ * `facts` with the skip only for the agent: it does not bind the operator, who took the task over
+ * after it. The end of the pull request still counts it (rule 1).
+ */
+export function bindingSkip(facts: ReviewsFacts, owner: ReviewsOptions['owner']): ReviewsFacts {
+  const { skipped, ...rest } = facts;
+  return owner === 'operator' || skipped === undefined ? rest : facts;
+}
+
+/**
  * Places a reviews task by its round facts; the first rule that matches wins:
  * 1. a merged or closed pull request ends it: merged with no review of ours and no skip on the
  *    head is `merged_before_review`;
@@ -331,7 +340,8 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
  *    verdict of ours after its latest request (a comment is none) and no request to us after the
  *    removal in journal order, makes the task done. Next, a skip that stands (`skipStands`) makes
  *    it done on the skipped head (`skipped`); on another head a review is due while no review of
- *    ours is on it; any other skip decides nothing;
+ *    ours is on it; any other skip decides nothing. Rules 3 and 4 leave a skip out on a task the
+ *    operator reviews (`bindingSkip`);
  * 5. a review is due when the setting starts a round on a new head, no review of ours is on the
  *    head and our latest verdict is an approval or was dismissed on another commit (GitHub
  *    dismisses a stale approval on a push);
@@ -350,8 +360,6 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
  */
 export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): ReviewsPlacement {
   const lastVerdict = facts.ownReviews.findLast(isVerdict);
-  const { skipped } = facts;
-  const headSkip = skipped?.commitSha === facts.headSha ? skipped : undefined;
   const headMoved = lastVerdict !== undefined && lastVerdict.commitSha !== facts.headSha;
   const base = { roundDue: false, headMoved, draftHeld: false };
   if (facts.state === 'merged')
@@ -359,12 +367,16 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
       ...base,
       column: 'done',
       reason:
-        facts.ownReviews.length === 0 && headSkip === undefined ? 'merged_before_review' : 'merged',
+        facts.ownReviews.length === 0 && facts.skipped?.commitSha !== facts.headSha
+          ? 'merged_before_review'
+          : 'merged',
     };
   if (facts.state !== 'open') return { ...base, column: 'done', reason: facts.state };
   if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
   const agent = options.owner === 'agent';
   const toReview = agent ? 'agent-review' : 'yours';
+  const { skipped } = bindingSkip(facts, options.owner);
+  const headSkip = skipped?.commitSha === facts.headSha ? skipped : undefined;
   const due: ReviewsPlacement = {
     column: toReview,
     reason: 'review_due',
@@ -478,7 +490,7 @@ export function reviewsConditionText(
 ): string {
   switch (condition) {
     case 'review_submitted':
-      return 'A review of ours is submitted after each pending request to us was last made, or the agent reports the head skipped.';
+      return 'A review of ours is submitted after each pending request to us was last made, or the agent reports the head skipped, which counts only on a task the agent reviews.';
     case 'request_withdrawn':
       return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done.';
     case 'approval_dismissed':

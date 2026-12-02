@@ -17,6 +17,7 @@ import { sql } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
 import { reviewsWait } from '../domain/waits-for.ts';
 import {
+  bindingSkip,
   ourRequests,
   reviewsPlacement,
   roundStarter,
@@ -235,7 +236,9 @@ export async function syncReviewTask(
       pr: fact.number,
       reason,
       ...(previousState !== undefined && previousState !== 'open' ? { reopened: true } : {}),
-      ...(reason === 'review_due' ? { startedBy: roundStarter(facts) } : {}),
+      ...(reason === 'review_due'
+        ? { startedBy: roundStarter(bindingSkip(facts, task.review_owner)) }
+        : {}),
     });
     return;
   }

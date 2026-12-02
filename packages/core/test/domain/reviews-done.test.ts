@@ -204,6 +204,23 @@ describe('reviewsPlacement after a skip of the head A at T2', () => {
     expect(reviewsPlacement(answered, AGENT)).toEqual(placed(null, null));
   });
 
+  it.each<[string, ReviewsFacts, ReviewsPlacement]>([
+    [
+      'the request still pending: Yours',
+      after({ reviewRequests: pending() }),
+      placed('yours', 'review_due'),
+    ],
+    ['nothing pending: Yours', after({}), placed('yours', 'no_verdict')],
+    [
+      'an approval of ours: Approved',
+      after({ ownReviews: [review('approved', A, T1)] }),
+      placed('approved', 'verdict'),
+    ],
+    ['a merge: ended as merged', after({ state: 'merged' }), placed('done', 'merged')],
+  ])('does not bind the operator: %s', (_name, input, expected) => {
+    expect(reviewsPlacement(input, { ...IN_DONE, owner: 'operator' })).toEqual(expected);
+  });
+
   it('settles the round whose turn opened at or before the skip', () => {
     expect(roundSettled(after({}), { openedAt: T2, closedAt: T3 })).toBe(true);
     expect(roundSettled(after({}), { openedAt: T3, closedAt: T4 })).toBe(false);

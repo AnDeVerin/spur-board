@@ -107,8 +107,7 @@ A skipped task is in `done` with `doneReason: skipped`, shown as `skipped: trivi
 a dev task [holds the PR](how-board-works-reviews.md#one-pull-request-one-task), a new head or a
 new request to us, also from the Board's archive, or, unless archived, your `review.round` brings it
 back to `agent-review` with a turn; a comment of ours does not. A verdict of ours after the skip
-places the task instead. A withdrawn request turns the reason into `request_withdrawn`, a merge into
-`merged`.
+places the task instead. On a task you took over the skip does not count, unless the PR merges.
 
 ## Your own review
 
