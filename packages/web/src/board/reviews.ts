@@ -164,9 +164,9 @@ function verdictMark(verdict: Verdict, owner: 'agent' | 'operator'): RequestMark
 }
 
 const HEAD_MOVED: Readonly<Record<Verdict['state'], string>> = {
-  changes_requested: 'New commits since our request for changes; no new round yet',
-  approved: 'New commits since our approval; no new round yet',
-  dismissed: 'New commits since our review; no new round yet',
+  changes_requested: 'New commits since our request for changes',
+  approved: 'New commits since our approval',
+  dismissed: 'New commits since our review',
 };
 
 /**
@@ -225,11 +225,14 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
       title: 'The author asked for another round',
     });
   if (review && verdict) chips.push(verdictMark(verdict, review.owner));
-  if (review?.headMoved === true && (column === 'author' || column === 'approved'))
+  // An approval beside a newer head always says it is on an older commit, by one chip or the other.
+  const onOlder =
+    verdict?.state === 'approved' ? !afterApproval : column === 'author' || column === 'approved';
+  if (review?.headMoved === true && onOlder)
     chips.push({
       tone: 'ghost',
       text: 'head moved',
-      title: HEAD_MOVED[verdict?.state ?? 'dismissed'],
+      title: `${HEAD_MOVED[verdict?.state ?? 'dismissed']}; ${running ? 'a round is running' : 'no new round yet'}`,
     });
   const attention = chips.some(({ tone }) => tone === 'warn');
   return {

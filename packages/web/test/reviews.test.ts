@@ -144,7 +144,7 @@ describe('cardMarks', () => {
         pr: { draft: true },
         review: { due: 'new_commit', headMoved: true, verdict: verdict('approved') },
       }),
-      ['ghost draft', 'ready approved'],
+      ['ghost draft', 'ready approved', 'ghost head moved'],
       'none',
     ],
     [
@@ -219,6 +219,53 @@ describe('cardMarks', () => {
       ['default re-requested', 'default changes requested'],
       'none',
     ],
+    [
+      'the head moved after a request for changes, while a round runs',
+      request(1, 'agent-review', {
+        row: { turn: roundTurn('ex/repo#1') },
+        review: { headMoved: true, verdict: verdict('changes_requested') },
+      }),
+      ['default changes requested'],
+      'working',
+    ],
+    [
+      'the head moved after our approval, while a round runs',
+      request(1, 'agent-review', {
+        row: { turn: roundTurn('ex/repo#1') },
+        review: { headMoved: true, verdict: verdict('approved') },
+      }),
+      ['ready approved', 'ghost head moved'],
+      'working',
+    ],
+    [
+      'the head moved after our approval, re-requested',
+      request(1, 'agent-review', {
+        review: { due: 're_request', headMoved: true, verdict: verdict('approved') },
+      }),
+      ['default re-requested', 'ready approved', 'ghost head moved'],
+      'none',
+    ],
+    [
+      'the head moved after our approval, in Yours',
+      request(1, 'yours', {
+        review: { owner: 'operator', due: 're_request', headMoved: true, verdict: own('approved') },
+      }),
+      ['default re-requested', 'ready approved', 'ghost head moved'],
+      'none',
+    ],
+    [
+      'a new commit after our approval waits too long: no second chip for the head',
+      request(1, 'agent-review', {
+        review: {
+          due: 'new_commit',
+          waitsSince: ago(45),
+          headMoved: true,
+          verdict: verdict('approved'),
+        },
+      }),
+      ['warn new commit after approval', 'warn waits 45m', 'ready approved'],
+      'attention',
+    ],
   ])('%s', (_name, task, chips, rail) => {
     const { chips: shown, rail: drawn, running } = marks(task);
     expect(shown.map(({ tone, text }) => `${tone} ${text}`)).toEqual(chips);
@@ -247,6 +294,20 @@ describe('cardMarks', () => {
     expect(chips.find(({ text }) => text === 'head moved')?.title).toBe(
       `${start}; no new round yet`,
     );
+  });
+
+  it('head moved tells in its tooltip that a round runs, and on a draft that none does', () => {
+    const title = (extra: Parameters<typeof request>[2]) =>
+      marks(
+        request(1, 'agent-review', {
+          ...extra,
+          review: { headMoved: true, verdict: verdict('approved') },
+        }),
+      ).chips.find(({ text }) => text === 'head moved')?.title;
+    expect(title({ row: { turn: roundTurn('ex/repo#1') } })).toBe(
+      'New commits since our approval; a round is running',
+    );
+    expect(title({ pr: { draft: true } })).toBe('New commits since our approval; no new round yet');
   });
 
   it('tells whose verdict it is in the tooltip, and repeats the board-only cause', () => {

@@ -41,7 +41,9 @@ Marks, as they apply:
   `review dismissed`: GitHub dismissed it. A [late report](how-board-works-rounds.md#late-reports)
   GitHub shows no review of never replaces another verdict.
 - A verdict ending in `· board only`: the round reported it, but GitHub shows no such review.
-- `head moved`, in Author and Approved: new commits since our review, with no new round yet.
+- `head moved`: new commits since our review; its tooltip says whether a round is running. Beside
+  `approved` in every open column, unless `new commit after approval` shows; beside another verdict
+  only in Author and Approved.
 - `yours`: you own the request, so the agent does not start; left out in the Yours column.
 - `draft`, with `no round until ready` in Review and Yours.
 
