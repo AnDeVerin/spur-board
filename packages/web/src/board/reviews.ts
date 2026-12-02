@@ -117,7 +117,7 @@ export function isFrozen(row: BoardRow, sources: readonly BoardSource[]): boolea
   return sources.some((source) => source.source === id && isBlind(source));
 }
 
-export interface RequestMark {
+interface RequestMark {
   tone: ChipTone;
   text: string;
   title?: string;

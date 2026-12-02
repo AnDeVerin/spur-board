@@ -4,7 +4,7 @@ import type { BoardRow } from '../src/board/model.ts';
 import { config, daemon, envelope, prLink, row, source, status, turn } from './board-fixtures.ts';
 
 /** Reviews board fixtures: rows of the reviews flow and the states of `review-requests-v1`. */
-export const REPO = 'ex/repo';
+const REPO = 'ex/repo';
 /** When the board of the fixtures is read; ages count to it. */
 export const NOW = Date.parse('2026-11-29T12:00:00.000Z');
 /** The time `minutes` before `NOW`. */
@@ -29,7 +29,7 @@ const pr = (number: number, extra: Record<string, unknown> = {}) => ({
   updatedAt: ago(60),
   ...extra,
 });
-export const review = (extra: Record<string, unknown> = {}) => ({
+const review = (extra: Record<string, unknown> = {}) => ({
   owner: 'agent',
   enteredAt: ago(60),
   round: null,
