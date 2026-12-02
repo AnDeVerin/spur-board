@@ -104,8 +104,8 @@ asks you to start a session in its Spur project. When the holder of a taken turn
 `worker_ended` item asks for the same: the new session takes the turn and finishes the round.
 
 The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
-with `takeover_required` and changes nothing, in the web [Turn](web-ui-task-turn.md) section too.
-Leave the turn to the orchestrator.
+with `takeover_required` and changes nothing; the web [Turn](web-ui-task-turn.md) section has
+no take. Leave it to the orchestrator.
 
 ## Rollback
 

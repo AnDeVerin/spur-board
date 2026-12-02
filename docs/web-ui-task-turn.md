@@ -20,6 +20,8 @@ until you finish or it takes the turn back.`
 - On an operator turn the note reads `No agent takes this turn, so it is yours to close.` until
   the operator token holds it; then only `You hold T<n>.` shows. A Dev operator turn has no
   Return.
+- A reviews turn (`agent-review`) has no buttons, only `Start a session in the review
+orchestrator's Spur project; an operator cannot take a reviews turn.` (`takeover_required`).
 
 ## Submit
 
@@ -36,8 +38,8 @@ refuses a head that is not the pull request's (`head_mismatch`). Enter a full lo
   from, and a **Reason**.
 - Skipped needs a **Reason**.
 
-A reason needs non-space text, at most 2000 characters. The request carries
-`from` only for carried and `reason` only for carried and skipped.
+A reason needs non-space text, at most 2000 characters; only carried sends `from`, and only
+carried and skipped send `reason`.
 
 With no pull request link, Commit starts empty; on Dev it stays required. Outside Dev it is
 hinted `This task has no pull request. Leave empty to close the turn without a commit.` While it
@@ -60,7 +62,7 @@ name and returns the task to dev. It cannot be undone, and it counts toward the 
 ## Take, then close
 
 The button first checks the fields: an invalid field shows its error and nothing is sent. Then
-the section takes the turn with `inbox.ack` (`takeover_required` on an `agent-review` turn) and
+the section takes the turn with `inbox.ack` and
 closes it with `task.submit` or `task.return`. Each request carries its own idempotency key; the
 web listener refuses these three writes without one (`usage`). When the task read already shows
 the operator holding the turn, the ack is skipped.
@@ -78,8 +80,8 @@ takes the turn again with a new key. A refusal after the ack leaves the operator
 and the read that follows shows it in the hold line and the header. A take, submit or return
 with no answer in 15 seconds may have landed. A submit or return without an answer keeps its form
 as sent, read-only, with
-`The earlier send may still land; send it again to settle it, or Cancel.`: the send resends that
-input until it gets an answer, and Cancel drops it. Until the read after a take, submit or
+`The earlier send may still land; send it again to settle it, or Cancel.`: sending resends it
+until answered; Cancel drops it. Until the read after a take, submit or
 return answers, the section names no holder (**Why it is here** reads `holder unknown` too), and
 **Submit…**, **Return to dev…** and the form's send stay locked; it shows, under a turn that
 write closed too, `Refreshing the turn…` while that read runs and
@@ -94,7 +96,7 @@ keeps the column from the write's answer then.
 A form stays bound to the turn it opened on. When that
 turn closes elsewhere while the form is open, or a write answers `turn_closed`, or the ack answers
 `not_found`, the section re-reads the task and shows a notice. For a submit or a return it reads
-`T<n> was closed by <name>`: the taker closed it, and the notice adds how long ago. Other closes name no closer, only the outcome:
+`T<n> was closed by <name>`, the taker, and how long ago. Other closes name no closer, only the outcome:
 `T<n> was closed: the task was moved`, `the column was corrected`, `the turn went to another
 executor`, `the dispatcher mode changed` or `the task was archived`.
 
@@ -111,7 +113,7 @@ After a close the section keeps a focused status line, `T<n> submitted.` or
 that read shows the turn closed, else the column in the write's answer. It stays even with no open turn
 left. A turn the same write opened shows below.
 
-Keys are reused only within the open form. A reload, also after a Board update, closes the form and
+Keys are reused only within the open form. A reload closes the form and
 drops its text, and does not wait for a Turn send; one that lands after the ack leaves the operator
 holding the turn.
 
@@ -124,8 +126,8 @@ or to the busy button while a request runs.
 
 ## Folded
 
-The section folds like the others and the browser remembers it ([task view](web-ui-task-view.md));
-folding keeps the form, its text and its keys. The header sums
+The section folds like the others ([task view](web-ui-task-view.md)), keeping the form, its text
+and its keys. The header sums
 up the turn: `T<n> · not taken`, `T<n> · taken by <name>` or `T<n> · you hold it`; `Closing
 T<n>…` while a request runs; `T<n> · refused, you hold it` after a refusal once the turn is held,
 else `T<n> · refused`; `T<n> submitted` or `T<n> returned` after your close; `T<n> closed by

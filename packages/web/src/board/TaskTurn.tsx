@@ -28,6 +28,7 @@ import {
   closable,
   PHASE,
   RETURNABLE,
+  reviewsTurn,
   submitConfirmation,
   UNAVAILABLE,
   REFRESHING,
@@ -56,8 +57,9 @@ interface Bound {
 /**
  * The Turn section of the task view: the open orchestrator or operator turn, which the operator
  * can take and submit or return to Dev. A form binds to the turn it opened on; when that turn
- * closes elsewhere the section says how, and who closed it for a submit or a return. Renders
- * nothing without an orchestrator or operator turn or a bound one.
+ * closes elsewhere the section says how, and who closed it for a submit or a return. A reviews
+ * turn shows without actions: the server refuses the operator's take. Renders nothing without an
+ * orchestrator or operator turn or a bound one.
  */
 export function TaskTurn({
   value,
@@ -369,6 +371,7 @@ export function TaskTurn({
   const openBox = (turn: Turn, primary: boolean) => {
     const formOpen = primary && form !== undefined;
     const earlierForm = !primary && form !== undefined;
+    const reviews = reviewsTurn(value.task, turn);
     return (
       <div className={styles.turn} key={turn.id}>
         {line(
@@ -379,10 +382,11 @@ export function TaskTurn({
               ? `not taken · ${age(turn.at, now)}`
               : `taken by ${name(turn.taken.by)} · ${age(turn.taken.at, now)}`,
           !formOpen &&
+            !reviews &&
             triggers(turn, blocked !== undefined || inFlight || earlierForm || stale, primary),
         )}
         {staleLine}
-        <TurnNotes turn={turn} stale={stale} formOpen={formOpen} />
+        <TurnNotes turn={turn} stale={stale} formOpen={formOpen} reviews={reviews} />
         {blocked !== undefined && <p className={styles.note}>{blocked}</p>}
         {formOpen && formElement(turn)}
       </div>
