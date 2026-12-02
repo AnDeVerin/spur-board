@@ -48,6 +48,7 @@ export const sampleRows: SampleRows = {
     reopened_at: at,
     position: 1,
     flow: first(FLOW_IDS),
+    review_owner: 'agent',
   },
   source_cost: { id: 1, source: 'github', at, points: 3 },
   pr_snapshot: {

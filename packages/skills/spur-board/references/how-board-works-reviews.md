@@ -27,6 +27,10 @@ rules place the task on each read of its PR:
   ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or
   changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it.
 
+A task the operator reviews goes to `yours` instead of `agent-review` and gets no turn. Every task
+starts with the agent, and nothing sets the operator yet. A review of yours on GitHub counts on
+either task: [Your own review](how-board-works-rounds.md#your-own-review).
+
 When no rule matches, the task stays where it is. A read without request events and reviews of
 ours (facts stored before the flow) applies only the merge and close rules. An accepted
 [round report](how-board-works-rounds.md#the-round-report) counts as its review, shown on GitHub or

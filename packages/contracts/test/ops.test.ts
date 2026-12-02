@@ -463,6 +463,44 @@ describe('catalog', () => {
       expect(parse([{ ...round, report: { ...report, [field]: undefined } }]), field).toBe(false);
   });
 
+  it("lists the operator's own reviews of a reviews task in task.get, each with every field", () => {
+    const get = OPERATIONS.find((entry) => entry.id === 'task.get');
+    if (get === undefined) throw new Error('Missing task.get');
+    const at = '2026-01-05T09:30:00.000Z';
+    const own = {
+      state: 'approved',
+      head: 'a'.repeat(40),
+      at,
+      url: 'https://github.com/acme/web/pull/42#pullrequestreview-1',
+    };
+    const parse = (ownReviews?: unknown) =>
+      get.output.safeParse({
+        task: {
+          key: 'acme/web#42',
+          project: 'web',
+          column: 'author',
+          membership: 'active',
+          flow: 'reviews',
+        },
+        turn: null,
+        rounds: [],
+        ...(ownReviews === undefined ? {} : { ownReviews }),
+        links: [],
+        blocks: [],
+        comments: [],
+      }).success;
+    expect(parse()).toBe(true);
+    expect(parse([])).toBe(true);
+    for (const state of ['approved', 'changes_requested', 'dismissed'])
+      expect(parse([own, { ...own, state }]), state).toBe(true);
+    expect(parse([{ ...own, url: null }])).toBe(true);
+    expect(parse([{ ...own, state: 'commented' }])).toBe(false);
+    for (const extra of [{ kind: 'own_review' }, { number: 2 }, { report: null }, { p1: 0 }])
+      expect(parse([{ ...own, ...extra }]), JSON.stringify(extra)).toBe(false);
+    for (const field of Object.keys(own))
+      expect(parse([{ ...own, [field]: undefined }]), field).toBe(false);
+  });
+
   it('projects operation grants and mode grants by role', () => {
     const byId = new Map(OPERATIONS.map((operation) => [operation.id, operation]));
     const schema = byId.get('schema.get');
@@ -1216,8 +1254,9 @@ describe('snapshot', () => {
     // review_reported kind and the skipped move and done reason, and rewords the not_turn_taker
     // hint.
     // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
+    // #960 adds the optional ownReviews of task.get, the operator's own verdicts.
     expect(await catalogVersion(baseline)).toBe(
-      'f2e4a8c457e7a1f6fb0e336220fa1476258cbb447d286f4cb8569899d64ac651',
+      '333d9cccc2b08f430a7dc96034b2d976b6b1d0049b0e90afeab97b54b490aeb7',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -30,7 +30,7 @@ import {
 import type { Row } from '../store/schema.ts';
 import { emit, taskChangeAt, type Trx } from './board-utils.ts';
 import { retireEndedTask, retireTaskBlocks } from './archive.ts';
-import { acceptedReport, REVIEW_COLUMN, reviewsPr } from './review-reports.ts';
+import { acceptedReport, REVIEW_COLUMN, reviewsPr, taskReports } from './review-reports.ts';
 import { writeTaskColumn } from './task-column.ts';
 import { closeTurns, openTurn } from './turns.ts';
 
@@ -70,16 +70,35 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
   return requestedFrom(project, fact) !== undefined || (fact.ownReviews?.length ?? 0) > 0;
 }
 
-/** The round rules' inputs for a task of `project`, which the agent owns. */
+/** The round rules' inputs for `task` of `project`, besides its facts. */
 function placementOptions(
   project: Project,
+  task: Row<'task'>,
   state: Pick<ReviewsOptions, 'roundRunning' | 'inDone'>,
 ): ReviewsOptions {
   return {
     roundOnNewHeadAfterApprove: project.flows?.reviews?.roundOnNewHeadAfterApprove ?? true,
-    owner: 'agent',
+    owner: task.review_owner,
     ...state,
   };
+}
+
+/**
+ * The round facts of `pr`, the pull request of reviews task `task`, with its accepted report; for
+ * a task the operator reviews also with its late ones. Null when `pr` carries no round facts.
+ */
+async function roundFacts(
+  trx: Trx,
+  task: Row<'task'>,
+  pr: PrFacts,
+  ours: Ours,
+): Promise<ReviewsFacts | null> {
+  return reviewsFacts(
+    pr,
+    ours,
+    await acceptedReport(trx, task.id),
+    task.review_owner === 'operator' ? await taskReports(trx, task.id) : [],
+  );
 }
 
 /** The round rules' inputs for a task in Done, which no round runs in. */
@@ -214,9 +233,9 @@ export async function syncReviewTask(
     if (!archivedByBoard(task) || fact.state !== 'open' || fact.foundBy !== 'review') return;
     // Judged as the dispatcher then judges it, so an unchanged read never revives a task the
     // rules keep in Done, and the dispatcher moves a revived task where it was revived to.
-    const facts = reviewsFacts(fact, ours, await acceptedReport(trx, task.id));
+    const facts = await roundFacts(trx, task, fact, ours);
     if (facts === null) return;
-    const { column, reason } = reviewsPlacement(facts, placementOptions(project, IN_DONE));
+    const { column, reason } = reviewsPlacement(facts, placementOptions(project, task, IN_DONE));
     if (column === null || column === 'done' || reason === null || reason === 'merged') return;
     // The dispatcher writes the column in the same batch: the revival journals `task_added`.
     await trx
@@ -365,9 +384,9 @@ async function revivedFromDone(trx: Trx, task: Row<'task'>): Promise<boolean> {
 }
 
 /**
- * The pull request of reviews task `task`, its stored facts and their round facts with the
- * accepted report; null without a PR link. `pr` is null without a readable snapshot, `facts` also when it carries no round
- * facts.
+ * The pull request of reviews task `task`, its stored facts and their round facts (`roundFacts`);
+ * null without a PR link. `pr` is null without a readable snapshot, `facts` also when it carries
+ * no round facts.
  */
 async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
   const read = await reviewsPr(trx, task.id);
@@ -375,9 +394,7 @@ async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
   const { pr } = read;
   const ours = oursOf(project);
   const facts: ReviewsFacts | null =
-    pr === null || ours === undefined
-      ? null
-      : reviewsFacts(pr, ours, await acceptedReport(trx, task.id));
+    pr === null || ours === undefined ? null : await roundFacts(trx, task, pr, ours);
   return { ...read, facts };
 }
 
@@ -423,7 +440,10 @@ export async function reviewsDoneReason(
   if (task.flow !== 'reviews' || !inDone(task, project)) return undefined;
   const read = await readReviewsPr(trx, task, project);
   if (read?.facts != null) {
-    const { column, reason } = reviewsPlacement(read.facts, placementOptions(project, IN_DONE));
+    const { column, reason } = reviewsPlacement(
+      read.facts,
+      placementOptions(project, task, IN_DONE),
+    );
     if (column === 'done' && reason !== null && isDoneReason(reason)) return reason;
   }
   const moves = await trx
@@ -506,7 +526,7 @@ export async function dispatchReviewTask(
   const { column, reason, roundDue } = placeReviewTask(
     read.pr,
     read.facts,
-    placementOptions(project, {
+    placementOptions(project, task, {
       roundRunning: open !== undefined && open.closed_at === null && open.acked_at !== null,
       inDone: from === 'done' || (await revivedFromDone(trx, task)),
     }),

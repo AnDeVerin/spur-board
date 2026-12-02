@@ -37,6 +37,7 @@ import { archiveTask } from '../../src/app/archive.ts';
 import { returnCounts } from '../../src/app/course-check.ts';
 import { dispatchTasks, moveLeft } from '../../src/app/dispatch.ts';
 import { mayCount } from '../../src/app/external-rounds.ts';
+import { reviewGaps } from '../../src/app/review-reports.ts';
 import { editInboundComment, openBlock, recordInboundBlockMessage } from '../../src/app/blocks.ts';
 import { taskSubject } from '../../src/app/subject.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
@@ -8015,6 +8016,9 @@ describe('mode switch', () => {
               column_epoch: before.task.column_epoch,
             });
             expect(await realMoves(ctx, task.id)).toHaveLength(1);
+            const got = await ctx.keyed('o/r#12').get();
+            expect(got.rounds).toEqual([expect.objectContaining({ number: 1 })]);
+            expect(got.ownReviews).toEqual([]);
           },
         );
 
@@ -8427,6 +8431,7 @@ describe('mode switch', () => {
             }),
           ]);
           expect(await ctx.get()).not.toHaveProperty('rounds');
+          expect(await ctx.get()).not.toHaveProperty('ownReviews');
         });
 
         it('records request as the starter of a first round, with no report yet', async () => {
@@ -8434,6 +8439,424 @@ describe('mode switch', () => {
           expect((await ctx.keyed('o/r#12').get()).rounds).toEqual([
             expect.objectContaining({ number: 1, startedBy: 'request', report: null }),
           ]);
+        });
+
+        describe('against the reviews on GitHub', () => {
+          type Review = NonNullable<PrFacts['ownReviews']>[number];
+          const WAIT = 900_000;
+          const url = 'https://github.com/o/r/pull/12#pullrequestreview-2001';
+          const plus = (time: string, ms: number) => new Date(Date.parse(time) + ms).toISOString();
+          /** A review of ours no report names yet, posted now; `review-9` is what `said` reports. */
+          const posted = (ctx: Board, patch: Partial<Review> = {}): Review => ({
+            id: 'review-9',
+            state: 'changes_requested',
+            commitSha: A,
+            submittedAt: ctx.at(),
+            url,
+            ...patch,
+          });
+          const read = (
+            requests: readonly string[],
+            ownReviews: Review[],
+            patch: Partial<PrFacts> = {},
+          ): Partial<PrFacts> => ({
+            reviewRequests: [],
+            requestEvents: requests.map(requested),
+            ownReviews,
+            updatedAt: LATER,
+            ...patch,
+          });
+          /** `taken`, with the turn then closed by its submit, so no round runs. */
+          async function submitted() {
+            const run = await taken();
+            const answer = { status: 'ok' as const, facts: reviewFacts(due) };
+            run.ctx.pollAnswers(ok({ ...answer, observedAt: run.ctx.at() }));
+            await run.ctx.submit(REV, run.id, A);
+            expect(await openReviewTurn(run.ctx, run.task.id)).toBeNull();
+            return run;
+          }
+          const operatorOwns = (ctx: Board) =>
+            ctx.store.db
+              .updateTable('task')
+              .set({ review_owner: 'operator' })
+              .where('tracker_kind', '=', 'pr')
+              .execute();
+          const rounds = async (ctx: Board) => (await ctx.keyed('o/r#12').get()).rounds;
+          const own = async (ctx: Board) => (await ctx.keyed('o/r#12').get()).ownReviews;
+          const column = async (ctx: Board) => (await reviewTask(ctx)).column as AnyColumnId;
+          const gaps = async (
+            ctx: Board,
+            at = ctx.at(),
+            complete = ctx.complete(),
+            waitAfterMs = WAIT,
+          ) => {
+            const [project] = ctx.config().projects;
+            const reviews = project?.flows?.reviews;
+            if (project === undefined || reviews === undefined) throw new Error('no reviews flow');
+            const flows = { ...project.flows, reviews: { ...reviews, waitAfterMs } };
+            const { id } = await reviewTask(ctx);
+            const found = await ctx.store.transaction((trx) =>
+              reviewGaps(trx, id, {
+                project: { ...project, flows },
+                at: new Date(at),
+                complete,
+              }),
+            );
+            return {
+              unreported: found.unreported.map((review) => review.id),
+              missing: found.missing.map((report) => report.review_id),
+              rows: found.missing.map((report) => [report.review_id, report.reported_sha]),
+            };
+          };
+          const gapRows = async (ctx: Board) => (await gaps(ctx)).rows;
+
+          it.each(
+            (['agent', 'operator'] as const).flatMap((owner) =>
+              (
+                [
+                  ['changes_requested', 'author'],
+                  ['approved', 'approved'],
+                  ['dismissed', 'author'],
+                  ['commented', owner === 'agent' ? 'agent-review' : 'yours'],
+                ] as const
+              ).map(([state, to]) => [owner, state, to] as const),
+            ),
+          )(
+            "with no round running, takes an unreported review as the operator's own on a task of the %s: %s to %s",
+            async (owner, state, to) => {
+              const { ctx, task } = await submitted();
+              expect((await reviewTask(ctx)).review_owner).toBe('agent');
+              if (owner === 'operator') await operatorOwns(ctx);
+              ctx.wait(60_000);
+              const again = ctx.at();
+              await ctx.reviewPr(read([T0, again], [], asked));
+              expect(await column(ctx)).toBe(owner === 'agent' ? 'agent-review' : 'yours');
+              const review = posted(ctx, { state });
+              const before = await rounds(ctx);
+              await ctx.reviewPr(read([T0, again], [review]));
+              expect(await column(ctx)).toBe(to);
+              expect(await openReviewTurn(ctx, task.id)).toBeNull();
+              const entry = { state, head: A, at: review.submittedAt, url };
+              const listed = state === 'commented' ? [] : [entry];
+              expect(await own(ctx)).toEqual(listed);
+              // `rounds` holds no more than before, but the agent's untaken turn closed.
+              expect(await rounds(ctx)).toEqual(
+                before?.map((round) =>
+                  round.endedAt === null
+                    ? { ...round, endedAt: expect.any(String) as unknown, outcome: 'moved' }
+                    : round,
+                ),
+              );
+              // A later round is the next number; the operator's task gets none.
+              await ctx.reviewPr(read([T0, again, ctx.at()], [review], asked));
+              expect((await rounds(ctx))?.map((round) => round.number)).toEqual(
+                owner === 'agent' ? [1, 2, 3] : [1],
+              );
+              expect(await own(ctx)).toEqual(listed);
+            },
+          );
+
+          it('lists own reviews oldest first beside the rounds, with url null for one read without a URL', async () => {
+            const { ctx } = await taken();
+            const review = posted(ctx, { state: 'approved', submittedAt: T0 });
+            delete review.url;
+            const dismissed = posted(ctx, { id: 'review-8', state: 'dismissed', submittedAt: T1 });
+            await ctx.reviewPr(read([T0, T2], [review, dismissed], asked));
+            expect(await own(ctx)).toEqual([
+              { state: 'approved', head: A, at: T0, url: null },
+              { state: 'dismissed', head: A, at: T1, url },
+            ]);
+            expect(await rounds(ctx)).toEqual([expect.objectContaining({ number: 1 })]);
+          });
+
+          it('awaits the report of a review posted during the running round: it moves and lists nothing', async () => {
+            const { ctx, task, id } = await taken();
+            const review = posted(ctx);
+            const comment = posted(ctx, { id: 'review-8', state: 'commented', url: undefined });
+            await ctx.reviewPr(read([T0], [comment, review]));
+            await ctx.tick();
+            const unmoved = async () => {
+              expect(await column(ctx)).toBe('agent-review');
+              expect(await realMoves(ctx, task.id)).toEqual([]);
+              expect(await own(ctx)).toEqual([]);
+            };
+            await unmoved();
+            const due = plus(review.submittedAt, WAIT);
+            expect((await gaps(ctx, plus(due, -1))).unreported).toEqual([]);
+            expect((await gaps(ctx, due)).unreported).toEqual(['review-9']);
+            expect((await gaps(ctx, due, ctx.complete(), 0)).unreported).toEqual([]);
+            // Another session takes the turn over: the first holder's review is still awaited.
+            const other = [sessionFacts('rev-2', 'rev')];
+            await ctx.spur('live', true, ['rev-1'], undefined, false, {}, other);
+            await ctx.ack('agent:rev/rev-2', id);
+            const [turn] = await reviewTurns(ctx, task.id);
+            expect(turn?.acked_by).toBe('agent:rev/rev-2');
+            expect(Date.parse(turn?.acked_at ?? '')).toBeGreaterThan(
+              Date.parse(review.submittedAt),
+            );
+            expect(await ctx.events('turn_taken')).toHaveLength(2);
+            await unmoved();
+            expect((await gaps(ctx, due)).unreported).toEqual(['review-9']);
+          });
+
+          it("keeps a verdict from before the first take the operator's when the agent takes the turn", async () => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            const task = await reviewTask(ctx);
+            const review = posted(ctx);
+            ctx.wait(60_000);
+            // One poll reads the operator's verdict and the author's new request on the same head.
+            await ctx.reviewPr(read([T0, ctx.at()], [review], asked));
+            const [turn] = await reviewTurns(ctx, task.id);
+            expect(Date.parse(turn?.created_at ?? '')).toBeLessThanOrEqual(
+              Date.parse(review.submittedAt),
+            );
+            const listed = [
+              { state: 'changes_requested', head: A, at: review.submittedAt, url: review.url },
+            ];
+            expect(await own(ctx)).toEqual(listed);
+            await ctx.ack(REV, `T${String(turn?.id)}`);
+            expect(await column(ctx)).toBe('agent-review');
+            expect(await openReviewTurn(ctx, task.id)).toMatchObject({
+              id: turn?.id,
+              acked_by: REV,
+            });
+            expect(await own(ctx)).toEqual(listed);
+            const later = plus(review.submittedAt, WAIT);
+            expect((await gaps(ctx, later)).unreported).toEqual([]);
+            // Without its event in the journal the turn counts from its opening.
+            await ctx.store.db.deleteFrom('event').where('kind', '=', 'turn_taken').execute();
+            expect((await gaps(ctx, later)).unreported).toEqual(['review-9']);
+          });
+
+          // Reports in order as [review id, sha, verdict], the reviews GitHub shows, what is missing.
+          type Sent = [string | undefined, string, keyof typeof reports];
+          it.each<[string, Sent[], Partial<Review>[], [string, string][]]>([
+            [
+              'late, then a skip',
+              [
+                ['PRR_1', B, 'request_changes'],
+                [undefined, A, 'skipped'],
+              ],
+              [],
+              [['PRR_1', B]],
+            ],
+            [
+              'late on the old head, then accepted on the new one, only the new one shown',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [{ id: 'PRR_2', commitSha: A }],
+              [['PRR_1', B]],
+            ],
+            [
+              'late on the old head, then accepted on the new one, only the old one shown',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [{ id: 'PRR_1', commitSha: B }],
+              [['PRR_2', A]],
+            ],
+            [
+              'both shown',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [
+                { id: 'PRR_1', commitSha: B },
+                { id: 'PRR_2', commitSha: A },
+              ],
+              [],
+            ],
+            [
+              'accepted, then the same review again with other counts',
+              [
+                ['PRR_1', A, 'request_changes'],
+                ['PRR_1', A, 'approve'],
+              ],
+              [],
+              [['PRR_1', A]],
+            ],
+            [
+              'one review by node id and by number, shown on another commit',
+              [
+                ['PRR_1', A, 'request_changes'],
+                ['2001', A, 'request_changes'],
+              ],
+              [{ id: 'PRR_1', commitSha: B, url }],
+              [['PRR_1', A]],
+            ],
+          ])(
+            'checks every report of a turn for its review: %s',
+            async (_case, sent, shown, lost) => {
+              const { ctx, id } = await taken();
+              for (const [reviewId, sha, verdict] of sent)
+                await ctx.report(REV, { turn: id, ...said(verdict, sha), reviewId });
+              expect(await stored(ctx)).toHaveLength(2);
+              const reviews = shown.map((patch) => posted(ctx, { url: undefined, ...patch }));
+              await ctx.reviewPr(read([T0], reviews));
+              expect(await gapRows(ctx)).toEqual(lost);
+            },
+          );
+
+          it('gives a late report accepted on a retry as missing once, as the accepted one', async () => {
+            const { ctx, id } = await taken();
+            const input = { turn: id, ...said('request_changes', B) };
+            await ctx.report(REV, input);
+            await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER });
+            await ctx.report(REV, input);
+            expect((await stored(ctx)).map((row) => row.late)).toEqual([1, 0]);
+            await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATEST });
+            expect(await gapRows(ctx)).toEqual([['review-9', B]]);
+            await ctx.reviewPr(read([T0], [posted(ctx, { commitSha: B })], { headSha: B }));
+            expect(await gapRows(ctx)).toEqual([]);
+          });
+
+          it.each(['review-9', '2001'])(
+            'gives a report naming %s as missing only after a complete poll since it read the PR',
+            async (reviewId) => {
+              const { ctx, id } = await taken();
+              const review = posted(ctx);
+              await ctx.report(REV, { turn: id, ...said('request_changes'), reviewId });
+              const [row] = await stored(ctx);
+              const at = row?.reported_at ?? '';
+              expect((await gaps(ctx)).missing).toEqual([]);
+              // A complete poll since, which did not read the PR.
+              await ctx.repo('o/r');
+              expect((await gaps(ctx)).missing).toEqual([]);
+              await ctx.reviewPr({ ...due, updatedAt: LATER });
+              expect((await gaps(ctx)).missing).toEqual([reviewId]);
+              // The PR was read since; the last complete poll started before the report.
+              const started = (time: string) => new Map([['github:proj:o/r', time]]);
+              expect((await gaps(ctx, ctx.at(), new Map())).missing).toEqual([]);
+              expect((await gaps(ctx, ctx.at(), started(plus(at, -1)))).missing).toEqual([]);
+              expect((await gaps(ctx, ctx.at(), started(at))).missing).toEqual([reviewId]);
+              // Shown on another commit, then on the reported one.
+              await ctx.reviewPr(read([T0], [{ ...review, commitSha: B }]));
+              expect((await gaps(ctx)).missing).toEqual([reviewId]);
+              await ctx.reviewPr(read([T0], [review]));
+              expect((await gaps(ctx)).missing).toEqual([]);
+            },
+          );
+
+          it('never gives a skip as missing', async () => {
+            const { ctx, id } = await taken();
+            await ctx.report(REV, { turn: id, ...said('skipped'), reviewId: '2001' });
+            await ctx.reviewPr({ ...due, updatedAt: LATER });
+            expect((await gaps(ctx)).missing).toEqual([]);
+          });
+
+          it('gives a late report on a merged PR as missing only once the PR is read again', async () => {
+            const { ctx, id } = await taken();
+            await ctx.reviewPr(merged);
+            await ctx.report(REV, { turn: id, ...said('request_changes') });
+            await ctx.repo('o/r');
+            expect((await gaps(ctx)).missing).toEqual([]);
+            await ctx.reviewPr({ ...merged, updatedAt: LATEST });
+            expect((await gaps(ctx)).missing).toEqual(['review-9']);
+          });
+
+          it('gives no gaps while the stored facts carry no reviews of ours', async () => {
+            const { ctx, id } = await taken();
+            await ctx.report(REV, { turn: id, ...said('request_changes') });
+            await ctx.reviewPr({ ownReviews: undefined, requestEvents: undefined });
+            expect(await gaps(ctx)).toEqual({ unreported: [], missing: [], rows: [] });
+          });
+
+          it("lists a review of a closed round as the operator's own only until its late report", async () => {
+            const { ctx, id } = await submitted();
+            await ctx.reviewPr(read([T0], [posted(ctx)]));
+            expect(await own(ctx)).toHaveLength(1);
+            const before = await state(ctx);
+            expect(before.task.column).toBe('author');
+            await expect(
+              ctx.report(REV, { turn: id, ...said('request_changes') }),
+            ).resolves.toMatchObject({ late: true, closed: true });
+            await ctx.tick();
+            expect(await state(ctx)).toEqual(before);
+            expect(await own(ctx)).toEqual([]);
+          });
+
+          it('never lists a late review of an outdated round of a running turn', async () => {
+            const { ctx, id } = await taken();
+            const review = posted(ctx);
+            await ctx.reviewPr(read([T0], [review], { headSha: B }));
+            await ctx.report(REV, { turn: id, ...said('request_changes') });
+            await ctx.report(REV, { turn: id, ...said('skipped', B) });
+            expect((await stored(ctx)).map((row) => row.late)).toEqual([1, 0]);
+            expect(await own(ctx)).toEqual([]);
+          });
+
+          it.each(['before', 'after'])(
+            'keeps a task of the operator in Yours when a late report names the review read %s it',
+            async (when) => {
+              const { ctx, id, task } = await submitted();
+              await operatorOwns(ctx);
+              ctx.wait(60_000);
+              const again = ctx.at();
+              await ctx.reviewPr(read([T0, again], [], asked));
+              expect(await column(ctx)).toBe('yours');
+              const answered = read([T0, again], [posted(ctx)]);
+              if (when === 'before') {
+                await ctx.reviewPr(answered);
+                expect(await column(ctx)).toBe('author');
+              }
+              const before = await state(ctx);
+              await ctx.report(REV, { turn: id, ...said('request_changes') });
+              expect(await state(ctx)).toEqual(before);
+              if (when === 'after') await ctx.reviewPr(answered);
+              await ctx.tick();
+              expect(await column(ctx)).toBe('yours');
+              expect(await own(ctx)).toEqual([]);
+              expect(await reviewTurns(ctx, task.id)).toHaveLength(1);
+            },
+          );
+
+          it("runs an operator-owned task by the operator's own reviews, with no turn", async () => {
+            const { ctx, task } = await submitted();
+            await operatorOwns(ctx);
+            const requests = [T0, ctx.at()];
+            await ctx.reviewPr(read(requests, [], asked));
+            expect(await column(ctx)).toBe('yours');
+            const first = posted(ctx);
+            await ctx.reviewPr(read(requests, [first]));
+            expect(await column(ctx)).toBe('author');
+            requests.push(ctx.at());
+            await ctx.reviewPr(read(requests, [first], asked));
+            expect(await column(ctx)).toBe('yours');
+            const second = posted(ctx, { id: 'review-10', state: 'approved' });
+            await ctx.reviewPr(read(requests, [first, second]));
+            expect(await column(ctx)).toBe('approved');
+            await ctx.ring();
+            expect(await reviewTurns(ctx, task.id)).toHaveLength(1);
+            expect((await own(ctx))?.map((entry) => entry.state)).toEqual([
+              'changes_requested',
+              'approved',
+            ]);
+          });
+
+          it('brings a task of the operator back from the archive of the Board into Yours', async () => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            await operatorOwns(ctx);
+            await ctx.reviewPr(withdrawn);
+            await slot(ctx, withdrawn);
+            const archived = await reviewTask(ctx);
+            expect(archived).toMatchObject({ membership: 'archived', column: 'done' });
+            expect((await ctx.keyed('o/r#12').get()).task.doneReason).toBe('request_withdrawn');
+            await ctx.reviewPr(requestedAfterWithdrawal);
+            expect(await reviewTask(ctx)).toMatchObject({ membership: 'active', column: 'yours' });
+            expect((await ctx.events('task_added')).at(-1)?.payload).toMatchObject({
+              column: 'yours',
+              reason: 'review_due',
+            });
+            await ctx.reviewPr({ ...requestedAfterWithdrawal, updatedAt: LATEST });
+            expect(await column(ctx)).toBe('yours');
+            expect(await openReviewTurn(ctx, archived.id)).toBeNull();
+          });
         });
       });
 
@@ -8873,6 +9296,34 @@ describe('mode switch', () => {
         }
         const openReviewTurns = async (ctx: Board, taskId: number) =>
           (await reviewTurns(ctx, taskId)).filter((turn) => turn.closed_at === null);
+
+        it.each([false, true])(
+          'holds an ended task of the operator too, then places it in Yours with no turn (archived %s)',
+          async (archived) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(firstRound[0]);
+            await ctx.store.db
+              .updateTable('task')
+              .set({ review_owner: 'operator' })
+              .where('tracker_kind', '=', 'pr')
+              .execute();
+            await ctx.reviewPr(withdrawn);
+            if (archived) await slot(ctx, withdrawn);
+            await linkToDev(ctx);
+            await ctx.reviewPr(requestedAfterWithdrawal);
+            await ctx.tick();
+            const review = await reviewTask(ctx);
+            expect(review).toMatchObject({
+              column: 'done',
+              membership: archived ? 'archived' : 'active',
+            });
+            await ctx.unlinkPr(12);
+            await ctx.tick();
+            if (archived) await ctx.reviewPr({ ...requestedAfterWithdrawal, updatedAt: LATEST });
+            expect(await reviewTask(ctx)).toMatchObject({ membership: 'active', column: 'yours' });
+            expect(await openReviewTurns(ctx, review.id)).toEqual([]);
+          },
+        );
 
         it.each(
           MODES.flatMap((mode) =>

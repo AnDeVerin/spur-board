@@ -74,6 +74,8 @@ export interface TaskTable {
   position: Generated<number>;
   /** The task's flow (migration 0033); every task is `dev` until #950. */
   flow: Generated<FlowId>;
+  /** Who reviews a reviews task (migration 0035): the agent, or the operator who took it. */
+  review_owner: Generated<'agent' | 'operator'>;
 }
 
 export interface PrSnapshotTable {

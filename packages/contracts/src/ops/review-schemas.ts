@@ -1,8 +1,8 @@
 // The review round report of the reviews flow: the input and output of `review.report`, and the
-// turns and rounds of `task.get`.
+// turns, rounds and own reviews of `task.get`.
 import { z } from 'zod';
 import { REVIEW_VERDICTS, ROUND_STARTERS, TURN_OUTCOMES } from '../enums.ts';
-import { commitShaSchema } from '../facts.ts';
+import { commitShaSchema, REVIEW_STATES, webUrl } from '../facts.ts';
 import { turnIdSchema } from '../ids.ts';
 import { taskViewSchema } from './schemas.ts';
 import { taskTurnSchema } from './turn-schemas.ts';
@@ -102,7 +102,23 @@ const reviewRoundSchema = z
   })
   .describe('A review round of a reviews task.');
 
-/** The turns and rounds of `task.get`. */
+/**
+ * An own review of the operator in `task.get`. Not the `ownReviews` of the pull request facts, which
+ * hold every review by the flow's reviewer, the agent's and comments included.
+ */
+const taskOwnReviewSchema = z
+  .strictObject({
+    state: z
+      .enum(REVIEW_STATES)
+      .exclude(['commented'])
+      .describe('State of the review; a comment is never listed.'),
+    head: commitShaSchema.describe('Commit the review was given on.'),
+    at: z.iso.datetime().describe('When the review was submitted, ISO 8601 UTC.'),
+    url: webUrl.nullable().describe('Web URL of the review; null when not read.'),
+  })
+  .describe("The operator's own review of a reviews task, with no counts.");
+
+/** The turns, rounds and own reviews of `task.get`. */
 export const taskTurnsShape = {
   turn: taskTurnSchema.nullable().describe("The task's unclosed turn; null when none is open."),
   turns: z
@@ -113,4 +129,10 @@ export const taskTurnsShape = {
     .array(reviewRoundSchema)
     .optional()
     .describe('Review rounds of a reviews task, oldest first; absent on a dev task.'),
+  ownReviews: z
+    .array(taskOwnReviewSchema)
+    .optional()
+    .describe(
+      "The operator's own reviews on GitHub of a reviews task, which no round report names, oldest first; absent on a dev task.",
+    ),
 };

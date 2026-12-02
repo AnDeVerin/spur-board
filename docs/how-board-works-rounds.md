@@ -56,8 +56,9 @@ dismissal on GitHub still applies, and a request made after the review starts a 
 
 ## Late reports
 
-Any other valid report is stored as late (`late: true`) and moves nothing, so a review already
-posted is never lost. The result gives `closed` and the Board's `head`:
+Any other valid report is stored as late (`late: true`), so a review already posted is never lost.
+It moves nothing itself; on a task the operator reviews the next pass may move the task (below).
+The result gives `closed` and the Board's `head`:
 
 - `closed: false`: the turn is still yours. Review `head` and report it on the same turn. If the
   Board's `head` was behind the reported `sha`, send the same report again with a new key: the
@@ -67,6 +68,20 @@ posted is never lost. The result gives `closed` and the Board's `head`:
 The same content under a new key adds nothing otherwise. A turn has one accepted report; other
 content after it is late.
 
+On a task the agent reviews, a late report changes no placement: its review on GitHub places the
+task as any review of ours. On a task the operator reviews, a review that only late reports name
+does not count. The request it answered is pending again, and the task stays in `yours` or returns
+there on the next pass, unless:
+
+- another review of ours, a comment included, came after that request;
+- the request was withdrawn;
+- no event of that request is stored;
+- the task is in `done` and a dev task
+  [holds the PR](how-board-works-reviews.md#one-pull-request-one-task).
+
+Then the other facts place the task, or it stays where it is. A review an accepted report also
+names still counts.
+
 ## Skipped
 
 A skipped task sits in `done` with `doneReason: skipped`, shown as `skipped: trivial change`. Unless
@@ -75,9 +90,27 @@ new request to us brings it back to `agent-review` with a turn, also from the Bo
 comment of ours does not. A verdict of ours after the skip places the task instead. A withdrawn
 request turns the reason into `request_withdrawn`, and a merge into `merged`.
 
+## Your own review
+
+The agent and you may post reviews from one GitHub account; the round reports tell them apart:
+
+- a review any report names, a late one included, is the agent's;
+- a review no report names, submitted at or after the first take of the running round's turn,
+  awaits its report: until the round ends it moves nothing and is not listed. A round runs from
+  that take until the turn closes; another session taking the turn over changes nothing;
+- any other is yours and listed, one from before the take included, and its verdict places the
+  task as the rules say; a running round still holds the task in `agent-review`.
+
+Two limits follow. A review you post while a round runs waits, unlisted, until the round ends. An
+agent review never reported reads as yours once no round runs, as after a `board submit`.
+
 ## Rounds in the task
 
 `board task <task>` of a reviews task lists `rounds`, oldest first: `number`, `turn`, `head`,
 `startedBy` (`request`, `re_request`, `new_commit`; null for a round older than this field),
 `startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with
 the review `url` when known. History shows each stored report as one `review_reported` line.
+
+Your own reviews are in a field of their own, `ownReviews`, oldest first: `state` (`approved`,
+`changes_requested` or `dismissed`), `head`, `at` and `url` (null when not read). It holds neither
+the agent's reviews nor a comment.

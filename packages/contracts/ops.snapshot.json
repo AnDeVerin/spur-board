@@ -1,5 +1,5 @@
 {
-  "version": "24fd7b7ec98fe545b16188f42edebd955d8983f30eb8ce7c0e4a2ee45258f0ac",
+  "version": "f1ae76a4ff220d2972beedd96e45132b211d7c56c21f0af3515ff1a4f00cc9d9",
   "grants": [
     "operator",
     "project-agent",
@@ -5746,6 +5746,38 @@
               ],
               "additionalProperties": false,
               "description": "A review round of a reviews task."
+            }
+          },
+          "ownReviews": {
+            "description": "The operator's own reviews on GitHub of a reviews task, which no round report names, oldest first; absent on a dev task.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": ["approved", "changes_requested", "dismissed"],
+                  "description": "State of the review; a comment is never listed."
+                },
+                "head": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40,64}$",
+                  "description": "Commit the review was given on."
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "description": "When the review was submitted, ISO 8601 UTC."
+                },
+                "url": {
+                  "anyOf": [{ "type": "string", "format": "uri" }, { "type": "null" }],
+                  "description": "Web URL of the review; null when not read."
+                }
+              },
+              "required": ["state", "head", "at", "url"],
+              "additionalProperties": false,
+              "description": "The operator's own review of a reviews task, with no counts."
             }
           },
           "links": {

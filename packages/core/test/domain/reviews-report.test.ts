@@ -2,9 +2,11 @@ import { type PrFacts, type RoundStarter } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   namesReview,
+  reviewOrigin,
   reviewsFacts,
   reviewsPlacement,
   roundStarter,
+  type NamedReport,
   type ReviewsFacts,
   type ReviewsPlacement,
   type RoundReport,
@@ -24,6 +26,7 @@ import {
   pending,
   placed,
   pr,
+  removed,
   requested,
   review,
   team,
@@ -159,6 +162,141 @@ describe('namesReview', () => {
     expect(namesReview('001', named('approved'))).toBe(false);
     expect(namesReview('2001', review('approved', A, T1))).toBe(false);
     expect(namesReview('prr_1', named('approved'))).toBe(false);
+  });
+});
+
+describe('reviewOrigin', () => {
+  const late: NamedReport = { reviewId: '2001', late: true };
+  const accepted: NamedReport = { reviewId: 'PRR_1', late: false };
+  const other: NamedReport = { reviewId: 'PRR_2', late: false };
+  const skip: NamedReport = { reviewId: null, late: false };
+  it.each<[string, NamedReport[], string | null, ReturnType<typeof reviewOrigin>]>([
+    ['named by an accepted report', [other, accepted], null, 'agent'],
+    ['named by a late report', [late], null, 'agent'],
+    ['named by a late report of a running round', [late], T1, 'agent'],
+    ['unnamed with no round running', [other, skip], null, 'operator'],
+    ['unnamed after the first take of the running round', [other, skip], T1, 'awaited'],
+    ['unnamed at the moment of the first take', [], T2, 'awaited'],
+    ['unnamed before the first take', [], T3, 'operator'],
+  ])('%s', (_name, reports, roundSince, expected) => {
+    expect(reviewOrigin(named('approved'), reports, roundSince)).toBe(expected);
+  });
+});
+
+describe('a task the operator reviews', () => {
+  const late: NamedReport = { reviewId: '2001', late: true };
+  const L = named('approved', T3);
+  const placedWith = (
+    patch: Partial<PrFacts>,
+    reports: NamedReport[],
+    accepted?: RoundReport,
+  ): ReviewsPlacement => {
+    const facts = reviewsFacts(
+      pr({ requestEvents: [requested(T1)], ...patch }),
+      OURS,
+      accepted,
+      reports,
+    );
+    if (facts === null) throw new Error('expected round facts');
+    return reviewsPlacement(facts, { ...AGENT, owner: 'operator' });
+  };
+  const yours = placed('yours', 'review_due');
+  const withTeam = {
+    requestEvents: [requested(T1), requested(T1, team), removed(T2, team)],
+    ownReviews: [L],
+  };
+
+  it.each<[string, Partial<PrFacts>, NamedReport[], RoundReport | undefined, ReviewsPlacement]>([
+    [
+      'control: unreported, it counts',
+      { ownReviews: [L] },
+      [],
+      undefined,
+      placed('approved', 'verdict'),
+    ],
+    [
+      'a late review is dropped and its request pending again',
+      { ownReviews: [L] },
+      [late],
+      undefined,
+      yours,
+    ],
+    [
+      'a later verdict of the operator wins',
+      { ownReviews: [L, review('changes_requested', A, T4)] },
+      [late],
+      undefined,
+      placed('author', 'verdict'),
+    ],
+    ['a removed team request beside the answered one', withTeam, [late], undefined, yours],
+    [
+      'a request an earlier kept review answered stays answered',
+      {
+        requestEvents: [requested(T1), requested(T4, team), removed(T4, team)],
+        ownReviews: [review('approved', A, T2), L],
+      },
+      [late],
+      undefined,
+      placed('done', 'request_withdrawn'),
+    ],
+    [
+      'a kept comment answered the request too',
+      { ownReviews: [review('commented', A, T2), L] },
+      [late],
+      undefined,
+      placed(null, null),
+    ],
+    [
+      'a withdrawn request does not come back',
+      { requestEvents: [requested(T1), removed(T2)], ownReviews: [L] },
+      [late],
+      undefined,
+      placed('done', 'request_withdrawn'),
+    ],
+    [
+      'no event names the answered request',
+      { requestEvents: [], ownReviews: [L] },
+      [late],
+      undefined,
+      placed(null, null),
+    ],
+    [
+      'a request after the late review is due once',
+      { requestEvents: [requested(T1), requested(T4)], reviewRequests: pending(), ownReviews: [L] },
+      [late],
+      undefined,
+      yours,
+    ],
+    [
+      'a merge with only the late review',
+      { state: 'merged', ownReviews: [L] },
+      [late],
+      undefined,
+      placed('done', 'merged_before_review'),
+    ],
+    [
+      'accepted by its node id and late by its number, it counts',
+      { ownReviews: [L] },
+      [late, { reviewId: 'PRR_1', late: false }],
+      report({ verdict: 'approve' }),
+      placed('approved', 'verdict'),
+    ],
+    [
+      'it counts also when a newer accepted report names another review',
+      { ownReviews: [review('commented', A, T2), L] },
+      [late, { reviewId: 'PRR_1', late: false }, { reviewId: `review-${T2}`, late: false }],
+      report({ reviewId: `review-${T2}`, commitSha: A }),
+      placed('approved', 'verdict'),
+    ],
+    [
+      'accepted and late, a dismissed review stays dismissed',
+      { ownReviews: [named('dismissed', T3)] },
+      [late, { reviewId: 'PRR_1', late: false }],
+      report({ verdict: 'approve' }),
+      placed('author', 'approval_dismissed'),
+    ],
+  ])('%s', (_name, patch, reports, accepted, expected) => {
+    expect(placedWith(patch, reports, accepted)).toEqual(expected);
   });
 });
 

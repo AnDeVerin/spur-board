@@ -90,7 +90,8 @@ export interface RoundReport {
   at: string;
 }
 
-type OwnReview = NonNullable<PrFacts['ownReviews']>[number];
+/** A review of ours as the source gives it. */
+export type OwnReview = NonNullable<PrFacts['ownReviews']>[number];
 
 /** Whether `reviewId`, a node id or the number its web URL ends in, names `review`. */
 export function namesReview(reviewId: string, review: Pick<OwnReview, 'id' | 'url'>): boolean {
@@ -98,6 +99,65 @@ export function namesReview(reviewId: string, review: Pick<OwnReview, 'id' | 'ur
     review.id === reviewId ||
     (/^\d+$/.test(reviewId) && review.url?.endsWith(`#pullrequestreview-${reviewId}`) === true)
   );
+}
+
+/** A stored round report as the rules match it to a review: the review it names, and if late. */
+export interface NamedReport {
+  /** The review as reported: its node id or its number; null for a skip without one. */
+  reviewId: string | null;
+  late: boolean;
+}
+
+const names = (report: NamedReport, review: Pick<OwnReview, 'id' | 'url'>) =>
+  report.reviewId !== null && namesReview(report.reviewId, review);
+
+/**
+ * Whose review `review` is, on an account the agent may share with the operator: the agent's when
+ * any of the task's `reports` names it, a late one included; `awaited` when none does and it was
+ * submitted at or after `roundSince`, the first take of the running round's turn (null when no
+ * round runs): its report may still come; else the operator's. So a take never hides a verdict
+ * already read as the operator's, and a takeover keeps the first holder's review awaited.
+ */
+export function reviewOrigin(
+  review: Pick<OwnReview, 'id' | 'url' | 'submittedAt'>,
+  reports: readonly NamedReport[],
+  roundSince: string | null,
+): 'agent' | 'awaited' | 'operator' {
+  if (reports.some((report) => names(report, review))) return 'agent';
+  return roundSince !== null && !after(roundSince, review.submittedAt) ? 'awaited' : 'operator';
+}
+
+/**
+ * The reviews of ours and the pending requests to us of `pr` as if no review that only late
+ * `reports` name had been submitted. One review may be reported by its node id and by its number,
+ * so each review is matched, never sets of ids. A request such a review answered is pending
+ * again: the latest request event of its reviewer, with no other review of ours, a comment
+ * included, after it. A request no event names cannot come back.
+ */
+function withoutLateReviews(
+  ownReviews: readonly OwnReview[],
+  facts: Pick<ReviewsFacts, 'requests' | 'requestEvents'>,
+  reports: readonly NamedReport[],
+): { ownReviews: readonly OwnReview[]; requests: readonly Reviewer[] } {
+  const isDropped = (review: OwnReview) => {
+    const naming = reports.filter((report) => names(report, review));
+    return naming.length > 0 && naming.every((report) => report.late);
+  };
+  const dropped = ownReviews.filter(isDropped);
+  const kept = ownReviews.filter((review) => !isDropped(review));
+  const restored = facts.requestEvents.filter(
+    (event) =>
+      event.type === 'requested' &&
+      facts.requestEvents.findLast((other) => sameReviewer(other.reviewer, event.reviewer)) ===
+        event &&
+      !facts.requests.some((request) => sameReviewer(request, event.reviewer)) &&
+      dropped.some((review) => after(review.submittedAt, event.at)) &&
+      !kept.some((review) => after(review.submittedAt, event.at)),
+  );
+  return {
+    ownReviews: kept,
+    requests: [...facts.requests, ...restored.map((event) => event.reviewer)],
+  };
 }
 
 /**
@@ -132,19 +192,32 @@ function withReport(
  * Reads the round facts of `pr`, or null when the read carries no request events or no own
  * reviews: a snapshot written without the reviews flow tells nothing about rounds. `report` is the
  * task's newest accepted round report: it stands for its own review only (`withReport`), so the
- * newest verdict of ours by time still places the task.
+ * newest verdict of ours by time still places the task. `reports`, all the task's reports, is
+ * given for a task the operator reviews: a review only late ones name is the agent's and does not
+ * count there (`withoutLateReviews`).
  */
-export function reviewsFacts(pr: PrFacts, ours: Ours, report?: RoundReport): ReviewsFacts | null {
+export function reviewsFacts(
+  pr: PrFacts,
+  ours: Ours,
+  report?: RoundReport,
+  reports: readonly NamedReport[] = [],
+): ReviewsFacts | null {
   if (pr.requestEvents === undefined || pr.ownReviews === undefined) return null;
+  const requestEvents = pr.requestEvents
+    .filter((event) => isOurs(event.reviewer, ours))
+    .map(({ type, reviewer: { kind, id }, at }) => ({ type, reviewer: { kind, id }, at }));
+  const { requests, ownReviews } = withoutLateReviews(
+    pr.ownReviews,
+    { requests: ourRequests(pr, ours), requestEvents },
+    reports,
+  );
   return {
     state: pr.state,
     draft: pr.draft,
     headSha: pr.headSha.toLowerCase(),
-    requests: ourRequests(pr, ours),
-    requestEvents: pr.requestEvents
-      .filter((event) => isOurs(event.reviewer, ours))
-      .map(({ type, reviewer: { kind, id }, at }) => ({ type, reviewer: { kind, id }, at })),
-    ownReviews: withReport(pr.ownReviews, report).map(({ state, commitSha, submittedAt }) => ({
+    requests,
+    requestEvents,
+    ownReviews: withReport(ownReviews, report).map(({ state, commitSha, submittedAt }) => ({
       state,
       commitSha: commitSha.toLowerCase(),
       submittedAt,
@@ -166,7 +239,7 @@ export interface ReviewsOptions {
   /**
    * The task sits in Done, its shadow column in shadow mode, or the board archived it; absent
    * means false. A task in Done leaves it whenever the rules give a column: where they would hold,
-   * it goes to Review with no round due (`no_verdict`).
+   * it goes to Review, or to Yours for the operator, with no round due (`no_verdict`).
    */
   inDone?: boolean;
 }
@@ -250,8 +323,9 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
  * 6. our latest verdict places it: changes requested in Author, approved in Approved, dismissed
  *    on the head with no request to us since in Author (`approval_dismissed`); a request after
  *    the dismissal opens a new round, which our next verdict places;
- * 7. otherwise it holds, as after only a comment; a task in Done (`inDone`) goes to Review with
- *    no round due instead (`no_verdict`), so a reopen leaves Done unless rule 1 or 4 ends it.
+ * 7. otherwise it holds, as after only a comment; a task in Done (`inDone`) goes to Review, or to
+ *    Yours for the operator, with no round due instead (`no_verdict`), so a reopen leaves Done
+ *    unless rule 1 or 4 ends it.
  * A due review goes to Review for the agent, to Yours for the operator; a draft gets no round.
  * Our latest verdict is our latest review approved, changes requested or dismissed; a dismissed
  * one on an older commit places nothing and hides every older one, and a comment never decides
@@ -274,8 +348,9 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
   if (facts.state !== 'open') return { ...base, column: 'done', reason: facts.state };
   if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
   const agent = options.owner === 'agent';
+  const toReview = agent ? 'agent-review' : 'yours';
   const due: ReviewsPlacement = {
-    column: agent ? 'agent-review' : 'yours',
+    column: toReview,
     reason: 'review_due',
     roundDue: agent && !facts.draft,
     headMoved,
@@ -322,7 +397,7 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
       column: lastVerdict.state === 'approved' ? 'approved' : 'author',
       reason: 'verdict',
     };
-  if (options.inDone === true) return { ...base, column: 'agent-review', reason: 'no_verdict' };
+  if (options.inDone === true) return { ...base, column: toReview, reason: 'no_verdict' };
   return { ...base, column: null, reason: null };
 }
 

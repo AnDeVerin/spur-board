@@ -4202,14 +4202,17 @@ it('review-round: a report on a moved head is late, and one on the new head clos
     head,
     task: { column: 'approved' },
   });
-  // The next poll reads both reviews and changes nothing.
+  // The next poll reads both reviews and changes nothing; neither is the operator's own.
   await ok(current(), '/poll');
-  const got = await op<{ task: { column: string }; turn: unknown; rounds: object[] }>(
-    current(),
-    'task.get',
-    { task },
-  );
+  const get = () =>
+    op<{ task: { column: string }; turn: unknown; rounds: object[]; ownReviews: object[] }>(
+      current(),
+      'task.get',
+      { task },
+    );
+  const got = await get();
   expect(got).toMatchObject({ task: { column: 'approved' }, turn: null });
+  expect(got.ownReviews).toEqual([]);
   expect(got.rounds).toEqual([
     expect.objectContaining({
       number: 1,
@@ -4234,6 +4237,20 @@ it('review-round: a report on a moved head is late, and one on the new head clos
   ).toEqual([
     `Review report ${id} on ${sha.slice(0, 7)}: request_changes, P1 1, P2 0, P3 2, late`,
     `Review report ${id} on ddddddd: approve, P1 0, P2 0, P3 1, accepted — one nit`,
+  ]);
+  // With no round running, a review no report names is the operator's own verdict.
+  await github('review', { state: 'CHANGES_REQUESTED' });
+  await ok(current(), '/poll');
+  const after = await get();
+  expect(after).toMatchObject({ task: { column: 'author' }, turn: null });
+  expect(after.rounds).toEqual(got.rounds);
+  expect(after.ownReviews).toEqual([
+    {
+      state: 'changes_requested',
+      head,
+      at: expect.any(String) as unknown,
+      url: expect.stringMatching(/#pullrequestreview-2$/) as unknown,
+    },
   ]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
