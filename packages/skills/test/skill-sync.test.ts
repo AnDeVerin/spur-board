@@ -26,7 +26,9 @@ const binaryPath = fileURLToPath(new URL('../../cli/src/bin.mjs', import.meta.ur
 const refsPath = fileURLToPath(new URL('../spur-board/references/', import.meta.url));
 const docsPath = fileURLToPath(new URL('../../../docs/', import.meta.url));
 // The how-board-works pages in index order, the index first (its empty topic), then web-ui pages.
-const guideTopics = ' columns turns waits history blocks inbox slack done reviews web'.split(' ');
+const guideTopics = ' columns turns waits history blocks inbox slack done reviews rounds web'.split(
+  ' ',
+);
 const guideNames = guideTopics
   .map((topic) => `how-board-works${topic === '' ? '' : `-${topic}`}.md`)
   .concat(
@@ -232,9 +234,9 @@ describe('product skill sync', () => {
     );
     expect(renderBoardCommands()).toBe(renderBoardCommands());
     expect(Buffer.byteLength(skill)).toBeLessThanOrEqual(5120);
-    const pages = ['tasks.md', 'blocks.md', 'config.md', 'errors.md'];
+    const pages = ['tasks.md', 'blocks.md', 'reviews.md', 'config.md', 'errors.md'];
     expect(references.map((r) => r.fileName)).toEqual(pages);
-    for (const page of references.slice(0, 2))
+    for (const page of references.slice(0, 3))
       expect(page.content).toContain('[errors.md](errors.md)');
     expect(readdirSync(refsPath).sort()).toEqual(
       [
@@ -252,7 +254,7 @@ describe('product skill sync', () => {
 
   it('ships the identical bounded manual guide and links it from the skill', () => {
     // guideDocs reads every listed guide, so the count rules out an unlisted docs page.
-    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(19);
+    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(20);
     for (const [index, reference] of guideTexts.entries()) {
       expect(reference).toBe(guideDocs[index]);
       expect(Buffer.byteLength(reference)).toBeLessThan(8192);

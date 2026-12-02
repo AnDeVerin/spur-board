@@ -184,11 +184,7 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
     kind: 'turn_opened',
     payload: { turn: 'T4', column: 'review', addressee: 'orchestrator:review', reason: 'Review' },
   },
-  turn_taken: {
-    ...base,
-    kind: 'turn_taken',
-    payload: { turn: 'T4', taker: 'agent:rev/rev-1' },
-  },
+  turn_taken: { ...base, kind: 'turn_taken', payload: { turn: 'T4', taker: 'agent:rev/rev-1' } },
   turn_closed: { ...base, kind: 'turn_closed', payload: { turn: 'T4', outcome: 'submitted' } },
   turn_wait_started: {
     ...base,
@@ -199,6 +195,11 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
     ...base,
     kind: 'turn_wait_ended',
     payload: { turn: 'T4', outcome: 'woken', waitedMs: 1_800_000, waits: 1 },
+  },
+  review_reported: {
+    ...base,
+    kind: 'review_reported',
+    payload: { turn: 'T4', sha: 'def2', verdict: 'approve', p1: 0, p2: 0, p3: 1, late: false },
   },
   block_opened: {
     ...base,
@@ -250,11 +251,7 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
   },
   from_you_raised: { ...base, kind: 'from_you_raised', payload: { item: 'item-1' } },
   from_you_cleared: { ...base, kind: 'from_you_cleared', payload: { item: 'item-1' } },
-  flag_raised: {
-    ...base,
-    kind: 'flag_raised',
-    payload: { flag: 'stale', session: 'sess-1' },
-  },
+  flag_raised: { ...base, kind: 'flag_raised', payload: { flag: 'stale', session: 'sess-1' } },
   flag_cleared: { ...base, kind: 'flag_cleared', payload: { flag: 'stale' } },
   operation_denied: {
     ...base,
@@ -269,8 +266,8 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
 };
 
 describe('event kinds', () => {
-  it('has a payload schema for each of the 51 kinds', () => {
-    expect(EVENT_KINDS).toHaveLength(51);
+  it('has a payload schema for each of the 52 kinds', () => {
+    expect(EVENT_KINDS).toHaveLength(52);
     expect(Object.keys(eventPayloadSchemas).sort()).toEqual([...EVENT_KINDS].sort());
   });
 

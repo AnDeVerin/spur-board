@@ -6,7 +6,8 @@ A pull request found for review (`projects[].flows.reviews`) becomes a reviews t
 (`agent-review`), with no ticket. Its columns are `agent-review`, `yours`, `author`, `approved`
 and `done`; `board columns describe` lists them under `flows`. `board order` refuses a reviews
 task (`order_not_allowed`), and `task add` refuses its key. Once `flows.reviews` is removed, the
-task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
+task stays as it is: a later read of its PR, `--refresh` included, changes nothing. Who runs its
+turns, and the round report, are in [Review rounds](how-board-works-rounds.md).
 
 ## Round rules
 
@@ -19,11 +20,14 @@ rules place the task on each read of its PR:
 - our approval dismissed on the head goes to `author` (`approval_dismissed`) until a new verdict
   of ours, a new request or, unless `roundOnNewHeadAfterApprove` is false, a new head;
 - a draft gets no round;
+- a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request
+  or a verdict of ours;
 - a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
-  ours; a close as `closed`; a request withdrawn with no approval or changes requested of ours
+  ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or changes requested of ours
   since as `request_withdrawn`: a comment of ours does not keep it.
 
-Otherwise the task stays where it is. A read without request events and reviews of ours (facts
+The accepted [round report](how-board-works-rounds.md#the-round-report) counts as its review, shown
+on GitHub or not. Otherwise the task stays where it is. A read without request events and reviews of ours (facts
 stored before the flow) applies only the merge and close rules.
 
 ## Modes
@@ -52,41 +56,16 @@ after our verdict, `author` after our approval dismissed on the head, `agent-rev
 round is due, and `agent-review` with reason `no_verdict` (no turn) when the only review of ours
 is a comment. It stays in `done` only when the rules give `done`, as after a request withdrawn
 since only a comment of ours. `board task <task> --why` reads `nothing: <repo>#<n> ended (<reason>)`,
-with `; a reopen returns it` after `closed` or `; a new review request returns it` after
-`request_withdrawn`.
+with `; a reopen returns it` after `closed`, `; a new review request returns it` after
+`request_withdrawn` or, for `skipped: trivial change`, `; a new head or a new review request
+returns it`.
 
 The weekly archive slot archives a task in `done`, after complete polls of its repos. A read of
 its open PR that the rules place outside `done` brings it back to the column its `task_added`
 names; history reads `Back in author: PR o/r#12 reopened (verdict)` or `Back in agent-review:
-PR o/r#12 requested for review again (review_due)`. An unchanged read whose rules give `done`
+PR o/r#12 requested for review again (review_due)`, with `has a new commit` after a new head. An unchanged read whose rules give `done`
 leaves it archived. A task you archived stays archived on a reopen or a request. A task archived
 at its PR's end before this version counts as in `done` for the return.
-
-## Orchestrator and turns
-
-`projects[].flows.reviews.orchestrator` names the project's Spur project with role
-`orchestrator` that runs `agent-review`; a curator is refused. A board-wide `spurProjects[]`
-orchestrator with `agent-review` in its `columns` fills it when unset. `board columns describe`
-names it as the `agent-review` executor, and doctor's `orchestrator.sessions` lists
-`agent-review` for it; `board config get` does not list it yet. Without one, tasks move in `on`
-mode but no turn opens.
-
-In `on` mode a due round in `agent-review` opens one turn for the orchestrator
-(`orchestrator:agent-review`), reason `review due on <head7>`, on the current head. A second
-request during the round opens none, whether or not the turn is taken. The orchestrator takes
-it with keyed `board inbox ack <entries>` and closes it with keyed `board submit <turn> <sha>`
-naming the current head; a reviews submit is never pending. A taken turn holds the task in
-`agent-review` until its submit, or until a merge or a close moves it and closes the turn
-`moved`; an untaken one closes `moved` when the facts move the task or no longer give a round
-due, as when the PR goes back to draft. A push before the take closes the untaken turn `moved`
-and opens the next turn of the visit on the new head; a push after the take leaves it running.
-
-After a submit, the next turn waits for the facts: a review of ours posted since the turn
-opened, or a new request after it closed. Our changes requested or approval move the task to
-`author` or `approved` with no turn; a comment round followed by a new request opens the next
-turn (seq 2) in the same visit. A submit with no review of ours posted leaves the task in
-`agent-review` with no turn until a new request; `--why` reads `a review of ours on
-<repo>#<n>, or a new review request: the round on <head7> ended without one`.
 
 ## Addressees
 

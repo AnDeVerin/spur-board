@@ -2,6 +2,7 @@ import { WAITS_FOR_KINDS } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   gateWaitsFor,
+  reviewsWait,
   waitsFor,
   type WaitsFor,
   type WaitsForFacts,
@@ -333,5 +334,28 @@ describe('gateWaitsFor', () => {
     ],
   ] as const)('%s', (_name, gate, input, expected) => {
     expect(gateWaitsFor(gate, input)).toBe(expected);
+  });
+});
+
+describe('a skipped reviews task', () => {
+  it.each([
+    [null, 'done', 'returns it'],
+    ['board', 'archived', 'brings the task back'],
+  ] as const)('says why it ended and what brings it back (archived %s)', (archived, kind, back) => {
+    expect(
+      reviewsWait({
+        ref: 'o/r#12',
+        archived,
+        column: 'done',
+        doneReason: 'skipped',
+        turn: null,
+        held: false,
+        head: null,
+      }),
+    ).toEqual({
+      kind,
+      actor: null,
+      text: `nothing: o/r#12 ended (skipped: trivial change); a new head or a new review request ${back}`,
+    });
   });
 });

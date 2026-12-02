@@ -47,11 +47,11 @@ const RETURNABLE: readonly ColumnId[] = COLUMNS.filter((c) => c.returnable).map(
 const turnNumber = (id: string) => Number(id.slice(1));
 const turnLabel = (id: number) => `T${String(id)}`;
 
-async function turnById(db: Trx, id: string): Promise<Turn | undefined> {
+export async function turnById(db: Trx, id: string): Promise<Turn | undefined> {
   return db.selectFrom('turn').selectAll().where('id', '=', turnNumber(id)).executeTakeFirst();
 }
 
-async function taskById(db: Trx, id: number): Promise<Task> {
+export async function taskById(db: Trx, id: number): Promise<Task> {
   return db.selectFrom('task').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
 }
 
@@ -124,7 +124,7 @@ async function executesShadowColumn(
 }
 
 /** True when the turn is the current visit's, still unclosed. */
-function current(turn: Turn, task: Task): boolean {
+export function current(turn: Turn, task: Task): boolean {
   return turn.closed_at === null && turn.column === task.column && turn.epoch === task.column_epoch;
 }
 

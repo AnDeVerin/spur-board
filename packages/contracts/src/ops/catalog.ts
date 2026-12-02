@@ -32,6 +32,7 @@ import {
   taskWaitInputSchema,
   taskWaitOutputSchema,
 } from './turn-write-schemas.ts';
+import { reviewReportInputSchema, reviewReportOutputSchema } from './review-schemas.ts';
 import { z } from 'zod';
 import { blockGetInputSchema, blockGetOutputSchema } from './block-get-schemas.ts';
 import { configViewSchema } from './config-view-schema.ts';
@@ -180,6 +181,13 @@ const returnFromReview = {
   reason: codeBlock.reason,
 } as const;
 const submittedSha = '9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4';
+const reviewsTask = {
+  key: 'acme/web#42',
+  project: 'web',
+  column: 'agent-review',
+  membership: 'active',
+  flow: 'reviews',
+} as const;
 const item = { id: 'I7', task: 'PROJ-123', at, summary: 'Deploy of PROJ-123 failed.' } as const;
 
 type GateView = z.input<typeof taskWhySchema>['gates'][number];
@@ -1534,6 +1542,82 @@ export const OPERATIONS = [
         summary: "End a turn's wait early as the operator",
         input: { turn: 'T4', end: true },
         output: { turn: 'T4', waits: 1 },
+      },
+    ],
+  }),
+  defineOperation({
+    id: 'review.report',
+    kind: 'mutation',
+    description:
+      'Report the review round of an agent-review turn the caller took: verdict, review id, findings by priority and a note; a late report is only stored.',
+    mcp: {
+      whenToUse:
+        'You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.',
+      whenNotToUse:
+        'Use task_submit or task_return for a turn of any other column, and task_wait to wait on what the Board cannot see.',
+    },
+    input: reviewReportInputSchema,
+    output: reviewReportOutputSchema,
+    grants: [{ grant: 'column-orchestrator' }],
+    errors: ['wrong_id_kind', 'not_found', 'not_turn_taker', 'report_invalid'],
+    cli: { command: 'report', args: ['turn', 'sha'] },
+    slack: null,
+    examples: [
+      {
+        summary: 'Report requested changes with the findings by priority',
+        input: {
+          turn: 'T9',
+          sha: submittedSha,
+          verdict: 'request_changes',
+          reviewId: 'PRR_kwDOA1',
+          p1: 1,
+          p2: 2,
+          p3: 0,
+          note: 'The retry loses the error.',
+        },
+        output: {
+          task: { ...reviewsTask, column: 'author' },
+          turn: 'T9',
+          sha: submittedSha,
+          verdict: 'request_changes',
+          late: false,
+          closed: true,
+          head: submittedSha,
+        },
+      },
+      {
+        summary: 'Skip a trivial change without a review on GitHub',
+        input: { turn: 'T9', sha: submittedSha, verdict: 'skipped', p1: 0, p2: 0, p3: 0 },
+        output: {
+          task: { ...reviewsTask, column: 'done' },
+          turn: 'T9',
+          sha: submittedSha,
+          verdict: 'skipped',
+          late: false,
+          closed: true,
+          head: submittedSha,
+        },
+      },
+      {
+        summary: 'Report a head that moved: stored late, the turn stays open for the new head',
+        input: {
+          turn: 'T9',
+          sha: submittedSha,
+          verdict: 'approve',
+          reviewId: '2001',
+          p1: 0,
+          p2: 0,
+          p3: 1,
+        },
+        output: {
+          task: reviewsTask,
+          turn: 'T9',
+          sha: submittedSha,
+          verdict: 'approve',
+          late: true,
+          closed: false,
+          head: 'b'.repeat(40),
+        },
       },
     ],
   }),

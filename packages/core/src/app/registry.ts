@@ -25,6 +25,7 @@ import { createOrderMutations } from './order.ts';
 import { createOperatorInbox } from './operator-inbox.ts';
 import type { OperationHandlers } from './operations.ts';
 import type { Query } from './queries.ts';
+import { createReviewReportMutation } from './review-report-command.ts';
 import { getStatus } from './status.ts';
 import { sourceHealth } from './status-services.ts';
 import { sourceView } from './status-views.ts';
@@ -338,6 +339,7 @@ export function createOperationRegistry(deps: {
     'task.submit': turns.submit,
     'task.return': turns.return,
     'task.wait': createTurnWaitMutation({ config }),
+    'review.report': createReviewReportMutation(deps),
     'task.move': turns.move,
     'task.order': createOrderMutations(config).order,
   };

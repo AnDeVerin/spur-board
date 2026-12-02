@@ -831,6 +831,30 @@ describe('catalog commands', () => {
     },
   );
 
+  it('prints the per-call hint of a refused review report', async () => {
+    const hint = 'An approve report needs p1 0 and p2 0.';
+    const server = createServer((_request, response) => {
+      const { body } = renderHttpProblem({ code: 'report_invalid', requestId: 'req-report' });
+      response.writeHead(409, { 'content-type': 'application/problem+json' });
+      response.end(JSON.stringify({ ...body, hint }));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected TCP port');
+    const url = `http://127.0.0.1:${String(address.port)}`;
+    const output = capture();
+    const argv = ['report', 'T9', 'b'.repeat(40), '--verdict', 'approve', '--review-id', '2001'];
+    expect(
+      await runCli([...argv, '--p1', '1', '--p2', '0', '--p3', '0', '--key', 'report-1'], {
+        env: env(url),
+        io: output.io,
+      }),
+    ).toBe(1);
+    expect(output.stderr).toContain('report_invalid');
+    expect(output.stderr).toContain(hint);
+  });
+
   it('prints an ack with already handled entries as a success', async () => {
     const response = { acked: ['B13'], alreadyHandled: ['B13'] };
     const url = await fakeServer(() => response);

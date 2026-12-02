@@ -1,5 +1,5 @@
 {
-  "version": "8c50ef3f206f87c657d93205e36e5fc791af6bb256bf2fc826c7ab5de72a966a",
+  "version": "1f27e014ce471814ca9606ae0dd7b7a8e34dad7146afbc2d874bdcfe1010347d",
   "grants": [
     "operator",
     "project-agent",
@@ -340,9 +340,9 @@
       "status": 409,
       "exit": 1,
       "message": "This session has not taken the turn.",
-      "hint": "Take the turn with `board inbox ack` first; only the session that took it can submit or return it.",
+      "hint": "Take an open turn with `board inbox ack` first; only the session that took a turn can submit, return or report it.",
       "recovery": {
-        "action": "Take the turn first; only the session that took it can submit or return it.",
+        "action": "Take an open turn first; only the session that took a turn can submit, return or report it.",
         "sideEffects": "none",
         "maxRetries": 0,
         "retryTiming": "After fixing the cause."
@@ -551,6 +551,35 @@
         "retryTiming": "After fixing the cause."
       },
       "docs": "docs/errors.md#return_not_allowed",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "report_invalid": {
+      "status": 409,
+      "exit": 1,
+      "message": "The review report contradicts itself or names a turn of another column.",
+      "hint": "Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.",
+      "recovery": {
+        "action": "Correct the turn, verdict, review id or counts and report again.",
+        "sideEffects": "none",
+        "maxRetries": 0,
+        "retryTiming": "After fixing the cause."
+      },
+      "docs": "docs/errors.md#report_invalid",
       "context": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2025,9 +2054,15 @@
                   "enum": ["dev", "reviews"]
                 },
                 "doneReason": {
-                  "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                  "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                   "type": "string",
-                  "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                  "enum": [
+                    "merged",
+                    "merged_before_review",
+                    "closed",
+                    "request_withdrawn",
+                    "skipped"
+                  ]
                 },
                 "submission": {
                   "description": "Latest submission; null when none, absent on older servers.",
@@ -4978,9 +5013,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -5552,6 +5587,165 @@
               "required": ["id", "column", "addressee", "at", "taken", "handed", "closed"],
               "additionalProperties": false,
               "description": "A task's turn: the executor of a column is asked to act on it."
+            }
+          },
+          "rounds": {
+            "description": "Review rounds of a reviews task, oldest first; absent on a dev task.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991,
+                  "description": "Place of the round among the rounds of the task, from 1."
+                },
+                "turn": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "pattern": "^T[1-9]\\d{0,14}$",
+                  "description": "The turn of the round."
+                },
+                "head": {
+                  "anyOf": [
+                    { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
+                    { "type": "null" }
+                  ],
+                  "description": "Head commit when the round started; null when the Board knew none."
+                },
+                "startedBy": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["request", "re_request", "new_commit", "operator"]
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "What started the round: request, re_request (a repeated request), new_commit (a new head) or operator. Null for a round older than this field."
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "description": "When the round started, ISO 8601 UTC."
+                },
+                "endedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "When the round ended, ISO 8601 UTC; null while its turn is open."
+                },
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "submitted",
+                        "returned",
+                        "moved",
+                        "corrected",
+                        "rerouted",
+                        "mode_changed",
+                        "archived"
+                      ]
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "How the turn closed; null while it is open."
+                },
+                "report": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": ["approve", "request_changes", "skipped"],
+                          "description": "The reported verdict."
+                        },
+                        "sha": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40,64}$",
+                          "description": "The reported commit SHA."
+                        },
+                        "p1": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Number of P1 findings."
+                        },
+                        "p2": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Number of P2 findings."
+                        },
+                        "p3": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Number of P3 findings."
+                        },
+                        "note": {
+                          "description": "The note of the report; null when not given.",
+                          "type": ["string", "null"]
+                        },
+                        "reviewId": {
+                          "description": "Id of the review on GitHub as reported; null when not given.",
+                          "type": ["string", "null"]
+                        },
+                        "url": {
+                          "anyOf": [{ "type": "string", "format": "uri" }, { "type": "null" }],
+                          "description": "Web URL of the review; null when the Board cannot tell it."
+                        },
+                        "late": {
+                          "type": "boolean",
+                          "description": "Whether the report was only stored and moved nothing."
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the report was stored, ISO 8601 UTC."
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "sha",
+                        "p1",
+                        "p2",
+                        "p3",
+                        "note",
+                        "reviewId",
+                        "url",
+                        "late",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "The accepted report, else the newest late one; null when none was sent."
+                }
+              },
+              "required": [
+                "number",
+                "turn",
+                "head",
+                "startedBy",
+                "startedAt",
+                "endedAt",
+                "outcome",
+                "report"
+              ],
+              "additionalProperties": false,
+              "description": "A review round of a reviews task."
             }
           },
           "links": {
@@ -6740,6 +6934,7 @@
                         "verdict",
                         "approval_dismissed",
                         "no_verdict",
+                        "skipped",
                         "merged_before_review",
                         "request_withdrawn",
                         "closed",
@@ -6748,7 +6943,7 @@
                         "manual",
                         "mirrored"
                       ],
-                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, a reopened PR with no verdict of ours, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                      "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, skipped, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, a reopened PR with no verdict of ours, a trivial change reported skipped, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                     },
                     "gate": {
                       "type": "array",
@@ -6973,9 +7168,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -7025,6 +7220,7 @@
                     "turn_closed",
                     "turn_wait_started",
                     "turn_wait_ended",
+                    "review_reported",
                     "block_opened",
                     "block_escalated",
                     "block_unblocked",
@@ -8969,9 +9165,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -9087,9 +9283,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12171,9 +12367,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12370,9 +12566,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12649,6 +12845,260 @@
       }
     },
     {
+      "id": "review.report",
+      "kind": "mutation",
+      "description": "Report the review round of an agent-review turn the caller took: verdict, review id, findings by priority and a note; a late report is only stored.",
+      "grants": [{ "grant": "column-orchestrator" }],
+      "preconditions": null,
+      "errors": [
+        "usage",
+        "wrong_id_kind",
+        "forbidden",
+        "not_found",
+        "not_implemented",
+        "not_turn_taker",
+        "report_invalid",
+        "idempotency_key_mismatch",
+        "identity_unavailable",
+        "starting",
+        "stopping"
+      ],
+      "cli": { "command": "report", "args": ["turn", "sha"], "modes": null, "key": "--key" },
+      "mcp": {
+        "name": "review_report",
+        "key": "idempotencyKey",
+        "whenToUse": "You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.",
+        "whenNotToUse": "Use task_submit or task_return for a turn of any other column, and task_wait to wait on what the Board cannot see.",
+        "destructive": true
+      },
+      "slack": null,
+      "web": null,
+      "examples": [
+        {
+          "summary": "Report requested changes with the findings by priority",
+          "input": {
+            "turn": "T9",
+            "sha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "verdict": "request_changes",
+            "reviewId": "PRR_kwDOA1",
+            "p1": 1,
+            "p2": 2,
+            "p3": 0,
+            "note": "The retry loses the error."
+          },
+          "output": {
+            "task": {
+              "key": "acme/web#42",
+              "project": "web",
+              "column": "author",
+              "membership": "active",
+              "flow": "reviews"
+            },
+            "turn": "T9",
+            "sha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "verdict": "request_changes",
+            "late": false,
+            "closed": true,
+            "head": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4"
+          }
+        },
+        {
+          "summary": "Skip a trivial change without a review on GitHub",
+          "input": {
+            "turn": "T9",
+            "sha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "verdict": "skipped",
+            "p1": 0,
+            "p2": 0,
+            "p3": 0
+          },
+          "output": {
+            "task": {
+              "key": "acme/web#42",
+              "project": "web",
+              "column": "done",
+              "membership": "active",
+              "flow": "reviews"
+            },
+            "turn": "T9",
+            "sha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "verdict": "skipped",
+            "late": false,
+            "closed": true,
+            "head": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4"
+          }
+        },
+        {
+          "summary": "Report a head that moved: stored late, the turn stays open for the new head",
+          "input": {
+            "turn": "T9",
+            "sha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "verdict": "approve",
+            "reviewId": "2001",
+            "p1": 0,
+            "p2": 0,
+            "p3": 1
+          },
+          "output": {
+            "task": {
+              "key": "acme/web#42",
+              "project": "web",
+              "column": "agent-review",
+              "membership": "active",
+              "flow": "reviews"
+            },
+            "turn": "T9",
+            "sha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "verdict": "approve",
+            "late": true,
+            "closed": false,
+            "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      ],
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "turn": {
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^T[1-9]\\d{0,14}$",
+            "description": "The agent-review turn you took (T9), open or closed since."
+          },
+          "sha": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{40,64}$",
+            "description": "Full commit SHA you reviewed, lowercase."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["approve", "request_changes", "skipped"],
+            "description": "approve: p1 and p2 are 0. request_changes: p1 or p2 is above 0. skipped: a trivial change was not reviewed, every count is 0."
+          },
+          "reviewId": {
+            "description": "Id of the review on GitHub: its node id or its number. Required for approve and request_changes.",
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_=-]+$"
+          },
+          "p1": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Number of P1 findings."
+          },
+          "p2": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Number of P2 findings."
+          },
+          "p3": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Number of P3 findings."
+          },
+          "note": {
+            "description": "One nonblank line for the operator, up to 200 characters.",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
+          }
+        },
+        "required": ["turn", "sha", "verdict", "p1", "p2", "p3"],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z][A-Za-z0-9_]*-[1-9]\\d{0,14}|[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+#[1-9]\\d{0,14}|[A-Za-z0-9._-]+#[1-9]\\d{0,14})$",
+                "description": "Task key: a Jira key (PROJ-123) or a GitHub issue (owner/repo#42, or repo#42)."
+              },
+              "project": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Project the task belongs to."
+              },
+              "column": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "triage",
+                  "ready-for-dev",
+                  "dev",
+                  "review",
+                  "product-review",
+                  "external-review",
+                  "qa",
+                  "ready-to-merge",
+                  "agent-review",
+                  "yours",
+                  "author",
+                  "approved",
+                  "done"
+                ],
+                "description": "Board column the task is in."
+              },
+              "membership": {
+                "type": "string",
+                "enum": ["active", "out_of_filter", "archived"],
+                "description": "Whether the task is on the board, outside the tracker filter, or archived."
+              },
+              "flow": {
+                "description": "Flow of the task: present only for a reviews task; absent means dev.",
+                "type": "string",
+                "enum": ["dev", "reviews"]
+              },
+              "doneReason": {
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
+                "type": "string",
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
+              }
+            },
+            "required": ["key", "project", "column", "membership"],
+            "additionalProperties": false,
+            "description": "A task on the board."
+          },
+          "turn": {
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^T[1-9]\\d{0,14}$",
+            "description": "The reported turn."
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40,64}$",
+            "description": "The reported commit SHA."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["approve", "request_changes", "skipped"],
+            "description": "approve: p1 and p2 are 0. request_changes: p1 or p2 is above 0. skipped: a trivial change was not reviewed, every count is 0."
+          },
+          "late": {
+            "type": "boolean",
+            "description": "Whether the report was only stored: the turn was closed, the flow does not run, or sha was not the Board's head."
+          },
+          "closed": { "type": "boolean", "description": "Whether the turn is closed now." },
+          "head": {
+            "anyOf": [{ "type": "string", "pattern": "^[0-9a-f]{40,64}$" }, { "type": "null" }],
+            "description": "The Board's current head of the pull request; null when it knows none."
+          }
+        },
+        "required": ["task", "turn", "sha", "verdict", "late", "closed", "head"],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "task.move",
       "kind": "mutation",
       "description": "Move an idle task inside the Todo group, or correct its column and settle the gates.",
@@ -12899,9 +13349,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13039,6 +13489,7 @@
                     "verdict",
                     "approval_dismissed",
                     "no_verdict",
+                    "skipped",
                     "merged_before_review",
                     "request_withdrawn",
                     "closed",
@@ -13047,7 +13498,7 @@
                     "manual",
                     "mirrored"
                   ],
-                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, a reopened PR with no verdict of ours, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
+                  "description": "Why it moved: a dispatcher reason, review_due, verdict, approval_dismissed, no_verdict, skipped, merged_before_review, request_withdrawn or closed (a reviews task: a review round is due, our latest verdict, our approval dismissed on the head, a reopened PR with no verdict of ours, a trivial change reported skipped, the PR merged before any review of ours, the request withdrawn, the PR closed unmerged), returned (executor return), corrected (operator correction), manual (operator Todo-group placement), or mirrored (GitHub Project mirror)."
                 },
                 "gate": {
                   "type": "array",
@@ -13307,9 +13758,9 @@
                 "enum": ["dev", "reviews"]
               },
               "doneReason": {
-                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.",
+                "description": "Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.",
                 "type": "string",
-                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn"]
+                "enum": ["merged", "merged_before_review", "closed", "request_withdrawn", "skipped"]
               }
             },
             "required": ["key", "project", "column", "membership"],

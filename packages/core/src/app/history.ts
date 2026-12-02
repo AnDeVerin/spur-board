@@ -47,6 +47,7 @@ const EVENT_SUMMARIES = {
   turn_closed: 'Turn closed',
   turn_wait_started: 'Turn wait started',
   turn_wait_ended: 'Turn wait ended',
+  review_reported: 'Review round reported',
   block_opened: 'Block opened',
   block_escalated: 'Block escalated',
   block_unblocked: 'Block unblocked',
@@ -299,6 +300,10 @@ const gates = (gate: readonly string[] | undefined) =>
 const optional = (prefix: string, value: string | undefined) =>
   value === undefined ? '' : `${prefix}${value}`;
 
+/** A move reason as a row shows it: a skip says what it means. */
+const moveReason = (reason: Payload<'task_moved'>['reason']) =>
+  reason === 'skipped' ? 'skipped: trivial change' : reason;
+
 /** Summaries built from a row's payload; null falls back to the fixed text. */
 const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } = {
   // A reviews task names its pull request; a dev task keeps the fixed text. A revival names its
@@ -308,7 +313,7 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
     const why = p.reason === undefined ? '' : ` (${p.reason})`;
     if (p.reopened === true) return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reopened${why}`;
     if (p.reason === 'review_due')
-      return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} requested for review again${why}`;
+      return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} ${p.startedBy === 'new_commit' ? 'has a new commit' : 'requested for review again'}${why}`;
     if (p.reason !== undefined)
       return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reviewed by us${why}`;
     const from = p.requestedFrom;
@@ -328,9 +333,9 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
   external_round: (p) =>
     `External change request by ${p.reviewer} on ${ref(p.repo, p.pr)} at ${p.head.slice(0, 7)}: a course-check round`,
   task_moved: (p) =>
-    `Moved ${p.from} → ${p.to}${optional(': ', p.reason)}${p.repo === undefined || p.pr === undefined ? '' : ` (PR ${ref(p.repo, p.pr)})`}${gates(p.gate)}`,
+    `Moved ${p.from} → ${p.to}${optional(': ', moveReason(p.reason))}${p.repo === undefined || p.pr === undefined ? '' : ` (PR ${ref(p.repo, p.pr)})`}${gates(p.gate)}`,
   task_shadow_moved: (p) =>
-    `Would move ${p.from} → ${p.to} (shadow mode): ${p.reason}${gates(p.gate)}${p.courseCheck === true ? ', with a course check' : ''}`,
+    `Would move ${p.from} → ${p.to} (shadow mode)${optional(': ', moveReason(p.reason))}${gates(p.gate)}${p.courseCheck === true ? ', with a course check' : ''}`,
   block_opened: (p) => `Block ${p.block} opened: ${p.type} for ${p.addressee}`,
   block_escalated: (p) =>
     `Block ${p.block} escalated from ${p.from} to ${p.to}${optional(': ', p.reason)}`,
@@ -341,6 +346,8 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
     `Comment ${p.comment} edited, revision ${String(p.revision)}${p.clarification ? ', clarification' : ''}`,
   turn_wait_started: (p) => `Turn ${p.turn} waits until ${p.until}: ${p.reason}`,
   turn_wait_ended: (p) => `Turn ${p.turn} wait ended: ${p.outcome}`,
+  review_reported: (p) =>
+    `Review report ${p.turn} on ${p.sha.slice(0, 7)}: ${p.verdict}, P1 ${String(p.p1)}, P2 ${String(p.p2)}, P3 ${String(p.p3)}, ${p.late ? 'late' : 'accepted'}${optional(' — ', p.note)}`,
   comment_deleted: (p) => `Comment ${p.comment} deleted`,
   comment_acked: (p) => `Comment ${p.comment} acknowledged`,
   doorbell_rung: (p) =>

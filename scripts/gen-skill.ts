@@ -190,6 +190,7 @@ const commandPages = [
     title: '# Board block and turn commands',
     commands: ['block', 'escalate', 'answer', 'unblock', 'submit', 'return', 'wait'],
   },
+  { fileName: 'reviews.md', title: '# Board review round commands', commands: ['report'] },
 ];
 
 function pageOperations(commands: string[]): CatalogOperation[] {
@@ -280,7 +281,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(referencesDir, { recursive: true });
   for (const file of readdirSync(referencesDir)) {
     if (
-      /^(?:worker|orchestrator)-[1-9][0-9]*\.md$|^(?:commands|tasks|blocks|config|errors)\.md$/.test(
+      /^(?:worker|orchestrator)-[1-9][0-9]*\.md$|^(?:commands|tasks|blocks|reviews|config|errors)\.md$/.test(
         file,
       )
     ) {

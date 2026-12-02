@@ -158,6 +158,8 @@ describe('generated public references', () => {
       '`merged_before_review`',
       '`; a reopen returns it`',
       '`; a new review request brings the task back`',
+      '`skipped: trivial change`',
+      '`; a new head or a new review request brings the task back`',
     ])
       expect(section).toContain(text);
   });
