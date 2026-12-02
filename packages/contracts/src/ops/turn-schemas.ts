@@ -187,7 +187,7 @@ export const statusReviewSchema = z
       .enum(ROUND_STARTERS)
       .nullable()
       .describe(
-        'What makes a review due that has not started, computed from the current facts. Same values as startedBy in task.get rounds, but startedBy of that round can differ. Set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or the next one is held.',
+        'What makes a review due that has not started, computed from the current facts; operator when only review.round asked for it. Same values as startedBy in task.get rounds, but startedBy of that round can differ. Set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or is being cancelled, or the next one is held.',
       ),
     waitsSince: z.iso
       .datetime()
@@ -222,7 +222,9 @@ export const statusReviewSchema = z
           ),
       })
       .nullable()
-      .describe('Our newest verdict by time; a skip and a comment are none. Null when none.'),
+      .describe(
+        'Our newest verdict by time; a skip and a comment are none. A late report counts only as the review GitHub shows, or while there is no other verdict; on a task the operator took over it does not count. Null when none.',
+      ),
   })
   .describe('Where the review of a reviews task stands.');
 

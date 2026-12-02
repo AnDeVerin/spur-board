@@ -77,7 +77,10 @@ async function statusReview(
   const read = await readReviewsPr(trx, task, project);
   const facts = read?.facts ?? null;
   const turn = on ? await visitTurn(trx, task) : undefined;
-  const roundRunning = turn !== undefined && turn.closed_at === null && turn.acked_at !== null;
+  const open = turn?.closed_at === null ? turn : undefined;
+  const roundRunning = open !== undefined && open.acked_at !== null;
+  // A round the operator asked for needs no facts that make one due.
+  const asked = open?.acked_at === null && open.started_by === 'operator';
   const placement =
     facts === null
       ? null
@@ -85,7 +88,7 @@ async function statusReview(
           facts,
           placementOptions(project, task, { roundRunning, inDone: column === 'done' }),
         );
-  const due =
+  const factsDue =
     facts !== null &&
     placement?.reason === 'review_due' &&
     placement.column === column &&
@@ -93,8 +96,10 @@ async function statusReview(
     !(await reviewsRoundHeld(trx, task, facts))
       ? roundStarter(facts)
       : null;
+  const due = factsDue ?? (asked ? 'operator' : null);
   const waitAfterMs = project.flows?.reviews?.waitAfterMs ?? 0;
-  const waits = on && due !== null && placement?.roundDue === true && waitAfterMs > 0;
+  const agentDue = asked || (factsDue !== null && placement?.roundDue === true);
+  const waits = on && agentDue && waitAfterMs > 0;
   const since = waits ? roundDueSince(task, stored.turns, { config: ctx.config, enteredAt }) : null;
   // Judged at the pull request's last read: while its source is blind no new wait appears.
   const seenAt = Math.min(ctx.at.getTime(), Date.parse(read?.observedAt ?? task.created_at));

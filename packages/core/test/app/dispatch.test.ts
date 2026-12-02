@@ -9845,6 +9845,56 @@ describe('mode switch', () => {
               expect(await review(ctx)).toMatchObject({ round: 1, due: null, waitsSince: null });
             });
 
+            it('has a round the operator asked for due until it is taken, whatever the verdict', async () => {
+              const { ctx, id } = await taken();
+              await ctx.report(REV, { turn: id, ...said('approve') });
+              const answered = read([T0], [posted(ctx, { state: 'approved' })]);
+              await ctx.reviewPr(answered);
+              expect(await column(ctx)).toBe('approved');
+              expect((await review(ctx)).due).toBeNull();
+              const { turn } = await ctx.keyed('o/r#12').round();
+              const opened = (await openReviewTurn(ctx, (await reviewTask(ctx)).id))?.created_at;
+              const verdict = { state: 'approved', by: 'agent', boardOnly: false };
+              const due = { owner: 'agent', round: 1, due: 'operator', verdict };
+              expect(await review(ctx)).toMatchObject({ ...due, waitsSince: null });
+              await hourLater(ctx, answered);
+              expect(await review(ctx)).toMatchObject({ ...due, waitsSince: opened });
+              await ctx.ack(REV, turn);
+              expect(await review(ctx)).toMatchObject({ round: 2, due: null, waitsSince: null });
+            });
+
+            it('names a due round by the facts, not by the operator who asked for it', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              await ctx.keyed('o/r#12').take('I know this module.');
+              await ctx.keyed('o/r#12').round();
+              expect(await review(ctx)).toMatchObject({ owner: 'agent', due: 'request' });
+            });
+
+            it('follows a take-over of a running round: cancelled, reported late, confirmed, handed back', async () => {
+              const { ctx, id } = await taken();
+              await ctx.keyed('o/r#12').take('I know this module.');
+              const yours = { owner: 'operator', round: 1, waitsSince: null, verdict: null };
+              const row = await rowOf(ctx);
+              expect(row).toMatchObject({ column: 'agent-review', turn: null, cancelling: id });
+              expect(row.review).toMatchObject({ ...yours, due: null });
+              await ctx.report(REV, { turn: id, ...said('request_changes') });
+              await ctx.reviewPr(read([T0], [posted(ctx)]));
+              expect(await review(ctx)).toMatchObject({ ...yours, due: null });
+              await ctx.cancelled(REV, id);
+              expect(await column(ctx)).toBe('yours');
+              await hourLater(ctx, read([T0], [posted(ctx)]));
+              expect(await review(ctx)).toMatchObject({ ...yours, due: 'request' });
+              await ctx.keyed('o/r#12').round();
+              expect(await column(ctx)).toBe('agent-review');
+              expect(await review(ctx)).toMatchObject({
+                owner: 'agent',
+                round: 1,
+                due: 'operator',
+                verdict: { state: 'changes_requested', by: 'agent', findings, boardOnly: false },
+              });
+            });
+
             it('marks a verdict board-only after a complete poll since the report misses its review', async () => {
               const { ctx, id } = await taken();
               await ctx.report(REV, { turn: id, ...said('request_changes') });

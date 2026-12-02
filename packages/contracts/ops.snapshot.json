@@ -1,5 +1,5 @@
 {
-  "version": "0a935659f7b1f600caf8523615ccaae28520923e181eb5f9339956a2d461f8af",
+  "version": "c2edd5e8bc3a62ea9077572f6a410a84dec42f303225d0785b13a2226305469d",
   "grants": [
     "operator",
     "project-agent",
@@ -3216,7 +3216,7 @@
                         },
                         { "type": "null" }
                       ],
-                      "description": "What makes a review due that has not started, computed from the current facts. Same values as startedBy in task.get rounds, but startedBy of that round can differ. Set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or the next one is held."
+                      "description": "What makes a review due that has not started, computed from the current facts; operator when only review.round asked for it. Same values as startedBy in task.get rounds, but startedBy of that round can differ. Set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or is being cancelled, or the next one is held."
                     },
                     "waitsSince": {
                       "anyOf": [
@@ -3289,7 +3289,7 @@
                         },
                         { "type": "null" }
                       ],
-                      "description": "Our newest verdict by time; a skip and a comment are none. Null when none."
+                      "description": "Our newest verdict by time; a skip and a comment are none. A late report counts only as the review GitHub shows, or while there is no other verdict; on a task the operator took over it does not count. Null when none."
                     }
                   },
                   "required": [

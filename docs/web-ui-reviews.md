@@ -29,9 +29,9 @@ hover), round once one was taken, head and time in the column. A click or Enter 
 Marks, as they apply:
 
 - `round running`: a reviewer took the round. `re-requested`: the author asked again.
-- `queued`: an agent round is due and not started. Left out in shadow mode, on a draft, and beside
-  `new commit after approval`, `re-requested` or `waits`, so its absence does not mean no round is
-  due.
+- `queued`: an agent round is due, or you asked for one, and it has not started. Left out in shadow
+  mode, on a draft, and beside `new commit after approval`, `re-requested` or `waits`, so its
+  absence does not mean no round is due.
 - `new commit after approval`: a round is due because the head moved after our approval. Never on
   a draft.
 - `waits <age>`: a due round has not started for `flows.reviews.waitAfterMs` (15 minutes by
@@ -44,7 +44,9 @@ Marks, as they apply:
 - `head moved`: new commits since our review; its tooltip says whether a round is running. Beside
   `approved` in every open column, unless `new commit after approval` shows; beside another verdict
   only in Author and Approved.
-- `yours`: you own the request, so the agent does not start; left out in the Yours column.
+- `yours`: you own the request ([take over](how-board-works-rounds.md#take-over-and-new-round)), so
+  the agent does not start; left out in the Yours column. After a take-over during a round it stays
+  in Review until the orchestrator confirms the stop.
 - `draft`, with `no round until ready` in Review and Yours unless a round is running.
 
 Only `new commit after approval`, `waits` and a verdict GitHub does not show set the attention

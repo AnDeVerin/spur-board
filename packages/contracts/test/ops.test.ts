@@ -1325,7 +1325,7 @@ describe('snapshot', () => {
     // review.report guidance, the review_due and no_verdict move reasons and the flows texts.
     // #964 adds the optional review of a detailed status.get row of a reviews task.
     expect(await catalogVersion(baseline)).toBe(
-      '45e30e32524139961595848d4b4f6338d4644fc03ffe2d0db3d8a65122b4800e',
+      'fdea1944c046eb964c4638f0cd2927fc004878216d4d8f0c543ef1ba307fa346',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
