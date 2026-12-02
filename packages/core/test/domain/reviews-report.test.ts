@@ -175,10 +175,9 @@ describe('reviewOrigin', () => {
     ['named by a late report', [late], null, 'agent'],
     ['named by a late report of a running round', [late], T1, 'agent'],
     ['unnamed with no round running', [other, skip], null, 'operator'],
-    // A turn opened at T1 and taken at T3: the take is no bound.
-    ['unnamed after the running round opened', [other, skip], T1, 'awaited'],
-    ['unnamed at the moment the running round opened', [], T2, 'awaited'],
-    ['unnamed before the running round opened', [], T3, 'operator'],
+    ['unnamed after the first take of the running round', [other, skip], T1, 'awaited'],
+    ['unnamed at the moment of the first take', [], T2, 'awaited'],
+    ['unnamed before the first take', [], T3, 'operator'],
   ])('%s', (_name, reports, roundSince, expected) => {
     expect(reviewOrigin(named('approved'), reports, roundSince)).toBe(expected);
   });

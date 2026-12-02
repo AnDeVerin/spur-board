@@ -78,9 +78,25 @@ export async function taskReports(trx: Trx, taskId: number): Promise<NamedReport
 }
 
 /**
- * The rounds of reviews task `taskId` as stored: its `agent-review` turns, oldest first, the
- * report each shows (the accepted one, else its newest late one), its pull request as read, and
- * whose review a review of ours is (`reviewOrigin`).
+ * When `turn` was first taken: its first `turn_taken` in the journal, which is never pruned. A
+ * takeover rewrites `acked_at`. A turn with no such event counts from its opening.
+ */
+async function firstTake(trx: Trx, turn: Row<'turn'>): Promise<string> {
+  const taken = await trx
+    .selectFrom('event')
+    .select('event.at')
+    .where('event.task_id', '=', turn.task_id)
+    .where('event.kind', '=', 'turn_taken')
+    .where(sql<boolean>`json_extract(event.payload, '$.turn') = ${`T${String(turn.id)}`}`)
+    .orderBy('event.id')
+    .executeTakeFirst();
+  return taken?.at ?? turn.created_at;
+}
+
+/**
+ * The rounds of reviews task `taskId` as stored: its `agent-review` turns, oldest first, every
+ * report, the one each turn shows (the accepted one, else its newest late one), its pull request
+ * as read, and whose review a review of ours is (`reviewOrigin`).
  */
 async function storedRounds(trx: Trx, taskId: number) {
   const turns = await trx
@@ -93,12 +109,14 @@ async function storedRounds(trx: Trx, taskId: number) {
   const rows = await reportRows(trx, taskId);
   const reports = rows.map(namedReport);
   const running = turns.find((turn) => turn.acked_at !== null && turn.closed_at === null);
+  const since = running === undefined ? null : await firstTake(trx, running);
   return {
     turns,
+    rows,
     // The last row of a turn is the one shown.
     shown: new Map<number, Row<'review_report'>>(rows.map((row) => [row.turn_id, row])),
     read: await reviewsPr(trx, taskId),
-    originOf: (review: OwnReview) => reviewOrigin(review, reports, running?.created_at ?? null),
+    originOf: (review: OwnReview) => reviewOrigin(review, reports, since),
   };
 }
 
@@ -162,9 +180,10 @@ export async function taskReviews(trx: Trx, taskId: number) {
  * nothing does yet.
  * - `unreported`: verdicts of ours the running round still awaits a report of, `waitAfterMs` or
  *   more after they were submitted; none when it is 0.
- * - `missing`: the shown report of a round that names a review GitHub does not show on the
- *   reported commit. Only once a complete poll started at or after the report and the pull
- *   request was read since: complete polls skip one already seen merged or closed.
+ * - `missing`: the reports, late ones included, that name a review GitHub does not show on the
+ *   reported commit, one per review and commit. Only once a complete poll started at or after the
+ *   report and the pull request was read since: complete polls skip one already seen merged or
+ *   closed. A review no read shows cannot tell that a node id and a number name it alike.
  * Both are empty while the stored facts carry no reviews of ours.
  */
 export async function reviewGaps(
@@ -177,7 +196,7 @@ export async function reviewGaps(
   },
 ): Promise<{ unreported: OwnReview[]; missing: Row<'review_report'>[] }> {
   const { project, at, complete } = ctx;
-  const { shown, read, originOf } = await storedRounds(trx, taskId);
+  const { rows, read, originOf } = await storedRounds(trx, taskId);
   const ownReviews = read?.pr?.ownReviews;
   if (read === null || ownReviews === undefined) return { unreported: [], missing: [] };
   const waitAfterMs = project.flows?.reviews?.waitAfterMs ?? 0;
@@ -193,7 +212,7 @@ export async function reviewGaps(
     [polledAt, read.observedAt].every(
       (seen) => seen != null && Date.parse(seen) >= Date.parse(time),
     );
-  const missing = [...shown.values()].filter(
+  const unshown = rows.filter(
     ({ verdict, review_id: id, reported_sha: sha, reported_at: reportedAt }) =>
       verdict !== 'skipped' &&
       id !== null &&
@@ -201,6 +220,21 @@ export async function reviewGaps(
       !ownReviews.some(
         (review) => namesReview(id, review) && review.commitSha.toLowerCase() === sha,
       ),
+  );
+  const sameReview = (a: string | null, b: string | null) =>
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      ownReviews.some((review) => namesReview(a, review) && namesReview(b, review)));
+  // Of several reports of one review on one commit the last stays: the accepted one, if any.
+  const missing = unshown.filter(
+    (row, index) =>
+      !unshown
+        .slice(index + 1)
+        .some(
+          (later) =>
+            later.reported_sha === row.reported_sha && sameReview(later.review_id, row.review_id),
+        ),
   );
   return { unreported, missing };
 }

@@ -8505,8 +8505,10 @@ describe('mode switch', () => {
             return {
               unreported: found.unreported.map((review) => review.id),
               missing: found.missing.map((report) => report.review_id),
+              rows: found.missing.map((report) => [report.review_id, report.reported_sha]),
             };
           };
+          const gapRows = async (ctx: Board) => (await gaps(ctx)).rows;
 
           it.each(
             (['agent', 'operator'] as const).flatMap((owner) =>
@@ -8568,7 +8570,7 @@ describe('mode switch', () => {
           });
 
           it('awaits the report of a review posted during the running round: it moves and lists nothing', async () => {
-            const { ctx, task } = await taken();
+            const { ctx, task, id } = await taken();
             const review = posted(ctx);
             const comment = posted(ctx, { id: 'review-8', state: 'commented', url: undefined });
             await ctx.reviewPr(read([T0], [comment, review]));
@@ -8584,28 +8586,133 @@ describe('mode switch', () => {
             expect((await gaps(ctx, due)).unreported).toEqual(['review-9']);
             expect((await gaps(ctx, due, ctx.complete(), 0)).unreported).toEqual([]);
             // Another session takes the turn over: the first holder's review is still awaited.
-            await ctx.store.db
-              .updateTable('turn')
-              .set({ acked_by: 'agent:rev/rev-2', acked_at: ctx.at() })
-              .where('task_id', '=', task.id)
-              .execute();
-            expect(Date.parse(ctx.at())).toBeGreaterThan(Date.parse(review.submittedAt));
+            const other = [sessionFacts('rev-2', 'rev')];
+            await ctx.spur('live', true, ['rev-1'], undefined, false, {}, other);
+            await ctx.ack('agent:rev/rev-2', id);
+            const [turn] = await reviewTurns(ctx, task.id);
+            expect(turn?.acked_by).toBe('agent:rev/rev-2');
+            expect(Date.parse(turn?.acked_at ?? '')).toBeGreaterThan(
+              Date.parse(review.submittedAt),
+            );
+            expect(await ctx.events('turn_taken')).toHaveLength(2);
             await unmoved();
             expect((await gaps(ctx, due)).unreported).toEqual(['review-9']);
           });
 
-          it('awaits a review posted between the opening of the turn and its take', async () => {
-            const { ctx, task } = await taken();
+          it("keeps a verdict from before the first take the operator's when the agent takes the turn", async () => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            const task = await reviewTask(ctx);
+            const review = posted(ctx);
+            ctx.wait(60_000);
+            // One poll reads the operator's verdict and the author's new request on the same head.
+            await ctx.reviewPr(read([T0, ctx.at()], [review], asked));
             const [turn] = await reviewTurns(ctx, task.id);
-            const submittedAt = plus(turn?.created_at ?? '', 30_000);
-            expect(Date.parse(turn?.acked_at ?? '')).toBeGreaterThan(Date.parse(submittedAt));
-            await ctx.reviewPr(read([T0], [posted(ctx, { submittedAt })]));
-            expect(await own(ctx)).toEqual([]);
-            expect((await gaps(ctx, plus(submittedAt, WAIT))).unreported).toEqual(['review-9']);
-            // Once reported it is neither the operator's nor a gap.
-            await ctx.report(REV, { turn: `T${String(turn?.id)}`, ...said('request_changes') });
-            expect(await own(ctx)).toEqual([]);
-            expect((await gaps(ctx, plus(submittedAt, WAIT))).unreported).toEqual([]);
+            expect(Date.parse(turn?.created_at ?? '')).toBeLessThanOrEqual(
+              Date.parse(review.submittedAt),
+            );
+            const listed = [
+              { state: 'changes_requested', head: A, at: review.submittedAt, url: review.url },
+            ];
+            expect(await own(ctx)).toEqual(listed);
+            await ctx.ack(REV, `T${String(turn?.id)}`);
+            expect(await column(ctx)).toBe('agent-review');
+            expect(await openReviewTurn(ctx, task.id)).toMatchObject({
+              id: turn?.id,
+              acked_by: REV,
+            });
+            expect(await own(ctx)).toEqual(listed);
+            const later = plus(review.submittedAt, WAIT);
+            expect((await gaps(ctx, later)).unreported).toEqual([]);
+            // Without its event in the journal the turn counts from its opening.
+            await ctx.store.db.deleteFrom('event').where('kind', '=', 'turn_taken').execute();
+            expect((await gaps(ctx, later)).unreported).toEqual(['review-9']);
+          });
+
+          // Reports in order as [review id, sha, verdict], the reviews GitHub shows, what is missing.
+          type Sent = [string | undefined, string, keyof typeof reports];
+          it.each<[string, Sent[], Partial<Review>[], [string, string][]]>([
+            [
+              'late, then a skip',
+              [
+                ['PRR_1', B, 'request_changes'],
+                [undefined, A, 'skipped'],
+              ],
+              [],
+              [['PRR_1', B]],
+            ],
+            [
+              'late on the old head, then accepted on the new one, only the new one shown',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [{ id: 'PRR_2', commitSha: A }],
+              [['PRR_1', B]],
+            ],
+            [
+              'late on the old head, then accepted on the new one, only the old one shown',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [{ id: 'PRR_1', commitSha: B }],
+              [['PRR_2', A]],
+            ],
+            [
+              'both shown',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [
+                { id: 'PRR_1', commitSha: B },
+                { id: 'PRR_2', commitSha: A },
+              ],
+              [],
+            ],
+            [
+              'accepted, then the same review again with other counts',
+              [
+                ['PRR_1', A, 'request_changes'],
+                ['PRR_1', A, 'approve'],
+              ],
+              [],
+              [['PRR_1', A]],
+            ],
+            [
+              'one review by node id and by number, shown on another commit',
+              [
+                ['PRR_1', A, 'request_changes'],
+                ['2001', A, 'request_changes'],
+              ],
+              [{ id: 'PRR_1', commitSha: B, url }],
+              [['PRR_1', A]],
+            ],
+          ])(
+            'checks every report of a turn for its review: %s',
+            async (_case, sent, shown, lost) => {
+              const { ctx, id } = await taken();
+              for (const [reviewId, sha, verdict] of sent)
+                await ctx.report(REV, { turn: id, ...said(verdict, sha), reviewId });
+              expect(await stored(ctx)).toHaveLength(2);
+              const reviews = shown.map((patch) => posted(ctx, { url: undefined, ...patch }));
+              await ctx.reviewPr(read([T0], reviews));
+              expect(await gapRows(ctx)).toEqual(lost);
+            },
+          );
+
+          it('gives a late report accepted on a retry as missing once, as the accepted one', async () => {
+            const { ctx, id } = await taken();
+            const input = { turn: id, ...said('request_changes', B) };
+            await ctx.report(REV, input);
+            await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER });
+            await ctx.report(REV, input);
+            expect((await stored(ctx)).map((row) => row.late)).toEqual([1, 0]);
+            await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATEST });
+            expect(await gapRows(ctx)).toEqual([['review-9', B]]);
+            await ctx.reviewPr(read([T0], [posted(ctx, { commitSha: B })], { headSha: B }));
+            expect(await gapRows(ctx)).toEqual([]);
           });
 
           it.each(['review-9', '2001'])(
@@ -8656,7 +8763,7 @@ describe('mode switch', () => {
             const { ctx, id } = await taken();
             await ctx.report(REV, { turn: id, ...said('request_changes') });
             await ctx.reviewPr({ ownReviews: undefined, requestEvents: undefined });
-            expect(await gaps(ctx)).toEqual({ unreported: [], missing: [] });
+            expect(await gaps(ctx)).toEqual({ unreported: [], missing: [], rows: [] });
           });
 
           it("lists a review of a closed round as the operator's own only until its late report", async () => {

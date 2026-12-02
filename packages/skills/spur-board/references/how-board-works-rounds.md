@@ -95,14 +95,14 @@ request turns the reason into `request_withdrawn`, and a merge into `merged`.
 The agent and you may post reviews from one GitHub account; the round reports tell them apart:
 
 - a review any report names, a late one included, is the agent's;
-- a review no report names, submitted at or after the running round's turn opened, awaits its
-  report: until the round ends it moves nothing and is not listed. A round runs from the take of
-  its turn until the turn closes;
-- any other is yours, and its verdict places the task as the rules say.
+- a review no report names, submitted at or after the first take of the running round's turn,
+  awaits its report: until the round ends it moves nothing and is not listed. A round runs from
+  that take until the turn closes; another session taking the turn over changes nothing;
+- any other is yours and listed, one from before the take included, and its verdict places the
+  task as the rules say; a running round still holds the task in `agent-review`.
 
-Two limits follow. A review you post after the turn opened, first read after its take, waits,
-unlisted, until the round ends. An agent review never reported reads as yours once no round runs,
-as after a `board submit`.
+Two limits follow. A review you post while a round runs waits, unlisted, until the round ends. An
+agent review never reported reads as yours once no round runs, as after a `board submit`.
 
 ## Rounds in the task
 

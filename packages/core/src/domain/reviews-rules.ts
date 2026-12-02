@@ -114,9 +114,9 @@ const names = (report: NamedReport, review: Pick<OwnReview, 'id' | 'url'>) =>
 /**
  * Whose review `review` is, on an account the agent may share with the operator: the agent's when
  * any of the task's `reports` names it, a late one included; `awaited` when none does and it was
- * submitted at or after `roundSince`, the time the turn of the running round opened (null when no
- * round runs): its report may still come; else the operator's. The turn's opening and not its
- * take, which a takeover rewrites.
+ * submitted at or after `roundSince`, the first take of the running round's turn (null when no
+ * round runs): its report may still come; else the operator's. So a take never hides a verdict
+ * already read as the operator's, and a takeover keeps the first holder's review awaited.
  */
 export function reviewOrigin(
   review: Pick<OwnReview, 'id' | 'url' | 'submittedAt'>,
