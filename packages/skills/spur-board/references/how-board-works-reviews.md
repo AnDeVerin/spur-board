@@ -22,10 +22,11 @@ rules place the task on each read of its PR:
   of ours, a new request or, unless `roundOnNewHeadAfterApprove` is false, a new head;
 - a draft gets no round;
 - a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request,
-  a verdict of ours or a take-over by the operator;
+  a verdict of ours or a later take-over by the operator;
 - a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
   ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or
-  changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it.
+  changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it, a later
+  take-over by the operator does.
 
 A task the operator reviews goes to `yours` instead of `agent-review`, in the returns from `done`
 below too, and gets no turn. Every task starts with the agent; `review.take` sets the operator and
@@ -61,7 +62,8 @@ open blocks with outcome `archived`; the PR's end stops its rings.
 
 Unless a dev task holds the PR ([below](#one-pull-request-one-task)), a task in `done` is placed
 anew whenever the rules give another column. A new request returns it to `agent-review`
-(`review_due`), and so does `review.round` while the PR is open; a reopen places it by the rules:
+(`review_due`), and so does `review.round` while the PR is open; `review.take` takes it to
+`yours`, unless a verdict of ours places it; a reopen places it by the rules:
 `author` or `approved` after our verdict, `author` after our approval dismissed on the head,
 `agent-review` when a round is due, and `agent-review` with reason `no_verdict` (no turn) when the
 only review of ours is a comment. Without such a dev task it stays in `done` only when the rules

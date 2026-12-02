@@ -9,7 +9,7 @@ import { closeTurnNotification } from './doorbells.ts';
 import { storedKey } from './membership.ts';
 import { REVIEW_COLUMN, reviewsPr } from './review-reports.ts';
 import { cancellingTurn, isCancelling, turnRef } from './review-rounds.ts';
-import { reviewsRoundBlocked } from './review-tasks.ts';
+import { reviewsRoundBlocked, workedColumn } from './review-tasks.ts';
 import { taskById, turnById, turnVisitTarget } from './turn-commands.ts';
 import { ringCancelledHolder } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
@@ -70,10 +70,12 @@ export function createReviewActions(deps: {
     id: 'review.take',
     resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
     async run(trx, input, ctx) {
-      const { task } = await actionable(trx, input.task);
+      const { task, project } = await actionable(trx, input.task);
       const at = new Date(ctx.at);
       const open = await unclosedTurn(trx, task.id);
-      if (task.review_owner === 'operator' && open === undefined)
+      // In Done it counts again: it is later than the exit that ended the task.
+      const ended = workedColumn(task, project) === 'done';
+      if (task.review_owner === 'operator' && open === undefined && !ended)
         return { task: taskView(task), cancelled: null };
       await trx
         .updateTable('task')

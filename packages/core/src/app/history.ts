@@ -318,6 +318,9 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
     if (p.reopened === true) return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reopened${why}`;
     if (p.reason === 'review_due')
       return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} ${p.startedBy === 'new_commit' ? 'has a new commit' : 'requested for review again'}${why}`;
+    // Only the operator's Yours takes a task no verdict places.
+    if (p.reason === 'no_verdict' && p.column === 'yours')
+      return `Back in yours: PR ${ref(p.repo, p.pr)} taken over by the operator${why}`;
     if (p.reason !== undefined)
       return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reviewed by us${why}`;
     const from = p.requestedFrom;

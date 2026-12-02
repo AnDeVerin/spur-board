@@ -78,6 +78,8 @@ export interface ReviewsFacts {
   ownReviews: readonly { state: ReviewState; commitSha: string; submittedAt: string }[];
   /** The agent's latest accepted report skipped this lowercase commit as a trivial change. */
   skipped?: { commitSha: string; at: string };
+  /** When the operator last took the task over, on a task they review; absent for the agent. */
+  takenOverAt?: string;
 }
 
 /** The accepted round report the rules read with the facts. */
@@ -319,13 +321,17 @@ function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped
 }
 
 /**
- * `facts` with the skip only for the agent: it does not bind the operator, who took the task over
- * after it. The end of the pull request still counts it (rule 1).
+ * Whether an exit fact of `at`, a skip or a withdrawn request, binds the task: one no later than
+ * the operator's take-over does not, since they took the task over in spite of it. The end of the
+ * pull request always binds and still counts a skip (rule 1). GitHub's times have whole seconds and
+ * its own clock, so a withdrawal within seconds of the take-over may read as on the other side.
  */
-export function bindingSkip(facts: ReviewsFacts, owner: ReviewsOptions['owner']): ReviewsFacts {
-  const { skipped, ...rest } = facts;
-  return owner === 'operator' || skipped === undefined ? rest : facts;
-}
+const binds = (facts: ReviewsFacts, at: string): boolean =>
+  facts.takenOverAt === undefined || after(at, facts.takenOverAt);
+
+/** The skip of `facts` that binds the task (`binds`). */
+const bindingSkip = (facts: ReviewsFacts): ReviewsFacts['skipped'] =>
+  facts.skipped !== undefined && binds(facts, facts.skipped.at) ? facts.skipped : undefined;
 
 /**
  * Places a reviews task by its round facts; the first rule that matches wins:
@@ -340,8 +346,8 @@ export function bindingSkip(facts: ReviewsFacts, owner: ReviewsOptions['owner'])
  *    verdict of ours after its latest request (a comment is none) and no request to us after the
  *    removal in journal order, makes the task done. Next, a skip that stands (`skipStands`) makes
  *    it done on the skipped head (`skipped`); on another head a review is due while no review of
- *    ours is on it; any other skip decides nothing. Rules 3 and 4 leave a skip out on a task the
- *    operator reviews (`bindingSkip`);
+ *    ours is on it; any other skip decides nothing. Rules 3 and 4 leave out a skip and a removal
+ *    no later than the operator's take-over (`binds`);
  * 5. a review is due when the setting starts a round on a new head, no review of ours is on the
  *    head and our latest verdict is an approval or was dismissed on another commit (GitHub
  *    dismisses a stale approval on a push);
@@ -375,7 +381,7 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
   if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
   const agent = options.owner === 'agent';
   const toReview = agent ? 'agent-review' : 'yours';
-  const { skipped } = bindingSkip(facts, options.owner);
+  const skipped = bindingSkip(facts);
   const headSkip = skipped?.commitSha === facts.headSha ? skipped : undefined;
   const due: ReviewsPlacement = {
     column: toReview,
@@ -391,6 +397,7 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
   };
   const withdrawn = (event: ReviewsFacts['requestEvents'][number], index: number) =>
     event.type === 'removed' &&
+    binds(facts, event.at) &&
     !facts.requestEvents.slice(index + 1).some((other) => other.type === 'requested') &&
     facts.requestEvents.findLast((other) => sameReviewer(other.reviewer, event.reviewer)) ===
       event &&
@@ -456,7 +463,8 @@ export function roundSettled(
  * follows a review or skip of ours; else `request`.
  */
 export function roundStarter(facts: ReviewsFacts): RoundStarter {
-  const open = unanswered(facts, facts.skipped);
+  const skipped = bindingSkip(facts);
+  const open = unanswered(facts, skipped);
   if (open.length === 0) return 'new_commit';
   const repeated = open.some(
     (request) =>
@@ -464,7 +472,7 @@ export function roundStarter(facts: ReviewsFacts): RoundStarter {
         (event) => event.type === 'requested' && sameReviewer(event.reviewer, request),
       ).length > 1,
   );
-  return repeated || facts.ownReviews.length > 0 || facts.skipped !== undefined
+  return repeated || facts.ownReviews.length > 0 || skipped !== undefined
     ? 're_request'
     : 'request';
 }
@@ -492,7 +500,7 @@ export function reviewsConditionText(
     case 'review_submitted':
       return 'A review of ours is submitted after each pending request to us was last made, or the agent reports the head skipped, which counts only on a task the agent reviews.';
     case 'request_withdrawn':
-      return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done.';
+      return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done, unless the operator took it over after that.';
     case 'approval_dismissed':
       return 'Our approval on the head is dismissed: the task goes to Author until a new verdict of ours, a new request or, unless roundOnNewHeadAfterApprove is false, a new head.';
     case 'not_draft':

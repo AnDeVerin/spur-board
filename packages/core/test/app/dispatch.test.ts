@@ -8926,65 +8926,141 @@ describe('mode switch', () => {
             },
           );
 
-          const pass = (ctx: Board, title: string) => ctx.reviewPr({ ...due, title });
           const round = async (ctx: Board) => {
             const { turn } = await ctx.keyed(PR).round();
             await ctx.ack(REV, turn);
             return turn;
           };
-          it.each<[string, (ctx: Board) => Promise<unknown>, AnyColumnId]>([
-            ['nobody acts', () => Promise.resolve(), 'done'],
-            ['the operator takes the ended task over', (ctx) => ctx.keyed(PR).take(WHY), 'yours'],
+          type Exit = 'request_withdrawn' | 'skipped' | 'merged' | 'closed';
+          /** The pull request after `exit`, seen now; first asked of us again when `again`. */
+          const exitFacts = (ctx: Board, exit: Exit, again = false): Partial<PrFacts> => {
+            ctx.wait(60_000);
+            const asks = [requested(T0), ...(again ? [requested(ctx.at())] : [])];
+            ctx.wait(60_000);
+            const at = ctx.at();
+            const base = { ...due, requestEvents: asks, updatedAt: at };
+            if (exit === 'merged') return { ...base, state: 'merged', mergedAt: at };
+            if (exit === 'closed') return { ...base, state: 'closed' };
+            if (exit === 'skipped') return base;
+            const removed = { ...requested(at), type: 'removed' as const };
+            return { ...base, reviewRequests: [], requestEvents: [...asks, removed] };
+          };
+          type Step = 'exit' | 'asked and exit' | 'round' | 'take' | 'confirm' | 'ack';
+          // Left out, as they cannot happen: a skip after the take-over, since a report on a taken
+          // over task is late; a round on a merged or closed pull request, which is refused, so
+          // there an exit before the take-over has no round.
+          it.each<[Exit, string, Step[], AnyColumnId]>([
+            ['request_withdrawn', 'nobody acts', ['exit'], 'done'],
+            ['request_withdrawn', 'before, no round', ['exit', 'take'], 'yours'],
+            ['request_withdrawn', 'before', ['exit', 'round', 'take', 'confirm'], 'yours'],
+            ['request_withdrawn', 'after, no round', ['take', 'exit'], 'done'],
+            ['request_withdrawn', 'after', ['ack', 'take', 'exit', 'confirm'], 'done'],
             [
-              'the operator takes over a new round, confirmed',
-              async (ctx) => {
-                const turn = await round(ctx);
-                await ctx.keyed(PR).take(WHY);
-                await ctx.cancelled(REV, turn);
-              },
+              'request_withdrawn',
+              'before, asked again and withdrawn after',
+              ['exit', 'take', 'asked and exit'],
+              'done',
+            ],
+            [
+              'request_withdrawn',
+              'between two take-overs with a round',
+              ['take', 'exit', 'round', 'take', 'confirm'],
               'yours',
             ],
             [
-              'the operator hands the taken task back',
-              async (ctx) => {
-                await ctx.keyed(PR).take(WHY);
-                await round(ctx);
-              },
-              'agent-review',
+              'request_withdrawn',
+              'between two take-overs, no round',
+              ['take', 'exit', 'take'],
+              'yours',
             ],
-          ])('after a skipped round, %s: the task stays there', async (_what, act, column) => {
-            const { ctx, id } = await taken();
-            await ctx.report(REV, { turn: id, ...said('skipped') });
-            expect((await view(ctx)).column).toBe('done');
-            await act(ctx);
+            [
+              'request_withdrawn',
+              'after the second take-over',
+              ['take', 'round', 'take', 'confirm', 'exit'],
+              'done',
+            ],
+            ['request_withdrawn', 'before, handed back', ['exit', 'take', 'round'], 'agent-review'],
+            ['skipped', 'nobody acts', ['ack', 'exit'], 'done'],
+            ['skipped', 'before, no round', ['ack', 'exit', 'take'], 'yours'],
+            ['skipped', 'before', ['ack', 'exit', 'round', 'take', 'confirm'], 'yours'],
+            ['skipped', 'before, handed back', ['ack', 'exit', 'take', 'round'], 'agent-review'],
+            ['merged', 'before, no round', ['exit', 'take'], 'done'],
+            ['merged', 'after, no round', ['take', 'exit'], 'done'],
+            ['merged', 'after', ['ack', 'take', 'exit', 'confirm'], 'done'],
+            ['closed', 'before, no round', ['exit', 'take'], 'done'],
+            ['closed', 'after, no round', ['take', 'exit'], 'done'],
+            ['closed', 'after', ['ack', 'take', 'exit', 'confirm'], 'done'],
+          ])('%s and a take-over, exit %s: %j ends in %s', async (exit, _when, steps, column) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            let facts = due;
+            let turn = '';
+            for (const next of steps) {
+              if (next === 'ack') {
+                turn = `T${String((await open(ctx))?.id)}`;
+                await ctx.ack(REV, turn);
+              } else if (next === 'round') turn = await round(ctx);
+              else if (next === 'take') await ctx.keyed(PR).take(WHY);
+              else if (next === 'confirm') await ctx.cancelled(REV, turn);
+              else {
+                facts = exitFacts(ctx, exit, next === 'asked and exit');
+                if (exit === 'skipped') await ctx.report(REV, { turn, ...said('skipped') });
+                await ctx.reviewPr(facts);
+              }
+            }
             for (const title of ['First pass', 'Second pass']) {
               expect((await view(ctx)).column).toBe(column);
-              await pass(ctx, title);
+              await ctx.reviewPr({ ...facts, title });
               await ctx.tick();
             }
             const task = await view(ctx);
             expect(task.column).toBe(column);
-            expect(task.doneReason).toBe(column === 'done' ? 'skipped' : undefined);
-            const turn = await open(ctx);
-            if (column === 'agent-review') expect(turn).toMatchObject({ started_by: 'operator' });
-            else expect(turn).toBeNull();
+            const reason = exit === 'merged' ? 'merged_before_review' : exit;
+            expect(task.doneReason).toBe(column === 'done' ? reason : undefined);
+            const last = await open(ctx);
+            if (column === 'agent-review') expect(last).toMatchObject({ started_by: 'operator' });
+            else expect(last).toBeNull();
           });
 
-          it('brings a skipped task of the operator back from the archive as asked again, not as a new commit', async () => {
-            const { ctx, id } = await taken();
-            await ctx.report(REV, { turn: id, ...said('skipped') });
-            ctx.pollAnswers(ok({ status: 'ok', facts: reviewFacts(due), observedAt: ctx.at() }));
+          it.each<[Exit, string]>([
+            ['skipped', 'requested for review again (review_due)'],
+            ['request_withdrawn', 'taken over by the operator (no_verdict)'],
+          ])('brings back an archived task taken over after its exit %s', async (exit, back) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            if (exit === 'skipped') {
+              const turn = `T${String((await open(ctx))?.id)}`;
+              await ctx.ack(REV, turn);
+              await ctx.report(REV, { turn, ...said('skipped') });
+            }
+            const facts = exitFacts(ctx, exit);
+            await ctx.reviewPr(facts);
+            ctx.pollAnswers(ok({ status: 'ok', facts: reviewFacts(facts), observedAt: ctx.at() }));
             await ctx.linkPr(12);
             await ctx.keyed(PR).take(WHY);
-            expect(await view(ctx)).toMatchObject({ column: 'done', doneReason: 'skipped' });
-            await slot(ctx, due);
+            // A dev task holds the pull request, so the task stays ended until it lets go.
+            expect(await view(ctx)).toMatchObject({ column: 'done', doneReason: exit });
+            await slot(ctx, facts);
             expect((await reviewTask(ctx)).membership).toBe('archived');
             await ctx.unlinkPr(12);
-            await pass(ctx, 'Free again');
-            expect(await view(ctx)).toMatchObject({ column: 'yours', membership: 'active' });
+            for (const title of ['Free again', 'Second pass']) {
+              await ctx.reviewPr({ ...facts, title });
+              expect(await view(ctx)).toMatchObject({ column: 'yours', membership: 'active' });
+            }
             expect((await ctx.keyed(PR).history()).events.map((e) => e.summary)).toContain(
-              'Back in yours: PR o/r#12 requested for review again (review_due)',
+              `Back in yours: PR o/r#12 ${back}`,
             );
+          });
+
+          it('leaves an archived task whose request was withdrawn after the take-over', async () => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            await ctx.keyed(PR).take(WHY);
+            const facts = exitFacts(ctx, 'request_withdrawn');
+            await ctx.reviewPr(facts);
+            await slot(ctx, facts);
+            await ctx.reviewPr({ ...facts, title: 'Still withdrawn' });
+            expect(await view(ctx)).toMatchObject({ column: 'done', membership: 'archived' });
           });
 
           it.each([

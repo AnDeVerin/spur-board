@@ -36,7 +36,9 @@ export function oursOf(project: Project): Ours | undefined {
 
 /**
  * The round facts of `pr`, the pull request of reviews task `task`, with its accepted report; for
- * a task the operator reviews also with its late ones. Null when `pr` carries no round facts.
+ * a task the operator reviews also with its late ones and the time of their latest take-over, its
+ * latest `review_taken_over` in the journal, which is never pruned. Null when `pr` carries no round
+ * facts.
  */
 export async function roundFacts(
   trx: Trx,
@@ -44,12 +46,17 @@ export async function roundFacts(
   pr: PrFacts,
   ours: Ours,
 ): Promise<ReviewsFacts | null> {
-  return reviewsFacts(
-    pr,
-    ours,
-    await acceptedReport(trx, task.id),
-    task.review_owner === 'operator' ? await taskReports(trx, task.id) : [],
-  );
+  const accepted = await acceptedReport(trx, task.id);
+  if (task.review_owner === 'agent') return reviewsFacts(pr, ours, accepted);
+  const facts = reviewsFacts(pr, ours, accepted, await taskReports(trx, task.id));
+  const taken = await trx
+    .selectFrom('event')
+    .select('at')
+    .where('task_id', '=', task.id)
+    .where('kind', '=', 'review_taken_over')
+    .orderBy('id', 'desc')
+    .executeTakeFirst();
+  return facts === null || taken === undefined ? facts : { ...facts, takenOverAt: taken.at };
 }
 
 /**

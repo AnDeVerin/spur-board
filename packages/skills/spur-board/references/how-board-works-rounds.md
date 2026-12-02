@@ -34,11 +34,12 @@ next turn in the same visit. A submit with no review of ours posted leaves the t
 Keyed `board review take <task> --reason <reason>` makes you the reviewer (`reviewOwner`): the task
 leaves `agent-review` for `yours`, unless a verdict of ours places it, and gets no turn. During a
 taken turn it stays there with `cancelling: T<n>`; the holder is rung once. The orchestrator stops
-its reviewer, reports a review already posted, then confirms with keyed
+its reviewer, reports a posted review, then confirms with keyed
 `board review cancelled <turn>`; reading the ring confirms nothing. Until then `cancellations` in
 `board inbox` lists the turn to each session of its Spur project, and both your commands are
 refused. The rules then place the task, still yours: a posted review nobody reported reads as your
-own and puts it in `author` or `approved`.
+own and puts it in `author` or `approved`. A skip or withdrawal before your latest take-over
+does not end the task; a later withdrawal does.
 
 The ring waits while the holder session is working. To hear of a take-over at once, an orchestrator
 runs the reviewer outside its own session turn; until that turn ends the task stays `cancelling`,
@@ -107,7 +108,7 @@ A skipped task is in `done` with `doneReason: skipped`, shown as `skipped: trivi
 a dev task [holds the PR](how-board-works-reviews.md#one-pull-request-one-task), a new head or a
 new request to us, also from the Board's archive, or, unless archived, your `review.round` brings it
 back to `agent-review` with a turn; a comment of ours does not. A verdict of ours after the skip
-places the task instead. On a task you took over the skip does not count, unless the PR merges.
+places the task instead.
 
 ## Your own review
 
@@ -117,7 +118,7 @@ The agent and you may share one GitHub account; the round reports tell the revie
 - a review no report names, submitted at or after the first take of the running round's turn, awaits
   its report: until the round ends it moves nothing and is not listed. A round runs from that take
   until the turn closes; another session taking it over changes nothing;
-- any other is yours and listed, one from before the take included, and its verdict places the task.
+- any other is yours and listed, one before the take included, and its verdict places the task.
 
 An unreported agent review reads as yours once no round runs, as after a `board submit` or a
 cancelled round.
