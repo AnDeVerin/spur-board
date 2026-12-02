@@ -199,9 +199,15 @@ describe('cardMarks', () => {
       'none',
     ],
     [
-      "the operator's dismissed review",
+      "the operator's dismissed review on an agent-owned request",
       request(1, 'author', { review: { verdict: own('dismissed') } }),
-      ['default review dismissed'],
+      ['default review dismissed · Your review'],
+      'none',
+    ],
+    [
+      "the operator's dismissed review on a taken-over request",
+      request(1, 'author', { review: { owner: 'operator', verdict: own('dismissed') } }),
+      ['you yours', 'default review dismissed'],
       'none',
     ],
     [
@@ -346,6 +352,7 @@ describe('cardMarks', () => {
     expect(chip(verdict('approved'))?.title).toBe('Our last verdict on GitHub');
     expect(chip(own('approved'))?.title).toBe('Your review on GitHub');
     expect(chip(verdict('dismissed'))?.title).toBe('Our last review was dismissed on GitHub');
+    expect(chip(own('dismissed'))?.title).toBe('Your review was dismissed on GitHub');
     const missing = chip(verdict('approved', { boardOnly: true }));
     expect(missing?.title).toBe('GitHub shows no such review');
     expect(missing?.note).toBe('GitHub shows no such review');

@@ -143,17 +143,19 @@ const counts = (findings: Verdict['findings'], keys: readonly ('p1' | 'p2' | 'p3
 /** The latest verdict of ours. Only one GitHub does not show asks for attention. */
 function verdictMark(verdict: Verdict, owner: 'agent' | 'operator'): RequestMark {
   const { state, by, findings, boardOnly } = verdict;
+  // On a request the operator owns, the mark needs no word on whose review it is.
+  const own = by === 'operator' && owner === 'agent';
   if (state === 'dismissed')
     return {
       tone: 'default',
-      text: 'review dismissed',
-      title: 'Our last review was dismissed on GitHub',
+      text: own ? 'review dismissed · Your review' : 'review dismissed',
+      title: `${own ? 'Your' : 'Our last'} review was dismissed on GitHub`,
     };
   const approved = state === 'approved';
   const words = [approved ? 'approved' : 'changes requested'];
   const tone = approved ? 'ready' : 'default';
   if (by === 'operator') {
-    if (owner === 'agent') words.push('Your review');
+    if (own) words.push('Your review');
     return { tone, text: words.join(' · '), title: 'Your review on GitHub' };
   }
   // P1 and P2 block; an approval can carry P3 alone.

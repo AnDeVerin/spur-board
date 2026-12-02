@@ -45,12 +45,13 @@ function Column({
 }: { column: ReviewColumn } & Shared) {
   const { words, icon } = executorLine(column);
   const dim = stale ? '' : undefined;
+  // A spine has no executor line: its tooltip, also its accessible name, has both texts.
   if (column.rows.length === 0)
     return (
       <section
         className={classes(columnStyles.spine, quiet)}
         data-stale={dim}
-        title={`${column.name}: empty · ${words}`}
+        title={`${column.name}: empty · ${words} · ${column.executor.text}`}
       >
         <span className={columnStyles.count}>0</span>
         <h2 className={classes(columnStyles.label, columnStyles.spineName)}>{column.name}</h2>

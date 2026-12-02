@@ -15,8 +15,8 @@ The `Reviews` tab of the [Board](web-ui-board.md), for a project with the
 - Review, Yours, Author, Approved and Done come from `columns.describe`, each with its count and a
   short line on who acts; its tooltip is the whole sentence. Review reads `no orchestrator bound`
   when nobody runs its rounds.
-- An empty column is a spine. With no request at all the Board reads
-  `Nobody is waiting for your review`.
+- An empty column is a spine; its tooltip has the short line and the whole sentence. With no
+  request at all the Board reads `Nobody is waiting for your review`.
 - Longest in the column first, drafts last in Review, Done newest first. There is no sort, manual
   order or column help.
 - Columns narrow from 320px to 256px before the Board scrolls sideways. At 760px or narrower they
@@ -37,9 +37,10 @@ Marks, as they apply:
 - `waits <age>`: a due round has not started for `flows.reviews.waitAfterMs` (15 minutes by
   default) or longer. Never in shadow mode, with 0, or on a draft.
 - The latest verdict: `changes requested · 1 P1 · 1 P2`, `approved` or `approved · 3 P3`. Your own
-  review on GitHub has no counts: on a request the agent reviews it adds `Your review`.
-  `review dismissed`: GitHub dismissed it. A [late report](how-board-works-rounds.md#late-reports)
-  GitHub shows no review of never replaces another verdict.
+  review on GitHub has no counts. `review dismissed`: the review was dismissed on GitHub. On a
+  request the agent reviews, your own review adds `Your review`, a dismissed one too. A
+  [late report](how-board-works-rounds.md#late-reports) GitHub shows no review of never replaces
+  another verdict.
 - A verdict ending in `· board only`: the round reported it, but GitHub shows no such review.
 - `head moved`: new commits since our review; its tooltip says whether a round is running. Beside
   `approved` in every open column, unless `new commit after approval` shows; beside another verdict

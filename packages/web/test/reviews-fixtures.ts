@@ -66,10 +66,14 @@ export const request = (number: number, column: string, extra: Extra = {}) =>
   });
 export type RequestRow = ReturnType<typeof request>;
 
-/** The same request in shadow mode: it keeps its real column and is worked in the shadow one. */
+/**
+ * The same request in shadow mode: it keeps its real column and is worked in the shadow one. No
+ * round runs there, so it has no turn.
+ */
 export const shadowed = (task: RequestRow): RequestRow => ({
   ...task,
   column: 'agent-review',
+  turn: null,
   ...{ shadowColumn: task.column, shadowDiffers: task.column !== 'agent-review' },
 });
 

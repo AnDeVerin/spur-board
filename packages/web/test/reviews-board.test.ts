@@ -101,6 +101,8 @@ describe('the listed states', () => {
         expect(all('main a[href]')).toHaveLength(state.rows.length);
       }
       if (state.shows) expect(card(state.shows[0]).textContent).toContain(state.shows[1]);
+      // No round runs in shadow mode.
+      if (state.mode === 'shadow') expect(one('main').textContent).not.toContain('round running');
       const banner = all('[role="status"]').map((item) => item.textContent);
       expect(banner.some((text) => text.startsWith('Shadow mode'))).toBe(state.mode === 'shadow');
       expect(banner.some((text) => text.includes('has never completed a poll'))).toBe(
@@ -148,7 +150,9 @@ describe('columns from columns.describe', () => {
     await reviews(board(request(1, 'author')));
     const spine = section('Yours');
     expect(spine.textContent).toBe('0Yours');
-    expect(spine.title).toBe('Yours: empty · you review; the agent does not start');
+    expect(spine.title).toBe(
+      'Yours: empty · you review; the agent does not start · Yours: the whole sentence.',
+    );
     expect(spine.classList).toContain(quiet);
     expect(cards('Yours')).toEqual([]);
   });
