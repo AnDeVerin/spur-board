@@ -76,4 +76,7 @@
   PR #2 is requested: its reviews task waits in `agent-review` on an open turn rung to
   `--as orchestrator` only. Colleague PR #3 is requested, polled, then merged and polled: its turn
   closes and the task sits in `done` with `doneReason: merged_before_review`. An operator
-  `board inbox ack T<n>` on the #2 turn is refused with `takeover_required`.
+  `board inbox ack T<n>` on the #2 turn is refused with `takeover_required`. To report the round:
+  ack it `--as orchestrator`, post a review (`pnpm stand fake github review`), then keyed
+  `board report T<n> <head>` with the review's node id; `pnpm stand fake github push` before the
+  report makes it late.
