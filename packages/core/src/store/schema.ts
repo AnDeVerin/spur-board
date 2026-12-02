@@ -12,6 +12,8 @@ import type {
   LinkSource,
   Membership,
   PrLinkState,
+  ReviewVerdict,
+  RoundStarter,
   SessionEndReason,
   SessionLinkRole,
   SpaceId,
@@ -215,6 +217,30 @@ export interface TurnTable {
   wait_count: Generated<number>;
   /** Total time the turn's ended waits lasted, in milliseconds, never reset. */
   waited_ms: Generated<number>;
+  /** What started the review round; null on every other turn and before migration 0034. */
+  started_by: Generated<RoundStarter | null>;
+}
+
+/**
+ * A review round report of an `agent-review` turn, never changed or deleted. At most one per turn is
+ * accepted (`late` 0); a late one is only stored.
+ */
+export interface ReviewReportTable {
+  id: Generated<number>;
+  turn_id: number;
+  /** Free text in the store; the list is `REVIEW_VERDICTS`. */
+  verdict: ReviewVerdict;
+  /** Node id or number of the review on GitHub, as reported. */
+  review_id: string | null;
+  p1: number;
+  p2: number;
+  p3: number;
+  note: string | null;
+  /** Lowercase. */
+  reported_sha: string;
+  late: Flag;
+  author: ActorId;
+  reported_at: string;
 }
 
 export interface BlockTable {
@@ -482,6 +508,7 @@ export interface Tables {
   link: LinkTable;
   submission: SubmissionTable;
   turn: TurnTable;
+  review_report: ReviewReportTable;
   block: BlockTable;
   comment: CommentTable;
   conversation: ConversationTable;

@@ -94,6 +94,7 @@ const SERVER_EXITS = {
   submit_source_not_tested: { exit: 1, code: 'submit_source_not_tested' },
   submit_sha_required: { exit: 1, code: 'submit_sha_required' },
   return_not_allowed: { exit: 1, code: 'return_not_allowed' },
+  report_invalid: { exit: 1, code: 'report_invalid' },
   move_not_allowed: { exit: 1, code: 'move_not_allowed' },
   move_outside_todo_group: { exit: 1, code: 'move_outside_todo_group' },
   work_started: { exit: 1, code: 'work_started' },

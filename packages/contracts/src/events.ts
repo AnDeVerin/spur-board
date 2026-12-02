@@ -12,6 +12,8 @@ import {
   LINK_SOURCES,
   PR_FOUND_BY,
   PR_LINK_STATES,
+  REVIEW_VERDICTS,
+  ROUND_STARTERS,
   SESSION_END_REASONS,
   SESSION_LINK_ROLES,
   TURN_OUTCOMES,
@@ -53,6 +55,7 @@ export const EVENT_KINDS = [
   'turn_closed',
   'turn_wait_started',
   'turn_wait_ended',
+  'review_reported',
   'block_opened',
   'block_escalated',
   'block_unblocked',
@@ -116,15 +119,16 @@ export type MoveReason = (typeof MOVE_REASONS)[number];
 /**
  * Why the reviews flow moved a task, or its shadow column: a review round is due, our latest
  * verdict placed it, our latest verdict was dismissed on the head, a reopened PR has no verdict
- * of ours to place it by (`no_verdict`), or it ended: the PR merged before any review of ours
- * (`merged_before_review`), the request to us was withdrawn or the PR closed (`merged` is in
- * `MOVE_REASONS`).
+ * of ours to place it by (`no_verdict`), or it ended: the agent reported a trivial change it did
+ * not review (`skipped`), the PR merged before any review of ours (`merged_before_review`), the
+ * request to us was withdrawn or the PR closed (`merged` is in `MOVE_REASONS`).
  */
 export const REVIEWS_MOVE_REASONS = [
   'review_due',
   'verdict',
   'approval_dismissed',
   'no_verdict',
+  'skipped',
   'merged_before_review',
   'request_withdrawn',
   'closed',
@@ -132,15 +136,17 @@ export const REVIEWS_MOVE_REASONS = [
 export type ReviewsMoveReason = (typeof REVIEWS_MOVE_REASONS)[number];
 
 /**
- * Why a reviews task sits in Done: its PR merged after a review of ours or before any
- * (`merged_before_review`), closed, or the request to us was withdrawn. Read from the round rules,
- * else the last move into Done, else the PR state; never journaled on its own.
+ * Why a reviews task sits in Done: its PR merged after a review or a skip of ours or before any
+ * (`merged_before_review`), closed, the request to us was withdrawn, or the agent skipped a
+ * trivial change (`skipped`). Read from the round rules, else the last move into Done, else the PR
+ * state; never journaled on its own.
  */
 export const REVIEWS_DONE_REASONS = [
   'merged',
   'merged_before_review',
   'closed',
   'request_withdrawn',
+  'skipped',
 ] as const;
 export type ReviewsDoneReason = (typeof REVIEWS_DONE_REASONS)[number];
 
@@ -217,7 +223,8 @@ export const eventPayloadSchemas = {
    * A task joined the board. A reviews task names its pull request, how it was found and whose
    * request found it; `reopened` marks its return when the pull request reopens. A reviews task
    * the board archived from Done and revived carries the column the round rules give and their
-   * `reason`; a first addition, and a revival journaled by an older version, has none.
+   * `reason`; a first addition, and a revival journaled by an older version, has none. A revival
+   * for a due round also carries what started the round.
    */
   task_added: z.looseObject({
     column: z.enum(ANY_COLUMN_IDS),
@@ -227,6 +234,7 @@ export const eventPayloadSchemas = {
     requestedFrom: z.looseObject({ kind: z.enum(REVIEWER_KINDS), id: S }).optional(),
     reopened: z.literal(true).optional(),
     reason: z.enum(REVIEWS_MOVE_REASONS).optional(),
+    startedBy: z.enum(ROUND_STARTERS).optional(),
   }),
   task_archived: z.looseObject({ reason: z.enum(ARCHIVE_REASONS) }),
   task_submitted: z.looseObject({
@@ -315,6 +323,21 @@ export const eventPayloadSchemas = {
     outcome: z.enum(TURN_WAIT_OUTCOMES),
     waitedMs: z.int().min(0),
     waits: N,
+  }),
+  /**
+   * A review round report of turn `turn` on commit `sha`. A `late` one is only stored: the turn was
+   * closed, the flow did not run, or `sha` was not the board's head.
+   */
+  review_reported: z.looseObject({
+    turn: S,
+    sha: S,
+    verdict: z.enum(REVIEW_VERDICTS),
+    p1: z.int().min(0),
+    p2: z.int().min(0),
+    p3: z.int().min(0),
+    late: z.boolean(),
+    reviewId: S.optional(),
+    note: S.optional(),
   }),
   block_opened: z.looseObject({ block: S, type: z.enum(BLOCK_TYPES), addressee: role }),
   block_escalated: z.looseObject({ block: S, from: role, to: role, reason: S.optional() }),

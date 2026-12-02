@@ -39,7 +39,8 @@ import {
   taskViewSchema,
   taskWhySchema,
 } from './ops/schemas.ts';
-import { taskTurnSchema, latestSubmissionSchema } from './ops/turn-schemas.ts';
+import { taskTurnsShape } from './ops/review-schemas.ts';
+import { latestSubmissionSchema } from './ops/turn-schemas.ts';
 import { errorDetailSchema } from './errors.ts';
 export { successEnvelopeSchema } from './errors.ts';
 export { JIRA_PROJECT_KEY, REF_NUMBER } from './ids.ts';
@@ -386,11 +387,7 @@ export const taskGetInputSchema = z.strictObject({
 export const taskGetOutputSchema = z.strictObject({
   submission: latestSubmissionSchema,
   task: taskViewSchema,
-  turn: taskTurnSchema.nullable().describe("The task's unclosed turn; null when none is open."),
-  turns: z
-    .array(taskTurnSchema)
-    .optional()
-    .describe('Present only with detail: the last 5 closed turns, newest first.'),
+  ...taskTurnsShape,
   links: z.array(linkViewSchema).describe('Effective pull request, session, and ticket links.'),
   sessions: z
     .array(statusSessionFactsSchema)

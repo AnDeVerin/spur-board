@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.12.0](https://github.com/AnDeVerin/spur-board/compare/v1.11.0...v1.12.0) (2026-12-02)
+
+### Features
+
+* **core:** [#958](https://github.com/AnDeVerin/spur-board/issues/958) dispatch the reviews flow with an orchestrator turn and its addressees ([#985](https://github.com/AnDeVerin/spur-board/issues/985)) ([d22fcfb](https://github.com/AnDeVerin/spur-board/commit/d22fcfb3e94ab368e68751f3f09cecbd391b48d1))
+
 ## [1.11.0](https://github.com/AnDeVerin/spur-board/compare/v1.10.0...v1.11.0) (2026-12-01)
 
 ### Features

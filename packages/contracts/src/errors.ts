@@ -171,9 +171,9 @@ export const ERRORS = {
     status: 409,
     exit: EXIT_CODES.refused,
     message: 'This session has not taken the turn.',
-    hint: 'Take the turn with `board inbox ack` first; only the session that took it can submit or return it.',
+    hint: 'Take an open turn with `board inbox ack` first; only the session that took a turn can submit, return or report it.',
     recovery: noRetry(
-      'Take the turn first; only the session that took it can submit or return it.',
+      'Take an open turn first; only the session that took a turn can submit, return or report it.',
     ),
   }),
   turn_wait_limit: spec('turn_wait_limit', {
@@ -227,6 +227,13 @@ export const ERRORS = {
     message: 'A task can be returned to Dev only from a column right of Dev.',
     hint: 'In Dev, ask with `board ask` instead.',
     recovery: noRetry('In Dev, ask with a block instead of returning the task.'),
+  }),
+  report_invalid: spec('report_invalid', {
+    status: 409,
+    exit: EXIT_CODES.refused,
+    message: 'The review report contradicts itself or names a turn of another column.',
+    hint: 'Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.',
+    recovery: noRetry('Correct the turn, verdict, review id or counts and report again.'),
   }),
   move_not_allowed: spec('move_not_allowed', {
     status: 409,

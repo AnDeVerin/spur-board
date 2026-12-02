@@ -378,6 +378,91 @@ describe('catalog', () => {
     );
   });
 
+  it('takes a review report with whole counts and a one-line note of up to 200 characters', () => {
+    const report = OPERATIONS.find((entry) => entry.id === 'review.report');
+    if (report === undefined) throw new Error('Missing review.report');
+    const input = {
+      turn: 'T9',
+      sha: 'a'.repeat(40),
+      verdict: 'approve',
+      reviewId: 'PRR_kwDO-A_1=',
+      p1: 0,
+      p2: 0,
+      p3: 2,
+      note: 'n'.repeat(200),
+    };
+    expect(report.input.safeParse(input).success).toBe(true);
+    for (const bad of [
+      { p1: 0.5 },
+      { p2: -1 },
+      { p3: undefined },
+      { note: 'n'.repeat(201) },
+      { note: 'two\nlines' },
+      { note: 'line\r' },
+      { note: '  ' },
+      { note: '' },
+      { reviewId: 'x'.repeat(129) },
+      { reviewId: 'a b' },
+      { sha: 'abc1234' },
+      { verdict: 'comment' },
+      { key: 'k' },
+    ]) {
+      const parsed = report.input.safeParse({ ...input, ...bad });
+      expect(parsed.success, JSON.stringify(bad)).toBe(false);
+      if (parsed.error !== undefined) expect(errorCodeOf(parsed.error)).toBe('usage');
+    }
+    const wrongKind = report.input.safeParse({ ...input, turn: 'B9' });
+    expect(wrongKind.error === undefined ? null : errorCodeOf(wrongKind.error)).toBe(
+      'wrong_id_kind',
+    );
+  });
+
+  it('lists the rounds of a reviews task in task.get, each with every field', () => {
+    const get = OPERATIONS.find((entry) => entry.id === 'task.get');
+    if (get === undefined) throw new Error('Missing task.get');
+    const task = { key: 'acme/web#42', project: 'web', column: 'done', membership: 'active' };
+    const at = '2026-01-05T09:30:00.000Z';
+    const report = {
+      verdict: 'skipped',
+      sha: 'a'.repeat(40),
+      p1: 0,
+      p2: 0,
+      p3: 0,
+      note: null,
+      reviewId: null,
+      url: null,
+      late: false,
+      at,
+    };
+    const round = {
+      number: 1,
+      turn: 'T9',
+      head: 'a'.repeat(40),
+      startedBy: 'request',
+      startedAt: at,
+      endedAt: at,
+      outcome: 'submitted',
+      report,
+    };
+    const parse = (rounds?: unknown) =>
+      get.output.safeParse({
+        task: { ...task, flow: 'reviews', doneReason: 'skipped' },
+        turn: null,
+        ...(rounds === undefined ? {} : { rounds }),
+        links: [],
+        blocks: [],
+        comments: [],
+      }).success;
+    expect(parse()).toBe(true);
+    expect(parse([])).toBe(true);
+    const open = { startedBy: null, endedAt: null, outcome: null, report: null, head: null };
+    expect(parse([round, { ...round, number: 2, ...open }])).toBe(true);
+    for (const field of Object.keys(round))
+      expect(parse([{ ...round, [field]: undefined }]), field).toBe(false);
+    for (const field of Object.keys(report))
+      expect(parse([{ ...round, report: { ...report, [field]: undefined } }]), field).toBe(false);
+  });
+
   it('projects operation grants and mode grants by role', () => {
     const byId = new Map(OPERATIONS.map((operation) => [operation.id, operation]));
     const schema = byId.get('schema.get');
@@ -886,6 +971,13 @@ describe('grants', () => {
       ],
     ],
     [
+      'review.report',
+      'mutation',
+      [{ grant: 'column-orchestrator' }],
+      null,
+      [...id, 'not_turn_taker', 'report_invalid'],
+    ],
+    [
       'task.move',
       'mutation',
       [operator],
@@ -920,7 +1012,7 @@ describe('grants', () => {
     ]);
   });
 
-  it('pins the 32 operations with kinds, grants, preconditions and errors', () => {
+  it('pins the 33 operations with kinds, grants, preconditions and errors', () => {
     const order = Object.keys(ERRORS);
     expect(
       OPERATIONS.map((op) => [op.id, op.kind, op.grants, op.preconditions, op.errors]),
@@ -941,7 +1033,7 @@ describe('grants', () => {
         return [opId, kind, grants, preconditions, errors];
       }),
     );
-    expect(OPERATIONS).toHaveLength(32);
+    expect(OPERATIONS).toHaveLength(33);
   });
 
   it('names a branch of the input discriminator in every grant mode', () => {
@@ -969,7 +1061,15 @@ describe('grants', () => {
     const missing = OPERATIONS.filter(
       (op) => op.kind === 'mutation' && !op.errors.includes('task_archived'),
     ).map((op) => op.id);
-    expect(missing).toEqual(['inbox.ack', 'token.revoke', 'task.add', 'item.close', 'project.ask']);
+    // review.report stores a report on an archived task too.
+    expect(missing).toEqual([
+      'inbox.ack',
+      'token.revoke',
+      'task.add',
+      'item.close',
+      'project.ask',
+      'review.report',
+    ]);
   });
 });
 
@@ -1112,9 +1212,12 @@ describe('snapshot', () => {
     // orchestrator:agent-review addressee, the agent-review turn, submission and inbox columns,
     // the optional task flow and doneReason, the no_verdict and merged_before_review move
     // reasons, flows.reviews.orchestrator and agent-review on board-wide spurProjects columns.
+    // #959 adds review.report, the report_invalid code, the optional rounds of task.get, the
+    // review_reported kind and the skipped move and done reason, and rewords the not_turn_taker
+    // hint.
     // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
     expect(await catalogVersion(baseline)).toBe(
-      '291885aecc2c479b448c8f7047de4f486cba097a5abf22a269a7f49e93ad947f',
+      'f2e4a8c457e7a1f6fb0e336220fa1476258cbb447d286f4cb8569899d64ac651',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

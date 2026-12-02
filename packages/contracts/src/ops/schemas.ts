@@ -77,7 +77,7 @@ export const taskViewSchema = z
       .enum(REVIEWS_DONE_REASONS)
       .optional()
       .describe(
-        'Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); read from the round rules, else the last move into Done, else the PR state.',
+        'Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.',
       ),
   })
   .describe('A task on the board.');

@@ -1602,6 +1602,47 @@ describe('task history summaries', () => {
       summary: 'Would move dev → review (shadow mode): gate_passed',
     },
     {
+      name: 'a move of a skipped review',
+      rows: [['task_moved', { from: 'agent-review', to: 'done', reason: 'skipped' }]],
+      summary: 'Moved agent-review → done: skipped: trivial change',
+    },
+    {
+      name: 'a shadow move of a skipped review',
+      rows: [['task_shadow_moved', { from: 'agent-review', to: 'done', reason: 'skipped' }]],
+      summary: 'Would move agent-review → done (shadow mode): skipped: trivial change',
+    },
+    {
+      name: 'an accepted review report with a note',
+      rows: [
+        [
+          'review_reported',
+          {
+            turn: 'T7',
+            sha: 'a'.repeat(40),
+            verdict: 'request_changes',
+            p1: 1,
+            p2: 2,
+            p3: 0,
+            late: false,
+            reviewId: 'PRR_1',
+            note: 'the retry loses the error',
+          },
+        ],
+      ],
+      summary:
+        'Review report T7 on aaaaaaa: request_changes, P1 1, P2 2, P3 0, accepted — the retry loses the error',
+    },
+    {
+      name: 'a late review report without a note',
+      rows: [
+        [
+          'review_reported',
+          { turn: 'T7', sha: 'a'.repeat(40), verdict: 'skipped', p1: 0, p2: 0, p3: 0, late: true },
+        ],
+      ],
+      summary: 'Review report T7 on aaaaaaa: skipped, P1 0, P2 0, P3 0, late',
+    },
+    {
       name: 'an opened block',
       rows: [['block_opened', { block: 'B1', type: 'needs_input', addressee: 'operator' }]],
       summary: 'Block B1 opened: needs_input for operator',

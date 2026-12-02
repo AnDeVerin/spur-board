@@ -50,4 +50,32 @@ describe('submission provenance over MCP', () => {
       );
     },
   );
+
+  it('shows the report_invalid catalog hint for review_report, not the per-call one', async () => {
+    const daemon = await fakeDaemon((_request, response) => {
+      response.writeHead(409, { 'content-type': 'application/problem+json' });
+      const { body } = renderHttpProblem({ code: 'report_invalid', requestId: 'req-report' });
+      response.end(JSON.stringify({ ...body, hint: 'Per-call hint.' }));
+    });
+    await withClient({ BOARD_DAEMON_URL: daemon.url, SPUR_SESSION: 'qa-1' }, async (client) => {
+      const result = await client.callTool({
+        name: 'review_report',
+        arguments: {
+          turn: 'T9',
+          sha: 'b'.repeat(40),
+          verdict: 'approve',
+          p1: 1,
+          p2: 0,
+          p3: 0,
+          idempotencyKey: 'report-1',
+        },
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        code: 'report_invalid',
+        hint: ERRORS.report_invalid.hint,
+      });
+      expect(daemon.requests).toHaveLength(1);
+    });
+  });
 });

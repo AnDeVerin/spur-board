@@ -419,13 +419,17 @@ function board(options: Options = {}) {
   const prs = new Map<number, PrFacts>();
   /** Set by `pollAnswers`: the on-demand poll's fixed answer instead of the current PR. */
   let pollAnswer: Awaited<ReturnType<PrPoller['pollPr']>> | undefined;
-  const pollPr: PrPoller['pollPr'] = () =>
-    Promise.resolve(
+  /** Set by `onPoll`: what the on-demand poll stores before it answers. */
+  let pollEffect: (() => Promise<void>) | undefined;
+  const pollPr: PrPoller['pollPr'] = async () => {
+    await pollEffect?.();
+    return (
       pollAnswer ??
-        (current === null
-          ? ok({ status: 'not_found' as const, observedAt: new Date(now).toISOString() })
-          : ok({ status: 'ok' as const, facts: current, observedAt: new Date(now).toISOString() })),
+      (current === null
+        ? ok({ status: 'not_found' as const, observedAt: new Date(now).toISOString() })
+        : ok({ status: 'ok' as const, facts: current, observedAt: new Date(now).toISOString() }))
     );
+  };
   const build = () => ({
     registry: createOperationRegistry({
       config,
@@ -558,6 +562,10 @@ function board(options: Options = {}) {
     pollAnswers: (result: Awaited<ReturnType<PrPoller['pollPr']>>) => {
       pollAnswer = result;
     },
+    /** The on-demand poll runs `effect`, such as an observation, before it answers. */
+    onPoll: (effect: () => Promise<void>) => {
+      pollEffect = effect;
+    },
     /** The PR facts of the last GitHub poll, or null before the first PR. */
     facts: () => current,
     /** Moves the clock forward by `ms` with no other step. */
@@ -645,6 +653,14 @@ function board(options: Options = {}) {
     submit: (actor: ActorId, turn: string, sha = current?.headSha ?? A) => {
       step();
       return apply(registry['task.submit'], { turn, sha }, actor, `key-${String(++keys)}`);
+    },
+    report: (
+      actor: ActorId,
+      input: Parameters<(typeof registry)['review.report']['run']>[1],
+      key = `key-${String(++keys)}`,
+    ) => {
+      step();
+      return apply(registry['review.report'], input, actor, key);
     },
     /** A submit with no sha and a reason: closes a turn outside Dev on a task with no linked PR. */
     submitWithoutCommit: (actor: ActorId, turn: string, reason: string) => {
@@ -7131,7 +7147,7 @@ describe('mode switch', () => {
               repo: 'o/r',
               pr: 12,
               reason,
-              ...(cause === 'reopen' ? { reopened: true } : {}),
+              ...(cause === 'reopen' ? { reopened: true } : { startedBy: 're_request' }),
             },
           ]);
           expect((await movesOf(ctx, task.id, mode)).at(-1)).toEqual({
@@ -7869,6 +7885,558 @@ describe('mode switch', () => {
         });
       });
 
+      describe('the round report', () => {
+        const due: Partial<PrFacts> = { ...firstRound[0] };
+        type ReportInput = Parameters<Board['report']>[1];
+        const C = 'c'.repeat(40);
+        const found = { verdict: 'request_changes', reviewId: 'review-9', p1: 1, p2: 0, p3: 0 };
+        const reports = {
+          request_changes: found,
+          approve: { verdict: 'approve', reviewId: 'review-9', p1: 0, p2: 0, p3: 2 },
+          skipped: { verdict: 'skipped', p1: 0, p2: 0, p3: 0 },
+        } as const;
+        const said = (verdict: keyof typeof reports, sha = A) =>
+          ({ sha, ...reports[verdict] }) as Omit<ReportInput, 'turn'>;
+        const stored = (ctx: Board) =>
+          ctx.store.db.selectFrom('review_report').selectAll().orderBy('id').execute();
+        const reported = async (ctx: Board) =>
+          (await ctx.events('review_reported')).map((event) => event.payload);
+        /** A reviews task whose first round `rev-1` took on head A. */
+        async function taken(options: Options = ON, facts: Partial<PrFacts> = due) {
+          const ctx = await started(options);
+          await ctx.reviewPr(facts);
+          const task = await reviewTask(ctx);
+          const [turn] = await reviewTurns(ctx, task.id);
+          const id = `T${String(turn?.id)}`;
+          await ctx.ack(REV, id);
+          return { ctx, task, id };
+        }
+        /** The task's column, turns and epoch, which a late report leaves alone. */
+        const state = async (ctx: Board) => {
+          const task = await reviewTask(ctx);
+          return { task, turns: await reviewTurns(ctx, task.id) };
+        };
+        /** `due` with the review the report names, posted at `submittedAt`. */
+        const withReview = (
+          review: Partial<NonNullable<PrFacts['ownReviews']>[number]>,
+          updatedAt = LATER,
+        ) =>
+          ({
+            reviewRequests: [],
+            requestEvents: [requested(T0)],
+            ownReviews: [
+              { id: 'review-9', state: 'approved', commitSha: A, submittedAt: T1, ...review },
+            ],
+            updatedAt,
+          }) satisfies Partial<PrFacts>;
+
+        it.each([
+          ['request_changes', 'author', 'verdict', undefined],
+          ['approve', 'approved', 'verdict', undefined],
+          ['skipped', 'done', 'skipped', 'skipped'],
+        ] as const)(
+          'on the current head %s closes the turn submitted and places the task in %s',
+          async (verdict, column, reason, doneReason) => {
+            const { ctx, task, id } = await taken();
+            await expect(ctx.report(REV, { turn: id, ...said(verdict) })).resolves.toMatchObject({
+              task: { key: 'o/r#12', column },
+              turn: id,
+              sha: A,
+              verdict,
+              late: false,
+              closed: true,
+              head: A,
+            });
+            expect(await reviewTurns(ctx, task.id)).toEqual([
+              expect.objectContaining({ closed_reason: 'submitted' }),
+            ]);
+            expect(await realMoves(ctx, task.id)).toEqual([
+              { actor: 'system', from: 'agent-review', to: column, reason },
+            ]);
+            const got = await ctx.keyed('o/r#12').get();
+            expect(got.task.column).toBe(column);
+            expect(got.task.doneReason).toBe(doneReason);
+            expect(await stored(ctx)).toEqual([expect.objectContaining({ late: 0, author: REV })]);
+            // No submit: the report is its own record.
+            expect(await ctx.store.db.selectFrom('submission').selectAll().execute()).toEqual([]);
+            expect(await ctx.events('task_submitted')).toEqual([]);
+            const summaries = (await ctx.keyed('o/r#12').history()).events.map((e) => e.summary);
+            if (verdict === 'skipped') {
+              expect(summaries).toContain('Moved agent-review → done: skipped: trivial change');
+              expect((await ctx.keyed('o/r#12').why()).waitsFor).toMatchObject({
+                text: 'nothing: o/r#12 ended (skipped: trivial change); a new head or a new review request returns it',
+              });
+            }
+          },
+        );
+
+        it('places the task by a newer verdict of ours than the reported approval', async () => {
+          const { ctx, id } = await taken();
+          const approved = { id: 'review-9', state: 'approved' as const, commitSha: A };
+          await ctx.reviewPr({
+            ...due,
+            ownReviews: [
+              { ...approved, submittedAt: T1 },
+              { ...changesRequested, id: 'review-10', submittedAt: T2 },
+            ],
+            updatedAt: T2,
+          });
+          await expect(ctx.report(REV, { turn: id, ...said('approve') })).resolves.toMatchObject({
+            late: false,
+            task: { column: 'author' },
+          });
+        });
+
+        // The poll shows the reported review before the report, after it, or never.
+        it.each([
+          ['before', [withReview({ state: 'commented' }, T1)], []],
+          [
+            'after',
+            [],
+            [withReview({ state: 'commented', submittedAt: '2026-11-04T08:07:30.000Z' })],
+          ],
+          ['not yet', [], [{ ...due, updatedAt: LATER }]],
+        ] as const)(
+          'keeps the accepted move when the poll shows the review %s the report',
+          async (_when, earlier, later) => {
+            const { ctx, task, id } = await taken();
+            for (const facts of earlier) await ctx.reviewPr(facts);
+            await ctx.report(REV, { turn: id, ...said('request_changes') });
+            const before = await state(ctx);
+            expect(before.task.column).toBe('author');
+            for (const facts of later) await ctx.reviewPr(facts);
+            await ctx.tick();
+            await ctx.github();
+            await ctx.ring();
+            const after = await state(ctx);
+            expect(after.turns).toHaveLength(1);
+            expect(after.task).toMatchObject({
+              column: 'author',
+              column_epoch: before.task.column_epoch,
+            });
+            expect(await realMoves(ctx, task.id)).toHaveLength(1);
+          },
+        );
+
+        it('applies a dismissal on GitHub of the reported approval', async () => {
+          const { ctx, id } = await taken();
+          await ctx.report(REV, { turn: id, ...said('approve') });
+          await ctx.reviewPr(withReview({ state: 'dismissed' }));
+          expect(await reviewTask(ctx)).toMatchObject({ column: 'author' });
+        });
+
+        describe('after a skip', () => {
+          const pushed = { ...due, headSha: B, updatedAt: LATER };
+          const askedAgain = {
+            ...asked,
+            requestEvents: [requested(T0), requested('2026-12-04T09:00:00.000Z')],
+            ownReviews: [],
+            updatedAt: LATEST,
+          } satisfies Partial<PrFacts>;
+          const comment = {
+            id: 'review-2',
+            state: 'commented' as const,
+            commitSha: A,
+            submittedAt: '2026-11-20T09:00:00.000Z',
+          };
+          const commented = { ...due, ownReviews: [comment], updatedAt: LATER };
+
+          it.each([
+            ['live', 'a new head', pushed, B, 'new_commit', 'has a new commit'],
+            ['live', 'a new request', askedAgain, A, 're_request', 'requested for review again'],
+            ['archived', 'a new head', pushed, B, 'new_commit', 'has a new commit'],
+            [
+              'archived',
+              'a new request',
+              askedAgain,
+              A,
+              're_request',
+              'requested for review again',
+            ],
+          ] as const)(
+            'brings the %s task back with a turn on %s; unchanged reads and a comment do not',
+            async (where, _what, back, head, startedBy, words) => {
+              const { ctx, task, id } = await taken();
+              await ctx.report(REV, { turn: id, ...said('skipped') });
+              if (where === 'archived') await slot(ctx, due);
+              const membership = where === 'archived' ? 'archived' : 'active';
+              for (const facts of [due, commented]) {
+                await ctx.reviewPr(facts);
+                await ctx.tick();
+                expect(await reviewTask(ctx)).toMatchObject({ membership, column: 'done' });
+                expect((await ctx.keyed('o/r#12').get()).task.doneReason).toBe('skipped');
+                expect(await openReviewTurn(ctx, task.id)).toBeNull();
+              }
+              await ctx.reviewPr(back);
+              expect(await reviewTask(ctx)).toMatchObject({
+                membership: 'active',
+                column: 'agent-review',
+              });
+              expect(await openReviewTurn(ctx, task.id)).toMatchObject({
+                head_sha: head,
+                started_by: startedBy,
+              });
+              if (where === 'archived')
+                expect(
+                  (await ctx.keyed('o/r#12').history()).events.map((e) => e.summary),
+                ).toContain(`Back in agent-review: PR o/r#12 ${words} (review_due)`);
+            },
+          );
+
+          it('opens no further round after a comment-only round on the new head', async () => {
+            const { ctx, task, id } = await taken({ ...ON });
+            await ctx.report(REV, { turn: id, ...said('skipped') });
+            const onB = { ...commented, headSha: B, updatedAt: LATER };
+            await ctx.reviewPr({ ...onB, ownReviews: [], updatedAt: T4 });
+            const turn = await openReviewTurn(ctx, task.id);
+            await ctx.ack(REV, `T${String(turn?.id)}`);
+            await ctx.reviewPr({
+              ...onB,
+              ownReviews: [{ ...comment, commitSha: B }],
+            });
+            ctx.pollAnswers(
+              ok({
+                status: 'ok',
+                facts: reviewFacts({ ...commented, headSha: B }),
+                observedAt: ctx.at(),
+              }),
+            );
+            await ctx.submit(REV, `T${String(turn?.id)}`, B);
+            await ctx.tick();
+            await ctx.reviewPr({
+              ...onB,
+              ownReviews: [{ ...comment, commitSha: B }],
+              updatedAt: LATEST,
+            });
+            expect(await openReviewTurn(ctx, task.id)).toBeNull();
+            expect((await reviewTask(ctx)).column).toBe('agent-review');
+          });
+        });
+
+        it('stores a report of an old head late after a live poll and keeps the turn for the new one', async () => {
+          const { ctx, id } = await taken();
+          ctx.onPoll(() => ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER }));
+          const before = await state(ctx);
+          await expect(ctx.report(REV, { turn: id, ...said('approve') })).resolves.toMatchObject({
+            task: { column: 'agent-review' },
+            late: true,
+            closed: false,
+            head: B,
+          });
+          expect(await state(ctx)).toMatchObject({
+            task: { column: 'agent-review', column_epoch: before.task.column_epoch },
+            turns: before.turns,
+          });
+          expect(await stored(ctx)).toEqual([
+            expect.objectContaining({ late: 1, reported_sha: A, verdict: 'approve' }),
+          ]);
+          // The same holder reviews the new head and reports it on the same turn.
+          await expect(
+            ctx.report(REV, { turn: id, ...said('request_changes', B) }),
+          ).resolves.toMatchObject({ task: { column: 'author' }, late: false, closed: true });
+          expect((await stored(ctx)).map((row) => row.late)).toEqual([1, 0]);
+        });
+
+        it('decides by the stored head when the on-demand poll fails', async () => {
+          const { ctx, id } = await taken();
+          ctx.pollAnswers(err({ kind: 'timeout', message: 'No answer' }));
+          await expect(ctx.report(REV, { turn: id, ...said('approve', B) })).resolves.toMatchObject(
+            { late: true, closed: false, head: A },
+          );
+          await expect(ctx.report(REV, { turn: id, ...said('approve') })).resolves.toMatchObject({
+            late: false,
+            task: { column: 'approved' },
+          });
+        });
+
+        it.each<[string, (ctx: Board, id: string) => Promise<unknown>]>([
+          [
+            'its submit',
+            async (ctx, id) => {
+              ctx.pollAnswers(ok({ status: 'ok', facts: reviewFacts(due), observedAt: ctx.at() }));
+              await ctx.submit(REV, id, A);
+            },
+          ],
+          ['a merge', (ctx) => ctx.reviewPr(merged)],
+          [
+            'a mode switch',
+            async (ctx) => {
+              ctx.restart({ ...ON, reviewsMode: 'shadow' });
+              await ctx.tick();
+            },
+          ],
+          ['an archive', (ctx) => ctx.keyed('o/r#12').archive()],
+          [
+            'a restart in shadow mode before its first tick',
+            (ctx) => {
+              ctx.restart({ ...ON, reviewsMode: 'shadow' });
+              return Promise.resolve();
+            },
+          ],
+        ])('stores a report after %s late and moves nothing', async (_what, end) => {
+          const { ctx, id } = await taken();
+          await end(ctx, id);
+          const before = await state(ctx);
+          await expect(
+            ctx.report(REV, { turn: id, ...said('request_changes') }),
+          ).resolves.toMatchObject({ late: true, closed: before.turns[0]?.closed_at !== null });
+          expect(await state(ctx)).toEqual(before);
+          expect(await stored(ctx)).toEqual([expect.objectContaining({ late: 1 })]);
+          expect(await reported(ctx)).toEqual([expect.objectContaining({ late: true })]);
+        });
+
+        it('closes the turn while the source is blind and moves the task on recovery', async () => {
+          const { ctx, task, id } = await taken();
+          await ctx.blind('github:proj:o/r', true);
+          await expect(ctx.report(REV, { turn: id, ...said('skipped') })).resolves.toMatchObject({
+            late: false,
+            closed: true,
+            task: { column: 'agent-review' },
+          });
+          await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER });
+          // The head moved meanwhile: the skip settled its round, so the next one opens.
+          expect(await openReviewTurn(ctx, task.id)).toMatchObject({ head_sha: B });
+        });
+
+        it('replays the same key, adds nothing for the same content, stores other content late', async () => {
+          const { ctx, id } = await taken();
+          const input = { turn: id, ...said('request_changes') };
+          const first = await ctx.report(REV, input, 'report-1');
+          const counts = async () => [(await stored(ctx)).length, (await reported(ctx)).length];
+          expect(await ctx.report(REV, input, 'report-1')).toEqual(first);
+          await expect(ctx.report(REV, input, 'report-2')).resolves.toEqual(first);
+          expect(await counts()).toEqual([1, 1]);
+          await expect(ctx.report(REV, { ...input, p1: 3 }, 'report-1')).rejects.toMatchObject({
+            code: 'idempotency_key_mismatch',
+          });
+          await expect(ctx.report(REV, { ...input, p1: 3 }, 'report-3')).resolves.toMatchObject({
+            late: true,
+            closed: true,
+          });
+          await ctx.report(REV, { ...input, p1: 3 }, 'report-4');
+          expect(await counts()).toEqual([2, 2]);
+          expect((await reviewTask(ctx)).column).toBe('author');
+          // `task.get` shows the accepted report, not the newer late one.
+          expect((await ctx.keyed('o/r#12').get()).rounds).toEqual([
+            expect.objectContaining({
+              report: expect.objectContaining({ p1: 1, late: false }) as unknown,
+            }),
+          ]);
+        });
+
+        // The board lagged behind the reported head; a request came between the two calls.
+        it.each(['request_changes', 'skipped'] as const)(
+          'accepts a late %s report under a new key once the head matches, as a new row',
+          async (verdict) => {
+            const { ctx, task, id } = await taken();
+            const input = { turn: id, ...said(verdict, B) };
+            const late = await ctx.report(REV, input, 'report-1');
+            expect(late).toMatchObject({ late: true, closed: false, head: A });
+            const [row] = await stored(ctx);
+            ctx.wait(60_000);
+            const between = ctx.at();
+            await ctx.reviewPr({
+              ...asked,
+              headSha: B,
+              requestEvents: [requested(T0), requested(between)],
+              ownReviews: [],
+              updatedAt: LATER,
+            });
+            await expect(ctx.report(REV, input, 'report-2')).resolves.toMatchObject({
+              late: false,
+              closed: true,
+              task: { column: verdict === 'skipped' ? 'done' : 'author' },
+            });
+            const rows = await stored(ctx);
+            expect(rows).toHaveLength(2);
+            expect(rows[0]).toEqual(row);
+            expect(rows[1]?.late).toBe(0);
+            expect(Date.parse(rows[1]?.reported_at ?? '')).toBeGreaterThan(Date.parse(between));
+            expect(
+              (await reported(ctx)).map((payload) => (payload as { late: boolean }).late),
+            ).toEqual([true, false]);
+            await ctx.tick();
+            expect(await openReviewTurn(ctx, task.id)).toBeNull();
+            expect(await ctx.report(REV, input, 'report-1')).toEqual(late);
+            expect(await stored(ctx)).toHaveLength(2);
+          },
+        );
+
+        it('refuses everyone but the session that took the turn and stores nothing', async () => {
+          const other: ActorId = 'agent:rev/rev-2';
+          const ctx = await started(ON);
+          await ctx.reviewPr(due);
+          const task = await reviewTask(ctx);
+          const [turn] = await reviewTurns(ctx, task.id);
+          const id = `T${String(turn?.id)}`;
+          const input = { turn: id, ...said('approve') };
+          await expect(ctx.report(REV, input)).rejects.toMatchObject({
+            code: 'not_turn_taker',
+            hint: `Take turn ${id} with \`board inbox ack ${id}\` first.`,
+          });
+          await ctx.ack(REV, id);
+          await expect(ctx.report(other, input)).rejects.toMatchObject({
+            code: 'not_turn_taker',
+            hint: expect.stringContaining('only that session can report it') as unknown,
+          });
+          for (const actor of [WORKER, 'operator'] as const)
+            await expect(ctx.report(actor, input)).rejects.toMatchObject({ code: 'forbidden' });
+          // Taken over: the earlier holder may not report it any more.
+          await ctx.store.db
+            .updateTable('turn')
+            .set({ acked_by: other })
+            .where('id', '=', turn?.id ?? 0)
+            .execute();
+          await expect(ctx.report(REV, input)).rejects.toMatchObject({ code: 'not_turn_taker' });
+          await expect(ctx.report(REV, { ...input, turn: 'T999' })).rejects.toMatchObject({
+            code: 'not_found',
+          });
+          expect(await stored(ctx)).toEqual([]);
+          expect(await reported(ctx)).toEqual([]);
+        });
+
+        it('refuses the turn of another flow with report_invalid', async () => {
+          const ctx = await inReview();
+          const turn = await ctx.openTurn();
+          const id = turn?.id ?? '';
+          await ctx.ack(REV, id);
+          await expect(ctx.report(REV, { turn: id, ...said('approve') })).rejects.toMatchObject({
+            code: 'report_invalid',
+            hint: `Turn ${id} is a review turn; submit or return it instead.`,
+          });
+          expect(await stored(ctx)).toEqual([]);
+        });
+
+        it.each([
+          ['approve with a P1', 'approve', { p1: 1 }, 'p1 0 and p2 0'],
+          ['approve with a P2', 'approve', { p2: 1 }, 'p1 0 and p2 0'],
+          ['request_changes without P1 and P2', 'request_changes', { p1: 0, p3: 4 }, 'above 0'],
+          ['approve without a review id', 'approve', { reviewId: undefined }, 'verdict approve'],
+          [
+            'request_changes without a review id',
+            'request_changes',
+            { reviewId: undefined },
+            'verdict request_changes',
+          ],
+          ['skipped with a P3', 'skipped', { p3: 1 }, 'all 0'],
+        ] as const)('refuses %s with report_invalid', async (_what, verdict, patch, hint) => {
+          const { ctx, id } = await taken();
+          let polls = 0;
+          ctx.onPoll(() => {
+            polls++;
+            return Promise.resolve();
+          });
+          await expect(
+            ctx.report(REV, { turn: id, ...said(verdict), ...patch }),
+          ).rejects.toMatchObject({
+            code: 'report_invalid',
+            hint: expect.stringContaining(hint) as unknown,
+          });
+          expect(polls).toBe(0);
+          expect(await stored(ctx)).toEqual([]);
+          expect(await openReviewTurn(ctx, (await reviewTask(ctx)).id)).not.toBeNull();
+        });
+
+        it('takes a skip with a review id and requires a key from an agent', async () => {
+          const { ctx, id } = await taken();
+          const input = { turn: id, ...said('skipped'), reviewId: '2001' };
+          await expect(ctx.report(REV, input, '')).rejects.toMatchObject({ code: 'usage' });
+          await expect(ctx.report(REV, input)).resolves.toMatchObject({
+            late: false,
+            task: { column: 'done' },
+          });
+        });
+
+        it('lists the rounds in task.get with their starter, outcome and report; a dev task has none', async () => {
+          const { ctx, task, id } = await taken();
+          await ctx.store.db
+            .updateTable('turn')
+            .set({ started_by: null })
+            .where('task_id', '=', task.id)
+            .execute();
+          const [first] = await reviewTurns(ctx, task.id);
+          await ctx.report(REV, { turn: id, ...said('request_changes', B), note: 'old head' });
+          await ctx.report(REV, {
+            turn: id,
+            ...said('request_changes'),
+            reviewId: '2001',
+            note: 'the retry loses the error',
+          });
+          // A re-request opens round 2; a push before its take replaces it with round 3.
+          const again = {
+            ...asked,
+            requestEvents: [requested(T0), requested('2026-11-04T12:00:00.000Z')],
+            ownReviews: [
+              {
+                ...changesRequested,
+                id: 'PRR_9',
+                url: 'https://github.com/o/r/pull/12#pullrequestreview-9',
+              },
+            ],
+            updatedAt: LATEST,
+          } satisfies Partial<PrFacts>;
+          await ctx.reviewPr(again);
+          await ctx.reviewPr({ ...again, headSha: C, updatedAt: '2026-11-04T13:00:00.000Z' });
+          const open = await openReviewTurn(ctx, task.id);
+          await ctx.ack(REV, `T${String(open?.id)}`);
+          await ctx.report(REV, {
+            turn: `T${String(open?.id)}`,
+            ...said('approve', A),
+            reviewId: 'PRR_9',
+          });
+          const got = await ctx.keyed('o/r#12').get();
+          expect(got.rounds).toEqual([
+            {
+              number: 1,
+              turn: id,
+              head: A,
+              startedBy: null,
+              startedAt: first?.created_at,
+              endedAt: expect.any(String) as unknown,
+              outcome: 'submitted',
+              report: {
+                verdict: 'request_changes',
+                sha: A,
+                p1: 1,
+                p2: 0,
+                p3: 0,
+                note: 'the retry loses the error',
+                reviewId: '2001',
+                url: 'https://github.com/o/r/pull/12#pullrequestreview-2001',
+                late: false,
+                at: expect.any(String) as unknown,
+              },
+            },
+            expect.objectContaining({
+              number: 2,
+              startedBy: 're_request',
+              outcome: 'moved',
+              report: null,
+            }),
+            expect.objectContaining({
+              number: 3,
+              head: C,
+              startedBy: 'new_commit',
+              endedAt: null,
+              outcome: null,
+              report: expect.objectContaining({
+                late: true,
+                reviewId: 'PRR_9',
+                url: 'https://github.com/o/r/pull/12#pullrequestreview-9',
+              }) as unknown,
+            }),
+          ]);
+          expect(await ctx.get()).not.toHaveProperty('rounds');
+        });
+
+        it('records request as the starter of a first round, with no report yet', async () => {
+          const { ctx } = await taken();
+          expect((await ctx.keyed('o/r#12').get()).rounds).toEqual([
+            expect.objectContaining({ number: 1, startedBy: 'request', report: null }),
+          ]);
+        });
+      });
+
       it('a hand archive stays archived on reopen', async () => {
         const ctx = await started({ reviewsMode: 'shadow' });
         for (const patch of firstRound) await ctx.reviewPr(patch);
@@ -8378,6 +8946,42 @@ describe('mode switch', () => {
             expect(back).toMatchObject({ membership: 'active' });
             expect(worked(back)).toBe('agent-review');
             expect(await openReviewTurns(ctx, review.id)).toHaveLength(mode === 'on' ? 1 : 0);
+          },
+        );
+
+        it.each([false, true])(
+          'keeps a skipped reviews task ended on a new head while a dev task holds the PR (archived %s)',
+          async (archived) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(firstRound[0]);
+            const [turn] = await reviewTurns(ctx, (await reviewTask(ctx)).id);
+            const id = `T${String(turn?.id)}`;
+            await ctx.ack(REV, id);
+            // Taken by its orchestrator, the round still keeps the PR on the reviews task.
+            await expect(linkToDev(ctx)).rejects.toMatchObject({ code: 'link_conflict' });
+            await ctx.report(REV, { turn: id, sha: A, verdict: 'skipped', p1: 0, p2: 0, p3: 0 });
+            if (archived) await slot(ctx, { ...firstRound[0] });
+            await linkToDev(ctx);
+            const review = await reviewTask(ctx);
+            expect(review).toMatchObject({ membership: archived ? 'archived' : 'active' });
+            const pushed = { ...firstRound[0], headSha: B, updatedAt: LATER };
+            await ctx.reviewPr(pushed);
+            await ctx.tick();
+            expect(settled(await reviewTask(ctx))).toEqual(settled(review));
+            expect(await openReviewTurns(ctx, review.id)).toEqual([]);
+            expect((await ctx.keyed('o/r#12').why()).waitsFor?.text).toBe(
+              'nothing: o/r#12 ended (skipped: trivial change)',
+            );
+            await ctx.unlinkPr(12);
+            await ctx.tick();
+            await ctx.reviewPr(pushed);
+            expect(await reviewTask(ctx)).toMatchObject({
+              membership: 'active',
+              column: 'agent-review',
+            });
+            expect(await openReviewTurns(ctx, review.id)).toEqual([
+              expect.objectContaining({ head_sha: B, started_by: 'new_commit' }),
+            ]);
           },
         );
 

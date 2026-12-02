@@ -197,7 +197,7 @@ Choose a unique idempotencyKey for each action; reuse it on retries.",
   {
     "description": "Submit the task's pull request head for a turn the caller took; the turn closes; a pending result is final.
 Use when: Hand in the work of a turn you took, at the pull request head. Declare tested (default), carried from a tested origin on this task, or skipped; carried requires from and reason, skipped requires reason. While the project dispatcher is in shadow mode no turn opens: the column executor submits with the task key. Outside Dev, on a task with no linked pull request, omit sha, basis and from, and give a nonblank reason to close the turn without a commit.
-When not to use: Use task_return to send the task back to Dev instead.
+When not to use: Use task_return to send the task back to Dev instead, and review_report for an agent-review turn.
 Example: {"turn":"T4","sha":"9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4","idempotencyKey":"task_submit-example-001"}
 Choose a unique idempotencyKey for each action; reuse it on retries.",
     "name": "task_submit",
@@ -217,6 +217,14 @@ When not to use: Use task_submit to hand in finished work, or task_return to sen
 Example: {"turn":"T4","for":30,"reason":"waiting for a free test stand","idempotencyKey":"task_wait-example-001"}
 Choose a unique idempotencyKey for each action; reuse it on retries.",
     "name": "task_wait",
+  },
+  {
+    "description": "Report the review round of an agent-review turn the caller took: verdict, review id, findings by priority and a note; a late report is only stored.
+Use when: You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.
+When not to use: Use task_submit or task_return for a turn of any other column, and task_wait to wait on what the Board cannot see.
+Example: {"turn":"T9","sha":"9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4","verdict":"request_changes","reviewId":"PRR_kwDOA1","p1":1,"p2":2,"p3":0,"note":"The retry loses the error.","idempotencyKey":"review_report-example-001"}
+Choose a unique idempotencyKey for each action; reuse it on retries.",
+    "name": "review_report",
   },
   {
     "description": "Move an idle task inside the Todo group, or correct its column and settle the gates.

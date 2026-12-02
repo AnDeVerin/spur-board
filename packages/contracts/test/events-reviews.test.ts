@@ -9,7 +9,7 @@ import {
 } from '../src/index.ts';
 
 // The reviews flow widens `task_shadow_moved`, `task_moved`, `turn_opened`, `task_submitted`
-// and `task_added`; corrections, manual and mirror moves and reorders stay on dev columns.
+// and `task_added`, and adds `review_reported`; corrections, manual and mirror moves and reorders stay on dev columns.
 
 const base = {
   id: 'evt-1',
@@ -75,6 +75,29 @@ describe('reviews moves', () => {
     expect(status('task_added', { ...added, reason: 'verdict', reopened: true })).toBe('ok');
     expect(status('task_added', { ...added, reason: 'review_due' })).toBe('ok');
     expect(status('task_added', { ...added, reason: 'gate_passed' })).toBe('invalid');
+  });
+
+  it('reads what started the round of a revived task_added', () => {
+    const added = { column: 'agent-review', repo: 'o/r', pr: 12, reason: 'review_due' };
+    expect(status('task_added', { ...added, startedBy: 'new_commit' })).toBe('ok');
+    expect(status('task_added', { ...added, startedBy: 'sideways' })).toBe('invalid');
+  });
+
+  it('reads a review_reported with and without review id and note, and no bad count', () => {
+    const report = { turn: 'T1', sha: 'abc1234', verdict: 'skipped', p1: 0, p2: 0, p3: 0 };
+    expect(status('review_reported', { ...report, late: true })).toBe('ok');
+    expect(
+      status('review_reported', { ...report, late: false, reviewId: 'PRR_1', note: 'typo' }),
+    ).toBe('ok');
+    expect(status('review_reported', report)).toBe('invalid');
+    expect(status('review_reported', { ...report, late: false, p1: -1 })).toBe('invalid');
+    expect(status('review_reported', { ...report, late: false, verdict: 'comment' })).toBe(
+      'invalid',
+    );
+  });
+
+  it('keeps skipped as a done reason', () => {
+    expect(REVIEWS_DONE_REASONS).toContain('skipped');
   });
 
   it.each(['task_corrected', 'task_manually_moved', 'task_mirror_moved'] as const)(

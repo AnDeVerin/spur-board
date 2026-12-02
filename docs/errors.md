@@ -382,8 +382,8 @@ This session has not taken the turn.
 
 HTTP: 409  
 Exit code: 1  
-Hint: Take the turn with `board inbox ack` first; only the session that took it can submit or return it.  
-Recovery: Take the turn first; only the session that took it can submit or return it.  
+Hint: Take an open turn with `board inbox ack` first; only the session that took a turn can submit, return or report it.  
+Recovery: Take an open turn first; only the session that took a turn can submit, return or report it.  
 Side effects: none  
 Retry: maximum 0; After fixing the cause.
 
@@ -397,10 +397,10 @@ Example:
     "code": "not_turn_taker",
     "requestId": "req-example-123",
     "message": "This session has not taken the turn.",
-    "hint": "Take the turn with `board inbox ack` first; only the session that took it can submit or return it.",
+    "hint": "Take an open turn with `board inbox ack` first; only the session that took a turn can submit, return or report it.",
     "docs": "docs/errors.md#not_turn_taker",
     "recovery": {
-      "action": "Take the turn first; only the session that took it can submit or return it.",
+      "action": "Take an open turn first; only the session that took a turn can submit, return or report it.",
       "sideEffects": "none",
       "maxRetries": 0,
       "retryTiming": "After fixing the cause."
@@ -639,6 +639,40 @@ Example:
     "docs": "docs/errors.md#return_not_allowed",
     "recovery": {
       "action": "In Dev, ask with a block instead of returning the task.",
+      "sideEffects": "none",
+      "maxRetries": 0,
+      "retryTiming": "After fixing the cause."
+    },
+    "context": {}
+  }
+}
+```
+
+## report_invalid
+
+The review report contradicts itself or names a turn of another column.
+
+HTTP: 409  
+Exit code: 1  
+Hint: Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.  
+Recovery: Correct the turn, verdict, review id or counts and report again.  
+Side effects: none  
+Retry: maximum 0; After fixing the cause.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "report_invalid",
+    "requestId": "req-example-123",
+    "message": "The review report contradicts itself or names a turn of another column.",
+    "hint": "Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.",
+    "docs": "docs/errors.md#report_invalid",
+    "recovery": {
+      "action": "Correct the turn, verdict, review id or counts and report again.",
       "sideEffects": "none",
       "maxRetries": 0,
       "retryTiming": "After fixing the cause."
