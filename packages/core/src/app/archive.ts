@@ -9,7 +9,7 @@ import { closeTurns } from './turns.ts';
 
 /**
  * Closes the open blocks of `task` with outcome `archived`, as an archive does; a reviews task
- * entering Done closes them the same way.
+ * entering Done or read with its PR ended closes them the same way.
  */
 export async function retireTaskBlocks(
   trx: Trx,

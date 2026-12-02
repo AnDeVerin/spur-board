@@ -6774,44 +6774,86 @@ describe('mode switch', () => {
         },
       );
 
+      // Where the task is when its PR ends, with the facts that put it there over `firstRound[0]`.
+      const ended: [AnyColumnId, Partial<PrFacts>][] = [
+        ['agent-review', { ...firstRound[0] }],
+        ['author', { ...firstRound[1] }],
+        [
+          'approved',
+          { ...firstRound[1], ownReviews: [{ ...changesRequested, state: 'approved' }] },
+        ],
+        ['done', withdrawn],
+      ];
       it.each(
-        MODES.flatMap((mode) => endings.map(([name, , patch]) => [mode, name, patch] as const)),
-      )('closes the open blocks as the task enters Done (%s, %s)', async (mode, _name, patch) => {
-        const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
-        await ctx.reviewPr(firstRound[0]);
-        const task = await reviewTask(ctx);
-        const block = await ctx.store.transaction((trx) =>
-          openBlock(
-            trx,
-            taskSubject(task),
-            'needs_input',
-            'Which head?',
-            {
-              actor: REV,
-              at: ctx.at(),
-            },
-            ctx.config(),
+        MODES.flatMap((mode) =>
+          ended.flatMap(([where, facts]) =>
+            (['merged', 'closed'] as const).map((end) => [mode, where, end, facts] as const),
           ),
-        );
-        // A move to another column leaves the block open.
-        await ctx.reviewPr({ ...firstRound[1], updatedAt: '2026-11-04T08:30:00.000Z' });
-        expect(worked(await reviewTask(ctx))).toBe('author');
-        const stateOf = () =>
-          ctx.store.db
+        ),
+      )(
+        'closes the open blocks once the PR ends (%s, from %s, %s)',
+        async (mode, where, end, facts) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          const ask = async () => {
+            const subject = taskSubject(await reviewTask(ctx));
+            return ctx.store.transaction((trx) =>
+              openBlock(
+                trx,
+                subject,
+                'needs_input',
+                'Which head?',
+                { actor: REV, at: ctx.at() },
+                ctx.config(),
+              ),
+            );
+          };
+          const openBlocks = async () =>
+            ctx.store.db
+              .selectFrom('block')
+              .select('id')
+              .where('task_id', '=', (await reviewTask(ctx)).id)
+              .where('state', '=', 'open')
+              .execute();
+          const first = await ask();
+          if (where !== 'agent-review')
+            await ctx.reviewPr({ ...facts, updatedAt: '2026-11-04T08:30:00.000Z' });
+          expect(worked(await reviewTask(ctx))).toBe(where);
+          if (where === 'done') {
+            // The withdrawn request closed the first block; a question asked in Done stays open.
+            expect(await openBlocks()).toEqual([]);
+            await ask();
+          }
+          expect((await openBlocks()).length).toBe(1);
+          const ending = {
+            ...facts,
+            state: end,
+            ...(end === 'merged' ? { mergedAt: LATER } : {}),
+            updatedAt: LATER,
+          } satisfies Partial<PrFacts>;
+          await ctx.reviewPr(ending);
+          const task = await reviewTask(ctx);
+          expect(worked(task)).toBe('done');
+          expect(task).toMatchObject({ membership: 'active' });
+          expect(await openBlocks()).toEqual([]);
+          const closed = await ctx.store.db
             .selectFrom('block')
-            .select(['state', 'outcome', 'unblocked_by'])
-            .where('id', '=', block.id)
-            .executeTakeFirstOrThrow();
-        expect(await stateOf()).toMatchObject({ state: 'open' });
-        await ctx.reviewPr(patch);
-        expect(worked(await reviewTask(ctx))).toBe('done');
-        expect(await reviewTask(ctx)).toMatchObject({ membership: 'active' });
-        expect(await stateOf()).toEqual({
-          state: 'unblocked',
-          outcome: 'archived',
-          unblocked_by: 'system',
-        });
-      });
+            .select(['id', 'outcome', 'unblocked_by'])
+            .where('task_id', '=', task.id)
+            .orderBy('id')
+            .execute();
+          expect(closed.map(({ outcome, unblocked_by }) => ({ outcome, unblocked_by }))).toEqual(
+            closed.map(() => ({ outcome: 'archived', unblocked_by: 'system' })),
+          );
+          expect(closed[0]?.id).toBe(first.id);
+          // An unchanged later read writes no further event.
+          const events = (await journal(ctx, task.id)).length;
+          ctx.wait(DAY);
+          await ctx.reviewPr(ending);
+          await ctx.tick();
+          expect((await journal(ctx, task.id)).length).toBe(events);
+        },
+      );
 
       // A reviews task in Done stays active until the archive slot; its closed PR is the end
       // of the task, not a dev anomaly for the operator.
