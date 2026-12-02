@@ -18,11 +18,8 @@ import { modeOf } from '../domain/flows.ts';
 import { reviewsWait } from '../domain/waits-for.ts';
 import {
   ourRequests,
-  reviewsFacts,
   reviewsPlacement,
-  roundSettled,
   roundStarter,
-  type Ours,
   type ReviewsFacts,
   type ReviewsOptions,
   type ReviewsPlacement,
@@ -30,7 +27,17 @@ import {
 import type { Row } from '../store/schema.ts';
 import { emit, taskChangeAt, type Trx } from './board-utils.ts';
 import { retireEndedTask, retireTaskBlocks } from './archive.ts';
-import { acceptedReport, REVIEW_COLUMN, reviewsPr, taskReports } from './review-reports.ts';
+import { REVIEW_COLUMN } from './review-reports.ts';
+import {
+  cancellingTurn,
+  isCancelling,
+  oursOf,
+  readReviewsPr,
+  reviewsRoundHeld,
+  roundBlocked,
+  roundFacts,
+  visitTurn,
+} from './review-rounds.ts';
 import { writeTaskColumn } from './task-column.ts';
 import { closeTurns, openTurn } from './turns.ts';
 
@@ -43,16 +50,6 @@ import { closeTurns, openTurn } from './turns.ts';
 const START: AnyColumnId = 'agent-review';
 
 type Project = Config['projects'][number];
-
-/**
- * Who "us" is in `project`'s reviews flow: its reviewer login, by default the operator's, and its
- * teams; undefined without the flow.
- */
-function oursOf(project: Project): Ours | undefined {
-  const flow = project.flows?.reviews;
-  if (flow === undefined) return undefined;
-  return { login: flow.reviewerLogin ?? project.operatorGithubLogin, teams: flow.teams };
-}
 
 /** The reviewer request that found the PR: the flow's reviewer login or one of its teams. */
 function requestedFrom(project: Project, fact: PrFacts) {
@@ -74,31 +71,13 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
 export function placementOptions(
   project: Project,
   task: Row<'task'>,
-  state: Pick<ReviewsOptions, 'roundRunning' | 'inDone'>,
+  state: Omit<ReviewsOptions, 'roundOnNewHeadAfterApprove' | 'owner'>,
 ): ReviewsOptions {
   return {
     roundOnNewHeadAfterApprove: project.flows?.reviews?.roundOnNewHeadAfterApprove ?? true,
     owner: task.review_owner,
     ...state,
   };
-}
-
-/**
- * The round facts of `pr`, the pull request of reviews task `task`, with its accepted report; for
- * a task the operator reviews also with its late ones. Null when `pr` carries no round facts.
- */
-async function roundFacts(
-  trx: Trx,
-  task: Row<'task'>,
-  pr: PrFacts,
-  ours: Ours,
-): Promise<ReviewsFacts | null> {
-  return reviewsFacts(
-    pr,
-    ours,
-    await acceptedReport(trx, task.id),
-    task.review_owner === 'operator' ? await taskReports(trx, task.id) : [],
-  );
 }
 
 /** The round rules' inputs for a task in Done, which no round runs in. */
@@ -245,6 +224,8 @@ export async function syncReviewTask(
         archive_reason: null,
         terminal_at: null,
         last_change_at: taskChangeAt(at),
+        // A round queued before the archive ended with it.
+        round_queued: 0,
       })
       .where('id', '=', task.id)
       .execute();
@@ -383,21 +364,6 @@ async function revivedFromDone(trx: Trx, task: Row<'task'>): Promise<boolean> {
   return parsed.success && parsed.data.reason !== undefined;
 }
 
-/**
- * The pull request of reviews task `task`, its stored facts and their round facts (`roundFacts`);
- * null without a PR link. `pr` is null without a readable snapshot, `facts` also when it carries
- * no round facts.
- */
-export async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
-  const read = await reviewsPr(trx, task.id);
-  if (read === null) return null;
-  const { pr } = read;
-  const ours = oursOf(project);
-  const facts: ReviewsFacts | null =
-    pr === null || ours === undefined ? null : await roundFacts(trx, task, pr, ours);
-  return { ...read, facts };
-}
-
 /** Whether a dev task on the board holds `pr`, the PR of a reviews task of `project`. */
 async function onDevTask(
   trx: Trx,
@@ -432,12 +398,12 @@ function placeReviewTask(
  * the task in Done from its stored facts; else the reason of its last move into Done that no mode
  * switch made; else the stored PR state, merged or closed. It writes nothing.
  */
-export async function reviewsDoneReason(
+async function reviewsDoneReason(
   trx: Trx,
   task: Row<'task'>,
   project: Project,
 ): Promise<ReviewsDoneReason | undefined> {
-  if (task.flow !== 'reviews' || !inDone(task, project)) return undefined;
+  if (!inDone(task, project)) return undefined;
   const read = await readReviewsPr(trx, task, project);
   if (read?.facts != null) {
     const { column, reason } = reviewsPlacement(
@@ -466,31 +432,33 @@ export async function reviewsDoneReason(
   return read?.pr?.state === 'merged' ? 'merged' : 'closed';
 }
 
-/** The newest turn of `task`'s current visit, closed or not. */
-export async function visitTurn(trx: Trx, task: Row<'task'>) {
-  return trx
-    .selectFrom('turn')
-    .selectAll()
-    .where('task_id', '=', task.id)
-    .where('column', '=', task.column)
-    .where('epoch', '=', task.column_epoch)
-    .orderBy('id', 'desc')
-    .executeTakeFirst();
+/** What only task views show of a reviews task: why it ended, and its unconfirmed cancellation. */
+export async function reviewsView(trx: Trx, task: Row<'task'>, project: Project | undefined) {
+  if (task.flow !== 'reviews') return {};
+  const doneReason =
+    project === undefined ? undefined : await reviewsDoneReason(trx, task, project);
+  const cancelling = await cancellingTurn(trx, task.id);
+  return {
+    ...(doneReason === undefined ? {} : { doneReason }),
+    ...(cancelling === undefined ? {} : { cancelling }),
+  };
 }
 
-/**
- * Whether the next round of reviews task `task` waits: a turn of its current visit was submitted,
- * and `facts` show neither a review of ours since that turn opened nor a request to us since it
- * closed. A submit with no posted review thus opens no turn until a new request.
- */
-export async function reviewsRoundHeld(
+/** Why no round can start on reviews task `task` now, as a hint; null when one can. */
+export async function reviewsRoundBlocked(
   trx: Trx,
   task: Row<'task'>,
-  facts: ReviewsFacts,
-): Promise<boolean> {
-  const turn = await visitTurn(trx, task);
-  if (turn?.closed_reason !== 'submitted' || turn.closed_at === null) return false;
-  return !roundSettled(facts, { openedAt: turn.created_at, closedAt: turn.closed_at });
+  project: Project,
+  config: Config,
+): Promise<string | null> {
+  const read = await readReviewsPr(trx, task, project);
+  return roundBlocked(read?.facts ?? null, {
+    orchestrated: columnOrchestrator(config, project.id, START) !== 'none',
+    onDevTask:
+      read !== null &&
+      workedColumn(task, project) === 'done' &&
+      (await onDevTask(trx, project, read.link)),
+  });
 }
 
 /**
@@ -500,14 +468,21 @@ export async function reviewsRoundHeld(
  * unless a dev task on the board holds its PR; a task the board revived from its Done archive
  * counts as in Done until a column write follows (`revivedFromDone`), so it lands where its
  * revival journaled it. In shadow mode it moves the shadow column, journaled as
- * `task_shadow_moved`, and opens no turn. In `on` mode it moves the column as a new visit, closes the visit's turns and journals
- * `task_moved`; a running round (a taken, unclosed turn of the visit) keeps it in Review, and an
- * untaken turn closes `moved` when the facts no longer give a round due in the visit or the head
- * moved. Then a due round in Review opens one turn for the bound orchestrator on the current head, unless the
- * visit's last round was submitted without an answer in the facts (`reviewsRoundHeld`). Each
- * column write sets `terminal_at`: the time it entered Done, else null. A move into Done closes
- * the task's open blocks with outcome `archived` (`retireTaskBlocks`); any read of a merged or
- * closed PR, in either mode, also ends its rings and cancels its unsent ones (`retireEndedTask`).
+ * `task_shadow_moved`, and opens no turn. In `on` mode it moves the column as a new visit, closes
+ * the visit's turns and journals `task_moved`. Three things keep the task in Review, or bring it
+ * there, whatever the facts of an open PR say: a running round (a taken, unclosed turn of the
+ * visit), a cancelled turn of the visit whose stop is not confirmed, and a round the operator asked
+ * for that nothing blocks (`roundBlocked`), queued or as its untaken turn. An untaken turn closes
+ * `moved` when the round is neither due nor asked for in the visit, or the head moved. Then a due
+ * or asked round in Review opens one turn for the bound orchestrator on the current head; a due one
+ * waits while the visit's last round was submitted without an answer in the facts
+ * (`reviewsRoundHeld`). `round_queued` is cleared when the asked turn opens, when a dev task holds
+ * the PR of a task in Done, and when the rules place the task in Done, unless only a draft delays
+ * the round. A task the operator reviews leaves Review also when the facts decide nothing, and
+ * Author or Approved when they also hold no verdict of ours. Each column write sets `terminal_at`:
+ * the time it entered Done, else null. A move into Done closes the task's open blocks with outcome
+ * `archived` (`retireTaskBlocks`); any read of a merged or closed PR, in either mode, also ends its
+ * rings and cancels its unsent ones (`retireEndedTask`).
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -523,15 +498,29 @@ export async function dispatchReviewTask(
   const shadow = modeOf(project, 'reviews') === 'shadow';
   const from = workedColumn(task, project);
   const open = shadow ? undefined : await visitTurn(trx, task);
+  const unclosed = open?.closed_at === null ? open : undefined;
+  const held = from === 'done' && (await onDevTask(trx, project, read.link));
+  const orchestrated = columnOrchestrator(config, project.id, START) !== 'none';
+  const holds =
+    (unclosed !== undefined && unclosed.acked_at !== null) ||
+    (open !== undefined && isCancelling(open));
+  const wanted =
+    !shadow && !holds && (task.round_queued === 1 || unclosed?.started_by === 'operator');
+  const blocked = (facts: ReviewsFacts | null) =>
+    roundBlocked(facts, { orchestrated, onDevTask: held }) !== null;
+  const asked = wanted && !blocked(read.facts);
+  // A draft alone delays the round, so it stays queued, in Done too.
+  const delayed = wanted && !blocked(read.facts && { ...read.facts, draft: false });
   const { column, reason, roundDue } = placeReviewTask(
     read.pr,
     read.facts,
     placementOptions(project, task, {
-      roundRunning: open !== undefined && open.closed_at === null && open.acked_at !== null,
+      roundRunning: holds || asked,
       inDone: from === 'done' || (await revivedFromDone(trx, task)),
+      inReview: from === START,
+      inVerdictColumn: from === 'author' || from === 'approved',
     }),
   );
-  const held = from === 'done' && (await onDevTask(trx, project, read.link));
   const move =
     held || column === null || reason === null || column === from ? null : { column, reason };
   // The store types a column as a dev column; `writeTaskColumn` checks it is a reviews column.
@@ -542,6 +531,8 @@ export async function dispatchReviewTask(
   const retire = { actor: 'system', at: at.toISOString() } as const;
   if (read.pr !== null && read.pr.state !== 'open') await retireEndedTask(trx, task, retire);
   else if (move?.column === 'done') await retireTaskBlocks(trx, task, retire);
+  if (task.round_queued === 1 && (asked || held || (column === 'done' && !delayed)))
+    await trx.updateTable('task').set({ round_queued: 0 }).where('id', '=', task.id).execute();
   if (shadow) {
     if (move === null) return;
     await emit(trx, 'task_shadow_moved', task.project, task.id, at.toISOString(), {
@@ -567,38 +558,33 @@ export async function dispatchReviewTask(
       reason: move.reason,
     });
   }
-  // A turn nobody took holds nothing (trap 3): when the round is no longer due in the same
-  // visit, a draft for one, it closes `moved`; on a new head it closes `moved` too, so the round
-  // opens anew below on that head. A taken turn runs on to its submit. Without round facts the
-  // rules cannot tell, so the turn stays.
+  // A turn nobody took holds nothing (trap 3), unless the operator asked for it: when the round is
+  // neither due nor asked for in the same visit, a draft for one, it closes `moved`; on a new head
+  // it closes `moved` too, so the round opens anew below on that head. A taken turn runs on to its
+  // submit. Without round facts the rules cannot tell, so the turn stays.
   const head = read.pr?.headSha.toLowerCase();
-  const untaken =
-    move === null &&
-    read.facts !== null &&
-    open !== undefined &&
-    open.closed_at === null &&
-    open.acked_at === null;
+  const untaken = move === null && read.facts !== null && unclosed?.acked_at === null;
   const headMoved =
-    untaken && head !== undefined && open.head_sha !== null && open.head_sha !== head;
-  if (untaken && (!roundDue || headMoved))
+    untaken && head !== undefined && unclosed.head_sha !== null && unclosed.head_sha !== head;
+  if (untaken && ((!roundDue && !asked) || headMoved))
     await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
   if (
     current.column !== REVIEW_COLUMN ||
-    !roundDue ||
+    !(roundDue || asked) ||
     read.facts === null ||
     head === undefined ||
-    columnOrchestrator(config, project.id, START) === 'none' ||
-    (await reviewsRoundHeld(trx, current, read.facts))
+    !orchestrated ||
+    (!asked && (await reviewsRoundHeld(trx, current, read.facts)))
   )
     return;
   await openTurn(trx, {
     task: current,
-    reason: `review due on ${head.slice(0, 7)}`,
+    reason: `${asked ? 'new round asked by the operator' : 'review due'} on ${head.slice(0, 7)}`,
     handed: [],
     at,
     config,
     opener: ctx.actor,
-    startedBy: headMoved ? 'new_commit' : roundStarter(read.facts),
+    startedBy: asked ? 'operator' : headMoved ? 'new_commit' : roundStarter(read.facts),
   });
 }
 
@@ -617,6 +603,7 @@ export async function reviewsTaskWait(
     archived: task.membership !== 'archived' ? null : archivedByBoard(task) ? 'board' : 'operator',
     column: workedColumn(task, project),
     doneReason: await reviewsDoneReason(trx, task, project),
+    cancelling: (await cancellingTurn(trx, task.id)) ?? null,
     turn:
       open === undefined
         ? null

@@ -5,14 +5,8 @@ import { reviewsPlacement, roundStarter } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
 import { latest, type Trx } from './board-utils.ts';
 import { reviewSummary, storedRounds, type StatusReview } from './review-reports.ts';
-import {
-  placementOptions,
-  readReviewsPr,
-  reviewsDoneReason,
-  reviewsRoundHeld,
-  visitTurn,
-  workedColumn,
-} from './review-tasks.ts';
+import { readReviewsPr, reviewsRoundHeld, visitTurn } from './review-rounds.ts';
+import { placementOptions, reviewsView, workedColumn } from './review-tasks.ts';
 
 // What a `status.get` row carries only for a reviews task. Read from the stored facts by the rules
 // the dispatcher and `task.get` use; it writes nothing.
@@ -125,18 +119,19 @@ interface FieldsContext {
 }
 
 /**
- * The fields only a reviews task has in its `status.get` row: its flow, in Done the done reason,
- * and with detail where its review stands. Empty for a dev task.
+ * The fields only a reviews task has in its `status.get` row: its flow, the operator as its owner,
+ * what `reviewsView` gives, and with detail where its review stands. Empty for a dev task.
  */
 export async function reviewFields(trx: Trx, task: Row<'task'>, ctx: FieldsContext) {
   if (task.flow !== 'reviews') return {};
   const { flow } = task;
   const project = ctx.config.projects.find((entry) => entry.id === task.project);
-  if (project === undefined) return { flow };
-  const doneReason = await reviewsDoneReason(trx, task, project);
   return {
     flow,
-    ...(doneReason === undefined ? {} : { doneReason }),
-    ...(ctx.detail ? { review: await statusReview(trx, task, project, ctx) } : {}),
+    ...(task.review_owner === 'operator' ? { reviewOwner: task.review_owner } : {}),
+    ...(await reviewsView(trx, task, project)),
+    ...(ctx.detail && project !== undefined
+      ? { review: await statusReview(trx, task, project, ctx) }
+      : {}),
   };
 }

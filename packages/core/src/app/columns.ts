@@ -312,12 +312,12 @@ const REVIEWS_EXECUTOR_TEXT = {
   orchestrator:
     'An orchestrator runs the review round here, but no orchestrator is bound to this column yet, so no round starts.',
   operator: 'The operator reviews the pull request here.',
-  none: 'Nobody takes a turn here; the task waits for the pull request to change.',
+  none: 'Nobody takes a turn here; the task waits for the pull request to change or for the operator to start a round.',
 } as const;
 
 /** The executor text of `agent-review` bound to the Spur project `name`. */
 function boundReviewsText(name: string): string {
-  return `Spur project ${name} runs the review round here: with the reviews flow on, each due round opens one turn for it on the current head. The operator cannot take such a turn over.`;
+  return `Spur project ${name} runs the review round here: with the reviews flow on, each due round, and each round the operator asks for with review.round, opens one turn for it on the current head. The operator cannot take such a turn over; review.take takes the task over instead.`;
 }
 
 /** The reviews flow of `project`, read from its descriptor and the project's reviews settings. */

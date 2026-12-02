@@ -21,20 +21,24 @@ rules place the task on each read of its PR:
 - our approval dismissed on the head goes to `author` (`approval_dismissed`) until a new verdict
   of ours, a new request or, unless `roundOnNewHeadAfterApprove` is false, a new head;
 - a draft gets no round;
-- a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request
-  or a verdict of ours;
+- a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request,
+  a verdict of ours or a later take-over by the operator;
 - a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
   ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or
-  changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it.
+  changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it, a later
+  take-over by the operator does.
 
-A task the operator reviews goes to `yours` instead of `agent-review` and gets no turn. Every task
-starts with the agent, and nothing sets the operator yet. A review of yours on GitHub counts on
-either task: [Your own review](how-board-works-rounds.md#your-own-review).
+A task the operator reviews goes to `yours` instead of `agent-review`, in the returns from `done`
+below too, and gets no turn. Every task starts with the agent; `review.take` sets the operator and
+`review.round` the agent again ([Take over](how-board-works-rounds.md#take-over-and-new-round)). A
+review of yours on GitHub counts on either task:
+[Your own review](how-board-works-rounds.md#your-own-review).
 
-When no rule matches, the task stays where it is. A read without request events and reviews of
-ours (facts stored before the flow) applies only the merge and close rules. An accepted
-[round report](how-board-works-rounds.md#the-round-report) counts as its review, shown on GitHub or
-not.
+When no rule matches, the task stays where it is, but one the operator reviews leaves `agent-review`
+for `yours` (`no_verdict`), and `author` or `approved` too with no verdict of ours in the facts. A
+read without request events and reviews of ours (facts stored before the flow) applies only the
+merge and close rules. An accepted [round report](how-board-works-rounds.md#the-round-report) counts
+as its review, shown on GitHub or not.
 
 ## Modes
 
@@ -60,29 +64,30 @@ open blocks with outcome `archived`; the PR's end stops its rings.
 
 Unless a dev task holds the PR ([below](#one-pull-request-one-task)), a task in `done` is placed
 anew whenever the rules give another column. A new request returns it to `agent-review`
-(`review_due`); a reopen places it by the rules: `author` or `approved` after our verdict,
-`author` after our approval dismissed on the head, `agent-review` when a round is due, and
-`agent-review` with reason `no_verdict` (no turn) when the only review of ours is a comment.
-Without such a dev task it stays in `done` only when the rules give `done`, as after a request
-withdrawn since only a comment of ours. `board task <task> --why` reads
-`nothing: <repo>#<n> ended (<reason>)`, with `; a reopen returns it` after `closed`,
+(`review_due`), and so does `review.round` while the PR is open; `review.take` takes it to
+`yours`, unless a verdict of ours places it; a reopen places it by the rules:
+`author` or `approved` after our verdict, `author` after our approval dismissed on the head,
+`agent-review` when a round is due, and `agent-review` with reason `no_verdict` (no turn) when the
+only review of ours is a comment. Without such a dev task it stays in `done` only when the rules
+give `done`, as after a request withdrawn since only a comment of ours. `board task <task> --why`
+reads `nothing: <repo>#<n> ended (<reason>)`, with `; a reopen returns it` after `closed`,
 `; a new review request returns it` after `request_withdrawn` or, for `skipped: trivial change`,
 `; a new head or a new review request returns it`.
 
-The weekly archive slot archives a task in `done`, after complete polls of its repos. With the
-same exception, a read of its open PR that the rules place outside `done` brings it back to the
-column its `task_added` names; history reads `Back in author: PR o/r#12 reopened (verdict)` or
-`Back in agent-review: PR o/r#12 requested for review again (review_due)`, with
-`has a new commit` after a new head. An unchanged read whose rules give `done` leaves it archived.
-A task you archived stays archived on a reopen or a request. A task archived at its PR's end
-before this version counts as in `done` for the return.
+The weekly archive slot archives a task in `done`, after complete polls of its repos. With the same
+exception, a read of its open PR that the rules place outside `done` brings it back to the column
+its `task_added` names; history reads `Back in author: PR o/r#12 reopened (verdict)` or
+`Back in agent-review: PR o/r#12 requested for review again (review_due)`, with `has a new commit`
+after a new head. An unchanged read whose rules give `done` leaves it archived. A task you archived
+stays archived on a reopen or a request. A task archived at its PR's end before this version counts
+as in `done` for the return.
 
 ## One pull request, one task
 
 While `flows.reviews` is set, a live reviews task (not archived or in `done`) keeps its own open
 PR: a new link to another task, keyed `board link <task> --pr <pr> --reason <reason>`, fails with
-`link_conflict`, naming it. Wait until it ends; the take-over (`review.take`) is not in this
-version yet.
+`link_conflict`, naming it. The link works once that task ends, or after the operator archives it
+with keyed `board task archive <task>`. A take-over does not unblock it: a task in `yours` is live.
 
 While an unarchived dev task holds the PR, no reviews task is created and an ended one stays
 ended on a reopen, a new request or a new head; `--why` then drops its `; ... returns it` tail.

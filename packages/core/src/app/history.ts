@@ -49,6 +49,9 @@ const EVENT_SUMMARIES = {
   turn_wait_started: 'Turn wait started',
   turn_wait_ended: 'Turn wait ended',
   review_reported: 'Review round reported',
+  review_taken_over: 'Review taken over by the operator',
+  review_round_requested: 'Review round asked for by the operator',
+  review_cancel_confirmed: 'Cancelled review confirmed stopped',
   block_opened: 'Block opened',
   block_escalated: 'Block escalated',
   block_unblocked: 'Block unblocked',
@@ -315,6 +318,9 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
     if (p.reopened === true) return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reopened${why}`;
     if (p.reason === 'review_due')
       return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} ${p.startedBy === 'new_commit' ? 'has a new commit' : 'requested for review again'}${why}`;
+    // Only the operator's Yours takes a task no verdict places.
+    if (p.reason === 'no_verdict' && p.column === 'yours')
+      return `Back in yours: PR ${ref(p.repo, p.pr)} taken over by the operator${why}`;
     if (p.reason !== undefined)
       return `Back in ${p.column}: PR ${ref(p.repo, p.pr)} reviewed by us${why}`;
     const from = p.requestedFrom;
@@ -351,6 +357,13 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
   turn_wait_ended: (p) => `Turn ${p.turn} wait ended: ${p.outcome}`,
   review_reported: (p) =>
     `Review report ${p.turn} on ${p.sha.slice(0, 7)}: ${p.verdict}, P1 ${String(p.p1)}, P2 ${String(p.p2)}, P3 ${String(p.p3)}, ${p.late ? 'late' : 'accepted'}${optional(' — ', p.note)}`,
+  review_taken_over: (p) =>
+    `Review taken over by the operator${p.turn === undefined ? '' : `, ${p.turn} cancelled`}: ${p.reason}`,
+  review_round_requested: (p) =>
+    p.queued
+      ? `Review round queued by the operator${optional(' behind ', p.turn)}`
+      : 'Review round asked for by the operator',
+  review_cancel_confirmed: (p) => `Reviewer of cancelled turn ${p.turn} confirmed stopped`,
   comment_deleted: (p) => `Comment ${p.comment} deleted`,
   comment_acked: (p) => `Comment ${p.comment} acknowledged`,
   doorbell_rung: (p) =>

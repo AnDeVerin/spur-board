@@ -99,6 +99,9 @@ const allowed = {
   'task.return': ['operator', 'worker', 'orchestrator', 'addressee'],
   'task.wait': ['operator', 'worker', 'orchestrator', 'addressee'],
   'review.report': ['orchestrator'],
+  'review.take': ['operator'],
+  'review.round': ['operator'],
+  'review.cancelled': ['orchestrator'],
   'task.move': ['operator'],
   'task.order': ['operator'],
 } satisfies Record<MutationId, readonly ActorLabel[]>;

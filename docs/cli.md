@@ -29,7 +29,7 @@ Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and 
 
 | `waitsFor.kind` | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `turn`          | An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`. A reviews task: `agent-review turn T4 (orchestrator:agent-review)`.                                                                                                                                                                                                                                                                                                                                                                              |
+| `turn`          | An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`. A reviews task: `agent-review turn T4 (orchestrator:agent-review)`, and after a take-over during its round `turn T4 cancelled, its reviewer to be confirmed stopped (orchestrator:agent-review)`.                                                                                                                                                                                                                                                |
 | `merge`         | A human merges the PR, `merge of acme/web#42 (a human)`; with a done ticket and no live worker, `merge of acme/web#42 or close it unmerged (a human)`, or another open linked PR to merge or close. A reviews task: `merge or close of acme/web#42 (a human)`.                                                                                                                                                                                                                                                                                                                                                                              |
 | `approval`      | A human approval on GitHub: an external review, required reviewers, the review rule or a new review after requested changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ticket`        | The ticket closes: `ticket to close` after a merge, or `ticket to close, with no open PR and no live worker`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -312,7 +312,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board inbox`
 
-List the comments, blocks and turns addressed to the caller and not yet handled.
+List the comments, blocks and turns addressed to the caller and not yet handled, and the cancelled review turns the caller's project must confirm, which an ack does not clear.
 
 Arguments: none.
 
@@ -697,6 +697,52 @@ Flags:
 Example: `board report T9 9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4 --verdict request_changes --review-id PRR_kwDOA1 --p1 1 --p2 2 --p3 0 --note "The retry loses the error." --key report-PROJ-123-example-1432`
 
 Operation errors: `usage` (exit 2: Run `board schema` to see the expected input and fix the arguments.); `wrong_id_kind` (exit 2: Pass the ID kind the operation expects, e.g. B<n> for a block or a task key for a task.); `forbidden` (exit 1: Check which role may run the operation in `board schema`, or ask the operator.); `not_found` (exit 1: Check the ID with `board status` or `board task <KEY>`.); `not_implemented` (exit 1: Ask the operator to update the daemon to a build with this operation.); `not_turn_taker` (exit 1: Take an open turn with `board inbox ack` first; only the session that took a turn can submit, return or report it.); `report_invalid` (exit 1: Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.); `idempotency_key_mismatch` (exit 1: Use a new key for a new command, or repeat the earlier input with the same key.); `identity_unavailable` (exit 3: Ask in your own session, then retry the same command later with its existing idempotency key if it has one.); `starting` (exit 3: Wait until the daemon is ready, then retry the command with its existing idempotency key if it has one.); `stopping` (exit 3: Wait until the daemon is running again, then retry the command with its existing idempotency key if it has one; if it stays stopped, ask in your own session.).
+
+### `board review take`
+
+Take a reviews task over as the operator: it leaves the agent, and a running round is cancelled until the orchestrator confirms that its reviewer stopped.
+
+Arguments: `<task>`.
+
+Flags:
+
+`--reason <value>` — Why the operator takes the review over, kept exactly in the journal; must contain non-whitespace text.
+`--key <key>` — Idempotency key for this action.
+`--json` — Print JSON output or a JSON error.
+
+Example: `board review take acme/web#42 --reason "I know this module and review it myself." --key review-take-PROJ-123-example-1432`
+
+Operation errors: `usage` (exit 2: Run `board schema` to see the expected input and fix the arguments.); `wrong_id_kind` (exit 2: Pass the ID kind the operation expects, e.g. B<n> for a block or a task key for a task.); `forbidden` (exit 1: Check which role may run the operation in `board schema`, or ask the operator.); `not_found` (exit 1: Check the ID with `board status` or `board task <KEY>`.); `not_implemented` (exit 1: Ask the operator to update the daemon to a build with this operation.); `review_not_allowed` (exit 1: Read `board task <KEY> --why`. A round needs a reviews task with an open pull request that is not a draft, the reviews flow in mode on, a readable GitHub source, a bound orchestrator and no cancellation waiting for its confirmation.); `task_archived` (exit 1: Ask an operator to add the task to the board again if work continues.); `idempotency_key_mismatch` (exit 1: Use a new key for a new command, or repeat the earlier input with the same key.); `identity_unavailable` (exit 3: Ask in your own session, then retry the same command later with its existing idempotency key if it has one.); `starting` (exit 3: Wait until the daemon is ready, then retry the command with its existing idempotency key if it has one.); `stopping` (exit 3: Wait until the daemon is running again, then retry the command with its existing idempotency key if it has one; if it stays stopped, ask in your own session.).
+
+### `board review round`
+
+Start a review round on the current head as the operator, or queue one more during a taken round; a task the operator took over goes back to the agent.
+
+Arguments: `<task>`.
+
+Flags:
+
+`--key <key>` — Idempotency key for this action.
+`--json` — Print JSON output or a JSON error.
+
+Example: `board review round acme/web#42 --key review-round-PROJ-123-example-1432`
+
+Operation errors: `usage` (exit 2: Run `board schema` to see the expected input and fix the arguments.); `wrong_id_kind` (exit 2: Pass the ID kind the operation expects, e.g. B<n> for a block or a task key for a task.); `forbidden` (exit 1: Check which role may run the operation in `board schema`, or ask the operator.); `not_found` (exit 1: Check the ID with `board status` or `board task <KEY>`.); `not_implemented` (exit 1: Ask the operator to update the daemon to a build with this operation.); `review_not_allowed` (exit 1: Read `board task <KEY> --why`. A round needs a reviews task with an open pull request that is not a draft, the reviews flow in mode on, a readable GitHub source, a bound orchestrator and no cancellation waiting for its confirmation.); `task_archived` (exit 1: Ask an operator to add the task to the board again if work continues.); `idempotency_key_mismatch` (exit 1: Use a new key for a new command, or repeat the earlier input with the same key.); `identity_unavailable` (exit 3: Ask in your own session, then retry the same command later with its existing idempotency key if it has one.); `starting` (exit 3: Wait until the daemon is ready, then retry the command with its existing idempotency key if it has one.); `stopping` (exit 3: Wait until the daemon is running again, then retry the command with its existing idempotency key if it has one; if it stays stopped, ask in your own session.).
+
+### `board review cancelled`
+
+Confirm that the reviewer of a cancelled agent-review turn stopped; the task then leaves the cancellation.
+
+Arguments: `<turn>`.
+
+Flags:
+
+`--key <key>` — Idempotency key for this action.
+`--json` — Print JSON output or a JSON error.
+
+Example: `board review cancelled T9 --key review-cancelled-PROJ-123-example-1432`
+
+Operation errors: `usage` (exit 2: Run `board schema` to see the expected input and fix the arguments.); `wrong_id_kind` (exit 2: Pass the ID kind the operation expects, e.g. B<n> for a block or a task key for a task.); `forbidden` (exit 1: Check which role may run the operation in `board schema`, or ask the operator.); `not_found` (exit 1: Check the ID with `board status` or `board task <KEY>`.); `not_implemented` (exit 1: Ask the operator to update the daemon to a build with this operation.); `review_not_allowed` (exit 1: Read `board task <KEY> --why`. A round needs a reviews task with an open pull request that is not a draft, the reviews flow in mode on, a readable GitHub source, a bound orchestrator and no cancellation waiting for its confirmation.); `idempotency_key_mismatch` (exit 1: Use a new key for a new command, or repeat the earlier input with the same key.); `identity_unavailable` (exit 3: Ask in your own session, then retry the same command later with its existing idempotency key if it has one.); `starting` (exit 3: Wait until the daemon is ready, then retry the command with its existing idempotency key if it has one.); `stopping` (exit 3: Wait until the daemon is running again, then retry the command with its existing idempotency key if it has one; if it stays stopped, ask in your own session.).
 
 ### `board move`
 

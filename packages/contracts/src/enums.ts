@@ -322,9 +322,10 @@ export type SubmissionBasis = (typeof SUBMISSION_BASES)[number];
  * How a turn closed: `submitted` by the executor's submit, `returned` by `task.return`, `moved`
  * when the task moved on (it also covers returns and mode switches recorded by older versions),
  * `corrected` by the operator's column correction, `rerouted` to another executor,
- * `mode_changed` by a dispatcher mode switch, `archived` with the task. `moved` also closes a
- * Done wrap-up turn whose holder session ended, or an untaken one with no recipient left, and an
- * untaken reviews turn whose round is no longer due.
+ * `mode_changed` by a dispatcher mode switch, `cancelled` when the operator took a reviews task
+ * over during its taken round, `archived` with the task. `moved` also closes a Done wrap-up turn
+ * whose holder session ended, or an untaken one with no recipient left, and an untaken reviews turn
+ * whose round is no longer due or whose task the operator took over.
  */
 export const TURN_OUTCOMES = [
   'submitted',
@@ -333,6 +334,7 @@ export const TURN_OUTCOMES = [
   'corrected',
   'rerouted',
   'mode_changed',
+  'cancelled',
   'archived',
 ] as const;
 export type TurnOutcome = (typeof TURN_OUTCOMES)[number];
@@ -354,7 +356,7 @@ export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 
 /**
  * What started a review round: the first request to us, a repeated one, a new head, or the
- * operator, which nothing writes yet.
+ * operator (`review.round`).
  */
 export const ROUND_STARTERS = ['request', 're_request', 'new_commit', 'operator'] as const;
 export type RoundStarter = (typeof ROUND_STARTERS)[number];

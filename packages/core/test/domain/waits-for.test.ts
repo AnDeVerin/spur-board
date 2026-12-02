@@ -337,6 +337,30 @@ describe('gateWaitsFor', () => {
   });
 });
 
+describe('a cancelled round', () => {
+  const facts = {
+    ref: 'o/r#12',
+    archived: null,
+    column: 'agent-review',
+    doneReason: undefined,
+    cancelling: 'T4',
+    turn: null,
+    held: true,
+    head: SHA,
+    onDevTask: false,
+  } as const;
+  it('waits for the orchestrator to confirm the stop, but not once the task is done', () => {
+    expect(reviewsWait(facts)).toEqual({
+      kind: 'turn',
+      actor: 'orchestrator:agent-review',
+      text: 'turn T4 cancelled, its reviewer to be confirmed stopped (orchestrator:agent-review)',
+    });
+    expect(reviewsWait({ ...facts, column: 'done', doneReason: 'merged' })).toMatchObject({
+      kind: 'done',
+    });
+  });
+});
+
 describe('a skipped reviews task', () => {
   it.each([
     [null, 'done', 'returns it'],
@@ -348,6 +372,7 @@ describe('a skipped reviews task', () => {
         archived,
         column: 'done',
         doneReason: 'skipped',
+        cancelling: null,
         turn: null,
         held: false,
         head: null,

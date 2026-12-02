@@ -1643,6 +1643,31 @@ describe('task history summaries', () => {
       summary: 'Review report T7 on aaaaaaa: skipped, P1 0, P2 0, P3 0, late',
     },
     {
+      name: 'a take-over of a running round',
+      rows: [['review_taken_over', { reason: 'I know this module', turn: 'T7' }]],
+      summary: 'Review taken over by the operator, T7 cancelled: I know this module',
+    },
+    {
+      name: 'a take-over with no round',
+      rows: [['review_taken_over', { reason: 'mine' }]],
+      summary: 'Review taken over by the operator: mine',
+    },
+    {
+      name: 'a round the operator asked for',
+      rows: [['review_round_requested', { queued: false }]],
+      summary: 'Review round asked for by the operator',
+    },
+    {
+      name: 'a queued round',
+      rows: [['review_round_requested', { queued: true, turn: 'T7' }]],
+      summary: 'Review round queued by the operator behind T7',
+    },
+    {
+      name: 'a confirmed cancellation',
+      rows: [['review_cancel_confirmed', { turn: 'T7' }]],
+      summary: 'Reviewer of cancelled turn T7 confirmed stopped',
+    },
+    {
       name: 'an opened block',
       rows: [['block_opened', { block: 'B1', type: 'needs_input', addressee: 'operator' }]],
       summary: 'Block B1 opened: needs_input for operator',

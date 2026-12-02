@@ -174,6 +174,9 @@ export async function taskReviews(trx: Trx, taskId: number) {
               reviewId: report.review_id,
               url: reviewUrl(report.review_id, read),
               late: report.late === 1,
+              ...(report.late === 1 && turn.closed_reason === 'cancelled'
+                ? { text: 'posted before the stop reached the reviewer' }
+                : {}),
               at: report.reported_at,
             },
     };

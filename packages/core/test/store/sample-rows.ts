@@ -49,6 +49,7 @@ export const sampleRows: SampleRows = {
     position: 1,
     flow: first(FLOW_IDS),
     review_owner: 'agent',
+    round_queued: 1,
   },
   source_cost: { id: 1, source: 'github', at, points: 3 },
   pr_snapshot: {
@@ -150,6 +151,7 @@ export const sampleRows: SampleRows = {
     wait_count: 0,
     waited_ms: 0,
     started_by: 'request',
+    cancel_confirmed_at: at,
   },
   review_report: {
     id: 1,

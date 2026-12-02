@@ -32,7 +32,17 @@ import {
   taskWaitInputSchema,
   taskWaitOutputSchema,
 } from './turn-write-schemas.ts';
-import { reviewReportInputSchema, reviewReportOutputSchema } from './review-schemas.ts';
+import {
+  inboxCancellationSchema,
+  reviewCancelledInputSchema,
+  reviewCancelledOutputSchema,
+  reviewReportInputSchema,
+  reviewReportOutputSchema,
+  reviewRoundInputSchema,
+  reviewRoundOutputSchema,
+  reviewTakeInputSchema,
+  reviewTakeOutputSchema,
+} from './review-schemas.ts';
 import { z } from 'zod';
 import { blockGetInputSchema, blockGetOutputSchema } from './block-get-schemas.ts';
 import { configViewSchema } from './config-view-schema.ts';
@@ -607,7 +617,8 @@ export const OPERATIONS = [
     id: 'inbox.get',
     web: true,
     kind: 'query',
-    description: 'List the comments, blocks and turns addressed to the caller and not yet handled.',
+    description:
+      "List the comments, blocks and turns addressed to the caller and not yet handled, and the cancelled review turns the caller's project must confirm, which an ack does not clear.",
     mcp: {
       whenToUse: 'Read items awaiting the caller.',
       whenNotToUse: 'Use inbox_ack to mark them read.',
@@ -619,6 +630,12 @@ export const OPERATIONS = [
       turns: z
         .array(turnViewSchema)
         .describe('Unclosed turns the caller may take or has taken; at most one per task.'),
+      cancellations: z
+        .array(inboxCancellationSchema)
+        .optional()
+        .describe(
+          "Cancelled agent-review turns whose stop any session of the caller's project may confirm; absent when there are none.",
+        ),
     }),
     grants: [{ grant: 'project-agent' }, { grant: 'operator' }],
     errors: ['not_found'],
@@ -1553,7 +1570,7 @@ export const OPERATIONS = [
       'Report the review round of an agent-review turn the caller took: verdict, review id, findings by priority and a note; a late report is only stored.',
     mcp: {
       whenToUse:
-        'You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.',
+        'You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves, or stays in Review when the operator queued another round. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.',
       whenNotToUse:
         'Use task_submit or task_return for a turn of any other column, and task_wait to wait on what the Board cannot see.',
     },
@@ -1618,6 +1635,86 @@ export const OPERATIONS = [
           late: true,
           closed: false,
           head: 'b'.repeat(40),
+        },
+      },
+    ],
+  }),
+  defineOperation({
+    id: 'review.take',
+    kind: 'mutation',
+    description:
+      'Take a reviews task over as the operator: it leaves the agent, and a running round is cancelled until the orchestrator confirms that its reviewer stopped.',
+    mcp: {
+      whenToUse:
+        'The operator reviews the pull request personally. The task waits in yours, unless a verdict of ours places it in author or approved; during a taken round it first stays in Review until the cancellation is confirmed.',
+      whenNotToUse: 'Use review_round to hand the task back to the agent with a new round.',
+    },
+    input: reviewTakeInputSchema,
+    output: reviewTakeOutputSchema,
+    grants: operatorOnly,
+    errors: ['wrong_id_kind', 'not_found', 'task_archived', 'review_not_allowed'],
+    cli: { command: 'review take', args: ['task'] },
+    slack: null,
+    examples: [
+      {
+        summary: 'Take the review over during a running round',
+        input: { task: reviewsTask.key, reason: 'I know this module and review it myself.' },
+        output: { task: { ...reviewsTask, reviewOwner: 'operator' }, cancelled: 'T9' },
+      },
+    ],
+  }),
+  defineOperation({
+    id: 'review.round',
+    kind: 'mutation',
+    description:
+      'Start a review round on the current head as the operator, or queue one more during a taken round; a task the operator took over goes back to the agent.',
+    mcp: {
+      whenToUse:
+        'The operator wants the agent to review the pull request again, or hands a taken task back. An untaken open turn already is the round and is returned unchanged.',
+      whenNotToUse: 'Use review_take to review the pull request as the operator.',
+    },
+    input: reviewRoundInputSchema,
+    output: reviewRoundOutputSchema,
+    grants: operatorOnly,
+    errors: ['wrong_id_kind', 'not_found', 'task_archived', 'review_not_allowed'],
+    cli: { command: 'review round', args: ['task'] },
+    slack: null,
+    examples: [
+      {
+        summary: 'Start a round on the current head',
+        input: { task: reviewsTask.key },
+        output: { task: reviewsTask, turn: 'T10', queued: false },
+      },
+      {
+        summary: 'Queue one more round behind the running one',
+        input: { task: reviewsTask.key },
+        output: { task: reviewsTask, turn: 'T9', queued: true },
+      },
+    ],
+  }),
+  defineOperation({
+    id: 'review.cancelled',
+    kind: 'mutation',
+    description:
+      'Confirm that the reviewer of a cancelled agent-review turn stopped; the task then leaves the cancellation.',
+    mcp: {
+      whenToUse:
+        'The inbox lists a turn under cancellations, or a ring says it was cancelled. Stop its reviewer first. If it already posted a review, send its report on the turn before confirming: an unreported review counts as a review by the operator.',
+      whenNotToUse: 'Use review_report to report a review on an open or closed turn.',
+    },
+    input: reviewCancelledInputSchema,
+    output: reviewCancelledOutputSchema,
+    grants: [{ grant: 'column-orchestrator' }],
+    errors: ['wrong_id_kind', 'not_found', 'review_not_allowed'],
+    cli: { command: 'review cancelled', args: ['turn'] },
+    slack: null,
+    examples: [
+      {
+        summary: 'Confirm that the reviewer of T9 stopped',
+        input: { turn: 'T9' },
+        output: {
+          task: { ...reviewsTask, column: 'yours', reviewOwner: 'operator' },
+          turn: 'T9',
         },
       },
     ],
