@@ -69,10 +69,11 @@ content after it is late.
 
 ## Skipped
 
-A skipped task sits in `done` with `doneReason: skipped`, shown as `skipped: trivial change`. A new
-head or a new request to us brings it back to `agent-review` with a turn, also from the Board's
-archive; a comment of ours does not. A verdict of ours after the skip places the task instead. A
-withdrawn request turns the reason into `request_withdrawn`, and a merge into `merged`.
+A skipped task sits in `done` with `doneReason: skipped`, shown as `skipped: trivial change`. Unless
+a dev task [holds the PR](how-board-works-reviews.md#one-pull-request-one-task), a new head or a
+new request to us brings it back to `agent-review` with a turn, also from the Board's archive; a
+comment of ours does not. A verdict of ours after the skip places the task instead. A withdrawn
+request turns the reason into `request_withdrawn`, and a merge into `merged`.
 
 ## Rounds in the task
 

@@ -109,7 +109,7 @@ function ticketFact(): TicketFacts {
   };
 }
 
-async function setup(config = defaultConfig) {
+async function setup(config = defaultConfig, key = task) {
   const store = openTempStore('board-links-').store;
   stores.push(store);
   const registry = createOperationRegistry({
@@ -132,7 +132,7 @@ async function setup(config = defaultConfig) {
   await dispatchOperation(
     { store, config, clock, registry },
     'task.add',
-    { task },
+    { task: key },
     'operator',
     'add-9',
   );
@@ -764,6 +764,57 @@ describe('PRs found for review', () => {
     );
     expect(await prLinks(store)).toEqual([{ key: later, number: 11 }]);
   });
+
+  it.each(['github-issues', 'jira'] as const)(
+    'refuses to link and to unlink the PR of a reviews task, and writes nothing (%s)',
+    async (tracker) => {
+      const key = tracker === 'jira' ? 'PROJ-9' : task;
+      const both = configSchema.parse({
+        ...defaultConfig,
+        projects: defaultConfig.projects.map((project) => ({
+          ...project,
+          flows: { reviews: { mode: 'on' } },
+          ...(tracker === 'github-issues'
+            ? {}
+            : {
+                tracker: {
+                  type: 'jira',
+                  baseUrl: 'https://jira.example.test',
+                  projectKeys: ['PROJ'],
+                  jql: 'project = PROJ',
+                  doneStatuses: ['Done'],
+                  readyStatuses: ['Ready'],
+                },
+              }),
+        })),
+      });
+      const { store, call, observe } = await setup(both, key);
+      const facts: PrFacts = {
+        ...prFact(12),
+        ticketKeys: [],
+        foundBy: 'review',
+        reviewRequests: [{ kind: 'user', id: 'operator', asCodeOwner: false }],
+      };
+      await observe('github:board:o/r', { kind: 'pr', facts });
+      const rows = () =>
+        Promise.all(
+          (['task', 'link', 'event', 'command'] as const).map((table) =>
+            store.db.selectFrom(table).selectAll().execute(),
+          ),
+        );
+      const before = await rows();
+      const input = { mode: 'pr', pr: prUrl(12), reason: 'Take it.' };
+      await expect(call('link.add', { ...input, task: key })).rejects.toMatchObject({
+        code: 'link_conflict',
+        hint: 'o/r#12 is tracked as a review request by task o/r#12. To work on it as our own task, take it over there with review.take (not in this version yet), or wait until that task ends.',
+      });
+      await expect(call('link.remove', { ...input, task: 'o/r#12' })).rejects.toMatchObject({
+        code: 'link_conflict',
+        hint: 'o/r#12 is a reviews task and lives by this pull request, so the link stays. To take the task off the board, archive it: board task archive o/r#12.',
+      });
+      expect(await rows()).toEqual(before);
+    },
+  );
 });
 
 describe('link rule hints in status', () => {

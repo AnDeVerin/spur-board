@@ -932,7 +932,7 @@ export const OPERATIONS = [
     input: linkInput,
     output: linkOutput,
     grants: operatorOnly,
-    errors: ['wrong_id_kind', 'not_found', 'task_archived'],
+    errors: ['wrong_id_kind', 'not_found', 'task_archived', 'link_conflict'],
     cli: { command: 'unlink', args: ['task'], modes: linkModes },
     slack: null,
     examples: [

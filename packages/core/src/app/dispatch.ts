@@ -1493,8 +1493,48 @@ export async function dispatchTasks(
 }
 
 /**
- * Evaluates every task journaled since the stored cursor, then moves the cursor past the newest
- * event, the dispatcher's own included. Nothing is written without a new event.
+ * The reviews tasks, not archived, of projects with the reviews flow that share a PR with one of
+ * `taskIds` in the same project. The links of `taskIds` count removed or not: a dev task that let
+ * the PR go, by an unlink or an archive, releases the reviews task its hold kept in Done.
+ */
+async function reviewsTasksSharing(
+  trx: Trx,
+  config: Config,
+  taskIds: readonly number[],
+): Promise<number[]> {
+  const projects = config.projects
+    .filter((project) => project.flows?.reviews !== undefined)
+    .map((project) => project.id);
+  if (projects.length === 0 || taskIds.length === 0) return [];
+  const rows = await trx
+    .selectFrom('link as shared')
+    .innerJoin('task as holder', 'holder.id', 'shared.task_id')
+    .innerJoin('link as own', (join) =>
+      join
+        .onRef('own.number', '=', 'shared.number')
+        .on(sql<boolean>`lower(own.repo) = lower(shared.repo)`),
+    )
+    .innerJoin('task as review', 'review.id', 'own.task_id')
+    .select('review.id')
+    .distinct()
+    .where('holder.id', 'in', taskIds)
+    .where('holder.project', 'in', projects)
+    .where('holder.flow', '=', 'dev')
+    .whereRef('review.project', '=', 'holder.project')
+    .where('review.flow', '=', 'reviews')
+    .where('review.membership', '!=', 'archived')
+    .where('shared.entity', '=', 'pr')
+    .where('own.entity', '=', 'pr')
+    .where('own.banned', '=', 0)
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Evaluates every task journaled since the stored cursor, and the reviews tasks that share a PR
+ * with one (`reviewsTasksSharing`): a dev task that let the PR go no longer holds them in Done.
+ * Then moves the cursor past the newest event, the dispatcher's own included. Nothing is written
+ * without a new event.
  */
 export async function dispatchJournaled(trx: Trx, ctx: DispatchContext): Promise<void> {
   await syncModes(trx, ctx.config, ctx.at);
@@ -1516,11 +1556,8 @@ export async function dispatchJournaled(trx: Trx, ctx: DispatchContext): Promise
     .where('id', '>', cursor)
     .where('task_id', 'is not', null)
     .execute();
-  await dispatchTasks(
-    trx,
-    tasks.flatMap((task) => (task.task_id === null ? [] : [task.task_id])),
-    ctx,
-  );
+  const ids = tasks.flatMap((task) => (task.task_id === null ? [] : [task.task_id]));
+  await dispatchTasks(trx, [...ids, ...(await reviewsTasksSharing(trx, ctx.config, ids))], ctx);
   const after = await trx
     .selectFrom('event')
     .select((eb) => eb.fn.max('id').as('id'))

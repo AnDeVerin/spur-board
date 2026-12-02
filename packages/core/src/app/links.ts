@@ -7,7 +7,8 @@ import { emit, pastReopenFloor, projectForKey, ticketDone, type Trx } from './bo
 import { taskTarget } from './blocks.ts';
 import { CommandError, type Mutation } from './commands.ts';
 import { rerouteDemotedWorkerTurn } from './turns.ts';
-import { canonicalKey } from './membership.ts';
+import { canonicalKey, storedKey } from './membership.ts';
+import { reviewsTaskLive, tasksWithPr } from './review-tasks.ts';
 import type { Config, PrPoller } from '@spur-board/contracts';
 import { refreshPrs } from './pr-refresh.ts';
 
@@ -132,6 +133,33 @@ async function prConflict(
   }
 }
 
+/**
+ * Refuses a new link of an open PR that is the own PR of a live reviews task of the project other
+ * than `task`: one pull request belongs to one task. An ended reviews task does not block the
+ * link, nor one that holds the PR as a further link, nor any once the project's reviews flow is
+ * removed: nothing would end it.
+ */
+async function reviewsConflict(
+  trx: Trx,
+  task: { id: number; project: string },
+  config: Config,
+  pr: { repo: string; number: number },
+) {
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (project?.flows?.reviews === undefined) return;
+  const holders = await tasksWithPr(trx, { project: project.id, flow: 'reviews', ...pr });
+  const own = `${pr.repo}#${String(pr.number)}`;
+  const live = holders.find(
+    (holder) =>
+      holder.id !== task.id && holder.tracker_id === own && reviewsTaskLive(holder, project),
+  );
+  if (live !== undefined)
+    throw new CommandError(
+      'link_conflict',
+      `${own} is tracked as a review request by task ${live.key}. To work on it as our own task, take it over there with review.take (not in this version yet), or wait until that task ends.`,
+    );
+}
+
 async function run(
   trx: Trx,
   input: LinkInput,
@@ -139,7 +167,7 @@ async function run(
   config: Config,
   remove: boolean,
 ) {
-  const key = canonicalKey(config, input.task).key;
+  const key = remove ? storedKey(config, input.task) : canonicalKey(config, input.task).key;
   const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
   if (task.membership === 'archived') throw new CommandError('task_archived', 'Task is archived.');
@@ -149,7 +177,15 @@ async function run(
   const pr = input.mode === 'pr' ? prIdentity(input.pr) : null;
   const facts = pr === null ? null : await snapshot(trx, pr.repo, pr.number);
   const open = facts?.state !== 'closed' && facts?.state !== 'merged';
+  const unchanged =
+    current?.banned === 0 &&
+    current.source === 'manual' &&
+    (input.mode !== 'pr' || current.pr_state === 'active');
   if (!remove && pr !== null) {
+    // First, so its hint names the reviews task whatever else blocks the link. A link the task
+    // already has is no second presence, and the read before this call may show the PR ended while
+    // the reviews task still waits for the dispatcher.
+    if (open && !unchanged) await reviewsConflict(trx, task, config, pr);
     const project = config.projects.find((entry) => entry.id === task.project);
     const status = await trx
       .selectFrom('ticket_snapshot')
@@ -162,6 +198,12 @@ async function run(
   }
 
   if (remove) {
+    // In Done too: a reopen or a new request brings the task back by this link.
+    if (pr !== null && task.tracker_kind === 'pr' && task.tracker_id === target)
+      throw new CommandError(
+        'link_conflict',
+        `${key} is a reviews task and lives by this pull request, so the link stays. To take the task off the board, archive it: board task archive ${key}.`,
+      );
     if (current?.banned === 1) return { task: key, target };
     if (current === undefined) {
       await trx
@@ -255,12 +297,7 @@ async function run(
       );
   }
 
-  if (
-    current?.banned === 0 &&
-    current.source === 'manual' &&
-    (input.mode !== 'pr' || current.pr_state === 'active')
-  )
-    return { task: key, target };
+  if (unchanged) return { task: key, target };
   const role =
     input.mode === 'session'
       ? orchestrator
@@ -342,12 +379,10 @@ export function createLinkMutations(
   add: Mutation<'link.add'>;
   remove: Mutation<'link.remove'>;
 } {
-  const resolveTargets = (trx: Trx, input: LinkInput) =>
-    taskTarget(trx, canonicalKey(config, input.task).key);
   return {
     add: {
       id: 'link.add',
-      resolveTargets,
+      resolveTargets: (trx, input) => taskTarget(trx, canonicalKey(config, input.task).key),
       async prepare(db, input) {
         if (input.mode !== 'pr') return;
         const key = canonicalKey(config, input.task).key;
@@ -366,7 +401,8 @@ export function createLinkMutations(
     },
     remove: {
       id: 'link.remove',
-      resolveTargets,
+      // As `task.get` reads it: the key of a reviews task names no tracker ticket.
+      resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
       run: (trx, input, ctx) => run(trx, input, ctx, config, true),
     },
   };

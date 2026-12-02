@@ -85,6 +85,7 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
     kind: 'review_submitted',
     payload: { ...pr, reviewer: 'octocat', state: 'approved' },
   },
+  review_requested: { ...base, kind: 'review_requested', payload: { ...pr, reviewer: 'octocat' } },
   mergeable_changed: {
     ...base,
     kind: 'mergeable_changed',
@@ -266,8 +267,8 @@ const samples: { [K in EventKind]: Extract<JournalEvent, { kind: K }> } = {
 };
 
 describe('event kinds', () => {
-  it('has a payload schema for each of the 52 kinds', () => {
-    expect(EVENT_KINDS).toHaveLength(52);
+  it('has a payload schema for each of the 53 kinds', () => {
+    expect(EVENT_KINDS).toHaveLength(53);
     expect(Object.keys(eventPayloadSchemas).sort()).toEqual([...EVENT_KINDS].sort());
   });
 

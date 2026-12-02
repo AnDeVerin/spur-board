@@ -351,6 +351,7 @@ describe('a skipped reviews task', () => {
         turn: null,
         held: false,
         head: null,
+        onDevTask: false,
       }),
     ).toEqual({
       kind,
