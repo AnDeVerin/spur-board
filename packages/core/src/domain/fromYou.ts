@@ -237,6 +237,25 @@ export const EXTERNAL_QUIET_KEY = 'external-quiet:';
 /** The operator's action on an external-quiet item; its inbox entry and its feed line end with it. */
 export const EXTERNAL_QUIET_ACTION =
   'request a new external review round or approve the PR by hand';
+/** The items of a stalled review, a reviews task each; `reviewItems` says when each is raised. */
+export const REVIEW_WAIT_KEY = 'review-wait:';
+export const REVIEW_UNREPORTED_KEY = 'review-unreported:';
+export const REVIEW_MISSING_KEY = 'review-missing:';
+/** `review-cancel:<taskId>:<turnId>`. */
+export const REVIEW_CANCEL_KEY = 'review-cancel:';
+
+/** The operator's action on a stalled-review item, or undefined for another item's key. */
+export function stalledReviewAction(key: string): string | undefined {
+  if (key.startsWith(REVIEW_WAIT_KEY))
+    return 'check the agent-review orchestrator, or take the review over';
+  if (key.startsWith(REVIEW_UNREPORTED_KEY))
+    return 'have the session that holds the turn report its review';
+  if (key.startsWith(REVIEW_MISSING_KEY))
+    return 'check the review on the pull request, then close the item';
+  if (key.startsWith(REVIEW_CANCEL_KEY))
+    return `check that the reviewer stopped; its orchestrator confirms with board review cancelled T${key.slice(key.lastIndexOf(':') + 1)}`;
+  return undefined;
+}
 
 /** The text of an item's feed line: its text, and for an external-quiet item its action. */
 export function itemLineText(item: { item_key: string; text: string }): string {

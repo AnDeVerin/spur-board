@@ -16,6 +16,8 @@ export async function tickBoard(deps: {
   config: Config;
   clock: { now(): number };
   completeSince: ReadonlyMap<string, string>;
+  /** The observation core's `healthySince`: the stalled-review waits count from it. */
+  healthySince?: ReadonlyMap<string, string>;
   /** Reports a malformed row the tick skipped; the observation core's `warnSkipped`. */
   warnSkipped?: WarnSkipped;
 }): Promise<void> {
@@ -76,7 +78,15 @@ export async function tickBoard(deps: {
       await dispatchPendingSubmits(trx, { config, at: new Date(now), complete: completeSince });
       await wakeWaitingTurns(trx, config, new Date(now));
       await remindStuckTurns(trx, config, new Date(now));
-      await reconcileItems(trx, config, now, completeSince.has('spur'), deps.warnSkipped);
+      await reconcileItems(
+        trx,
+        config,
+        now,
+        completeSince.has('spur'),
+        deps.warnSkipped,
+        undefined,
+        deps.healthySince,
+      );
     },
     clock,
   );

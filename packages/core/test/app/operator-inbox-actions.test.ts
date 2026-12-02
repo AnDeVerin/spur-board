@@ -242,6 +242,22 @@ describe('inbox.operator actions', () => {
           await raise(`external-quiet:${String(first)}:1`, 'board_observation'),
           'request a new external review round or approve the PR by hand',
         ],
+        [
+          await raise(`review-wait:${String(first)}:2026-11-04T08:00:00.000Z`, 'board_observation'),
+          'check the agent-review orchestrator, or take the review over',
+        ],
+        [
+          await raise(`review-unreported:${String(first)}:4`, 'board_observation'),
+          'have the session that holds the turn report its review',
+        ],
+        [
+          await raise(`review-missing:${String(first)}:abc1234:77`, 'board_observation'),
+          'check the review on the pull request, then close the item',
+        ],
+        [
+          await raise(`review-cancel:${String(first)}:4`, 'board_observation'),
+          'check that the reviewer stopped; its orchestrator confirms with board review cancelled T4',
+        ],
         [await raise('misc:1', 'board_observation'), 'check the task, then close the item'],
         [
           await raise('no-session:first:review', 'board_observation'),

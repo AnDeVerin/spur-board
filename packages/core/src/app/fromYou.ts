@@ -71,6 +71,7 @@ import { taskCurator } from './block-thread.ts';
 import { TASKLESS_ITEM_URL, type RaiseItemInput } from './item-raise.ts';
 import { externalQuietItems } from './external-quiet.ts';
 import { hostDiskItems } from './host-disk.ts';
+import { reviewItems } from './review-items.ts';
 import { reviewRuleItems } from './review-rule.ts';
 import { projectSubject, taskSubject, type BlockSubject } from './subject.ts';
 import { quietTurns, stuckTurnAfterMs } from './quiet-turns.ts';
@@ -318,6 +319,8 @@ export async function reconcileItems(
   warnSkipped?: WarnSkipped,
   /** Fresh complete Spur batch after startup or an expired observation interval. */
   spurContinuityStartAt?: number,
+  /** When each source became usable in this process; the stalled-review waits count from it. */
+  healthySince?: ReadonlyMap<string, string>,
 ): Promise<void> {
   const sources = await trx.selectFrom('source_state').selectAll().execute();
   const sourceById = new Map(sources.map((state) => [state.source, state]));
@@ -1154,6 +1157,9 @@ export async function reconcileItems(
   const quiet = await externalQuietItems(trx, config, now, tasks, sourceById);
   candidates.push(...quiet.candidates);
   heldKeys.push(...quiet.held);
+  const stalledReviews = await reviewItems(trx, config, now, tasks, sourceById, healthySince);
+  candidates.push(...stalledReviews.candidates);
+  heldKeys.push(...stalledReviews.held);
   candidates.push(...(await turnWaitItems(trx, config, taskById)));
   candidates.push(...(await hostDiskItems(trx)));
   const ordered = orderItems(candidates);
