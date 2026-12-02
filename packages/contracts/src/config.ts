@@ -1173,7 +1173,7 @@ const configObject = z.strictObject({
           feed: nonEmpty
             .optional()
             .describe(
-              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. Set it together with orchestrators.',
+              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit after approval that makes a round due. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. Set it together with orchestrators.',
             ),
         })
         .prefault({}),

@@ -123,7 +123,8 @@ Four items watch the reviews tasks of a project with `flows.reviews.mode: on`; `
 - `review-cancel:` - a cancelled turn is not confirmed for `cancelAfterMs` (default 5 min). It ends
   with the task's archive too.
 
-While GitHub is blind or stale, or its facts lack what an item needs, open items stay and none is
-raised; `review-wait:` and `review-cancel:` need Spur too. After a blind spell or a daemon restart
-the waits start again. A closed item stays closed for its episode: the same wait, round, reported
-review or cancellation.
+While GitHub is blind or stale, or its facts lack what an item needs, none is raised and open items
+stay, unless the Board itself records the end: a take, a report (a late one only when the facts show
+our reviews), a confirmation or the round's end. `review-missing:` waits for GitHub. `review-wait:`
+and `review-cancel:` need Spur too. After a blind spell or a daemon restart the waits start again. A
+closed item stays closed for its episode: the same wait, round, reported review or cancellation.
