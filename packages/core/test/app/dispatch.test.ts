@@ -8384,8 +8384,38 @@ describe('mode switch', () => {
         // What the link guard refuses, and what it lets through beside a live reviews task.
         const readEnded = (state: 'merged' | 'closed') => (ctx: Board) =>
           ctx.reviewPr({ ...merged, state }, 'o/r', 'proj', true);
-        const guard: [string, (ctx: Board) => Promise<unknown>, number, 'refused' | 'allowed'][] = [
-          ['its own open PR', () => Promise.resolve(), 12, 'refused'],
+        const tracked = /^o\/r#12 is tracked .* by task o\/r#12\. .*review\.take/;
+        /** The dev task's own PR #7, merged with its ticket done when `done`. */
+        const devPr =
+          (done = false) =>
+          async (ctx: Board) => {
+            await ctx.pr();
+            if (!done) return;
+            await ctx.pr({ state: 'merged', mergedAt: ctx.at() });
+            await ctx.ticket('closed');
+          };
+        // A refused row gives its hint.
+        const guard: [string, (ctx: Board) => Promise<unknown>, number, RegExp | 'allowed'][] = [
+          ['its own open PR', () => Promise.resolve(), 12, tracked],
+          ['its own open PR, the dev task has an open PR', devPr(), 12, tracked],
+          [
+            'its own open PR, the dev task has a merged PR and a done ticket',
+            devPr(true),
+            12,
+            tracked,
+          ],
+          [
+            'another PR, the dev task has an open PR',
+            devPr(),
+            13,
+            /^o\/r#7 is already the open PR/,
+          ],
+          [
+            'another PR, the dev task has a merged PR and a done ticket',
+            devPr(true),
+            13,
+            /^o\/r#7 is merged;/,
+          ],
           [
             'a link the restored dev task already has',
             async (ctx) => {
@@ -8411,8 +8441,11 @@ describe('mode switch', () => {
             const review = await reviewTask(ctx);
             expect(review).toMatchObject({ column: 'agent-review', membership: 'active' });
             const link = linkToDev(ctx, reviewFacts({ number }), number);
-            if (verdict === 'refused')
-              await expect(link).rejects.toMatchObject({ code: 'link_conflict' });
+            if (verdict !== 'allowed')
+              await expect(link).rejects.toMatchObject({
+                code: 'link_conflict',
+                hint: expect.stringMatching(verdict) as unknown,
+              });
             else
               await expect(link).resolves.toEqual({ task: KEY, target: `o/r#${String(number)}` });
             expect(await reviewTask(ctx)).toEqual(review);

@@ -177,7 +177,15 @@ async function run(
   const pr = input.mode === 'pr' ? prIdentity(input.pr) : null;
   const facts = pr === null ? null : await snapshot(trx, pr.repo, pr.number);
   const open = facts?.state !== 'closed' && facts?.state !== 'merged';
+  const unchanged =
+    current?.banned === 0 &&
+    current.source === 'manual' &&
+    (input.mode !== 'pr' || current.pr_state === 'active');
   if (!remove && pr !== null) {
+    // First, so its hint names the reviews task whatever else blocks the link. A link the task
+    // already has is no second presence, and the read before this call may show the PR ended while
+    // the reviews task still waits for the dispatcher.
+    if (open && !unchanged) await reviewsConflict(trx, task, config, pr);
     const project = config.projects.find((entry) => entry.id === task.project);
     const status = await trx
       .selectFrom('ticket_snapshot')
@@ -289,15 +297,7 @@ async function run(
       );
   }
 
-  if (
-    current?.banned === 0 &&
-    current.source === 'manual' &&
-    (input.mode !== 'pr' || current.pr_state === 'active')
-  )
-    return { task: key, target };
-  // After the no-op above: a link the task already has is no second presence. The read before this
-  // call may show the PR ended while the reviews task still waits for the dispatcher.
-  if (pr !== null && open) await reviewsConflict(trx, task, config, pr);
+  if (unchanged) return { task: key, target };
   const role =
     input.mode === 'session'
       ? orchestrator
