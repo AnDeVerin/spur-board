@@ -455,6 +455,40 @@ describe('reviewsPlacement', () => {
       expect(reviewsPlacement(input, options)).toEqual(expected);
   });
 
+  it('takes a task the operator reviews out of Review where nothing decides; the agent holds it', () => {
+    const commented = facts({
+      requestEvents: [requested(T1)],
+      ownReviews: [review('commented', A, T2)],
+    });
+    const operator = { ...AGENT, owner: 'operator' } as const;
+    const inReview = (owner: typeof AGENT | typeof operator) => ({ ...owner, inReview: true });
+    expect(reviewsPlacement(commented, inReview(operator))).toEqual(placed('yours', 'no_verdict'));
+    expect(reviewsPlacement(commented, operator)).toEqual(placed(null, null));
+    expect(reviewsPlacement(commented, inReview(AGENT))).toEqual(placed(null, null));
+    // A verdict still places it, and a hold (a running, cancelled or asked round) keeps it.
+    const verdict = facts({
+      requestEvents: [requested(T1)],
+      ownReviews: [review('approved', A, T2)],
+    });
+    expect(reviewsPlacement(verdict, inReview(operator))).toEqual(placed('approved', 'verdict'));
+    expect(
+      reviewsPlacement(commented, { ...inReview(operator), roundRunning: true }),
+    ).toMatchObject({ column: 'agent-review', reason: 'review_due', roundDue: false });
+  });
+
+  it.each<['agent' | 'operator', Review[], ReviewsPlacement]>([
+    ['operator', [], placed('yours', 'no_verdict')],
+    ['agent', [], placed(null, null)],
+    ['operator', [review('approved', A, T2)], placed('approved', 'verdict')],
+    ['operator', [review('changes_requested', A, T2)], placed('author', 'verdict')],
+    ['operator', [review('dismissed', A, T2)], placed('author', 'approval_dismissed')],
+    ['operator', [review('dismissed', B, T2)], { ...placed(null, null), headMoved: true }],
+  ])('places a task of the %s in Author or Approved with verdicts %j', (owner, own, expected) => {
+    const ownReviews = [...own, review('commented', A, T3)];
+    const input = facts({ requestEvents: [requested(T1)], ownReviews });
+    expect(reviewsPlacement(input, { ...AGENT, owner, inVerdictColumn: true })).toEqual(expected);
+  });
+
   it('reads a pending request with no request event as answered by any review of ours', () => {
     const base = { reviewRequests: pending(), requestEvents: [] };
     expect(

@@ -108,7 +108,7 @@ function setupExample(path: string, command: CliCommand): string {
 
 /** What each `why.waitsFor.kind` means, with an example text; one row per kind in cli.md. */
 const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
-  turn: 'An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`. A reviews task: `agent-review turn T4 (orchestrator:agent-review)`.',
+  turn: 'An open turn: `Review turn T4 (orchestrator:review)`; `actor` is its addressee, or `operator` once the operator took it over. A waiting holder adds `, waiting until <time> for <reason>`. A reviews task: `agent-review turn T4 (orchestrator:agent-review)`, and after a take-over during its round `turn T4 cancelled, its reviewer to be confirmed stopped (orchestrator:agent-review)`.',
   merge:
     'A human merges the PR, `merge of acme/web#42 (a human)`; with a done ticket and no live worker, `merge of acme/web#42 or close it unmerged (a human)`, or another open linked PR to merge or close. A reviews task: `merge or close of acme/web#42 (a human)`.',
   approval:

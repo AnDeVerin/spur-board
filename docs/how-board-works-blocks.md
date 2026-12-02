@@ -45,7 +45,9 @@ asks you to start a session in its Spur project. When the holder of a taken turn
 
 The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
 with `takeover_required` and changes nothing; the web [Turn](web-ui-task-turn.md) section has
-no take. Leave it to the orchestrator.
+no take. To review the pull request yourself, take the task over with keyed
+`board review take <task> --reason <reason>`
+([Take over and new round](how-board-works-rounds.md#take-over-and-new-round)).
 
 ## Operator inbox
 

@@ -79,6 +79,15 @@ export const taskViewSchema = z
       .describe(
         'Why a reviews task ended: present only for a reviews task in Done (its column, or shadow column in shadow mode, is done, or the board archived it); skipped means a trivial change the agent did not review. Read from the round rules, else the last move into Done, else the PR state.',
       ),
+    reviewOwner: z
+      .literal('operator')
+      .optional()
+      .describe('Present only for a reviews task the operator took over; absent otherwise.'),
+    cancelling: turnIdSchema
+      .optional()
+      .describe(
+        'In task.get and status.get: the cancelled turn whose reviewer the orchestrator has not confirmed stopped; absent otherwise.',
+      ),
   })
   .describe('A task on the board.');
 

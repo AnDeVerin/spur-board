@@ -156,7 +156,7 @@ async function reviewsConflict(
   if (live !== undefined)
     throw new CommandError(
       'link_conflict',
-      `${own} is tracked as a review request by task ${live.key}. To work on it as our own task, take it over there with review.take (not in this version yet), or wait until that task ends.`,
+      `${own} is tracked as a review request by task ${live.key}. The link works after that task ends, or after the operator archives it: board task archive ${live.key}.`,
     );
 }
 

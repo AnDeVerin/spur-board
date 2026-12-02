@@ -190,7 +190,11 @@ const commandPages = [
     title: '# Board block and turn commands',
     commands: ['block', 'escalate', 'answer', 'unblock', 'submit', 'return', 'wait'],
   },
-  { fileName: 'reviews.md', title: '# Board review round commands', commands: ['report'] },
+  {
+    fileName: 'reviews.md',
+    title: '# Board review round commands',
+    commands: ['report', 'review cancelled'],
+  },
 ];
 
 function pageOperations(commands: string[]): CatalogOperation[] {

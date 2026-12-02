@@ -79,4 +79,7 @@
   `board inbox ack T<n>` on the #2 turn is refused with `takeover_required`. To report the round:
   ack it `--as orchestrator`, post a review (`pnpm stand fake github review`), then keyed
   `board report T<n> <head>` with the review's node id; `pnpm stand fake github push` before the
-  report makes it late.
+  report makes it late. After the ack, operator keyed
+  `board review take 'stand-org/board#2' --reason <text>` lists the turn under `cancellations` in
+  `board inbox` `--as orchestrator`; keyed `board review cancelled T<n>` there sends the task to
+  `yours`, and operator keyed `board review round 'stand-org/board#2'` hands it back.

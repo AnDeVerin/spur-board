@@ -217,8 +217,18 @@ export const turnWakeKey = (turnId: number, session: string, since: string) =>
 export const turnEndedKey = (turnId: number, session: string, since: string) =>
   `turn:${String(turnId)}:ended:${session}:${since}`;
 
-/** Whether a `turn_reminder` row is the wake or end ring of a wait. */
-export const isTurnWakeKey = (key: string) => /^turn:\d+:(wake|ended):/.test(key);
+/**
+ * The key of the ring that tells `session`, which took the turn at `takenAt`, that the operator
+ * cancelled it. A `turn_reminder` row that rings once, due though the turn is closed.
+ */
+export const turnCancelledKey = (turnId: number, session: string, takenAt: string) =>
+  `turn:${String(turnId)}:cancelled:${session}:${takenAt}`;
+
+/**
+ * Whether a `turn_reminder` row is the wake or end ring of a wait, or the ring of a cancelled turn:
+ * due without a quiet holder.
+ */
+export const isTurnWakeKey = (key: string) => /^turn:\d+:(wake|ended|cancelled):/.test(key);
 
 const isTurnKind = (kind: Notification['kind']) => kind === 'turn' || kind === 'turn_reminder';
 
@@ -263,7 +273,8 @@ export async function cancelledRingState(
  * its take, so each ownership episode gets its own reminder and no episode gets a second. A
  * reminder of the take cancelled unsent is replaced by a fresh one: its row gets a new id, so the
  * new ring does not reuse the outbox key of a ring the sender already killed. A wait's wake ring
- * passes its own `wakeKey` (`turnWakeKey`, or `turnEndedKey` for the operator's early end).
+ * passes its own `wakeKey` (`turnWakeKey`, or `turnEndedKey` for the operator's early end), and so
+ * does the ring of a cancelled turn (`turnCancelledKey`).
  */
 export async function registerTurnReminder(
   trx: Trx,
@@ -1013,6 +1024,8 @@ async function ringText(
   const suffix = ringMarker(n.id, ring);
   const inbox = operatorRing(n) ? 'board inbox operator' : 'board inbox';
   if (n.kind === 'turn') return `${key} turn T${String(n.turn_id)}: check ${inbox} ${suffix}`;
+  if (n.kind === 'turn_reminder' && n.source_key.includes(':cancelled:'))
+    return `${key} turn T${String(n.turn_id)} was cancelled: stop its reviewer, then confirm; check board inbox ${suffix}`;
   if (n.kind === 'turn_reminder' && n.turn_id !== null && isTurnWakeKey(n.source_key)) {
     const turn = await trx
       .selectFrom('turn')

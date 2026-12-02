@@ -56,6 +56,9 @@ export const EVENT_KINDS = [
   'turn_wait_started',
   'turn_wait_ended',
   'review_reported',
+  'review_taken_over',
+  'review_round_requested',
+  'review_cancel_confirmed',
   'block_opened',
   'block_escalated',
   'block_unblocked',
@@ -117,9 +120,10 @@ export const MOVE_REASONS = [
 export type MoveReason = (typeof MOVE_REASONS)[number];
 
 /**
- * Why the reviews flow moved a task, or its shadow column: a review round is due, our latest
- * verdict placed it, our latest verdict was dismissed on the head, a reopened PR has no verdict
- * of ours to place it by (`no_verdict`), or it ended: the agent reported a trivial change it did
+ * Why the reviews flow moved a task, or its shadow column: a review round is due or the operator
+ * asked for one (`review_due`), our latest verdict placed it, our latest verdict was dismissed on
+ * the head, no verdict of ours places a reopened PR or a task the operator reviews that leaves
+ * Review, Author or Approved (`no_verdict`), or it ended: the agent reported a trivial change it did
  * not review (`skipped`), the PR merged before any review of ours (`merged_before_review`), the
  * request to us was withdrawn or the PR closed (`merged` is in `MOVE_REASONS`).
  */
@@ -339,6 +343,12 @@ export const eventPayloadSchemas = {
     reviewId: S.optional(),
     note: S.optional(),
   }),
+  /** The operator took a reviews task over; `turn` is the taken turn this cancelled. */
+  review_taken_over: z.looseObject({ reason: S, turn: S.optional() }),
+  /** The operator asked for a round; a `queued` one opens once `turn`, the running one, ends. */
+  review_round_requested: z.looseObject({ queued: z.boolean(), turn: S.optional() }),
+  /** The orchestrator confirmed that the reviewer of cancelled turn `turn` stopped. */
+  review_cancel_confirmed: z.looseObject({ turn: S }),
   block_opened: z.looseObject({ block: S, type: z.enum(BLOCK_TYPES), addressee: role }),
   block_escalated: z.looseObject({ block: S, from: role, to: role, reason: S.optional() }),
   block_unblocked: z.looseObject({

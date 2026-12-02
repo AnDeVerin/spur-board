@@ -55,6 +55,7 @@ describe('error catalog', () => {
       ['head_mismatch', 409, 1],
       ['return_not_allowed', 409, 1],
       ['report_invalid', 409, 1],
+      ['review_not_allowed', 409, 1],
       ['move_not_allowed', 409, 1],
       ['move_outside_todo_group', 409, 1],
       ['work_started', 409, 1],

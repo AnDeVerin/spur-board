@@ -4255,6 +4255,74 @@ it('review-round: a report on a moved head is late, and one on the new head clos
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
+it('review-round: a take-over rings the holder once, its confirmation hands the task over, and a new round hands it back', async () => {
+  const task = 'stand-org/board#2';
+  await up();
+  await seed('review-round');
+  const { orchestrator } = current().roles;
+  const as = async <T>(id: string, input: object, key?: string): Promise<T> => {
+    const response = await fetch(`${current().daemonUrl}/v1/ops/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-board-session': orchestrator },
+      body: JSON.stringify({ input, ...(key === undefined ? {} : { key }) }),
+    });
+    const body = (await response.json()) as { value: T };
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    return body.value;
+  };
+  const inbox = () =>
+    as<{
+      turns: { id: string; task: string; head: string | null }[];
+      cancellations?: object[];
+    }>('inbox.get', {});
+  const turn = (await inbox()).turns.find((open) => open.task === task);
+  const id = String(turn?.id);
+  const sha = String(turn?.head);
+  await as('inbox.ack', { entries: [{ id }] }, randomUUID());
+
+  const reason = 'I review this one myself.';
+  expect(await op(current(), 'review.take', { task, reason }, randomUUID())).toMatchObject({
+    task: { column: 'agent-review', reviewOwner: 'operator' },
+    cancelled: id,
+  });
+  const stops = async () =>
+    (await inspect(current())).sends
+      .filter(({ message }) => message.includes(`${id} was cancelled`))
+      .map(({ session }) => session);
+  await expect.poll(stops, { timeout: 20_000 }).toEqual([orchestrator]);
+  expect((await inbox()).cancellations).toEqual([{ turn: id, task, pr: task, head: sha }]);
+
+  expect(await as('review.cancelled', { turn: id }, randomUUID())).toMatchObject({
+    task: { column: 'yours', reviewOwner: 'operator' },
+  });
+  expect(await inbox()).not.toHaveProperty('cancellations');
+  const late = { sha, verdict: 'skipped', p1: 0, p2: 0, p3: 0 };
+  expect(await as('review.report', { turn: id, ...late }, randomUUID())).toMatchObject({
+    late: true,
+    closed: true,
+    task: { column: 'yours' },
+  });
+  expect(await op(current(), 'task.get', { task })).toMatchObject({
+    task: { column: 'yours', reviewOwner: 'operator' },
+    turn: null,
+    rounds: [
+      {
+        turn: id,
+        outcome: 'cancelled',
+        report: { late: true, text: 'posted before the stop reached the reviewer' },
+      },
+    ],
+  });
+
+  const round = await op<{ turn: string }>(current(), 'review.round', { task }, randomUUID());
+  expect(round).toMatchObject({ queued: false, task: { column: 'agent-review' } });
+  expect((await inbox()).turns).toEqual([
+    expect.objectContaining({ id: round.turn, task, head: sha }),
+  ]);
+  expect(await stops()).toEqual([orchestrator]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
 describe('card scenario', () => {
   it('card-long: one row carries a long title, the operator and code blocks, returned findings and two PRs', async () => {
     await up();

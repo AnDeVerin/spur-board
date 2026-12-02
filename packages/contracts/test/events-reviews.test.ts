@@ -9,7 +9,7 @@ import {
 } from '../src/index.ts';
 
 // The reviews flow widens `task_shadow_moved`, `task_moved`, `turn_opened`, `task_submitted`
-// and `task_added`, and adds `review_reported`; corrections, manual and mirror moves and reorders stay on dev columns.
+// and `task_added`, and adds `review_reported` and the operator's actions; corrections, manual and mirror moves and reorders stay on dev columns.
 
 const base = {
   id: 'evt-1',
@@ -94,6 +94,18 @@ describe('reviews moves', () => {
     expect(status('review_reported', { ...report, late: false, verdict: 'comment' })).toBe(
       'invalid',
     );
+  });
+
+  it("reads the operator's actions with and without their turn", () => {
+    expect(status('turn_closed', { turn: 'T1', outcome: 'cancelled' })).toBe('ok');
+    expect(status('review_taken_over', { reason: 'mine' })).toBe('ok');
+    expect(status('review_taken_over', { reason: 'mine', turn: 'T1' })).toBe('ok');
+    expect(status('review_taken_over', { turn: 'T1' })).toBe('invalid');
+    expect(status('review_round_requested', { queued: false })).toBe('ok');
+    expect(status('review_round_requested', { queued: true, turn: 'T1' })).toBe('ok');
+    expect(status('review_round_requested', { turn: 'T1' })).toBe('invalid');
+    expect(status('review_cancel_confirmed', { turn: 'T1' })).toBe('ok');
+    expect(status('review_cancel_confirmed', {})).toBe('invalid');
   });
 
   it('keeps skipped as a done reason', () => {

@@ -135,6 +135,7 @@ describe('reviewsPlacement after a skip of the head A at T2', () => {
   });
   const due = (rest = {}) => placed('agent-review', 'review_due', { roundDue: true, ...rest });
   const DONE = placed('done', 'skipped');
+  const approval = [review('approved', A, T1)];
   const commentOn = (sha: string, at = T3) => [review('commented', sha, at)];
   it.each<[string, ReviewsFacts, ReviewsPlacement]>([
     ['the request still pending: Done', after({ reviewRequests: pending() }), DONE],
@@ -203,6 +204,24 @@ describe('reviewsPlacement after a skip of the head A at T2', () => {
     });
     expect(reviewsPlacement(answered, AGENT)).toEqual(placed(null, null));
   });
+
+  const withdrawn = { requestEvents: [requested(T1), removed(T3)] };
+  it.each<[string, ReviewsFacts, string, ReviewsPlacement]>([
+    ['skip', after({ reviewRequests: pending() }), T3, placed('yours', 'review_due')],
+    ['skip, nothing pending', after({}), T3, placed('yours', 'no_verdict')],
+    ['skip, approved', after({ ownReviews: approval }), T3, placed('approved', 'verdict')],
+    ['skip, merged', after({ state: 'merged' }), T3, placed('done', 'merged')],
+    ['withdrawal before', facts(withdrawn), T4, placed('yours', 'no_verdict')],
+    ['withdrawal at the same time', facts(withdrawn), T3, placed('yours', 'no_verdict')],
+    ['withdrawal after', facts(withdrawn), T2, placed('done', 'request_withdrawn')],
+    ['withdrawal and skip', after(withdrawn), T4, placed('yours', 'no_verdict')],
+  ])(
+    'does not bind the operator by an exit before the take-over: %s',
+    (_name, read, takenOverAt, expected) => {
+      const options = { ...IN_DONE, owner: 'operator' } as const;
+      expect(reviewsPlacement({ ...read, takenOverAt }, options)).toEqual(expected);
+    },
+  );
 
   it('settles the round whose turn opened at or before the skip', () => {
     expect(roundSettled(after({}), { openedAt: T2, closedAt: T3 })).toBe(true);

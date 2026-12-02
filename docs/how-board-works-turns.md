@@ -52,11 +52,12 @@ show `returned`: who, from, the turn, the `code` block and the verbatim reason.
 A worker taking that turn reads its block; the block closes `done` with the SHA once
 the Board confirms the turn's submit, an operator's included.
 
-Closed turns receive no further Board sends; Obsolete queued rings are dropped;
+Closed turns receive no further Board sends, except a cancelled reviews turn's
+stop ring; Obsolete queued rings are dropped;
 a message already accepted by Spur cannot be retracted. Check `board inbox` and
 act only on a current turn; reread after `turn_closed`.
-[Task history](how-board-works-history.md#task-history) lists journal events `turn_opened`,
-`turn_taken` and `turn_closed`: executor, taker, outcome.
+[History](how-board-works-history.md) lists journal events `turn_opened`,
+`turn_taken` and `turn_closed`.
 
 An operator finds turns addressed to it in `board inbox operator`, not `board inbox`.
 An operator takes a turn addressed to it, or takes over an open orchestrator

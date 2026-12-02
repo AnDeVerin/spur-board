@@ -18,6 +18,9 @@ says what changed:
 | `review_submitted`                                                  | `Review by <reviewer> on <ref>: <state>`                                                                                                                        |
 | `review_requested`                                                  | `Review requested from <reviewer> on PR <ref>: the pull request stays on this task`, on a dev task, once per PR                                                 |
 | `review_reported`                                                   | `Review report T<n> on <sha7>: <verdict>, P1 <n>, P2 <n>, P3 <n>, accepted — <note>`, `late` instead of `accepted` when only stored                             |
+| `review_taken_over`                                                 | `Review taken over by the operator: <reason>`, with `, T<n> cancelled` before `:` when a round ran                                                              |
+| `review_round_requested`                                            | `Review round asked for by the operator`, or `Review round queued by the operator behind T<n>`                                                                  |
+| `review_cancel_confirmed`                                           | `Reviewer of cancelled turn T<n> confirmed stopped`                                                                                                             |
 | `external_round`                                                    | `External change request by <reviewer> on <ref> at <sha7>: a course-check round`                                                                                |
 | `task_moved`                                                        | `Moved <from> → <to>: <reason> (<gates>)`; a `merged` move adds `(PR <ref>)` after the reason; a `skipped` one reads `skipped: trivial change`                  |
 | `task_manually_moved`                                               | `Manually moved <from> → <to>: <reason>`; actor and channel name the operator write                                                                             |
@@ -28,8 +31,9 @@ says what changed:
 | `turn_opened`, `turn_taken`, `turn_closed`                          | executor, taker, outcome                                                                                                                                        |
 | `turn_wait_started`, `turn_wait_ended`                              | `Turn T<n> waits until <until>: <reason>`, `Turn T<n> wait ended: <outcome>`                                                                                    |
 
-`turn_closed` names the operator as actor when an operator's submit or return
-closed the turn; every other close names `system`.
+`turn_closed` names the operator as actor when an operator's submit, return or
+take-over of a reviews task (outcome `cancelled`) closed the turn; every other close
+names `system`.
 
 `task_reordered` is journaled but not listed in History.
 

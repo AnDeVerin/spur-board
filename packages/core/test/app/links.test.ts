@@ -806,7 +806,7 @@ describe('PRs found for review', () => {
       const input = { mode: 'pr', pr: prUrl(12), reason: 'Take it.' };
       await expect(call('link.add', { ...input, task: key })).rejects.toMatchObject({
         code: 'link_conflict',
-        hint: 'o/r#12 is tracked as a review request by task o/r#12. To work on it as our own task, take it over there with review.take (not in this version yet), or wait until that task ends.',
+        hint: 'o/r#12 is tracked as a review request by task o/r#12. The link works after that task ends, or after the operator archives it: board task archive o/r#12.',
       });
       await expect(call('link.remove', { ...input, task: 'o/r#12' })).rejects.toMatchObject({
         code: 'link_conflict',

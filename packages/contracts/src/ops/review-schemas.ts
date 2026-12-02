@@ -1,9 +1,10 @@
-// The review round report of the reviews flow: the input and output of `review.report`, and the
-// turns, rounds and own reviews of `task.get`.
+// The reviews flow operations: the inputs and outputs of `review.report`, `review.take`,
+// `review.round` and `review.cancelled`, the cancelled turns of `inbox.get`, and the turns, rounds
+// and own reviews of `task.get`.
 import { z } from 'zod';
 import { REVIEW_VERDICTS, ROUND_STARTERS, TURN_OUTCOMES } from '../enums.ts';
 import { commitShaSchema, REVIEW_STATES, webUrl } from '../facts.ts';
-import { turnIdSchema } from '../ids.ts';
+import { taskKeyInputSchema, taskKeySchema, turnIdSchema } from '../ids.ts';
 import { taskViewSchema } from './schemas.ts';
 import { taskTurnSchema } from './turn-schemas.ts';
 
@@ -55,6 +56,58 @@ export const reviewReportOutputSchema = z.strictObject({
     .describe("The Board's current head of the pull request; null when it knows none."),
 });
 
+export const reviewTakeInputSchema = z.strictObject({
+  task: taskKeyInputSchema,
+  reason: z
+    .string()
+    .min(1)
+    .max(20_000)
+    .regex(/\S/)
+    .describe(
+      'Why the operator takes the review over, kept exactly in the journal; must contain non-whitespace text.',
+    ),
+});
+
+export const reviewTakeOutputSchema = z.strictObject({
+  task: taskViewSchema,
+  cancelled: turnIdSchema
+    .nullable()
+    .describe(
+      'The taken turn this call cancelled, whose reviewer the orchestrator must stop and confirm; null when no round ran.',
+    ),
+});
+
+export const reviewRoundInputSchema = z.strictObject({ task: taskKeyInputSchema });
+
+export const reviewRoundOutputSchema = z.strictObject({
+  task: taskViewSchema,
+  turn: turnIdSchema.describe('The open turn: the new one, the untaken one, or the running one.'),
+  queued: z
+    .boolean()
+    .describe('Whether one more round waits for the running turn to end; at most one is queued.'),
+});
+
+export const reviewCancelledInputSchema = z.strictObject({
+  turn: turnIdSchema.describe('The cancelled agent-review turn (T9) whose reviewer stopped.'),
+});
+
+export const reviewCancelledOutputSchema = z.strictObject({
+  task: taskViewSchema,
+  turn: turnIdSchema.describe('The turn whose cancellation is confirmed.'),
+});
+
+/** A cancelled turn in `inbox.get` that waits for `review.cancelled`. */
+export const inboxCancellationSchema = z
+  .strictObject({
+    turn: turnIdSchema.describe('The cancelled turn.'),
+    task: taskKeySchema.describe('Reviews task of the turn.'),
+    pr: z.string().describe('The pull request, as <owner>/<repo>#<number>.'),
+    head: commitShaSchema
+      .nullable()
+      .describe('Head commit when the turn opened; null when the Board knew none.'),
+  })
+  .describe('A cancelled turn whose reviewer must be stopped and confirmed.');
+
 /** One review round of a reviews task: an `agent-review` turn with its report. */
 const reviewRoundSchema = z
   .strictObject({
@@ -95,6 +148,12 @@ const reviewRoundSchema = z
           .nullable()
           .describe('Web URL of the review; null when the Board cannot tell it.'),
         late: z.boolean().describe('Whether the report was only stored and moved nothing.'),
+        text: z
+          .string()
+          .optional()
+          .describe(
+            'Why the report is late: present only for a late report of a turn the operator cancelled.',
+          ),
         at: z.iso.datetime().describe('When the report was stored, ISO 8601 UTC.'),
       })
       .nullable()

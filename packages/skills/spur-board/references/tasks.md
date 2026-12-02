@@ -45,7 +45,7 @@ Other errors: none.
 
 ### `board inbox`
 
-Purpose: List the comments, blocks and turns addressed to the caller and not yet handled.
+Purpose: List the comments, blocks and turns addressed to the caller and not yet handled, and the cancelled review turns the caller's project must confirm, which an ack does not clear.
 Arguments: none.
 Flags: `--project <value>`, `--json`.
 Use when: Read items awaiting the caller.

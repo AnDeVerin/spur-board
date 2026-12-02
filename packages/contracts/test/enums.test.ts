@@ -199,6 +199,7 @@ it('lists turn outcomes', () => {
     'corrected',
     'rerouted',
     'mode_changed',
+    'cancelled',
     'archived',
   ]);
 });

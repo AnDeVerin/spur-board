@@ -31,7 +31,7 @@ Example: {"role":"worker"}",
     "name": "schema_get",
   },
   {
-    "description": "List the comments, blocks and turns addressed to the caller and not yet handled.
+    "description": "List the comments, blocks and turns addressed to the caller and not yet handled, and the cancelled review turns the caller's project must confirm, which an ack does not clear.
 Use when: Read items awaiting the caller.
 When not to use: Use inbox_ack to mark them read.
 Example: {}",
@@ -220,11 +220,35 @@ Choose a unique idempotencyKey for each action; reuse it on retries.",
   },
   {
     "description": "Report the review round of an agent-review turn the caller took: verdict, review id, findings by priority and a note; a late report is only stored.
-Use when: You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.
+Use when: You took an agent-review turn and posted the review on GitHub, or skipped a trivial change. Report the sha you reviewed. On the current head the turn closes and the task moves, or stays in Review when the operator queued another round. Otherwise the result says late true and nothing moves: with closed false, review head and report it on the same turn. If the head of the Board was behind the reported sha, send the same report again with a new idempotency key; the same key replays the late result.
 When not to use: Use task_submit or task_return for a turn of any other column, and task_wait to wait on what the Board cannot see.
 Example: {"turn":"T9","sha":"9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4","verdict":"request_changes","reviewId":"PRR_kwDOA1","p1":1,"p2":2,"p3":0,"note":"The retry loses the error.","idempotencyKey":"review_report-example-001"}
 Choose a unique idempotencyKey for each action; reuse it on retries.",
     "name": "review_report",
+  },
+  {
+    "description": "Take a reviews task over as the operator: it leaves the agent, and a running round is cancelled until the orchestrator confirms that its reviewer stopped.
+Use when: The operator reviews the pull request personally. The task waits in yours, unless a verdict of ours places it in author or approved; during a taken round it first stays in Review until the cancellation is confirmed.
+When not to use: Use review_round to hand the task back to the agent with a new round.
+Example: {"task":"acme/web#42","reason":"I know this module and review it myself.","idempotencyKey":"review_take-example-001"}
+Choose a unique idempotencyKey for each action; reuse it on retries.",
+    "name": "review_take",
+  },
+  {
+    "description": "Start a review round on the current head as the operator, or queue one more during a taken round; a task the operator took over goes back to the agent.
+Use when: The operator wants the agent to review the pull request again, or hands a taken task back. An untaken open turn already is the round and is returned unchanged.
+When not to use: Use review_take to review the pull request as the operator.
+Example: {"task":"acme/web#42","idempotencyKey":"review_round-example-001"}
+Choose a unique idempotencyKey for each action; reuse it on retries.",
+    "name": "review_round",
+  },
+  {
+    "description": "Confirm that the reviewer of a cancelled agent-review turn stopped; the task then leaves the cancellation.
+Use when: The inbox lists a turn under cancellations, or a ring says it was cancelled. Stop its reviewer first. If it already posted a review, send its report on the turn before confirming: an unreported review counts as a review by the operator.
+When not to use: Use review_report to report a review on an open or closed turn.
+Example: {"turn":"T9","idempotencyKey":"review_cancelled-example-001"}
+Choose a unique idempotencyKey for each action; reuse it on retries.",
+    "name": "review_cancelled",
   },
   {
     "description": "Move an idle task inside the Todo group, or correct its column and settle the gates.

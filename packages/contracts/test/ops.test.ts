@@ -1015,6 +1015,15 @@ describe('grants', () => {
       null,
       [...id, 'not_turn_taker', 'report_invalid'],
     ],
+    ['review.take', 'mutation', [operator], null, [...archived, 'review_not_allowed']],
+    ['review.round', 'mutation', [operator], null, [...archived, 'review_not_allowed']],
+    [
+      'review.cancelled',
+      'mutation',
+      [{ grant: 'column-orchestrator' }],
+      null,
+      [...id, 'review_not_allowed'],
+    ],
     [
       'task.move',
       'mutation',
@@ -1050,7 +1059,7 @@ describe('grants', () => {
     ]);
   });
 
-  it('pins the 33 operations with kinds, grants, preconditions and errors', () => {
+  it('pins the 36 operations with kinds, grants, preconditions and errors', () => {
     const order = Object.keys(ERRORS);
     expect(
       OPERATIONS.map((op) => [op.id, op.kind, op.grants, op.preconditions, op.errors]),
@@ -1071,7 +1080,7 @@ describe('grants', () => {
         return [opId, kind, grants, preconditions, errors];
       }),
     );
-    expect(OPERATIONS).toHaveLength(33);
+    expect(OPERATIONS).toHaveLength(36);
   });
 
   it('names a branch of the input discriminator in every grant mode', () => {
@@ -1099,7 +1108,7 @@ describe('grants', () => {
     const missing = OPERATIONS.filter(
       (op) => op.kind === 'mutation' && !op.errors.includes('task_archived'),
     ).map((op) => op.id);
-    // review.report stores a report on an archived task too.
+    // review.report stores a report on an archived task too, and review.cancelled confirms there.
     expect(missing).toEqual([
       'inbox.ack',
       'token.revoke',
@@ -1107,6 +1116,7 @@ describe('grants', () => {
       'item.close',
       'project.ask',
       'review.report',
+      'review.cancelled',
     ]);
   });
 });
@@ -1255,8 +1265,12 @@ describe('snapshot', () => {
     // hint.
     // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
     // #960 adds the optional ownReviews of task.get, the operator's own verdicts.
+    // #961 adds review.take, review.round and review.cancelled, the review_not_allowed code, the
+    // cancelled turn outcome, three event kinds, the optional task reviewOwner and cancelling, the
+    // optional inbox.get cancellations and rounds[].report.text, and rewords the inbox.get and
+    // review.report guidance, the review_due and no_verdict move reasons and the flows texts.
     expect(await catalogVersion(baseline)).toBe(
-      '333d9cccc2b08f430a7dc96034b2d976b6b1d0049b0e90afeab97b54b490aeb7',
+      'b011c9e8501245ec7d6948d59e768e2f45e8a090daf35201f27f4b8f7a448f43',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

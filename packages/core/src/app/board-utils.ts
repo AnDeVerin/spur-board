@@ -581,7 +581,10 @@ export async function openReturnBlock(
     .executeTakeFirst();
 }
 
-/** A task as outputs show it; `flow` only on a reviews task, so a dev task's view is unchanged. */
+/**
+ * A task as outputs show it; `flow`, and `reviewOwner` once the operator took it over, only on a
+ * reviews task, so a dev task's view is unchanged.
+ */
 export function taskView(task: Task) {
   return {
     key: task.key,
@@ -589,6 +592,7 @@ export function taskView(task: Task) {
     column: task.column,
     membership: task.membership,
     ...(task.flow === 'reviews' ? { flow: task.flow } : {}),
+    ...(task.review_owner === 'operator' ? { reviewOwner: task.review_owner } : {}),
   };
 }
 

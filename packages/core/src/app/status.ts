@@ -23,7 +23,7 @@ import { projectForSource } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { itemSubjects } from './items.ts';
 import { awaitedReviewersOf } from './review-rule.ts';
-import { reviewsDoneReason } from './review-tasks.ts';
+import { reviewsView } from './review-tasks.ts';
 import { latestQaSubmissions, latestSubmissions } from './submissions.ts';
 import { readOutageEnds, services } from './status-services.ts';
 import { readConnections, type ConnectionRecord } from './transport-connection.ts';
@@ -252,8 +252,7 @@ export async function getStatus(
       task.column === 'external-review' && project !== undefined
         ? await awaitedReviewersOf(store.db, project, task.id)
         : [];
-    const doneReason =
-      project === undefined ? undefined : await reviewsDoneReason(store.db, task, project);
+    const reviews = await reviewsView(store.db, task, project);
     tasks.push({
       key: task.key,
       submission: submissions.get(task.id) ?? null,
@@ -263,9 +262,11 @@ export async function getStatus(
       position: task.position,
       columnEnteredAt: columnEntries.get(task.id) ?? task.created_at,
       membership: task.membership,
-      // Only a reviews task has a flow and, in Done, a done reason: a dev row is unchanged.
+      // Only a reviews task has a flow, an operator owner, a done reason and a cancellation: a dev
+      // row is unchanged.
       ...(task.flow === 'reviews' ? { flow: task.flow } : {}),
-      ...(doneReason === undefined ? {} : { doneReason }),
+      ...(task.review_owner === 'operator' ? { reviewOwner: task.review_owner } : {}),
+      ...reviews,
       ...(project !== undefined && modeOf(project, task.flow) === 'shadow'
         ? {
             shadowColumn: task.shadow_column ?? task.column,
