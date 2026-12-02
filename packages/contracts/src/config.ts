@@ -597,7 +597,7 @@ const reviewsFlow = z.strictObject({
     .min(0)
     .default(900_000)
     .describe(
-      'How long a review request may wait without a review round before the board raises an operator item for it, in milliseconds. 0 turns it off.',
+      'How long a due review round may stay unstarted before its request is marked as waiting, in milliseconds: the waits mark on its card in the web UI and review.waitsSince in board status --detail. 0 turns the mark off.',
     ),
   cancelAfterMs: durationMs(
     300_000,

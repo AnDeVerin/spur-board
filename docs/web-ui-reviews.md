@@ -27,8 +27,10 @@ The `Reviews` tab of the [Board](web-ui-board.md), for a project with the
 Number and title (two lines, the whole title on hover), author, round once one was taken, head and
 time in the column. A click or Enter opens the task view. Marks, as they apply:
 
-- `round running`: a reviewer took the round. `queued`: a round is due and not started.
-  `re-requested`: the author asked again.
+- `round running`: a reviewer took the round. `re-requested`: the author asked again.
+- `queued`: an agent round is due and not started. Left out in shadow mode, on a draft, and beside
+  `new commit after approval`, `re-requested` or `waits`, so its absence does not mean no round is
+  due.
 - `new commit after approval`: a round is due because the head moved after our approval.
 - `waits <age>`: a due round has not started for `flows.reviews.waitAfterMs` (15 minutes by
   default) or longer. Never in shadow mode, with 0, or on a draft.
@@ -40,8 +42,9 @@ time in the column. A click or Enter opens the task view. Marks, as they apply:
 - `yours`: you own the request, so the agent does not start; left out in the Yours column.
 - `draft`, with `no round until ready` in Review and Yours.
 
-Only `new commit after approval`, `waits` and a verdict GitHub does not show take the attention
-colour and rail. A Done row shows its reason: `merged`, `closed`, `request withdrawn`,
+Only `new commit after approval`, `waits` and a verdict GitHub does not show set the attention
+rail. `yours` is amber too, but sets no rail. Without an attention rail, `round running` sets the
+blue working rail. A Done row shows its reason: `merged`, `closed`, `request withdrawn`,
 `skipped: trivial change` or, in the attention colour, `merged before review`.
 
 ## Old data
