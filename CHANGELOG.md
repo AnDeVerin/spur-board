@@ -2,6 +2,18 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.14.0](https://github.com/AnDeVerin/spur-board/compare/v1.13.0...v1.14.0) (2026-12-02)
+
+### Features
+
+* **core:** [#981](https://github.com/AnDeVerin/spur-board/issues/981) keep one pull request on one task across the dev and reviews flows ([#986](https://github.com/AnDeVerin/spur-board/issues/986)) ([0dc780a](https://github.com/AnDeVerin/spur-board/commit/0dc780ae2931c769517c2f53ac5ef67ba8eebcde))
+
+## [1.13.0](https://github.com/AnDeVerin/spur-board/compare/v1.12.0...v1.13.0) (2026-12-02)
+
+### Features
+
+* **core:** [#959](https://github.com/AnDeVerin/spur-board/issues/959) report a review round with board report ([#987](https://github.com/AnDeVerin/spur-board/issues/987)) ([820a4fc](https://github.com/AnDeVerin/spur-board/commit/820a4fcaaa4389bcef81e5cc1151b766e278b0ac))
+
 ## [1.12.0](https://github.com/AnDeVerin/spur-board/compare/v1.11.0...v1.12.0) (2026-12-02)
 
 ### Features

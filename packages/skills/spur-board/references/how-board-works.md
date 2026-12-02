@@ -6,11 +6,11 @@ Choose the topic for the decision or action in front of you:
 - [Turns and delivery](how-board-works-turns.md): acknowledge work, submit or return, handle doorbells and repeated returns.
 - [Turn waits](how-board-works-waits.md): wait on a taken turn for what the Board cannot see, not your own work, and get rung when it ends.
 - [Task history](how-board-works-history.md): read the journal events of a task.
-- [Blocks and escalation](how-board-works-blocks.md): route a question or escalate a block, and read the operator inbox.
+- [Blocks and escalation](how-board-works-blocks.md): route a question or escalate a block, see who gets a reviews task's blocks, and read the operator inbox.
 - [Operator inbox items](how-board-works-inbox.md): what to do about each item kind and when it clears.
 - [Slack conversations](how-board-works-slack.md): choose a channel, address an agent and answer in a thread.
 - [Done follows the ticket](how-board-works-done.md): check when a task is finished.
-- [Reviews flow](how-board-works-reviews.md): how pull requests found for review move, end in `done` and come back, and who their blocks go to.
+- [Reviews flow](how-board-works-reviews.md): how pull requests found for review move, end in `done` and come back, and which task keeps a pull request.
 - [Review rounds](how-board-works-rounds.md): who runs the turns of a reviews task, the round report, late reports, `skipped` and `rounds`.
 - [Browser access and web shell](how-board-works-web.md): the web listener and its checks, what the [web UI](web-ui.md) reads and how it stays live.
 

@@ -22,6 +22,7 @@ const EVENT_SUMMARIES = {
   pr_facts_changed: 'Pull request facts changed',
   checks_changed: 'Checks changed',
   review_submitted: 'Review submitted',
+  review_requested: 'Review requested',
   mergeable_changed: 'Mergeability changed',
   pr_state_changed: 'Pull request state changed',
   ticket_status_changed: 'Ticket status changed',
@@ -330,6 +331,8 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
   pr_state_changed: (p) => `PR ${ref(p.repo, p.pr)}: ${from(p.from, p.to)}`,
   ticket_status_changed: (p) => `Ticket status: ${from(p.from, p.to)}`,
   review_submitted: (p) => `Review by ${p.reviewer} on ${ref(p.repo, p.pr)}: ${p.state}`,
+  review_requested: (p) =>
+    `Review requested from ${p.reviewer} on PR ${ref(p.repo, p.pr)}: the pull request stays on this task`,
   external_round: (p) =>
     `External change request by ${p.reviewer} on ${ref(p.repo, p.pr)} at ${p.head.slice(0, 7)}: a course-check round`,
   task_moved: (p) =>

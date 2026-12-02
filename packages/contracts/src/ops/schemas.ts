@@ -225,6 +225,22 @@ export const taskWhySchema = z
       .nullable()
       .describe('The open turn of the task; null when none is open.'),
     moves: z.array(moveViewSchema).describe('The last 5 column moves, oldest first.'),
+    alsoOn: z
+      .array(
+        z
+          .strictObject({
+            task: taskKeySchema.describe('The other task.'),
+            text: z
+              .string()
+              .describe('In words: PR <repo>#<n> is also on the <reviews or dev> task <key>.'),
+          })
+          .describe('One task of the other flow that holds a linked pull request of this task.'),
+      )
+      .min(1)
+      .optional()
+      .describe(
+        'Tasks of the other flow in the project, not archived, that hold a linked pull request of this task; absent when none does.',
+      ),
     waiting: z
       .array(
         z

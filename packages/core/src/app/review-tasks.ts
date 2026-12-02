@@ -8,6 +8,7 @@ import {
   type AnyColumnId,
   type ColumnId,
   type Config,
+  type FlowId,
   type PrFacts,
   type PrState,
   type ReviewsDoneReason,
@@ -103,6 +104,87 @@ async function roundFacts(
 /** The round rules' inputs for a task in Done, which no round runs in. */
 const IN_DONE = { roundRunning: false, inDone: true } as const;
 
+/** The tasks of `flow` in `project`, not archived, that a PR link not removed ties to the PR. */
+export function tasksWithPr(
+  trx: Trx,
+  pr: { project: string; flow: FlowId; repo: string; number: number },
+): Promise<Row<'task'>[]> {
+  return trx
+    .selectFrom('task')
+    .innerJoin('link', 'link.task_id', 'task.id')
+    .selectAll('task')
+    .distinct()
+    .where('task.project', '=', pr.project)
+    .where('task.flow', '=', pr.flow)
+    .where('task.membership', '!=', 'archived')
+    .where('link.entity', '=', 'pr')
+    .where(sql<boolean>`lower(link.repo) = ${pr.repo.toLowerCase()}`)
+    .where('link.number', '=', pr.number)
+    .where('link.banned', '=', 0)
+    .orderBy('task.id')
+    .execute();
+}
+
+/** Whether reviews task `task` still works its PR: on the board and not in Done. */
+export function reviewsTaskLive(task: Row<'task'>, project: Project): boolean {
+  return task.membership !== 'archived' && workedColumn(task, project) !== 'done';
+}
+
+/** The tasks of the other flow that hold a PR linked to `task`, as `task.get --why` names them. */
+export async function otherFlowTasks(trx: Trx, task: Row<'task'>) {
+  const flow: FlowId = task.flow === 'reviews' ? 'dev' : 'reviews';
+  const links = await trx
+    .selectFrom('link')
+    .select(['repo', 'number'])
+    .where('task_id', '=', task.id)
+    .where('entity', '=', 'pr')
+    .where('banned', '=', 0)
+    .orderBy('id')
+    .execute();
+  const alsoOn: { task: string; text: string }[] = [];
+  for (const { repo, number } of links) {
+    if (repo === null || number === null) continue;
+    for (const { key } of await tasksWithPr(trx, { project: task.project, flow, repo, number }))
+      alsoOn.push({
+        task: key,
+        text: `PR ${repo}#${String(number)} is also on the ${flow} task ${key}`,
+      });
+  }
+  return alsoOn.length === 0 ? {} : { alsoOn };
+}
+
+/**
+ * Tells each dev task in `holders` of `fact`, whose PR it holds, that a review is asked of us:
+ * one `review_requested` per task and PR, ever, so neither a later read nor a new request
+ * repeats it. A review of ours without a pending request is no request.
+ */
+async function tellHolders(
+  trx: Trx,
+  project: Project,
+  fact: PrFacts,
+  at: string,
+  holders: readonly Row<'task'>[],
+): Promise<void> {
+  const reviewer = requestedFrom(project, fact)?.id;
+  if (fact.foundBy !== 'review' || fact.state !== 'open' || reviewer === undefined) return;
+  for (const task of holders) {
+    const told = await trx
+      .selectFrom('event')
+      .select('id')
+      .where('task_id', '=', task.id)
+      .where('kind', '=', 'review_requested')
+      .where(sql<boolean>`lower(json_extract(payload, '$.repo')) = ${fact.repo.toLowerCase()}`)
+      .where(sql<boolean>`json_extract(payload, '$.pr') = ${fact.number}`)
+      .executeTakeFirst();
+    if (told !== undefined) continue;
+    await emit(trx, 'review_requested', task.project, task.id, at, {
+      repo: fact.repo,
+      pr: fact.number,
+      reviewer,
+    });
+  }
+}
+
 /**
  * Keeps the reviews task of `fact`, a PR read by a source of `project`, in step with it: brings
  * back a task the board archived when the round rules, reading the PR as a task in Done, place it
@@ -111,7 +193,8 @@ const IN_DONE = { roundRunning: false, inDone: true } as const;
  * archived stays archived, a read without round facts brings back none, and every task stays as
  * it is while `project` has no reviews flow. `previousState` is the PR's state before this read:
  * a PR that was not open is reopened. Creation skips a PR any task links and a key any task
- * holds, so a key names one task on the board.
+ * holds, so a key names one task on the board. While a dev task on the board holds the PR, no
+ * task is created or brought back: the dev task is told of the request once (`tellHolders`).
  */
 export async function syncReviewTask(
   trx: Trx,
@@ -134,6 +217,18 @@ export async function syncReviewTask(
     .where('tracker_kind', '=', 'pr')
     .where('tracker_id', '=', trackerId)
     .executeTakeFirst();
+  if (task === undefined || !reviewsTaskLive(task, project)) {
+    const holders = await tasksWithPr(trx, {
+      project: project.id,
+      flow: 'dev',
+      repo: fact.repo,
+      number: fact.number,
+    });
+    if (holders.length > 0) {
+      await tellHolders(trx, project, fact, at, holders);
+      return;
+    }
+  }
   if (task !== undefined) {
     if (!archivedByBoard(task) || fact.state !== 'open' || fact.foundBy !== 'review') return;
     // Judged as the dispatcher then judges it, so an unchanged read never revives a task the
@@ -303,6 +398,16 @@ async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
   return { ...read, facts };
 }
 
+/** Whether a dev task on the board holds `pr`, the PR of a reviews task of `project`. */
+async function onDevTask(
+  trx: Trx,
+  project: Project,
+  pr: { repo: string; number: number },
+): Promise<boolean> {
+  const { repo, number } = pr;
+  return (await tasksWithPr(trx, { project: project.id, flow: 'dev', repo, number })).length > 0;
+}
+
 const isDoneReason = (reason: string): reason is ReviewsDoneReason =>
   (REVIEWS_DONE_REASONS as readonly string[]).includes(reason);
 
@@ -391,10 +496,11 @@ async function reviewsRoundHeld(
 /**
  * Places reviews task `task` by the round rules. Writes nothing while `project` has no reviews
  * flow, the task has no PR link or its GitHub source is blind, or the rules hold or keep the
- * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere; a
- * task the board revived from its Done archive counts as in Done until a column write follows
- * (`revivedFromDone`), so it lands where its revival journaled it. In shadow mode it moves the shadow column, journaled as `task_shadow_moved`, and opens no turn.
- * In `on` mode it moves the column as a new visit, closes the visit's turns and journals
+ * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere,
+ * unless a dev task on the board holds its PR; a task the board revived from its Done archive
+ * counts as in Done until a column write follows (`revivedFromDone`), so it lands where its
+ * revival journaled it. In shadow mode it moves the shadow column, journaled as
+ * `task_shadow_moved`, and opens no turn. In `on` mode it moves the column as a new visit, closes the visit's turns and journals
  * `task_moved`; a running round (a taken, unclosed turn of the visit) keeps it in Review, and an
  * untaken turn closes `moved` when the facts no longer give a round due in the visit or the head
  * moved. Then a due round in Review opens one turn for the bound orchestrator on the current head, unless the
@@ -425,7 +531,9 @@ export async function dispatchReviewTask(
       inDone: from === 'done' || (await revivedFromDone(trx, task)),
     }),
   );
-  const move = column === null || reason === null || column === from ? null : { column, reason };
+  const held = from === 'done' && (await onDevTask(trx, project, read.link));
+  const move =
+    held || column === null || reason === null || column === from ? null : { column, reason };
   // The store types a column as a dev column; `writeTaskColumn` checks it is a reviews column.
   const to = move?.column as ColumnId;
   const terminal_at = move?.column === 'done' ? (task.terminal_at ?? at.toISOString()) : null;
@@ -515,5 +623,6 @@ export async function reviewsTaskWait(
         : { id: `T${String(open.id)}`, column: open.column, addressee: open.role },
     held: read?.facts != null && (await reviewsRoundHeld(trx, task, read.facts)),
     head: read?.pr?.headSha.toLowerCase() ?? null,
+    onDevTask: read !== null && (await onDevTask(trx, project, read.link)),
   });
 }

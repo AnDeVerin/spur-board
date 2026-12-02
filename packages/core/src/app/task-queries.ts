@@ -32,7 +32,7 @@ import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
 import { storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
-import { reviewsDoneReason, reviewsTaskWait } from './review-tasks.ts';
+import { otherFlowTasks, reviewsDoneReason, reviewsTaskWait } from './review-tasks.ts';
 import { submittedWithoutCommit } from './submit-without-commit.ts';
 import type { Query } from './queries.ts';
 import { blockSubject, rowSubject, taskSubject } from './subject.ts';
@@ -150,6 +150,7 @@ export function createTaskQueries(deps: {
       turn: open === undefined ? null : await turnView(trx, open, task, project),
       moves: await moveViews(trx, task.id, { limit: WHY_MOVES }),
       ...(withoutCommit === undefined ? {} : { submittedWithoutCommit: withoutCommit }),
+      ...(await otherFlowTasks(trx, task)),
     };
     if (project === undefined)
       return {

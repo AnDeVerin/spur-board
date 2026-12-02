@@ -906,7 +906,7 @@ describe('grants', () => {
       null,
       [...archived, 'link_conflict', 'github_unavailable'],
     ],
-    ['link.remove', 'mutation', [operator], null, archived],
+    ['link.remove', 'mutation', [operator], null, [...archived, 'link_conflict']],
     ['item.retry', 'mutation', [operator], null, [...archived, 'retry_not_applicable']],
     ['item.close', 'mutation', [operator], null, id],
     ['block.ask', 'mutation', [projectAgent], null, archived],
@@ -1231,9 +1231,10 @@ describe('snapshot', () => {
     // #959 adds review.report, the report_invalid code, the optional rounds of task.get, the
     // review_reported kind and the skipped move and done reason, and rewords the not_turn_taker
     // hint.
+    // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
     // #960 adds kind to the rounds of task.get and lists the operator's own verdicts there.
     expect(await catalogVersion(baseline)).toBe(
-      '62994f76a97b1b8eaca25f9c6448e20e73805412412a70b6e8e7319eca068593',
+      'de3c819adff9230fd2a0a0666d61a0f3cc89d45dfd8b4312fe86135d02631c3e',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -1,5 +1,5 @@
 {
-  "version": "70a5c0cb329bd989d351bf64c0cc48a4a619fc514057da2f7c939e36c0213e26",
+  "version": "e8f033798f20abe064e1675a021d1cda323b73916cfa873e1a4cc5ca602096a2",
   "grants": [
     "operator",
     "project-agent",
@@ -832,7 +832,7 @@
     "link_conflict": {
       "status": 409,
       "exit": 1,
-      "message": "Another linked pull request prevents this manual link.",
+      "message": "An existing pull request link prevents this change.",
       "hint": "Read the task links and use a different task or resolve the existing pull request link.",
       "recovery": {
         "action": "Read the task links and resolve the blocking pull request.",
@@ -7031,6 +7031,28 @@
                 },
                 "description": "The last 5 column moves, oldest first."
               },
+              "alsoOn": {
+                "description": "Tasks of the other flow in the project, not archived, that hold a linked pull request of this task; absent when none does.",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Za-z][A-Za-z0-9_]*-[1-9]\\d{0,14}|[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+#[1-9]\\d{0,14}|[A-Za-z0-9._-]+#[1-9]\\d{0,14})$",
+                      "description": "The other task."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "In words: PR <repo>#<n> is also on the <reviews or dev> task <key>."
+                    }
+                  },
+                  "required": ["task", "text"],
+                  "additionalProperties": false,
+                  "description": "One task of the other flow that holds a linked pull request of this task."
+                }
+              },
               "waiting": {
                 "description": "Facts the task waits for that GitHub has not settled yet, plus red checks the task returns to Dev on when the project checksGate is not dev, and the GitHub review rule waits under approvalRule github-rules; absent when none.",
                 "minItems": 1,
@@ -7238,6 +7260,7 @@
                     "pr_facts_changed",
                     "checks_changed",
                     "review_submitted",
+                    "review_requested",
                     "mergeable_changed",
                     "pr_state_changed",
                     "ticket_status_changed",
@@ -9514,6 +9537,7 @@
         "not_found",
         "not_implemented",
         "task_archived",
+        "link_conflict",
         "idempotency_key_mismatch",
         "identity_unavailable",
         "starting",
