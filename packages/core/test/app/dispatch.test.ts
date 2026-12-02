@@ -8149,8 +8149,10 @@ describe('mode switch', () => {
           (await ctx.events('review_requested')).map((event) => event.payload);
         const LINE = { repo: 'o/r', pr: 12, reviewer: 'agent-bot' };
         /** The task row but the time any changed PR fact moves on every task linking the PR. */
-        const settled = ({ last_change_at: _, ...row }: Awaited<ReturnType<typeof reviewTask>>) =>
-          row;
+        const settled = (row: Awaited<ReturnType<typeof reviewTask>>) => ({
+          ...row,
+          last_change_at: null,
+        });
 
         it.each(MODES)('refuses to link the PR of a live reviews task (%s)', async (mode) => {
           const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
