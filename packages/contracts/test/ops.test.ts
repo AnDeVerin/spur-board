@@ -1311,7 +1311,7 @@ describe('snapshot', () => {
     // #960 adds the optional ownReviews of task.get, the operator's own verdicts.
     // #964 adds the optional review of a detailed status.get row of a reviews task.
     expect(await catalogVersion(baseline)).toBe(
-      'fc017fd3924a2363f19244be77522b233f9e69d355df2d84983ff3505e9ef9a3',
+      '6dacb672466a5e151b2639fc44e51422756850bd425561f6dc85ff0fc6871512',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

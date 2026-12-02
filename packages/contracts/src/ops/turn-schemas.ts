@@ -187,7 +187,7 @@ export const statusReviewSchema = z
       .enum(ROUND_STARTERS)
       .nullable()
       .describe(
-        'What makes a review due that has not started, as startedBy in task.get rounds; set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or the next one is held.',
+        'What makes a review due that has not started, computed from the current facts. Same values as startedBy in task.get rounds, but startedBy of that round can differ. Set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or the next one is held.',
       ),
     waitsSince: z.iso
       .datetime()
