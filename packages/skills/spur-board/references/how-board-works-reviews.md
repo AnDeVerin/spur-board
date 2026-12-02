@@ -88,24 +88,24 @@ turn (seq 2) in the same visit. A submit with no review of ours posted leaves th
 `agent-review` with no turn until a new request; `--why` reads `a review of ours on
 <repo>#<n>, or a new review request: the round on <head7> ended without one`.
 
-## Addressees
+## One pull request, one task
 
-A reviews task has no curator and no worker. A question asked while it is in `agent-review` goes
-to the `agent-review` orchestrator (`orchestrator:agent-review`), in any other column to the
-operator. Its other blocks and its comments go to that orchestrator in any column: its inbox
-lists a comment without a block, a session linked to the task as a worker never does.
-Either goes to the operator when the flow has no orchestrator or the orchestrator itself is the
-author; escalation skips the curator. The dev Done orchestrator never gets a reviews task in `done`.
-An answer rings its asker only as that orchestrator, in any column; a worker, curator or other
-agent that asked gets no answer ring.
-The board's own questions on a reviews task go to the operator, never to a curator or a worker. With
-no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review` item
-asks you to start a session in its Spur project. When the holder of a taken turn ends, its
-`worker_ended` item asks for the same: the new session takes the turn and finishes the round.
+A live reviews task (on the board, not in `done`) keeps its PR: keyed
+`board link <task> --pr <pr> --reason <reason>` to another task fails with `link_conflict`,
+naming it. Wait until it ends; the take-over (`review.take`) is not in this version yet. An
+ended or archived one blocks no link.
 
-The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
-with `takeover_required` and changes nothing; the web [Turn](web-ui-task-turn.md) section has
-no take. Leave it to the orchestrator.
+While a dev task on the board holds the PR, no reviews task is created and an ended one stays
+ended on a reopen or a new request; `--why` then drops its `; ... returns it` tail. A pending
+request to us adds one History line to the dev task, once per PR (`review_requested`).
+
+Unlinking a reviews task's own PR fails with `link_conflict`, in `done` too: to take the task off
+the board, use keyed `board task archive <task>`.
+
+No link archives or moves a task. A PR that was already on both stays on both, and `--why` on
+each names the other (`why.alsoOn`). Your own PRs are unaffected.
+
+Who gets its questions and comments: [addressees](how-board-works-blocks.md#addressees).
 
 ## Rollback
 

@@ -880,6 +880,20 @@ function board(options: Options = {}) {
         step();
         return apply(registry['task.archive'], { task: key }, 'operator', `key-${String(++keys)}`);
       },
+      unlinkPr: (number = 12) => {
+        step();
+        return apply(
+          registry['link.remove'],
+          {
+            mode: 'pr',
+            task: key,
+            pr: `https://github.com/o/r/pull/${String(number)}`,
+            reason: 'Not ours.',
+          },
+          'operator',
+          `key-${String(++keys)}`,
+        );
+      },
     }),
     /** The poll context core gives the tracker adapter. */
     trackerContext: () => core.context(TRACKER),
@@ -8097,6 +8111,229 @@ describe('mode switch', () => {
           ownReviews: [{ id: 'r1', state: 'commented', commitSha: A, submittedAt: LATER }],
         });
         expect(await prTasks(reviewed)).toHaveLength(1);
+      });
+
+      describe('one pull request, one task', () => {
+        const FRESH = '2026-11-04T07:50:00.000Z';
+        /** The operator links PR #12 to the dev task; GitHub answers the read before the link. */
+        const linkToDev = (ctx: Board, facts: PrFacts = reviewFacts()) => {
+          ctx.pollAnswers(ok({ status: 'ok', facts, observedAt: ctx.at() }));
+          return ctx.linkPr(12);
+        };
+        /** The link row a version before the refusal wrote: PR #12 on the dev task too. */
+        const doubleLink = async (ctx: Board) =>
+          ctx.store.db
+            .insertInto('link')
+            .values({
+              task_id: (await ctx.task()).id,
+              entity: 'pr',
+              repo: 'o/r',
+              number: 12,
+              pr_state: 'active',
+              session_id: null,
+              role: null,
+              source: 'manual',
+              banned: 0,
+              created_at: ctx.at(),
+              ticket_key: null,
+              pr_open: 1,
+            })
+            .execute();
+        const written = (ctx: Board) =>
+          Promise.all(
+            (['link', 'event', 'command', 'task', 'turn'] as const).map((table) =>
+              ctx.store.db.selectFrom(table).selectAll().execute(),
+            ),
+          );
+        const told = async (ctx: Board) =>
+          (await ctx.events('review_requested')).map((event) => event.payload);
+        const LINE = { repo: 'o/r', pr: 12, reviewer: 'agent-bot' };
+        /** The task row but the time any changed PR fact moves on every task linking the PR. */
+        const settled = ({ last_change_at: _, ...row }: Awaited<ReturnType<typeof reviewTask>>) =>
+          row;
+
+        it.each(MODES)('refuses to link the PR of a live reviews task (%s)', async (mode) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          // Live outside Review too: our changes requested put the task in `author`.
+          for (const facts of firstRound) {
+            await ctx.reviewPr(facts);
+            const before = await written(ctx);
+            await expect(linkToDev(ctx)).rejects.toMatchObject({
+              code: 'link_conflict',
+              hint: expect.stringMatching(/task o\/r#12\..*review\.take.*wait until/) as unknown,
+            });
+            expect(await written(ctx)).toEqual(before);
+          }
+        });
+
+        it.each(
+          MODES.flatMap((mode) => endings.map(([name, , patch]) => [mode, name, patch] as const)),
+        )('links the PR of an ended reviews task (%s, %s)', async (mode, _name, patch) => {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.reviewPr(patch);
+          const review = await reviewTask(ctx);
+          expect(worked(review)).toBe('done');
+          await expect(linkToDev(ctx)).resolves.toEqual({ task: KEY, target: 'o/r#12' });
+          expect(await reviewTask(ctx)).toEqual(review);
+        });
+
+        it.each(['board', 'operator'] as const)(
+          'links the PR of a reviews task the %s archived',
+          async (by) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(firstRound[0]);
+            if (by === 'operator') await ctx.keyed('o/r#12').archive();
+            else {
+              await ctx.reviewPr(withdrawn);
+              await slot(ctx, withdrawn);
+            }
+            expect(await reviewTask(ctx)).toMatchObject({ membership: 'archived' });
+            await expect(linkToDev(ctx)).resolves.toEqual({ task: KEY, target: 'o/r#12' });
+          },
+        );
+
+        it('tells the dev task of a review request once and changes nothing else', async () => {
+          const ctx = await started(ON);
+          await linkToDev(ctx);
+          const unasked = { ...withdrawn, requestEvents: [], updatedAt: T0 };
+          await ctx.reviewPr(unasked);
+          await ctx.reviewPr(unasked);
+          expect(await told(ctx)).toEqual([]);
+          const dev = await ctx.task();
+          const rows = async () => [
+            await ctx.store.db.selectFrom('link').selectAll().execute(),
+            await taskRows(ctx, dev.id),
+          ];
+          const before = await rows();
+          await ctx.reviewPr(firstRound[0]);
+          expect(await told(ctx)).toEqual([LINE]);
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.reviewPr(withdrawn);
+          await ctx.reviewPr(requestedAfterWithdrawal);
+          await ctx.tick();
+          expect(await prTasks(ctx)).toEqual([]);
+          expect(await told(ctx)).toEqual([LINE]);
+          expect(settled(await ctx.task())).toEqual(settled(dev));
+          expect(await rows()).toEqual(before);
+          expect((await ctx.history()).events.map((event) => event.summary)).toContain(
+            'Review requested from agent-bot on PR o/r#12: the pull request stays on this task',
+          );
+        });
+
+        // How a reviews task ended, and what would bring it back.
+        const returns: [string, Partial<PrFacts>, Partial<PrFacts>][] = [
+          [
+            'a reopen',
+            { ...firstRound[0], state: 'closed', updatedAt: LATER },
+            { ...firstRound[0], updatedAt: LATEST },
+          ],
+          ['a new request', withdrawn, requestedAfterWithdrawal],
+        ];
+        it.each(
+          MODES.flatMap((mode) =>
+            returns.flatMap(([name, end, back]) =>
+              [false, true].map((archived) => [mode, name, archived, end, back] as const),
+            ),
+          ),
+        )(
+          'keeps the ended reviews task ended while a dev task holds the PR (%s, %s, archived %s)',
+          async (mode, _name, archived, end, back) => {
+            const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+            await ctx.reviewPr(firstRound[0]);
+            await ctx.reviewPr(end);
+            if (archived) await slot(ctx, end);
+            await linkToDev(ctx);
+            const review = await reviewTask(ctx);
+            expect(review.membership).toBe(archived ? 'archived' : 'active');
+            const columnEvents = async () =>
+              (await journal(ctx, review.id)).filter(({ kind }) => /^(task|turn)_/.test(kind));
+            const events = await columnEvents();
+            await ctx.reviewPr(back);
+            await ctx.reviewPr(back);
+            await ctx.tick();
+            expect(settled(await reviewTask(ctx))).toEqual(settled(review));
+            expect(await columnEvents()).toEqual(events);
+            expect(await told(ctx)).toEqual([LINE]);
+            // No tail: neither a reopen nor a request brings it back now.
+            expect((await ctx.keyed('o/r#12').why()).waitsFor?.text).toMatch(
+              /^nothing: o\/r#12 ended \((closed|request_withdrawn)\)$/,
+            );
+            // Once the dev task lets the PR go, the rules place it again.
+            await ctx.unlinkPr(12);
+            await ctx.reviewPr({ ...back, title: 'Renamed', updatedAt: LATEST });
+            expect(await reviewTask(ctx)).toMatchObject({ membership: 'active' });
+            expect(worked(await reviewTask(ctx))).toBe('agent-review');
+          },
+        );
+
+        it.each(['live', 'done'] as const)(
+          'refuses to unlink the PR of a reviews task (%s)',
+          async (state) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(firstRound[0]);
+            if (state === 'done') await ctx.reviewPr(withdrawn);
+            const before = await written(ctx);
+            for (const key of ['o/r#12', 'r#12'])
+              await expect(ctx.keyed(key).unlinkPr()).rejects.toMatchObject({
+                code: 'link_conflict',
+                hint: expect.stringContaining('board task archive o/r#12') as unknown,
+              });
+            expect(await written(ctx)).toEqual(before);
+            // Another PR of the task stays removable.
+            await expect(ctx.keyed('o/r#12').unlinkPr(13)).resolves.toEqual({
+              task: 'o/r#12',
+              target: 'o/r#13',
+            });
+          },
+        );
+
+        it('keeps both tasks of an existing double, and --why on each names the other', async () => {
+          const ctx = await started(ON);
+          await ctx.reviewPr(firstRound[0]);
+          expect(await ctx.why()).not.toHaveProperty('alsoOn');
+          expect(await ctx.keyed('o/r#12').why()).not.toHaveProperty('alsoOn');
+          await doubleLink(ctx);
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.tick();
+          expect(await reviewTask(ctx)).toMatchObject({
+            column: 'agent-review',
+            membership: 'active',
+          });
+          expect(await ctx.task()).toMatchObject({ membership: 'active' });
+          expect((await ctx.why()).alsoOn).toEqual([
+            { task: 'o/r#12', text: 'PR o/r#12 is also on the reviews task o/r#12' },
+          ]);
+          expect((await ctx.keyed('o/r#12').why()).alsoOn).toEqual([
+            { task: KEY, text: `PR o/r#12 is also on the dev task ${KEY}` },
+          ]);
+          // The live reviews task keeps following its rules; the dev task gets no line.
+          await ctx.reviewPr(firstRound[1]);
+          expect(await reviewTask(ctx)).toMatchObject({ column: 'author' });
+          await ctx.reviewPr(requestedAgain);
+          expect(await reviewTask(ctx)).toMatchObject({ column: 'agent-review' });
+          expect(await told(ctx)).toEqual([]);
+          const links = await ctx.store.db
+            .selectFrom('link')
+            .select('banned')
+            .where('number', '=', 12)
+            .execute();
+          expect(links).toEqual([{ banned: 0 }, { banned: 0 }]);
+        });
+
+        it("leaves the operator's own PR alone, with a request to us on it", async () => {
+          const ctx = await started(ON);
+          const own = { ...firstRound[0], foundBy: 'author', author: 'agent-bot' } as const;
+          await ctx.reviewPr(own);
+          await expect(linkToDev(ctx, reviewFacts(own))).resolves.toEqual({
+            task: KEY,
+            target: 'o/r#12',
+          });
+          await ctx.reviewPr({ ...own, updatedAt: FRESH });
+          expect(await prTasks(ctx)).toEqual([]);
+          expect(await told(ctx)).toEqual([]);
+          await expect(ctx.unlinkPr(12)).resolves.toEqual({ task: KEY, target: 'o/r#12' });
+        });
       });
     });
   });

@@ -291,7 +291,7 @@ export const ERRORS = {
   link_conflict: spec('link_conflict', {
     status: 409,
     exit: EXIT_CODES.refused,
-    message: 'Another linked pull request prevents this manual link.',
+    message: 'An existing pull request link prevents this change.',
     hint: 'Read the task links and use a different task or resolve the existing pull request link.',
     recovery: noRetry('Read the task links and resolve the blocking pull request.'),
   }),

@@ -27,6 +27,7 @@ export const EVENT_KINDS = [
   'pr_facts_changed',
   'checks_changed',
   'review_submitted',
+  'review_requested',
   'mergeable_changed',
   'pr_state_changed',
   'ticket_status_changed',
@@ -164,6 +165,8 @@ export const eventPayloadSchemas = {
   // `confirmed` the ones this poll turned red.
   checks_changed: z.looseObject({ ...prChange, sha: S, waiting: checkRuns, confirmed: checkRuns }),
   review_submitted: z.looseObject({ repo: S, pr: N, reviewer: S, state: S }),
+  /** A review was asked of the reviews flow's reviewer or team on a PR a dev task holds. */
+  review_requested: z.looseObject({ repo: S, pr: N, reviewer: S }),
   mergeable_changed: z.looseObject(prChange),
   pr_state_changed: z.looseObject(prChange),
   ticket_status_changed: z.looseObject({ from, to: S }),

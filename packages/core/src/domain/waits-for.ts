@@ -184,6 +184,8 @@ interface ReviewsWaitFacts {
   held: boolean;
   /** The head of the pull request, lowercase; null without a snapshot. */
   head: string | null;
+  /** A dev task on the board holds the pull request, so an ended reviews task stays ended. */
+  onDevTask: boolean;
 }
 
 /** What brings an ended reviews task back, by why it ended; nothing after a merge. */
@@ -195,9 +197,9 @@ const BACK: Partial<Record<ReviewsDoneReason, string>> = {
 /**
  * What a reviews task waits for, by the first that holds: once the operator archived it, nothing,
  * since `task add` refuses its key and no reopen brings it back; once it ended, nothing, with what
- * returns it to the board or to the round rules; the open turn of its round; after a round that
- * ended without a review of ours, that review or a new request; else the merge or close of its
- * pull request `ref`, which ends it.
+ * returns it to the board or to the round rules unless a dev task holds its pull request; the
+ * open turn of its round; after a round that ended without a review of ours, that review or a new
+ * request; else the merge or close of its pull request `ref`, which ends it.
  */
 export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
   const { ref, archived, column, doneReason, turn } = facts;
@@ -206,7 +208,7 @@ export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
       'archived',
       `nothing: the operator archived the task; a reopen of ${ref} does not bring it back`,
     );
-  const back = doneReason === undefined ? undefined : BACK[doneReason];
+  const back = doneReason === undefined || facts.onDevTask ? undefined : BACK[doneReason];
   const ended = `nothing: ${ref} ended (${doneReason ?? 'closed'})`;
   if (archived === 'board')
     return wait('archived', back === undefined ? ended : `${ended}; ${back} brings the task back`);

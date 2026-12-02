@@ -805,7 +805,7 @@ describe('grants', () => {
       null,
       [...archived, 'link_conflict', 'github_unavailable'],
     ],
-    ['link.remove', 'mutation', [operator], null, archived],
+    ['link.remove', 'mutation', [operator], null, [...archived, 'link_conflict']],
     ['item.retry', 'mutation', [operator], null, [...archived, 'retry_not_applicable']],
     ['item.close', 'mutation', [operator], null, id],
     ['block.ask', 'mutation', [projectAgent], null, archived],
@@ -1112,8 +1112,9 @@ describe('snapshot', () => {
     // orchestrator:agent-review addressee, the agent-review turn, submission and inbox columns,
     // the optional task flow and doneReason, the no_verdict and merged_before_review move
     // reasons, flows.reviews.orchestrator and agent-review on board-wide spurProjects columns.
+    // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
     expect(await catalogVersion(baseline)).toBe(
-      'aab79e092a21b754635977f985ea80b1d7fcf38d1bdedf7580110aff27aa28d7',
+      '291885aecc2c479b448c8f7047de4f486cba097a5abf22a269a7f49e93ad947f',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

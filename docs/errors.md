@@ -922,7 +922,7 @@ Example:
 
 ## link_conflict
 
-Another linked pull request prevents this manual link.
+An existing pull request link prevents this change.
 
 HTTP: 409  
 Exit code: 1  
@@ -940,7 +940,7 @@ Example:
   "error": {
     "code": "link_conflict",
     "requestId": "req-example-123",
-    "message": "Another linked pull request prevents this manual link.",
+    "message": "An existing pull request link prevents this change.",
     "hint": "Read the task links and use a different task or resolve the existing pull request link.",
     "docs": "docs/errors.md#link_conflict",
     "recovery": {

@@ -59,6 +59,7 @@ function whyLines(
     ...(why.waiting ?? []).map((entry) =>
       line(`${entry.text.charAt(0).toUpperCase()}${entry.text.slice(1)}.`),
     ),
+    ...(why.alsoOn ?? []).map((entry) => line(`${entry.text}.`)),
     ...why.gates
       .filter((gate) => gate.enabled && !gate.ok)
       .map((gate) =>

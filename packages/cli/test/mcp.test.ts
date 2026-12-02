@@ -332,28 +332,27 @@ describe('board mcp', () => {
     });
   });
 
-  it('carries the per-call hint of a refused session', async () => {
-    const hint = 'Spur project "stray" is not listed in any spurProjects.';
+  it.each([
+    ['forbidden', 403, 'Spur project "stray" is not listed in any spurProjects.'],
+    ['link_conflict', 409, 'o/r#12 is tracked as a review request by task o/r#12.'],
+  ] as const)('carries the per-call hint of a %s refusal', async (code, status, hint) => {
     const daemon = await fakeDaemon((_request, response) => {
-      response.writeHead(403, { 'content-type': 'application/problem+json' });
+      response.writeHead(status, { 'content-type': 'application/problem+json' });
       response.end(
-        JSON.stringify({
-          ...renderHttpProblem({ code: 'forbidden', requestId: 'req-1' }).body,
-          hint,
-        }),
+        JSON.stringify({ ...renderHttpProblem({ code, requestId: 'req-1' }).body, hint }),
       );
     });
     await withClient({ BOARD_DAEMON_URL: daemon.url, SPUR_SESSION: 'stray-1' }, async (client) => {
       const result = await client.callTool({ name: 'status_get', arguments: {} });
       expect(result.isError).toBe(true);
-      expect(result.structuredContent).toMatchObject({ code: 'forbidden', hint });
+      expect(result.structuredContent).toMatchObject({ code, hint });
       expect(result.content).toEqual([
         { type: 'text', text: expect.stringContaining(`fix: ${hint}\n`) as string },
       ]);
     });
   });
 
-  it('keeps the catalog hint for a code other than forbidden', async () => {
+  it('keeps the catalog hint for a code other than forbidden and link_conflict', async () => {
     const daemon = await fakeDaemon((_request, response) => {
       response.writeHead(503, { 'content-type': 'application/problem+json' });
       response.end(

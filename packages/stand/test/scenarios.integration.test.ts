@@ -4077,6 +4077,78 @@ it('review-round: a requested colleague PR opens one agent-review turn rung to i
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
+it('review-round: one pull request belongs to one task: links and unlinks are refused while a reviews task works it, and a linked colleague PR gets none', async () => {
+  const repo = 'stand-org/board';
+  const dev = `${repo}#1`;
+  await up();
+  await seed('review-round');
+  const linkInput = (task: string, number: number) => ({
+    mode: 'pr',
+    task,
+    pr: `https://github.com/${repo}/pull/${String(number)}`,
+    reason: 'One pull request, one task.',
+  });
+  const refused = async (id: string, input: object) => {
+    const response = await fetch(`${current().daemonUrl}/v1/ops/${id}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${readFileSync(current().tokenPath, 'utf8').trim()}`,
+      },
+      body: JSON.stringify({ input, key: `refused-${id}` }),
+    });
+    const { code, hint } = (await response.json()) as { code: string; hint: string };
+    return { status: response.status, code, hint };
+  };
+  const prLinks = () =>
+    withStoreAt(current(), (store) =>
+      store.db
+        .selectFrom('link')
+        .innerJoin('task', 'task.id', 'link.task_id')
+        .select(['task.key', 'link.number', 'link.banned'])
+        .where('link.entity', '=', 'pr')
+        .orderBy('link.id')
+        .execute(),
+    );
+  const before = await prLinks();
+  expect(await refused('link.add', linkInput(dev, 2))).toEqual({
+    status: 409,
+    code: 'link_conflict',
+    hint: expect.stringContaining(`by task ${repo}#2.`) as unknown,
+  });
+  expect(await refused('link.remove', linkInput(`${repo}#2`, 2))).toEqual({
+    status: 409,
+    code: 'link_conflict',
+    hint: expect.stringContaining(`board task archive ${repo}#2`) as unknown,
+  });
+  expect(await prLinks()).toEqual(before);
+  // The reviews task of the merged #3 ended, so its PR links.
+  await op(current(), 'link.add', linkInput(dev, 3), 'link-ended');
+  expect(await prLinks()).toContainEqual({ key: dev, number: 3, banned: 0 });
+
+  // A colleague PR nobody asked us to review, linked by hand before the request.
+  const github = (verb: string, args: object) =>
+    ok(current(), '/fake', { system: 'github', verb, args: { repo, number: 4, ...args } });
+  await github('create', { seed: { author: { login: 'stand-colleague' }, reviewRequests: [] } });
+  await op(current(), 'link.add', linkInput(dev, 4), 'link-first');
+  await github('request-review', { reviewer: 'stand-reviewer' });
+  await ok(current(), '/poll');
+  await ok(current(), '/poll');
+  const { tasks } = await status(current());
+  expect(tasks.map(({ key }) => key)).not.toContain(`${repo}#4`);
+  const { events } = await op<{ events: { kind: string; summary: string }[] }>(
+    current(),
+    'task.history',
+    { task: dev },
+  );
+  expect(events.filter(({ kind }) => kind === 'review_requested')).toEqual([
+    expect.objectContaining({
+      summary: `Review requested from stand-reviewer on PR ${repo}#4: the pull request stays on this task`,
+    }),
+  ]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
 describe('card scenario', () => {
   it('card-long: one row carries a long title, the operator and code blocks, returned findings and two PRs', async () => {
     await up();

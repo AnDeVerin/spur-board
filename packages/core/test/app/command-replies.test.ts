@@ -259,6 +259,19 @@ describe('commandReply', () => {
       `);
   });
 
+  it('names the task of the other flow that holds the same pull request in why', () => {
+    const operation = OPERATIONS.find((entry) => entry.id === 'task.get');
+    const explained = operation?.examples[1];
+    if (explained === undefined) throw new Error('Missing the why example');
+    const example = operation?.output.parse(explained.output);
+    const alsoOn = [{ task: 'o/r#9', text: 'PR o/r#12 is also on the dev task o/r#9' }];
+    const value = { ...example, why: { ...example?.why, alsoOn } };
+    expect(commandReply('task.get', value, { task: 'o/r#12', why: true }).body).toContainEqual({
+      kind: 'paragraph',
+      children: [{ kind: 'text', text: 'PR o/r#12 is also on the dev task o/r#9.' }],
+    });
+  });
+
   it('renders the why explanation with failing conditions first and the passing gates', () => {
     const operation = OPERATIONS.find((entry) => entry.id === 'task.get');
     if (!operation) throw new Error('Missing task.get');

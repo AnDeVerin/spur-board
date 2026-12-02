@@ -9,7 +9,7 @@ A `code` block goes to the worker; `dependency` or `external` block stays with
 its author's role. Escalation: column orchestrator to curator to
 operator; other blocks escalate straight to the operator. Keyed
 `board escalate <block>` if its addressee cannot resolve it. A reviews task has no curator and
-no worker: see its [addressees](how-board-works-reviews.md#addressees).
+no worker: see its [addressees](#addressees).
 
 Taskless: all roles, operator only:
 `board project ask <project> <text> --to operator --key <key>`.
@@ -27,6 +27,25 @@ Its `comments` leave out a block's opening comment that repeats its reason.
 
 `projects[].columns[].orchestrator`, `projects[].spurProjects[].role`,
 `operator.slack`.
+
+## Addressees
+
+A reviews task has no curator and no worker. A question asked while it is in `agent-review` goes
+to the `agent-review` orchestrator (`orchestrator:agent-review`), in any other column to the
+operator. Its other blocks and its comments go to that orchestrator in any column: its inbox
+lists a comment without a block, a session linked to the task as a worker never does.
+Either goes to the operator when the flow has no orchestrator or the orchestrator itself is the
+author; escalation skips the curator. The dev Done orchestrator never gets a reviews task in `done`.
+An answer rings its asker only as that orchestrator, in any column; a worker, curator or other
+agent that asked gets no answer ring.
+The board's own questions on a reviews task go to the operator, never to a curator or a worker. With
+no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:agent-review` item
+asks you to start a session in its Spur project. When the holder of a taken turn ends, its
+`worker_ended` item asks for the same: the new session takes the turn and finishes the round.
+
+The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
+with `takeover_required` and changes nothing; the web [Turn](web-ui-task-turn.md) section has
+no take. Leave it to the orchestrator.
 
 ## Operator inbox
 
