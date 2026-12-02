@@ -1646,7 +1646,7 @@ export const OPERATIONS = [
       'Take a reviews task over as the operator: it leaves the agent, and a running round is cancelled until the orchestrator confirms that its reviewer stopped.',
     mcp: {
       whenToUse:
-        'The operator reviews the pull request personally. The task waits in yours; during a taken round it first stays in Review until the cancellation is confirmed.',
+        'The operator reviews the pull request personally. The task waits in yours, unless a verdict of ours places it in author or approved; during a taken round it first stays in Review until the cancellation is confirmed.',
       whenNotToUse: 'Use review_round to hand the task back to the agent with a new round.',
     },
     input: reviewTakeInputSchema,

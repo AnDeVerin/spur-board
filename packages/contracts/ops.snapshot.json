@@ -1,5 +1,5 @@
 {
-  "version": "68d01fa0f9c1d1de2bbb4fbb494838fbec6f3bdeeda647f1caf424f5a3e96632",
+  "version": "78f763edf1e578cfd310edde7333642cfcab1b780be8b9539ea2d1e6b1c353cf",
   "grants": [
     "operator",
     "project-agent",
@@ -13338,7 +13338,7 @@
       "mcp": {
         "name": "review_take",
         "key": "idempotencyKey",
-        "whenToUse": "The operator reviews the pull request personally. The task waits in yours; during a taken round it first stays in Review until the cancellation is confirmed.",
+        "whenToUse": "The operator reviews the pull request personally. The task waits in yours, unless a verdict of ours places it in author or approved; during a taken round it first stays in Review until the cancellation is confirmed.",
         "whenNotToUse": "Use review_round to hand the task back to the agent with a new round.",
         "destructive": true
       },

@@ -228,7 +228,7 @@ Choose a unique idempotencyKey for each action; reuse it on retries.",
   },
   {
     "description": "Take a reviews task over as the operator: it leaves the agent, and a running round is cancelled until the orchestrator confirms that its reviewer stopped.
-Use when: The operator reviews the pull request personally. The task waits in yours; during a taken round it first stays in Review until the cancellation is confirmed.
+Use when: The operator reviews the pull request personally. The task waits in yours, unless a verdict of ours places it in author or approved; during a taken round it first stays in Review until the cancellation is confirmed.
 When not to use: Use review_round to hand the task back to the agent with a new round.
 Example: {"task":"acme/web#42","reason":"I know this module and review it myself.","idempotencyKey":"review_take-example-001"}
 Choose a unique idempotencyKey for each action; reuse it on retries.",

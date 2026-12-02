@@ -79,8 +79,8 @@ The result gives `closed` and the Board's `head`:
 - `closed: false`: the turn is still yours. Review `head` and report it on the same turn. If the
   Board's `head` was behind the reported `sha`, send the same report again with a new key: the
   same key replays the late result. Once accepted it is stored again; the late one stays.
-- `closed: true`: nothing to do, except confirm a cancelled turn; act on the turns in `board inbox`.
-  Such a report has `text` in `rounds`: `posted before the stop reached the reviewer`.
+- `closed: true`: nothing to do, except confirm a cancelled turn, whose late report has `text` in
+  `rounds`: `posted before the stop reached the reviewer`. Act on the turns in `board inbox`.
 
 The same content under a new key adds nothing otherwise. A turn has one accepted report; other
 content after it is late.
@@ -101,11 +101,12 @@ names still counts.
 
 ## Skipped
 
-A skipped task sits in `done` with `doneReason: skipped`, shown as `skipped: trivial change`. Unless
-a dev task [holds the PR](how-board-works-reviews.md#one-pull-request-one-task), a new head, a new
-request to us or your `review.round` brings it back to `agent-review` with a turn, also from the
-Board's archive; a comment of ours does not. A verdict of ours after the skip places the task
-instead. A withdrawn request turns the reason into `request_withdrawn`, and a merge into `merged`.
+A skipped task is in `done` with `doneReason: skipped`, shown as `skipped: trivial change`. Unless
+a dev task [holds the PR](how-board-works-reviews.md#one-pull-request-one-task), a new head or a
+new request to us, also from the Board's archive, or, unless archived, your `review.round` brings it
+back to `agent-review` with a turn; a comment of ours does not. A verdict of ours after the skip
+places the task instead. A withdrawn request turns the reason into `request_withdrawn`, a merge into
+`merged`.
 
 ## Your own review
 
