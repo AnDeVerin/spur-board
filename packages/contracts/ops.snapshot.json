@@ -1,5 +1,5 @@
 {
-  "version": "1f27e014ce471814ca9606ae0dd7b7a8e34dad7146afbc2d874bdcfe1010347d",
+  "version": "67e761dcf9d7c4b6ad0b7d4eb6158571b20f2cdc01f855597c4fe7a3fd6d09cb",
   "grants": [
     "operator",
     "project-agent",
@@ -12184,7 +12184,7 @@
         "name": "task_submit",
         "key": "idempotencyKey",
         "whenToUse": "Hand in the work of a turn you took, at the pull request head. Declare tested (default), carried from a tested origin on this task, or skipped; carried requires from and reason, skipped requires reason. While the project dispatcher is in shadow mode no turn opens: the column executor submits with the task key. Outside Dev, on a task with no linked pull request, omit sha, basis and from, and give a nonblank reason to close the turn without a commit.",
-        "whenNotToUse": "Use task_return to send the task back to Dev instead.",
+        "whenNotToUse": "Use task_return to send the task back to Dev instead, and review_report for an agent-review turn.",
         "destructive": true
       },
       "slack": null,

@@ -1216,7 +1216,7 @@ describe('snapshot', () => {
     // review_reported kind and the skipped move and done reason, and rewords the not_turn_taker
     // hint.
     expect(await catalogVersion(baseline)).toBe(
-      'a386ec6ccbc2ec9b37f329929b3a24412187bc34dedcee7d841be28e7de37346',
+      '0d5e2172ceb136934a6e038c28d27ca56c70957b01e1b1466bd28d8c6ac97a51',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

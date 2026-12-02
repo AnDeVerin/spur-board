@@ -23,12 +23,13 @@ rules place the task on each read of its PR:
 - a round reported `skipped` on the head goes to `done` (`skipped`) until a new head, a new request
   or a verdict of ours;
 - a merge ends the task in `done` as `merged`, or `merged_before_review` with no review of
-  ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or changes requested of ours
-  since as `request_withdrawn`: a comment of ours does not keep it.
+  ours and no skip on the head; a close as `closed`; a request withdrawn with no approval or
+  changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it.
 
-The accepted [round report](how-board-works-rounds.md#the-round-report) counts as its review, shown
-on GitHub or not. Otherwise the task stays where it is. A read without request events and reviews of ours (facts
-stored before the flow) applies only the merge and close rules.
+When no rule matches, the task stays where it is. A read without request events and reviews of
+ours (facts stored before the flow) applies only the merge and close rules. An accepted
+[round report](how-board-works-rounds.md#the-round-report) counts as its review, shown on GitHub or
+not.
 
 ## Modes
 
