@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.16.0](https://github.com/AnDeVerin/spur-board/compare/v1.15.0...v1.16.0) (2026-12-02)
+
+### Features
+
+* **core:** [#961](https://github.com/AnDeVerin/spur-board/issues/961) let the operator take a review over and start a round ([#989](https://github.com/AnDeVerin/spur-board/issues/989)) ([24bc24c](https://github.com/AnDeVerin/spur-board/commit/24bc24c53a96e804a995b4f98d9d5f50347795b5))
+
 ## [1.15.0](https://github.com/AnDeVerin/spur-board/compare/v1.14.0...v1.15.0) (2026-12-02)
 
 ### Features
