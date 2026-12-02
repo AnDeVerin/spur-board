@@ -4205,14 +4205,16 @@ it('review-round: a report on a moved head is late, and one on the new head clos
   // The next poll reads both reviews and changes nothing; neither is the operator's own.
   await ok(current(), '/poll');
   const get = () =>
-    op<{ task: { column: string }; turn: unknown; rounds: object[] }>(current(), 'task.get', {
-      task,
-    });
+    op<{ task: { column: string }; turn: unknown; rounds: object[]; ownReviews: object[] }>(
+      current(),
+      'task.get',
+      { task },
+    );
   const got = await get();
   expect(got).toMatchObject({ task: { column: 'approved' }, turn: null });
+  expect(got.ownReviews).toEqual([]);
   expect(got.rounds).toEqual([
     expect.objectContaining({
-      kind: 'round',
       number: 1,
       turn: turn?.id,
       head: sha,
@@ -4241,10 +4243,9 @@ it('review-round: a report on a moved head is late, and one on the new head clos
   await ok(current(), '/poll');
   const after = await get();
   expect(after).toMatchObject({ task: { column: 'author' }, turn: null });
-  expect(after.rounds).toEqual([
-    ...got.rounds,
+  expect(after.rounds).toEqual(got.rounds);
+  expect(after.ownReviews).toEqual([
     {
-      kind: 'own_review',
       state: 'changes_requested',
       head,
       at: expect.any(String) as unknown,

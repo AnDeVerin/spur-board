@@ -1,5 +1,5 @@
 // The review round report of the reviews flow: the input and output of `review.report`, and the
-// turns and rounds of `task.get`.
+// turns, rounds and own reviews of `task.get`.
 import { z } from 'zod';
 import { REVIEW_VERDICTS, ROUND_STARTERS, TURN_OUTCOMES } from '../enums.ts';
 import { commitShaSchema, REVIEW_STATES, webUrl } from '../facts.ts';
@@ -58,7 +58,6 @@ export const reviewReportOutputSchema = z.strictObject({
 /** One review round of a reviews task: an `agent-review` turn with its report. */
 const reviewRoundSchema = z
   .strictObject({
-    kind: z.literal('round').describe('A review round of the agent.'),
     number: z.int().min(1).describe('Place of the round among the rounds of the task, from 1.'),
     turn: turnIdSchema.describe('The turn of the round.'),
     head: commitShaSchema
@@ -103,10 +102,12 @@ const reviewRoundSchema = z
   })
   .describe('A review round of a reviews task.');
 
-/** The operator's own verdict on GitHub: a review of ours that no round report names. */
-const ownReviewSchema = z
+/**
+ * An own review of the operator in `task.get`. Not the `ownReviews` of the pull request facts, which
+ * hold every review by the flow's reviewer, the agent's and comments included.
+ */
+const taskOwnReviewSchema = z
   .strictObject({
-    kind: z.literal('own_review').describe("The operator's own review on GitHub."),
     state: z
       .enum(REVIEW_STATES)
       .exclude(['commented'])
@@ -117,7 +118,7 @@ const ownReviewSchema = z
   })
   .describe("The operator's own review of a reviews task, with no counts.");
 
-/** The turns and rounds of `task.get`. */
+/** The turns, rounds and own reviews of `task.get`. */
 export const taskTurnsShape = {
   turn: taskTurnSchema.nullable().describe("The task's unclosed turn; null when none is open."),
   turns: z
@@ -125,9 +126,13 @@ export const taskTurnsShape = {
     .optional()
     .describe('Present only with detail: the last 5 closed turns, newest first.'),
   rounds: z
-    .array(z.discriminatedUnion('kind', [reviewRoundSchema, ownReviewSchema]))
+    .array(reviewRoundSchema)
+    .optional()
+    .describe('Review rounds of a reviews task, oldest first; absent on a dev task.'),
+  ownReviews: z
+    .array(taskOwnReviewSchema)
     .optional()
     .describe(
-      "Review rounds of a reviews task and the operator's own verdicts, oldest first; absent on a dev task.",
+      "The operator's own reviews on GitHub of a reviews task, which no round report names, oldest first; absent on a dev task.",
     ),
 };

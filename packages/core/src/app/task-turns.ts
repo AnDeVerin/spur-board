@@ -2,7 +2,7 @@ import { eventPayloadSchemas, type EventKind, type FlowId } from '@spur-board/co
 import type { Selectable } from 'kysely';
 import type { TurnTable } from '../store/schema.ts';
 import { turnReturn, type Trx } from './board-utils.ts';
-import { taskRounds } from './review-reports.ts';
+import { taskReviews } from './review-reports.ts';
 import { turnWaitView } from './turn-waits.ts';
 import { turnHanded } from './turns.ts';
 
@@ -32,7 +32,8 @@ async function taskTurnView(trx: Trx, turn: Selectable<TurnTable>) {
 
 /**
  * The turns `task.get` shows: the task's unclosed turn, and with `detail` its last closed turns,
- * newest first. A reviews task also lists its review rounds, oldest first.
+ * newest first. A reviews task also lists its review rounds and the operator's own reviews, oldest
+ * first.
  */
 export async function taskTurns(trx: Trx, task: { id: number; flow: FlowId }, detail: boolean) {
   const open = await trx
@@ -43,8 +44,8 @@ export async function taskTurns(trx: Trx, task: { id: number; flow: FlowId }, de
     .orderBy('id', 'desc')
     .executeTakeFirst();
   const turn = open === undefined ? null : await taskTurnView(trx, open);
-  const rounds = task.flow === 'reviews' ? { rounds: await taskRounds(trx, task.id) } : {};
-  if (!detail) return { turn, ...rounds };
+  const reviews = task.flow === 'reviews' ? await taskReviews(trx, task.id) : {};
+  if (!detail) return { turn, ...reviews };
   const closed = await trx
     .selectFrom('turn')
     .selectAll()
@@ -55,7 +56,7 @@ export async function taskTurns(trx: Trx, task: { id: number; flow: FlowId }, de
     .execute();
   const turns = [];
   for (const row of closed) turns.push(await taskTurnView(trx, row));
-  return { turn, turns, ...rounds };
+  return { turn, turns, ...reviews };
 }
 
 /** The summary of a turn open, take or close: the turn, its executor, taker or outcome. */

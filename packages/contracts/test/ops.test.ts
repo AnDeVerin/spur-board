@@ -417,7 +417,7 @@ describe('catalog', () => {
     );
   });
 
-  it('lists the rounds and own reviews of a reviews task in task.get, each with every field', () => {
+  it('lists the rounds of a reviews task in task.get, each with every field', () => {
     const get = OPERATIONS.find((entry) => entry.id === 'task.get');
     if (get === undefined) throw new Error('Missing task.get');
     const task = { key: 'acme/web#42', project: 'web', column: 'done', membership: 'active' };
@@ -435,7 +435,6 @@ describe('catalog', () => {
       at,
     };
     const round = {
-      kind: 'round',
       number: 1,
       turn: 'T9',
       head: 'a'.repeat(40),
@@ -462,19 +461,42 @@ describe('catalog', () => {
       expect(parse([{ ...round, [field]: undefined }]), field).toBe(false);
     for (const field of Object.keys(report))
       expect(parse([{ ...round, report: { ...report, [field]: undefined } }]), field).toBe(false);
+  });
+
+  it("lists the operator's own reviews of a reviews task in task.get, each with every field", () => {
+    const get = OPERATIONS.find((entry) => entry.id === 'task.get');
+    if (get === undefined) throw new Error('Missing task.get');
+    const at = '2026-01-05T09:30:00.000Z';
     const own = {
-      kind: 'own_review',
       state: 'approved',
       head: 'a'.repeat(40),
       at,
       url: 'https://github.com/acme/web/pull/42#pullrequestreview-1',
     };
+    const parse = (ownReviews?: unknown) =>
+      get.output.safeParse({
+        task: {
+          key: 'acme/web#42',
+          project: 'web',
+          column: 'author',
+          membership: 'active',
+          flow: 'reviews',
+        },
+        turn: null,
+        rounds: [],
+        ...(ownReviews === undefined ? {} : { ownReviews }),
+        links: [],
+        blocks: [],
+        comments: [],
+      }).success;
+    expect(parse()).toBe(true);
+    expect(parse([])).toBe(true);
     for (const state of ['approved', 'changes_requested', 'dismissed'])
-      expect(parse([round, { ...own, state }]), state).toBe(true);
+      expect(parse([own, { ...own, state }]), state).toBe(true);
     expect(parse([{ ...own, url: null }])).toBe(true);
     expect(parse([{ ...own, state: 'commented' }])).toBe(false);
-    expect(parse([{ ...own, number: 2 }])).toBe(false);
-    expect(parse([{ ...own, report }])).toBe(false);
+    for (const extra of [{ kind: 'own_review' }, { number: 2 }, { report: null }, { p1: 0 }])
+      expect(parse([{ ...own, ...extra }]), JSON.stringify(extra)).toBe(false);
     for (const field of Object.keys(own))
       expect(parse([{ ...own, [field]: undefined }]), field).toBe(false);
   });
@@ -1232,9 +1254,9 @@ describe('snapshot', () => {
     // review_reported kind and the skipped move and done reason, and rewords the not_turn_taker
     // hint.
     // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
-    // #960 adds kind to the rounds of task.get and lists the operator's own verdicts there.
+    // #960 adds the optional ownReviews of task.get, the operator's own verdicts.
     expect(await catalogVersion(baseline)).toBe(
-      'de3c819adff9230fd2a0a0666d61a0f3cc89d45dfd8b4312fe86135d02631c3e',
+      '333d9cccc2b08f430a7dc96034b2d976b6b1d0049b0e90afeab97b54b490aeb7',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

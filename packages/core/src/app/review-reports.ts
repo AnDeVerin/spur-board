@@ -113,16 +113,16 @@ function reviewUrl(reviewId: string | null, read: Awaited<ReturnType<typeof revi
 }
 
 /**
- * The review rounds of reviews task `taskId`, oldest first: each `agent-review` turn with its
- * accepted report, else its newest late one, and between them each verdict of the operator, a
- * review of ours no report names and no running round awaits. A comment is no verdict.
+ * What `task.get` lists of reviews task `taskId`, both oldest first. `rounds`: each `agent-review`
+ * turn with its accepted report, else its newest late one. `ownReviews`: of the reviews of ours in
+ * the facts, only the operator's verdicts, which no report names and no running round awaits. A
+ * comment is no verdict.
  */
-export async function taskRounds(trx: Trx, taskId: number) {
+export async function taskReviews(trx: Trx, taskId: number) {
   const { turns, shown, read, originOf } = await storedRounds(trx, taskId);
   const rounds = turns.map((turn, index) => {
     const report = shown.get(turn.id);
     return {
-      kind: 'round' as const,
       number: index + 1,
       turn: `T${String(turn.id)}`,
       head: turn.head_sha,
@@ -147,15 +147,13 @@ export async function taskRounds(trx: Trx, taskId: number) {
             },
     };
   });
-  const own = (read?.pr?.ownReviews ?? []).flatMap((review) => {
+  const ownReviews = (read?.pr?.ownReviews ?? []).flatMap((review) => {
     const { state, commitSha, submittedAt, url } = review;
     if (state === 'commented' || originOf(review) !== 'operator') return [];
     const head = commitSha.toLowerCase();
-    return [{ kind: 'own_review' as const, state, head, at: submittedAt, url: url ?? null }];
+    return [{ state, head, at: submittedAt, url: url ?? null }];
   });
-  const time = (entry: (typeof rounds)[number] | (typeof own)[number]) =>
-    Date.parse(entry.kind === 'round' ? entry.startedAt : entry.at);
-  return [...rounds, ...own].sort((a, b) => time(a) - time(b));
+  return { rounds, ownReviews };
 }
 
 /**

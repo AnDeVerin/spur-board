@@ -8016,9 +8016,9 @@ describe('mode switch', () => {
               column_epoch: before.task.column_epoch,
             });
             expect(await realMoves(ctx, task.id)).toHaveLength(1);
-            expect((await ctx.keyed('o/r#12').get()).rounds).toEqual([
-              expect.objectContaining({ kind: 'round', number: 1 }),
-            ]);
+            const got = await ctx.keyed('o/r#12').get();
+            expect(got.rounds).toEqual([expect.objectContaining({ number: 1 })]);
+            expect(got.ownReviews).toEqual([]);
           },
         );
 
@@ -8391,7 +8391,6 @@ describe('mode switch', () => {
           const got = await ctx.keyed('o/r#12').get();
           expect(got.rounds).toEqual([
             {
-              kind: 'round',
               number: 1,
               turn: id,
               head: A,
@@ -8432,6 +8431,7 @@ describe('mode switch', () => {
             }),
           ]);
           expect(await ctx.get()).not.toHaveProperty('rounds');
+          expect(await ctx.get()).not.toHaveProperty('ownReviews');
         });
 
         it('records request as the starter of a first round, with no report yet', async () => {
@@ -8481,9 +8481,8 @@ describe('mode switch', () => {
               .set({ review_owner: 'operator' })
               .where('tracker_kind', '=', 'pr')
               .execute();
-          const rounds = async (ctx: Board) => (await ctx.keyed('o/r#12').get()).rounds ?? [];
-          const own = async (ctx: Board) =>
-            (await rounds(ctx)).filter((entry) => entry.kind === 'own_review');
+          const rounds = async (ctx: Board) => (await ctx.keyed('o/r#12').get()).rounds;
+          const own = async (ctx: Board) => (await ctx.keyed('o/r#12').get()).ownReviews;
           const column = async (ctx: Board) => (await reviewTask(ctx)).column as AnyColumnId;
           const gaps = async (
             ctx: Board,
@@ -8531,30 +8530,41 @@ describe('mode switch', () => {
               await ctx.reviewPr(read([T0, again], [], asked));
               expect(await column(ctx)).toBe(owner === 'agent' ? 'agent-review' : 'yours');
               const review = posted(ctx, { state });
+              const before = await rounds(ctx);
               await ctx.reviewPr(read([T0, again], [review]));
               expect(await column(ctx)).toBe(to);
               expect(await openReviewTurn(ctx, task.id)).toBeNull();
-              const entry = { kind: 'own_review', state, head: A, at: review.submittedAt, url };
-              expect(await own(ctx)).toEqual(state === 'commented' ? [] : [entry]);
-              // A later round keeps counting rounds only; the operator's task gets none.
-              await ctx.reviewPr(read([T0, again, ctx.at()], [review], asked));
-              const listed = (await rounds(ctx)).map((entry) =>
-                entry.kind === 'round' ? entry.number : entry.kind,
+              const entry = { state, head: A, at: review.submittedAt, url };
+              const listed = state === 'commented' ? [] : [entry];
+              expect(await own(ctx)).toEqual(listed);
+              // `rounds` holds no more than before, but the agent's untaken turn closed.
+              expect(await rounds(ctx)).toEqual(
+                before?.map((round) =>
+                  round.endedAt === null
+                    ? { ...round, endedAt: expect.any(String) as unknown, outcome: 'moved' }
+                    : round,
+                ),
               );
-              const mine = state === 'commented' ? [] : ['own_review'];
-              expect(listed).toEqual(owner === 'agent' ? [1, 2, ...mine, 3] : [1, ...mine]);
+              // A later round is the next number; the operator's task gets none.
+              await ctx.reviewPr(read([T0, again, ctx.at()], [review], asked));
+              expect((await rounds(ctx))?.map((round) => round.number)).toEqual(
+                owner === 'agent' ? [1, 2, 3] : [1],
+              );
+              expect(await own(ctx)).toEqual(listed);
             },
           );
 
-          it('lists an own review read without a URL with url null, and one before the first round first', async () => {
+          it('lists own reviews oldest first beside the rounds, with url null for one read without a URL', async () => {
             const { ctx } = await taken();
             const review = posted(ctx, { state: 'approved', submittedAt: T0 });
             delete review.url;
-            await ctx.reviewPr(read([T0, T1], [review], asked));
-            expect(await rounds(ctx)).toEqual([
-              { kind: 'own_review', state: 'approved', head: A, at: T0, url: null },
-              expect.objectContaining({ kind: 'round', number: 1 }),
+            const dismissed = posted(ctx, { id: 'review-8', state: 'dismissed', submittedAt: T1 });
+            await ctx.reviewPr(read([T0, T2], [review, dismissed], asked));
+            expect(await own(ctx)).toEqual([
+              { state: 'approved', head: A, at: T0, url: null },
+              { state: 'dismissed', head: A, at: T1, url },
             ]);
+            expect(await rounds(ctx)).toEqual([expect.objectContaining({ number: 1 })]);
           });
 
           it('awaits the report of a review posted during the running round: it moves and lists nothing', async () => {
@@ -8715,7 +8725,7 @@ describe('mode switch', () => {
             expect(await column(ctx)).toBe('approved');
             await ctx.ring();
             expect(await reviewTurns(ctx, task.id)).toHaveLength(1);
-            expect((await own(ctx)).map((entry) => entry.state)).toEqual([
+            expect((await own(ctx))?.map((entry) => entry.state)).toEqual([
               'changes_requested',
               'approved',
             ]);

@@ -106,13 +106,11 @@ as after a `board submit`.
 
 ## Rounds in the task
 
-`board task <task>` of a reviews task lists `rounds`, oldest first, each with its `kind`:
+`board task <task>` of a reviews task lists `rounds`, oldest first: `number`, `turn`, `head`,
+`startedBy` (`request`, `re_request`, `new_commit`; null for a round older than this field),
+`startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with
+the review `url` when known. History shows each stored report as one `review_reported` line.
 
-- `round`, a round of the agent: `number` (counts rounds only), `turn`, `head`, `startedBy`
-  (`request`, `re_request`, `new_commit`; null for a round older than this field), `startedAt`,
-  `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with the review
-  `url` when known;
-- `own_review`, a verdict of yours: `state` (`approved`, `changes_requested` or `dismissed`),
-  `head`, `at` and `url` (null when not read). A comment is never listed.
-
-History shows each stored report as one `review_reported` line.
+Your own reviews are in a field of their own, `ownReviews`, oldest first: `state` (`approved`,
+`changes_requested` or `dismissed`), `head`, `at` and `url` (null when not read). It holds neither
+the agent's reviews nor a comment.
