@@ -45,7 +45,7 @@ Marks, as they apply:
   `approved` in every open column, unless `new commit after approval` shows; beside another verdict
   only in Author and Approved.
 - `yours`: you own the request, so the agent does not start; left out in the Yours column.
-- `draft`, with `no round until ready` in Review and Yours.
+- `draft`, with `no round until ready` in Review and Yours unless a round is running.
 
 Only `new commit after approval`, `waits` and a verdict GitHub does not show set the attention
 rail. `yours` is amber too, but sets no rail. Without an attention rail, `round running` sets the

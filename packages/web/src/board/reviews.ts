@@ -130,7 +130,7 @@ export interface CardMarks {
   /** A round of ours runs now. */
   running: boolean;
   chips: RequestMark[];
-  /** A draft whose move is ours: it gets no round. */
+  /** A draft whose move is ours and that no round runs on: it gets none. */
   paused: boolean;
 }
 
@@ -239,7 +239,7 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
     rail: attention ? 'attention' : running ? 'working' : 'none',
     running,
     chips,
-    paused: draft && ours,
+    paused: draft && ours && !running,
   };
 }
 
