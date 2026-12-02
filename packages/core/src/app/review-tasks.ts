@@ -334,11 +334,10 @@ function placeReviewTask(
   pr: PrFacts | null,
   facts: ReviewsFacts | null,
   options: ReviewsOptions,
-): Pick<ReviewsPlacement, 'column' | 'reason' | 'roundDue' | 'headMoved'> {
+): Pick<ReviewsPlacement, 'column' | 'reason' | 'roundDue'> {
   if (facts !== null) return reviewsPlacement(facts, options);
-  const base = { roundDue: false, headMoved: false };
-  if (pr === null || pr.state === 'open') return { ...base, column: null, reason: null };
-  return { ...base, column: 'done', reason: pr.state };
+  if (pr === null || pr.state === 'open') return { column: null, reason: null, roundDue: false };
+  return { column: 'done', reason: pr.state, roundDue: false };
 }
 
 /**
@@ -462,7 +461,8 @@ const ENDED_LINES: Record<ReviewsDoneReason, string> = {
  * the time it entered Done, else null. A move into Done closes the task's open blocks with outcome
  * `archived` (`retireTaskBlocks`); any read of a merged or closed PR, in either mode, also ends its
  * rings and cancels its unsent ones (`retireEndedTask`). In `on` mode a move into Done, and a move
- * out of Approved for a new head, each write one feed line (`enqueueReviewsLine`).
+ * out of Approved for a round a new commit starts (`roundStarter`), each write one feed line
+ * (`enqueueReviewsLine`).
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -491,12 +491,7 @@ export async function dispatchReviewTask(
   const asked = wanted && !blocked(read.facts);
   // A draft alone delays the round, so it stays queued, in Done too.
   const delayed = wanted && !blocked(read.facts && { ...read.facts, draft: false });
-  const {
-    column,
-    reason,
-    roundDue,
-    headMoved: headSinceVerdict,
-  } = placeReviewTask(
+  const { column, reason, roundDue } = placeReviewTask(
     read.pr,
     read.facts,
     placementOptions(project, task, {
@@ -542,10 +537,11 @@ export async function dispatchReviewTask(
       to: move.column,
       reason: move.reason,
     });
+    const byNewCommit = !asked && read.facts !== null && roundStarter(read.facts) === 'new_commit';
     const line =
       move.column === 'done' && isDoneReason(move.reason)
         ? ENDED_LINES[move.reason]
-        : from === 'approved' && move.reason === 'review_due' && headSinceVerdict && !asked
+        : from === 'approved' && move.reason === 'review_due' && byNewCommit
           ? `new commit ${(read.pr?.headSha ?? '').slice(0, 7).toLowerCase()} after approval`
           : null;
     if (line !== null)

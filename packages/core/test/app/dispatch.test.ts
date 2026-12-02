@@ -10180,19 +10180,41 @@ describe('mode switch', () => {
             ]);
           });
 
-          it.each<[string, Options, (ctx: Board) => Promise<unknown>]>([
+          const askedAgain: Partial<PrFacts> = {
+            ...approved,
+            ...asked,
+            requestEvents: [requested(T0), requested(LATEST)],
+            updatedAt: LATEST,
+          };
+          it.each<[string, Options, (ctx: Board) => Promise<unknown>, string]>([
             [
               'a new request on the approved head',
               ON,
-              (ctx) =>
-                ctx.reviewPr({
-                  ...approved,
-                  ...asked,
-                  requestEvents: [requested(T0), requested(LATEST)],
-                  updatedAt: LATEST,
-                }),
+              (ctx) => ctx.reviewPr(askedAgain),
+              're_request',
             ],
-            ['a round the operator asked for', ON, (ctx) => ctx.keyed('o/r#12').round()],
+            [
+              'a new head and a new request in one read',
+              ON,
+              (ctx) => ctx.reviewPr({ ...askedAgain, headSha: B }),
+              're_request',
+            ],
+            [
+              'a new head with roundOnNewHeadAfterApprove false, then a new request on it',
+              { ...ON, reviewsRoundOnNewHead: false },
+              async (ctx) => {
+                await ctx.reviewPr({ ...approved, headSha: B, updatedAt: LATER });
+                expect((await reviewTask(ctx)).column).toBe('approved');
+                await ctx.reviewPr({ ...askedAgain, headSha: B });
+              },
+              're_request',
+            ],
+            [
+              'a round the operator asked for',
+              ON,
+              (ctx) => ctx.keyed('o/r#12').round(),
+              'operator',
+            ],
             [
               'a new head with roundOnNewHeadAfterApprove false, then a round asked for',
               { ...ON, reviewsRoundOnNewHead: false },
@@ -10201,13 +10223,15 @@ describe('mode switch', () => {
                 expect((await reviewTask(ctx)).column).toBe('approved');
                 await ctx.keyed('o/r#12').round();
               },
+              'operator',
             ],
-          ])('writes no new-commit line for %s', async (_case, options, act) => {
+          ])('writes no new-commit line for %s', async (_case, options, act, startedBy) => {
             const ctx = await started(options);
             await ctx.reviewPr(due);
             await ctx.reviewPr(approved);
             await act(ctx);
             expect((await reviewTask(ctx)).column).toBe('agent-review');
+            expect((await ctx.turns()).at(-1)?.started_by).toBe(startedBy);
             expect(await lines(ctx)).toEqual([]);
           });
 
