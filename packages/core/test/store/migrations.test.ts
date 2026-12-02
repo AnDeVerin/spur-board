@@ -172,7 +172,7 @@ function insertRaw(raw: Database.Database, table: string, row: Record<string, un
 }
 
 /** Task columns added after 0028, left out of every old-shape `sampleRows.task` insert. */
-const POST_0028_TASK = ['position', 'flow'];
+const POST_0028_TASK = ['position', 'flow', 'review_owner'];
 const POST_0029_TURN = [
   'wait_reason',
   'wait_since',
@@ -1137,7 +1137,7 @@ describe('migrate', () => {
     const pr = without(sampleRows.pr_snapshot, ['merged_seen_at']);
     const ticket = without(sampleRows.ticket_snapshot, ['last_read_at']);
     const miss = without(sampleRows.source_miss, ['confirmed_missing_at']);
-    insertRaw(raw, 'task', without(sampleRows.task, ['flow']));
+    insertRaw(raw, 'task', without(sampleRows.task, ['flow', 'review_owner']));
     insertRaw(raw, 'pr_snapshot', pr);
     insertRaw(raw, 'ticket_snapshot', ticket);
     insertRaw(raw, 'source_state', sampleRows.source_state);
@@ -1148,6 +1148,7 @@ describe('migrate', () => {
       '0032_confirmed_issue_miss',
       '0033_task_flow',
       '0034_review_report',
+      '0035_review_owner',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
@@ -1158,9 +1159,9 @@ describe('migrate', () => {
   it('backfills flow dev on task rows written before 0033', () => {
     const { raw } = rawDb(join(tempDir(), 'board.db'));
     migrate(raw, real.slice(0, 32));
-    const review = { ...without(sampleRows.task, ['flow']), column: 'review' };
+    const review = { ...without(sampleRows.task, ['flow', 'review_owner']), column: 'review' };
     const todo = {
-      ...without(sampleRows.task, ['flow']),
+      ...without(sampleRows.task, ['flow', 'review_owner']),
       id: 2,
       tracker_id: '102',
       key: 'o/r#102',
@@ -1170,21 +1171,25 @@ describe('migrate', () => {
     insertRaw(raw, 'task', review);
     insertRaw(raw, 'task', todo);
 
-    expect(migrate(raw, real).applied).toEqual(['0033_task_flow', '0034_review_report']);
+    expect(migrate(raw, real).applied).toEqual([
+      '0033_task_flow',
+      '0034_review_report',
+      '0035_review_owner',
+    ]);
     expect(rows(raw, 'task')).toEqual([
-      { ...review, flow: 'dev' },
-      { ...todo, flow: 'dev' },
+      { ...review, flow: 'dev', review_owner: 'agent' },
+      { ...todo, flow: 'dev', review_owner: 'agent' },
     ]);
   });
 
   it('keeps stored turns at 0034 with no round starter and takes one accepted report each', () => {
     const { raw } = rawDb(join(tempDir(), 'board.db'));
     migrate(raw, real.slice(0, 33));
-    insertRaw(raw, 'task', sampleRows.task);
+    insertRaw(raw, 'task', without(sampleRows.task, ['review_owner']));
     const turn = without(sampleRows.turn, ['started_by']);
     insertRaw(raw, 'turn', turn);
 
-    expect(migrate(raw, real).applied).toEqual(['0034_review_report']);
+    expect(migrate(raw, real).applied).toEqual(['0034_review_report', '0035_review_owner']);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, started_by: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
 
@@ -1198,6 +1203,21 @@ describe('migrate', () => {
     expect(() => {
       insertRaw(raw, 'review_report', { ...report, id: 5, late: 2 });
     }).toThrow(/CHECK/);
+  });
+
+  it('makes the agent the review owner of task rows written before 0035', () => {
+    const { raw } = rawDb(join(tempDir(), 'board.db'));
+    migrate(raw, real.slice(0, 34));
+    const dev = without(sampleRows.task, ['review_owner']);
+    const reviews = { ...dev, id: 2, tracker_id: 'o/r#12', key: 'o/r#12', flow: 'reviews' };
+    insertRaw(raw, 'task', dev);
+    insertRaw(raw, 'task', { ...reviews, position: 2 });
+
+    expect(migrate(raw, real).applied).toEqual(['0035_review_owner']);
+    expect(raw.prepare('SELECT id, flow, review_owner FROM task ORDER BY id').all()).toEqual([
+      { id: 1, flow: 'dev', review_owner: 'agent' },
+      { id: 2, flow: 'reviews', review_owner: 'agent' },
+    ]);
   });
 
   it('rebuilds block, comment and notification for a project-level block', () => {
@@ -1435,6 +1455,7 @@ describe('migration pins', () => {
       '38855964960391ee7a4ac4cd5e57b6952752be6ce8f1455776721663af7dd706',
     '0033_task_flow.sql': 'c67b4a545a69ed5db86cc9532967f263305dec18c250b460bd6d6b0b76c457ec',
     '0034_review_report.sql': '11fb19f901b700a096e21760e7e9ca2c375a1a97e5fbd84679ec112a181e008b',
+    '0035_review_owner.sql': '87f283a12a125622293f1b9fc3839c493552ca3f07cd06c9371fdbbfe19f6d7c',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',
     '0002_delivery.sql': '52180cad0a4577d8ad6a60eca748116f4ccd61142115581a3c9ea3a72d2cfa1d',
