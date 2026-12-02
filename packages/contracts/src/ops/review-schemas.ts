@@ -2,7 +2,7 @@
 // turns and rounds of `task.get`.
 import { z } from 'zod';
 import { REVIEW_VERDICTS, ROUND_STARTERS, TURN_OUTCOMES } from '../enums.ts';
-import { commitShaSchema } from '../facts.ts';
+import { commitShaSchema, REVIEW_STATES, webUrl } from '../facts.ts';
 import { turnIdSchema } from '../ids.ts';
 import { taskViewSchema } from './schemas.ts';
 import { taskTurnSchema } from './turn-schemas.ts';
@@ -58,6 +58,7 @@ export const reviewReportOutputSchema = z.strictObject({
 /** One review round of a reviews task: an `agent-review` turn with its report. */
 const reviewRoundSchema = z
   .strictObject({
+    kind: z.literal('round').describe('A review round of the agent.'),
     number: z.int().min(1).describe('Place of the round among the rounds of the task, from 1.'),
     turn: turnIdSchema.describe('The turn of the round.'),
     head: commitShaSchema
@@ -102,6 +103,20 @@ const reviewRoundSchema = z
   })
   .describe('A review round of a reviews task.');
 
+/** The operator's own verdict on GitHub: a review of ours that no round report names. */
+const ownReviewSchema = z
+  .strictObject({
+    kind: z.literal('own_review').describe("The operator's own review on GitHub."),
+    state: z
+      .enum(REVIEW_STATES)
+      .exclude(['commented'])
+      .describe('State of the review; a comment is never listed.'),
+    head: commitShaSchema.describe('Commit the review was given on.'),
+    at: z.iso.datetime().describe('When the review was submitted, ISO 8601 UTC.'),
+    url: webUrl.nullable().describe('Web URL of the review; null when not read.'),
+  })
+  .describe("The operator's own review of a reviews task, with no counts.");
+
 /** The turns and rounds of `task.get`. */
 export const taskTurnsShape = {
   turn: taskTurnSchema.nullable().describe("The task's unclosed turn; null when none is open."),
@@ -110,7 +125,9 @@ export const taskTurnsShape = {
     .optional()
     .describe('Present only with detail: the last 5 closed turns, newest first.'),
   rounds: z
-    .array(reviewRoundSchema)
+    .array(z.discriminatedUnion('kind', [reviewRoundSchema, ownReviewSchema]))
     .optional()
-    .describe('Review rounds of a reviews task, oldest first; absent on a dev task.'),
+    .describe(
+      "Review rounds of a reviews task and the operator's own verdicts, oldest first; absent on a dev task.",
+    ),
 };

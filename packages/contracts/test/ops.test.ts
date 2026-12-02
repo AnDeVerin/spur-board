@@ -417,7 +417,7 @@ describe('catalog', () => {
     );
   });
 
-  it('lists the rounds of a reviews task in task.get, each with every field', () => {
+  it('lists the rounds and own reviews of a reviews task in task.get, each with every field', () => {
     const get = OPERATIONS.find((entry) => entry.id === 'task.get');
     if (get === undefined) throw new Error('Missing task.get');
     const task = { key: 'acme/web#42', project: 'web', column: 'done', membership: 'active' };
@@ -435,6 +435,7 @@ describe('catalog', () => {
       at,
     };
     const round = {
+      kind: 'round',
       number: 1,
       turn: 'T9',
       head: 'a'.repeat(40),
@@ -461,6 +462,21 @@ describe('catalog', () => {
       expect(parse([{ ...round, [field]: undefined }]), field).toBe(false);
     for (const field of Object.keys(report))
       expect(parse([{ ...round, report: { ...report, [field]: undefined } }]), field).toBe(false);
+    const own = {
+      kind: 'own_review',
+      state: 'approved',
+      head: 'a'.repeat(40),
+      at,
+      url: 'https://github.com/acme/web/pull/42#pullrequestreview-1',
+    };
+    for (const state of ['approved', 'changes_requested', 'dismissed'])
+      expect(parse([round, { ...own, state }]), state).toBe(true);
+    expect(parse([{ ...own, url: null }])).toBe(true);
+    expect(parse([{ ...own, state: 'commented' }])).toBe(false);
+    expect(parse([{ ...own, number: 2 }])).toBe(false);
+    expect(parse([{ ...own, report }])).toBe(false);
+    for (const field of Object.keys(own))
+      expect(parse([{ ...own, [field]: undefined }]), field).toBe(false);
   });
 
   it('projects operation grants and mode grants by role', () => {
@@ -1215,8 +1231,9 @@ describe('snapshot', () => {
     // #959 adds review.report, the report_invalid code, the optional rounds of task.get, the
     // review_reported kind and the skipped move and done reason, and rewords the not_turn_taker
     // hint.
+    // #960 adds kind to the rounds of task.get and lists the operator's own verdicts there.
     expect(await catalogVersion(baseline)).toBe(
-      '0d5e2172ceb136934a6e038c28d27ca56c70957b01e1b1466bd28d8c6ac97a51',
+      '62994f76a97b1b8eaca25f9c6448e20e73805412412a70b6e8e7319eca068593',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

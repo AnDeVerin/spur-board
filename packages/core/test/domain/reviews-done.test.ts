@@ -65,6 +65,12 @@ describe('reviewsPlacement of a task in Done', () => {
       IN_DONE,
       placed('agent-review', 'no_verdict'),
     ],
+    [
+      'only a comment of ours on a task the operator reviews: Yours, no verdict',
+      onlyComment,
+      { ...IN_DONE, owner: 'operator' },
+      placed('yours', 'no_verdict'),
+    ],
     ['control: outside Done only a comment of ours holds', onlyComment, AGENT, placed(null, null)],
     [
       'a dismissed verdict with no round on a new head: Review, no verdict',

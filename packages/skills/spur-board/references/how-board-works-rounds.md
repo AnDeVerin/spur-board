@@ -67,6 +67,11 @@ posted is never lost. The result gives `closed` and the Board's `head`:
 The same content under a new key adds nothing otherwise. A turn has one accepted report; other
 content after it is late.
 
+On a task the agent reviews, a late report changes no placement: its review on GitHub places the
+task as any review of ours. On a task the operator reviews, a review that only late reports name
+does not count: the request it answered is pending again, so the task stays in `yours` or returns
+there on the next pass. A review an accepted report also names still counts.
+
 ## Skipped
 
 A skipped task sits in `done` with `doneReason: skipped`, shown as `skipped: trivial change`. A new
@@ -74,9 +79,29 @@ head or a new request to us brings it back to `agent-review` with a turn, also f
 archive; a comment of ours does not. A verdict of ours after the skip places the task instead. A
 withdrawn request turns the reason into `request_withdrawn`, and a merge into `merged`.
 
+## Your own review
+
+The agent and you may post reviews from one GitHub account; the round reports tell them apart:
+
+- a review any report names, a late one included, is the agent's;
+- a review no report names, submitted at or after the running round's turn opened, awaits its
+  report: until the round ends it moves nothing and is not listed. A round runs from the take of
+  its turn until the turn closes;
+- any other is yours, and its verdict places the task as the rules say.
+
+Two limits follow. A review you post after the turn opened, first read after its take, waits,
+unlisted, until the round ends. An agent review never reported reads as yours once no round runs,
+as after a `board submit`.
+
 ## Rounds in the task
 
-`board task <task>` of a reviews task lists `rounds`, oldest first: `number`, `turn`, `head`,
-`startedBy` (`request`, `re_request`, `new_commit`; null for a round older than this field),
-`startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with
-the review `url` when known. History shows each stored report as one `review_reported` line.
+`board task <task>` of a reviews task lists `rounds`, oldest first, each with its `kind`:
+
+- `round`, a round of the agent: `number` (counts rounds only), `turn`, `head`, `startedBy`
+  (`request`, `re_request`, `new_commit`; null for a round older than this field), `startedAt`,
+  `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with the review
+  `url` when known;
+- `own_review`, a verdict of yours: `state` (`approved`, `changes_requested` or `dismissed`),
+  `head`, `at` and `url` (null when not read). A comment is never listed.
+
+History shows each stored report as one `review_reported` line.
