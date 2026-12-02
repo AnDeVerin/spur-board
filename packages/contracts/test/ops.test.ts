@@ -501,6 +501,60 @@ describe('catalog', () => {
       expect(parse([{ ...own, [field]: undefined }]), field).toBe(false);
   });
 
+  it('takes a status.get row with and without review, each field of it required', () => {
+    const at = '2026-01-05T09:30:00.000Z';
+    const row = {
+      key: 'acme/web#42',
+      project: 'web',
+      column: 'author',
+      columnEnteredAt: at,
+      membership: 'active',
+      flow: 'reviews',
+      state: 'ticket not observed',
+      prCount: 1,
+      sessionCount: 0,
+      openBlocks: 0,
+      blocks: [],
+      turn: null,
+      prSummary: null,
+      links: { ticket: null, prs: [], sessions: [] },
+    };
+    const verdict = {
+      state: 'changes_requested',
+      by: 'agent',
+      findings: { p1: 1, p2: 1, p3: 0 },
+      boardOnly: false,
+    };
+    const review = {
+      owner: 'agent',
+      enteredAt: at,
+      round: 2,
+      due: 're_request',
+      waitsSince: at,
+      headMoved: true,
+      verdict,
+    };
+    const parse = (value?: unknown) =>
+      statusTaskSchema.safeParse({ ...row, ...(value === undefined ? {} : { review: value }) })
+        .success;
+    expect(parse()).toBe(true);
+    expect(parse(review)).toBe(true);
+    expect(parse({ ...review, round: null, due: null, waitsSince: null, verdict: null })).toBe(
+      true,
+    );
+    expect(
+      parse({
+        ...review,
+        verdict: { ...verdict, state: 'dismissed', by: 'operator', findings: null },
+      }),
+    ).toBe(true);
+    expect(parse({ ...review, verdict: { ...verdict, state: 'commented' } })).toBe(false);
+    for (const field of Object.keys(review))
+      expect(parse({ ...review, [field]: undefined }), field).toBe(false);
+    for (const field of Object.keys(verdict))
+      expect(parse({ ...review, verdict: { ...verdict, [field]: undefined } }), field).toBe(false);
+  });
+
   it('projects operation grants and mode grants by role', () => {
     const byId = new Map(OPERATIONS.map((operation) => [operation.id, operation]));
     const schema = byId.get('schema.get');
@@ -1255,8 +1309,9 @@ describe('snapshot', () => {
     // hint.
     // #981 adds link_conflict to link.remove, rewords its message and adds task.get why.alsoOn.
     // #960 adds the optional ownReviews of task.get, the operator's own verdicts.
+    // #964 adds the optional review of a detailed status.get row of a reviews task.
     expect(await catalogVersion(baseline)).toBe(
-      '333d9cccc2b08f430a7dc96034b2d976b6b1d0049b0e90afeab97b54b490aeb7',
+      'fc017fd3924a2363f19244be77522b233f9e69d355df2d84983ff3505e9ef9a3',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

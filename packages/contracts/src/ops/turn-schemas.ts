@@ -5,12 +5,14 @@ import {
   ADDRESSEE_ROLES,
   ANY_COLUMN_IDS,
   COLUMN_IDS,
+  ROUND_STARTERS,
   SUBMISSION_BASES,
   TURN_OUTCOMES,
 } from '../enums.ts';
 import {
   APPROVAL_NOT_COUNTED,
   FEEDBACK_KINDS,
+  REVIEW_STATES,
   prFactsSchema,
   commitShaSchema,
   feedbackLinkShape,
@@ -158,6 +160,71 @@ export const statusTurnSchema = turnViewSchema
       ),
   })
   .describe('Unclosed turn without feedback, return context or thread details.');
+
+const REVIEW_SIDES = ['agent', 'operator'] as const;
+const findingCount = (priority: string) =>
+  z.int().min(0).describe(`Number of ${priority} findings.`);
+
+/** Where the review of a reviews task stands, as a detailed `status.get` row shows it. */
+export const statusReviewSchema = z
+  .strictObject({
+    owner: z
+      .enum(REVIEW_SIDES)
+      .describe('Who reviews the task: the agent, or the operator who took it.'),
+    enteredAt: z.iso
+      .datetime()
+      .describe(
+        'When the task entered the column it is worked in (its shadow column in shadow mode), ISO 8601 UTC.',
+      ),
+    round: z
+      .int()
+      .min(1)
+      .nullable()
+      .describe(
+        'Number of the newest taken round, as in task.get rounds; null when none was taken.',
+      ),
+    due: z
+      .enum(ROUND_STARTERS)
+      .nullable()
+      .describe(
+        'What makes a review due that has not started, as startedBy in task.get rounds; set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or the next one is held.',
+      ),
+    waitsSince: z.iso
+      .datetime()
+      .nullable()
+      .describe(
+        "When the due agent round became due, ISO 8601 UTC, once it waited waitAfterMs by the last read of the pull request; null before that, on a draft, in shadow mode, for the operator's task and with waitAfterMs 0.",
+      ),
+    headMoved: z
+      .boolean()
+      .describe('Whether our latest verdict was given on another commit than the current head.'),
+    verdict: z
+      .strictObject({
+        state: z
+          .enum(REVIEW_STATES)
+          .exclude(['commented'])
+          .describe('The verdict; dismissed when GitHub dismissed the review.'),
+        by: z
+          .enum(REVIEW_SIDES)
+          .describe("Whose verdict it is: a round report's, or the operator's own review's."),
+        findings: z
+          .strictObject({
+            p1: findingCount('P1'),
+            p2: findingCount('P2'),
+            p3: findingCount('P3'),
+          })
+          .nullable()
+          .describe("Findings of the round report; null for the operator's own review."),
+        boardOnly: z
+          .boolean()
+          .describe(
+            'Whether GitHub shows no such review: a complete poll since the report did not find it.',
+          ),
+      })
+      .nullable()
+      .describe('Our newest verdict by time; a skip and a comment are none. Null when none.'),
+  })
+  .describe('Where the review of a reviews task stands.');
 
 /** The return a `status.get` task row shows while the task stays in Dev after it. */
 export const statusReturnedSchema = z.strictObject({

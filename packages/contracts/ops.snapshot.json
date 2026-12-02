@@ -1,5 +1,5 @@
 {
-  "version": "f1ae76a4ff220d2972beedd96e45132b211d7c56c21f0af3515ff1a4f00cc9d9",
+  "version": "3d08d388f9cee4ec523b456894a1d619432259147f2632f57a54c5446bbca155",
   "grants": [
     "operator",
     "project-agent",
@@ -3145,6 +3145,123 @@
                     "additionalProperties": false,
                     "description": "Session facts with links as display entries."
                   }
+                },
+                "review": {
+                  "description": "Where the review stands. Present only with detail, on a reviews task.",
+                  "type": "object",
+                  "properties": {
+                    "owner": {
+                      "type": "string",
+                      "enum": ["agent", "operator"],
+                      "description": "Who reviews the task: the agent, or the operator who took it."
+                    },
+                    "enteredAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "description": "When the task entered the column it is worked in (its shadow column in shadow mode), ISO 8601 UTC."
+                    },
+                    "round": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                        { "type": "null" }
+                      ],
+                      "description": "Number of the newest taken round, as in task.get rounds; null when none was taken."
+                    },
+                    "due": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["request", "re_request", "new_commit", "operator"]
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "What makes a review due that has not started, as startedBy in task.get rounds; set on a draft, in shadow mode and for the operator too. Null when none is due, a round runs or the next one is held."
+                    },
+                    "waitsSince": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "When the due agent round became due, ISO 8601 UTC, once it waited waitAfterMs by the last read of the pull request; null before that, on a draft, in shadow mode, for the operator's task and with waitAfterMs 0."
+                    },
+                    "headMoved": {
+                      "type": "boolean",
+                      "description": "Whether our latest verdict was given on another commit than the current head."
+                    },
+                    "verdict": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": ["approved", "changes_requested", "dismissed"],
+                              "description": "The verdict; dismissed when GitHub dismissed the review."
+                            },
+                            "by": {
+                              "type": "string",
+                              "enum": ["agent", "operator"],
+                              "description": "Whose verdict it is: a round report's, or the operator's own review's."
+                            },
+                            "findings": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "p1": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "description": "Number of P1 findings."
+                                    },
+                                    "p2": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "description": "Number of P2 findings."
+                                    },
+                                    "p3": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "description": "Number of P3 findings."
+                                    }
+                                  },
+                                  "required": ["p1", "p2", "p3"],
+                                  "additionalProperties": false
+                                },
+                                { "type": "null" }
+                              ],
+                              "description": "Findings of the round report; null for the operator's own review."
+                            },
+                            "boardOnly": {
+                              "type": "boolean",
+                              "description": "Whether GitHub shows no such review: a complete poll since the report did not find it."
+                            }
+                          },
+                          "required": ["state", "by", "findings", "boardOnly"],
+                          "additionalProperties": false
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "Our newest verdict by time; a skip and a comment are none. Null when none."
+                    }
+                  },
+                  "required": [
+                    "owner",
+                    "enteredAt",
+                    "round",
+                    "due",
+                    "waitsSince",
+                    "headMoved",
+                    "verdict"
+                  ],
+                  "additionalProperties": false
                 },
                 "turn": {
                   "anyOf": [

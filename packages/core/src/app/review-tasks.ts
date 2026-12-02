@@ -71,7 +71,7 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
 }
 
 /** The round rules' inputs for `task` of `project`, besides its facts. */
-function placementOptions(
+export function placementOptions(
   project: Project,
   task: Row<'task'>,
   state: Pick<ReviewsOptions, 'roundRunning' | 'inDone'>,
@@ -388,7 +388,7 @@ async function revivedFromDone(trx: Trx, task: Row<'task'>): Promise<boolean> {
  * null without a PR link. `pr` is null without a readable snapshot, `facts` also when it carries
  * no round facts.
  */
-async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
+export async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
   const read = await reviewsPr(trx, task.id);
   if (read === null) return null;
   const { pr } = read;
@@ -467,7 +467,7 @@ export async function reviewsDoneReason(
 }
 
 /** The newest turn of `task`'s current visit, closed or not. */
-async function visitTurn(trx: Trx, task: Row<'task'>) {
+export async function visitTurn(trx: Trx, task: Row<'task'>) {
   return trx
     .selectFrom('turn')
     .selectAll()
@@ -483,7 +483,7 @@ async function visitTurn(trx: Trx, task: Row<'task'>) {
  * and `facts` show neither a review of ours since that turn opened nor a request to us since it
  * closed. A submit with no posted review thus opens no turn until a new request.
  */
-async function reviewsRoundHeld(
+export async function reviewsRoundHeld(
   trx: Trx,
   task: Row<'task'>,
   facts: ReviewsFacts,

@@ -134,6 +134,8 @@ type Options = {
   reviewsOrchestrator?: string;
   /** The `flows.reviews.roundOnNewHeadAfterApprove` of `proj`; the default when unset. */
   reviewsRoundOnNewHead?: boolean;
+  /** The `flows.reviews.waitAfterMs` of `proj`; the default, 900000, when unset. */
+  reviewsWaitAfterMs?: number;
   /** Gives the `sharedRepo` project `web` a `flows.reviews` block in shadow. */
   sharedReviews?: boolean;
 };
@@ -212,6 +214,9 @@ function boardConfig(options: Options = {}) {
                   ...(options.reviewsRoundOnNewHead === undefined
                     ? {}
                     : { roundOnNewHeadAfterApprove: options.reviewsRoundOnNewHead }),
+                  ...(options.reviewsWaitAfterMs === undefined
+                    ? {}
+                    : { waitAfterMs: options.reviewsWaitAfterMs }),
                 },
               },
             }),
@@ -917,7 +922,8 @@ function board(options: Options = {}) {
     /** The poll context core gives the tracker adapter. */
     trackerContext: () => core.context(TRACKER),
     /** Every `status.get` task row. */
-    statusRows: async () => (await query(registry['status.get'], {}, 'operator')).tasks,
+    statusRows: async (detail = false) =>
+      (await query(registry['status.get'], { detail }, 'operator')).tasks,
     /** The poll context core gives the GitHub adapter. */
     context: () => core.context(GITHUB),
     inbox: (actor: ActorId) => query(registry['inbox.get'], {}, actor),
@@ -8856,6 +8862,278 @@ describe('mode switch', () => {
             await ctx.reviewPr({ ...requestedAfterWithdrawal, updatedAt: LATEST });
             expect(await column(ctx)).toBe('yours');
             expect(await openReviewTurn(ctx, archived.id)).toBeNull();
+          });
+
+          describe('the review of a detailed status.get row', () => {
+            const rowOf = async (ctx: Board, detail = true) => {
+              const row = (await ctx.statusRows(detail)).find(({ key }) => key === 'o/r#12');
+              if (row === undefined) throw new Error('no reviews row');
+              return row;
+            };
+            const review = async (ctx: Board) => {
+              const { review } = await rowOf(ctx);
+              if (review === undefined) throw new Error('no review');
+              return review;
+            };
+            const waits = async (ctx: Board) => (await review(ctx)).waitsSince;
+            /** An hour passes, then a poll reads `facts`. */
+            const hourLater = async (ctx: Board, facts?: Partial<PrFacts>) => {
+              ctx.wait(3_600_000);
+              await ctx.reviewPr(facts);
+            };
+            const findings = { p1: 1, p2: 0, p3: 0 };
+
+            it('is absent without detail and on a dev row', async () => {
+              const ctx = await started(ON);
+              await ctx.ticket();
+              await ctx.reviewPr(due);
+              const compact = await ctx.statusRows();
+              expect(compact.length).toBeGreaterThan(1);
+              expect(compact.filter((row) => 'review' in row)).toEqual([]);
+              const detailed = await ctx.statusRows(true);
+              expect(detailed.filter((row) => 'review' in row).map((row) => row.key)).toEqual([
+                'o/r#12',
+              ]);
+            });
+
+            it('follows a round: queued, taken, reported, asked again', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              const { columnEnteredAt } = await rowOf(ctx);
+              expect(await review(ctx)).toEqual({
+                owner: 'agent',
+                enteredAt: columnEnteredAt,
+                round: null,
+                due: 'request',
+                waitsSince: null,
+                headMoved: false,
+                verdict: null,
+              });
+              const [turn] = await reviewTurns(ctx, (await reviewTask(ctx)).id);
+              const id = `T${String(turn?.id)}`;
+              await ctx.ack(REV, id);
+              expect(await review(ctx)).toMatchObject({ round: 1, due: null });
+              await hourLater(ctx, due);
+              expect(await waits(ctx)).toBeNull();
+              await ctx.report(REV, { turn: id, ...said('request_changes') });
+              const own = [posted(ctx)];
+              const verdict = { by: 'agent', state: 'changes_requested', findings };
+              await ctx.reviewPr(read([T0], own));
+              expect(await review(ctx)).toMatchObject({
+                round: 1,
+                due: null,
+                headMoved: false,
+                verdict: { ...verdict, boardOnly: false },
+              });
+              await ctx.reviewPr(read([T0], own, { headSha: B }));
+              expect(await review(ctx)).toMatchObject({ due: null, headMoved: true });
+              ctx.wait(60_000);
+              await ctx.reviewPr(read([T0, ctx.at()], own, { ...asked, headSha: B }));
+              expect(await review(ctx)).toMatchObject({ round: 1, due: 're_request', verdict });
+            });
+
+            it('has a new commit after an approval due, or only the moved head with the setting off', async () => {
+              for (const reviewsRoundOnNewHead of [true, false]) {
+                const { ctx, id } = await taken({ ...ON, reviewsRoundOnNewHead });
+                await ctx.report(REV, { turn: id, ...said('approve') });
+                const own = [posted(ctx, { state: 'approved' })];
+                await ctx.reviewPr(read([T0], own, { headSha: B }));
+                expect(await column(ctx)).toBe(reviewsRoundOnNewHead ? 'agent-review' : 'approved');
+                expect(await review(ctx)).toMatchObject({
+                  due: reviewsRoundOnNewHead ? 'new_commit' : null,
+                  headMoved: true,
+                  verdict: { state: 'approved', by: 'agent', findings: { p1: 0, p2: 0, p3: 2 } },
+                });
+              }
+            });
+
+            it('keeps the wait start and the number of task.get over a push before the take', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              const { id: taskId } = await reviewTask(ctx);
+              const [first] = await reviewTurns(ctx, taskId);
+              await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER });
+              const pushed = { ...due, headSha: C, updatedAt: LATEST };
+              await ctx.reviewPr(pushed);
+              const turns = await reviewTurns(ctx, taskId);
+              expect(turns.map((turn) => turn.closed_at)).toEqual([
+                turns[1]?.created_at,
+                turns[2]?.created_at,
+                null,
+              ]);
+              expect(await waits(ctx)).toBeNull();
+              await hourLater(ctx, pushed);
+              expect(await review(ctx)).toMatchObject({
+                round: null,
+                waitsSince: first?.created_at,
+              });
+              await ctx.ack(REV, `T${String(turns[2]?.id)}`);
+              expect(await review(ctx)).toMatchObject({ round: 3, due: null, waitsSince: null });
+              expect((await rounds(ctx))?.at(-1)).toMatchObject({
+                number: 3,
+                turn: `T${String(turns[2]?.id)}`,
+              });
+            });
+
+            it('warns from waitAfterMs on, not a millisecond before', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              const { id } = await reviewTask(ctx);
+              const since = (await openReviewTurn(ctx, id))?.created_at ?? '';
+              // The poll itself takes a minute.
+              ctx.wait(WAIT - 60_000 - 1);
+              await ctx.reviewPr(due);
+              expect(ctx.at()).toBe(plus(since, WAIT - 1));
+              expect(await waits(ctx)).toBeNull();
+              ctx.wait(1);
+              expect(await waits(ctx)).toBeNull();
+              await ctx.reviewPr(due);
+              expect(await waits(ctx)).toBe(since);
+            });
+
+            it('restarts the wait when a draft gets ready', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              const draft = { ...due, draft: true, updatedAt: LATER };
+              await ctx.reviewPr(draft);
+              await hourLater(ctx, draft);
+              expect(await review(ctx)).toMatchObject({ due: 'request', waitsSince: null });
+              const ready = { ...due, updatedAt: LATEST };
+              await ctx.reviewPr(ready);
+              const { id } = await reviewTask(ctx);
+              const turn = await openReviewTurn(ctx, id);
+              expect(await waits(ctx)).toBeNull();
+              await hourLater(ctx, ready);
+              expect(await waits(ctx)).toBe(turn?.created_at);
+            });
+
+            it.each<[string, Options, string]>([
+              ['waitAfterMs 0', { ...ON, reviewsWaitAfterMs: 0 }, 'agent'],
+              ['shadow mode', { ...ON, reviewsMode: 'shadow' }, 'agent'],
+              ['an operator-owned task', ON, 'operator'],
+            ])('shows the due round and never a wait with %s', async (_what, options, owner) => {
+              const ctx = await started(options);
+              await ctx.reviewPr(due);
+              if (owner === 'operator') await operatorOwns(ctx);
+              const reread = { ...due, headSha: B, updatedAt: LATER };
+              await ctx.reviewPr(reread);
+              expect(await column(ctx)).toBe(owner === 'operator' ? 'yours' : 'agent-review');
+              await hourLater(ctx, reread);
+              expect(await review(ctx)).toMatchObject({ owner, due: 'request', waitsSince: null });
+            });
+
+            it('keeps a wait while the source is blind and shows no new one', async () => {
+              const waiting = await started(ON);
+              await waiting.reviewPr(due);
+              await hourLater(waiting, due);
+              const since = await waits(waiting);
+              expect(since).not.toBeNull();
+              const fresh = await started(ON);
+              await fresh.reviewPr(due);
+              for (const [ctx, expected] of [
+                [waiting, since],
+                [fresh, null],
+              ] as const) {
+                await ctx.blind(GITHUB, true);
+                ctx.wait(DAY);
+                expect(await waits(ctx)).toBe(expected);
+                ctx.restart();
+                expect(await waits(ctx)).toBe(expected);
+              }
+            });
+
+            it('counts from the entry with no orchestrator bound, and not at all until a bound one has its turn', async () => {
+              const ctx = await started({ reviewsMode: 'on' });
+              await ctx.reviewPr(due);
+              await hourLater(ctx, due);
+              expect((await reviewTurns(ctx, (await reviewTask(ctx)).id)).length).toBe(0);
+              const { enteredAt, waitsSince } = await review(ctx);
+              expect(waitsSince).toBe(enteredAt);
+              expect(waitsSince).toBe((await reviewTask(ctx)).created_at);
+              // Bound by a restart; its first dispatch has not opened the turn yet.
+              ctx.restart(ON);
+              expect(await review(ctx)).toMatchObject({ due: 'request', waitsSince: null });
+            });
+
+            it('has no round due while the next one is held', async () => {
+              const { ctx } = await submitted();
+              await hourLater(ctx, due);
+              expect(await column(ctx)).toBe('agent-review');
+              expect(await review(ctx)).toMatchObject({ round: 1, due: null, waitsSince: null });
+            });
+
+            it('marks a verdict board-only after a complete poll since the report misses its review', async () => {
+              const { ctx, id } = await taken();
+              await ctx.report(REV, { turn: id, ...said('request_changes') });
+              const verdict = { state: 'changes_requested', by: 'agent', findings };
+              expect((await review(ctx)).verdict).toEqual({ ...verdict, boardOnly: false });
+              await ctx.repo('o/r');
+              expect((await review(ctx)).verdict?.boardOnly).toBe(false);
+              await ctx.reviewPr({ ...due, updatedAt: LATER });
+              expect((await review(ctx)).verdict).toEqual({ ...verdict, boardOnly: true });
+              await ctx.reviewPr(read([T0], [posted(ctx)]));
+              expect((await review(ctx)).verdict).toEqual({ ...verdict, boardOnly: false });
+            });
+
+            it('gives the newest verdict: the report, its dismissal, then one of the operator', async () => {
+              const { ctx, id } = await taken();
+              const before = posted(ctx, { id: 'review-7', submittedAt: T1 });
+              await ctx.report(REV, { turn: id, ...said('approve') });
+              const reported = posted(ctx, { state: 'approved' });
+              await ctx.reviewPr(read([T0], [before, reported]));
+              expect((await review(ctx)).verdict).toMatchObject({ state: 'approved', by: 'agent' });
+              const dismissed = { ...reported, state: 'dismissed' as const };
+              await ctx.reviewPr(read([T0], [before, dismissed]));
+              expect((await review(ctx)).verdict).toMatchObject({
+                state: 'dismissed',
+                by: 'agent',
+                boardOnly: false,
+              });
+              const later = posted(ctx, { id: 'review-10' });
+              const comment = posted(ctx, { id: 'review-11', state: 'commented' });
+              await ctx.reviewPr(read([T0], [before, dismissed, later, comment]));
+              expect(await review(ctx)).toMatchObject({
+                owner: 'agent',
+                verdict: {
+                  state: 'changes_requested',
+                  by: 'operator',
+                  findings: null,
+                  boardOnly: false,
+                },
+              });
+            });
+
+            it('takes a skip for no verdict', async () => {
+              const { ctx, id } = await taken();
+              await ctx.report(REV, { turn: id, ...said('skipped') });
+              expect(await review(ctx)).toMatchObject({ round: 1, due: null, verdict: null });
+            });
+
+            it('counts the shadow column from its shadow moves', async () => {
+              const ctx = await started({ ...ON, reviewsMode: 'shadow' });
+              await ctx.reviewPr(due);
+              const { created_at } = await reviewTask(ctx);
+              expect((await review(ctx)).enteredAt).toBe(created_at);
+              await ctx.reviewPr(firstRound[1]);
+              const moved = ctx.at();
+              await hourLater(ctx, firstRound[1]);
+              expect((await review(ctx)).enteredAt).toBe(moved);
+              await ctx.reviewPr(requestedAgain);
+              const back = ctx.at();
+              await hourLater(ctx, requestedAgain);
+              expect(await review(ctx)).toMatchObject({ enteredAt: back, due: 're_request' });
+              expect((await rowOf(ctx)).columnEnteredAt).toBe(created_at);
+            });
+
+            it('counts the column of a switch to on from the switch', async () => {
+              const ctx = await started({ ...ON, reviewsMode: 'shadow' });
+              for (const facts of firstRound) await ctx.reviewPr(facts);
+              ctx.restart(ON);
+              await ctx.tick();
+              const { enteredAt } = await review(ctx);
+              expect(enteredAt).toBe(ctx.at());
+              expect((await rowOf(ctx)).columnEnteredAt).toBe(enteredAt);
+            });
           });
         });
       });

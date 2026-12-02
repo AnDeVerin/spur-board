@@ -1,5 +1,7 @@
 import { prSourceId, type AnyColumnId, type ColumnId, type Config } from '@spur-board/contracts';
+import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import { sql } from 'kysely';
+import type { z } from 'zod';
 import {
   namesReview,
   reviewOrigin,
@@ -12,6 +14,11 @@ import { parsePr, taskPr, type Trx } from './board-utils.ts';
 
 // The stored review round reports (`review.report`) as the round rules and `task.get` read them,
 // and how they agree with the reviews GitHub shows.
+
+/** The `review` object of a `status.get` row. */
+export type StatusReview = NonNullable<
+  z.output<typeof statusOutputSchema>['tasks'][number]['review']
+>;
 
 const REVIEW: AnyColumnId = 'agent-review';
 /**
@@ -98,7 +105,7 @@ async function firstTake(trx: Trx, turn: Row<'turn'>): Promise<string> {
  * report, the one each turn shows (the accepted one, else its newest late one), its pull request
  * as read, and whose review a review of ours is (`reviewOrigin`).
  */
-async function storedRounds(trx: Trx, taskId: number) {
+export async function storedRounds(trx: Trx, taskId: number) {
   const turns = await trx
     .selectFrom('turn')
     .selectAll()
@@ -120,8 +127,11 @@ async function storedRounds(trx: Trx, taskId: number) {
   };
 }
 
+type Project = Config['projects'][number];
+type StoredRounds = Awaited<ReturnType<typeof storedRounds>>;
+
 /** The web URL of the reported review: as read, else built from its number, else null. */
-function reviewUrl(reviewId: string | null, read: Awaited<ReturnType<typeof reviewsPr>>) {
+function reviewUrl(reviewId: string | null, read: StoredRounds['read']) {
   if (reviewId === null || read === null) return null;
   const url = read.pr?.ownReviews?.find((review) => namesReview(reviewId, review))?.url;
   if (url !== undefined) return url;
@@ -175,44 +185,24 @@ export async function taskReviews(trx: Trx, taskId: number) {
 }
 
 /**
- * Where the reports of reviews task `taskId` of `project` and the reviews GitHub shows disagree at
- * `at`; `complete` holds each source's last complete poll. The operator items of #962 will read it;
- * nothing does yet.
- * - `unreported`: verdicts of ours the running round still awaits a report of, `waitAfterMs` or
- *   more after they were submitted; none when it is 0.
- * - `missing`: the reports, late ones included, that name a review GitHub does not show on the
- *   reported commit, one per review and commit. Only once a complete poll started at or after the
- *   report and the pull request was read since: complete polls skip one already seen merged or
- *   closed. A review no read shows cannot tell that a node id and a number name it alike.
- * Both are empty while the stored facts carry no reviews of ours.
+ * The reports, late ones included, that name a review GitHub does not show on the reported commit;
+ * `complete` holds each source's last complete poll. Only once a complete poll started at or after
+ * the report and the pull request was read since: complete polls skip one already seen merged or
+ * closed. None while the stored facts carry no reviews of ours.
  */
-export async function reviewGaps(
-  trx: Trx,
-  taskId: number,
-  ctx: {
-    project: Config['projects'][number];
-    at: Date;
-    complete: ReadonlyMap<string, string>;
-  },
-): Promise<{ unreported: OwnReview[]; missing: Row<'review_report'>[] }> {
-  const { project, at, complete } = ctx;
-  const { rows, read, originOf } = await storedRounds(trx, taskId);
+function unshownReports(
+  { rows, read }: StoredRounds,
+  project: Project,
+  complete: ReadonlyMap<string, string>,
+): Row<'review_report'>[] {
   const ownReviews = read?.pr?.ownReviews;
-  if (read === null || ownReviews === undefined) return { unreported: [], missing: [] };
-  const waitAfterMs = project.flows?.reviews?.waitAfterMs ?? 0;
-  const unreported = ownReviews.filter(
-    (review) =>
-      waitAfterMs > 0 &&
-      review.state !== 'commented' &&
-      originOf(review) === 'awaited' &&
-      at.getTime() - Date.parse(review.submittedAt) >= waitAfterMs,
-  );
+  if (read === null || ownReviews === undefined) return [];
   const polledAt = complete.get(prSourceId(project.id, read.link.repo));
   const readSince = (time: string) =>
     [polledAt, read.observedAt].every(
       (seen) => seen != null && Date.parse(seen) >= Date.parse(time),
     );
-  const unshown = rows.filter(
+  return rows.filter(
     ({ verdict, review_id: id, reported_sha: sha, reported_at: reportedAt }) =>
       verdict !== 'skipped' &&
       id !== null &&
@@ -221,6 +211,82 @@ export async function reviewGaps(
         (review) => namesReview(id, review) && review.commitSha.toLowerCase() === sha,
       ),
   );
+}
+
+/**
+ * The newest taken round of `stored`, numbered as `taskReviews` numbers it, and our newest verdict
+ * by time: the report each round shows, at the time of the review it names when GitHub shows it,
+ * or the operator's own review. A skip and a comment are no verdict. `boardOnly`: the report names
+ * a review GitHub does not show (`unshownReports`).
+ */
+export function reviewSummary(
+  stored: StoredRounds,
+  project: Project,
+  complete: ReadonlyMap<string, string>,
+): Pick<StatusReview, 'round' | 'verdict'> {
+  const { turns, shown, read, originOf } = stored;
+  const ownReviews = read?.pr?.ownReviews ?? [];
+  const unshown = unshownReports(stored, project, complete);
+  const verdicts: { at: string; verdict: NonNullable<StatusReview['verdict']> }[] = [];
+  for (const review of ownReviews) {
+    const { state, submittedAt } = review;
+    if (state === 'commented' || originOf(review) !== 'operator') continue;
+    const verdict = { state, by: 'operator', findings: null, boardOnly: false } as const;
+    verdicts.push({ at: submittedAt, verdict });
+  }
+  for (const report of turns.flatMap((turn) => shown.get(turn.id) ?? [])) {
+    const { verdict, review_id: id, p1, p2, p3 } = report;
+    if (verdict === 'skipped') continue;
+    const named = id === null ? undefined : ownReviews.find((review) => namesReview(id, review));
+    const reported = verdict === 'approve' ? 'approved' : 'changes_requested';
+    verdicts.push({
+      at: named?.submittedAt ?? report.reported_at,
+      verdict: {
+        state: named?.state === 'dismissed' ? 'dismissed' : reported,
+        by: 'agent',
+        findings: { p1, p2, p3 },
+        boardOnly: unshown.some(
+          (row) => row.review_id === id && row.reported_sha === report.reported_sha,
+        ),
+      },
+    });
+  }
+  const newest = verdicts.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
+  const round = turns.findLastIndex((turn) => turn.acked_at !== null) + 1;
+  return { round: round === 0 ? null : round, verdict: newest?.verdict ?? null };
+}
+
+/**
+ * Where the reports of reviews task `taskId` of `project` and the reviews GitHub shows disagree at
+ * `at`; `complete` holds each source's last complete poll. The operator items of #962 will read it;
+ * `status.get` already reads its missing reports through `reviewSummary`.
+ * - `unreported`: verdicts of ours the running round still awaits a report of, `waitAfterMs` or
+ *   more after they were submitted; none when it is 0.
+ * - `missing`: the unshown reports (`unshownReports`), one per review and commit. A review no read
+ *   shows cannot tell that a node id and a number name it alike.
+ * Both are empty while the stored facts carry no reviews of ours.
+ */
+export async function reviewGaps(
+  trx: Trx,
+  taskId: number,
+  ctx: {
+    project: Project;
+    at: Date;
+    complete: ReadonlyMap<string, string>;
+  },
+): Promise<{ unreported: OwnReview[]; missing: Row<'review_report'>[] }> {
+  const { project, at, complete } = ctx;
+  const stored = await storedRounds(trx, taskId);
+  const ownReviews = stored.read?.pr?.ownReviews ?? [];
+  const waitAfterMs = project.flows?.reviews?.waitAfterMs ?? 0;
+  const unreported = ownReviews.filter(
+    (review) =>
+      waitAfterMs > 0 &&
+      review.state !== 'commented' &&
+      stored.originOf(review) === 'awaited' &&
+      at.getTime() - Date.parse(review.submittedAt) >= waitAfterMs,
+  );
+  const unshown = unshownReports(stored, project, complete);
   const sameReview = (a: string | null, b: string | null) =>
     a === b ||
     (a !== null &&
