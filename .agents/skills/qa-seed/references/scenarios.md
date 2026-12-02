@@ -83,3 +83,7 @@
   `board review take 'stand-org/board#2' --reason <text>` lists the turn under `cancellations` in
   `board inbox` `--as orchestrator`; keyed `board review cancelled T<n>` there sends the task to
   `yours`, and operator keyed `board review round 'stand-org/board#2'` hands it back.
+  Stalled items show in `board inbox operator`; each step ends with `poll`. `review-wait:` - shift
+  the clock 16 min; the ack clears it. `review-unreported:` - after the ack and a review, `poll`,
+  shift 16 min; its report clears it. `review-missing:` - report a review id the PR lacks.
+  `review-cancel:` - after the take of an acked turn, shift 6 min; the confirmation clears it.
