@@ -482,10 +482,10 @@ async function reviewsRoundHeld(
  * Places reviews task `task` by the round rules. Writes nothing while `project` has no reviews
  * flow, the task has no PR link or its GitHub source is blind, or the rules hold or keep the
  * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere,
- * unless a dev task on the board holds its PR; a
- * task the board revived from its Done archive counts as in Done until a column write follows
- * (`revivedFromDone`), so it lands where its revival journaled it. In shadow mode it moves the shadow column, journaled as `task_shadow_moved`, and opens no turn.
- * In `on` mode it moves the column as a new visit, closes the visit's turns and journals
+ * unless a dev task on the board holds its PR; a task the board revived from its Done archive
+ * counts as in Done until a column write follows (`revivedFromDone`), so it lands where its
+ * revival journaled it. In shadow mode it moves the shadow column, journaled as
+ * `task_shadow_moved`, and opens no turn. In `on` mode it moves the column as a new visit, closes the visit's turns and journals
  * `task_moved`; a running round (a taken, unclosed turn of the visit) keeps it in Review, and an
  * untaken turn closes `moved` when the facts no longer give a round due in the visit or the head
  * moved. Then a due round in Review opens one turn for the bound orchestrator on the current head, unless the

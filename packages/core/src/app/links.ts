@@ -135,7 +135,8 @@ async function prConflict(
 
 /**
  * Refuses to link a PR that a live reviews task of `project` other than `task` works: one pull
- * request belongs to one task. An ended reviews task does not block the link.
+ * request belongs to one task. An ended reviews task does not block the link, nor does any once
+ * the project's reviews flow is removed: nothing would end it.
  */
 async function reviewsConflict(
   trx: Trx,
@@ -143,6 +144,7 @@ async function reviewsConflict(
   project: Config['projects'][number],
   pr: { repo: string; number: number },
 ) {
+  if (project.flows?.reviews === undefined) return;
   const holders = await tasksWithPr(trx, { project: project.id, flow: 'reviews', ...pr });
   const live = holders.find((holder) => holder.id !== task.id && reviewsTaskLive(holder, project));
   if (live !== undefined)

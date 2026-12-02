@@ -92,13 +92,14 @@ turn (seq 2) in the same visit. A submit with no review of ours posted leaves th
 
 ## One pull request, one task
 
-A live reviews task (on the board, not in `done`) keeps its PR: keyed
+While `flows.reviews` is set, a live reviews task (not archived or in `done`) keeps its PR: keyed
 `board link <task> --pr <pr> --reason <reason>` to another task fails with `link_conflict`,
-naming it. Wait until it ends; the take-over (`review.take`) is not in this version yet. An
-ended or archived one blocks no link.
+naming it. Wait until it ends; the take-over (`review.take`) is not in this version yet. An ended
+one blocks no link.
 
 While an unarchived dev task holds the PR, no reviews task is created and an ended one stays
-ended on a reopen or a new request; `--why` then drops its `; ... returns it` tail. A pending
+ended on a reopen or a new request; `--why` then drops its `; ... returns it` tail. Once the last
+one lets the PR go, the rules place it again (an archived one on the PR's next read). A pending
 request to us adds one History line to the dev task, once per PR (`review_requested`).
 
 Unlinking a reviews task's own PR fails with `link_conflict`, in `done` too: to take the task off

@@ -800,6 +800,8 @@ function board(options: Options = {}) {
     },
     task: () =>
       store.db.selectFrom('task').selectAll().where('key', '=', KEY).executeTakeFirstOrThrow(),
+    keyedRow: (key: string) =>
+      store.db.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirstOrThrow(),
     turns: () => store.db.selectFrom('turn').selectAll().orderBy('id').execute(),
     /** The task's unclosed turn as (column, role, reason), or null. */
     async openTurn() {
@@ -8121,11 +8123,11 @@ describe('mode switch', () => {
           return ctx.linkPr(12);
         };
         /** The link row a version before the refusal wrote: PR #12 on the dev task too. */
-        const doubleLink = async (ctx: Board) =>
+        const doubleLink = async (ctx: Board, key = KEY) =>
           ctx.store.db
             .insertInto('link')
             .values({
-              task_id: (await ctx.task()).id,
+              task_id: (await ctx.keyedRow(key)).id,
               entity: 'pr',
               repo: 'o/r',
               number: 12,
@@ -8268,6 +8270,128 @@ describe('mode switch', () => {
             expect(worked(await reviewTask(ctx))).toBe('agent-review');
           },
         );
+
+        // How the dev task lets PR #12 go. A board archive takes no task with an open PR on its
+        // own, so it is called as the archive slot calls it.
+        const releases: [string, (ctx: Board) => Promise<unknown>][] = [
+          ['an unlink', (ctx) => ctx.unlinkPr(12)],
+          ['an archive by hand', (ctx) => ctx.archive()],
+          [
+            'a board archive',
+            async (ctx) => {
+              const task = await ctx.task();
+              await scanTransaction(
+                ctx.store,
+                ctx.config(),
+                (trx) => archiveTask(trx, { task, reason: 'done', actor: 'system', at: ctx.at() }),
+                { now: () => Date.parse(ctx.at()) },
+              );
+            },
+          ],
+        ];
+        /** The reviews task in Done, its PR on the dev task, and a request that came since. */
+        async function heldWithRequest(mode: 'on' | 'shadow', archived = false) {
+          const ctx = await started({ reviewsMode: mode, reviewsOrchestrator: 'rev' });
+          await ctx.reviewPr(firstRound[0]);
+          await ctx.reviewPr(withdrawn);
+          if (archived) await slot(ctx, withdrawn);
+          await linkToDev(ctx);
+          await ctx.reviewPr(requestedAfterWithdrawal);
+          await ctx.tick();
+          const review = await reviewTask(ctx);
+          expect(worked(review)).toBe('done');
+          return { ctx, review };
+        }
+        const openReviewTurns = async (ctx: Board, taskId: number) =>
+          (await reviewTurns(ctx, taskId)).filter((turn) => turn.closed_at === null);
+
+        it.each(
+          MODES.flatMap((mode) =>
+            releases.map(([name, release]) => [mode, name, release] as const),
+          ),
+        )(
+          'places the held reviews task once the last dev task lets the PR go (%s, %s)',
+          async (mode, _name, release) => {
+            const { ctx, review } = await heldWithRequest(mode);
+            const turns = (await reviewTurns(ctx, review.id)).length;
+            // A second dev task still holds the PR: the release of the first changes nothing.
+            await seedTask(ctx, 'o/r#10', 'todo');
+            await doubleLink(ctx, 'o/r#10');
+            await release(ctx);
+            await ctx.tick();
+            expect(await reviewTask(ctx)).toEqual(review);
+            await ctx.keyed('o/r#10').archive();
+            await ctx.tick();
+            const placed = await reviewTask(ctx);
+            expect(placed).toMatchObject(
+              mode === 'on' ? { column: 'agent-review' } : { shadow_column: 'agent-review' },
+            );
+            expect((await movesOf(ctx, review.id, mode)).at(-1)).toEqual({
+              from: 'done',
+              to: 'agent-review',
+              reason: 'review_due',
+            });
+            const opened = mode === 'on' ? 1 : 0;
+            expect(await reviewTurns(ctx, review.id)).toHaveLength(turns + opened);
+            expect(await openReviewTurns(ctx, review.id)).toHaveLength(opened);
+            // Later passes, an event of the released task included, change nothing more.
+            const before = await journal(ctx, review.id);
+            await ctx.tick();
+            await ctx.ticket('closed');
+            await ctx.tick();
+            expect(await journal(ctx, review.id)).toEqual(before);
+            expect(await reviewTurns(ctx, review.id)).toHaveLength(turns + opened);
+          },
+        );
+
+        it.each(
+          MODES.flatMap((mode) =>
+            releases.map(([name, release]) => [mode, name, release] as const),
+          ),
+        )(
+          'places the held reviews task in the pass after one release (%s, %s)',
+          async (mode, _name, release) => {
+            const { ctx, review } = await heldWithRequest(mode);
+            await release(ctx);
+            await ctx.tick();
+            expect(worked(await reviewTask(ctx))).toBe('agent-review');
+            expect(await openReviewTurns(ctx, review.id)).toHaveLength(mode === 'on' ? 1 : 0);
+          },
+        );
+
+        it.each(MODES)(
+          'brings a board-archived reviews task back on the next unchanged read after the release (%s)',
+          async (mode) => {
+            const { ctx, review } = await heldWithRequest(mode, true);
+            expect(review.membership).toBe('archived');
+            await ctx.unlinkPr(12);
+            await ctx.tick();
+            expect(settled(await reviewTask(ctx))).toEqual(settled(review));
+            expect((await ctx.context()).observe.prs).toContainEqual({
+              kind: 'pr',
+              repo: 'o/r',
+              number: 12,
+            });
+            await ctx.reviewPr(requestedAfterWithdrawal);
+            const back = await reviewTask(ctx);
+            expect(back).toMatchObject({ membership: 'active' });
+            expect(worked(back)).toBe('agent-review');
+            expect(await openReviewTurns(ctx, review.id)).toHaveLength(mode === 'on' ? 1 : 0);
+          },
+        );
+
+        it('links the PR of a reviews task left outside Done once the flow is removed', async () => {
+          const ctx = await started(ON);
+          await ctx.reviewPr(firstRound[0]);
+          ctx.restart({});
+          const review = await reviewTask(ctx);
+          expect(review).toMatchObject({ column: 'agent-review', membership: 'active' });
+          await expect(linkToDev(ctx)).resolves.toEqual({ task: KEY, target: 'o/r#12' });
+          expect(await reviewTask(ctx)).toEqual(review);
+          // Its own PR still cannot be unlinked; archiving it works without the flow.
+          await ctx.keyed('o/r#12').archive();
+          expect(await reviewTask(ctx)).toMatchObject({ membership: 'archived' });
+        });
 
         it.each(['live', 'done'] as const)(
           'refuses to unlink the PR of a reviews task (%s)',
