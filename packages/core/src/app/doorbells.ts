@@ -1516,6 +1516,14 @@ export async function closeTurnNotification(trx: Trx, turnId: number, at: Date):
 }
 
 /**
+ * Ends every ring series of task `taskId` for good, read or not, as a reviews task's ended PR
+ * leaves nothing to ring about: acked, and each exhaustion item cleared by the system.
+ */
+export async function closeTaskNotifications(trx: Trx, taskId: number, at: Date): Promise<void> {
+  await closeOwnedNotifications(trx, 'task', taskId, at, 'system');
+}
+
+/**
  * Ends an operator conversation's block and follow-up rings, whoever answered or closed it: the
  * operation's grant already chose the actor. Exhaustion items are cleared by `actor`, and each
  * follow-up comment is marked read at its current revision.
@@ -1549,7 +1557,15 @@ const OWNED_KINDS = {
   block: ['block'],
   conversation: ['block', 'answer'],
   turn: ['turn', 'turn_reminder'],
+  task: ['answer', 'block', 'removed', 'turn', 'turn_reminder'],
 } as const satisfies Record<string, readonly Notification['kind'][]>;
+
+const OWNER_COLUMN = {
+  block: 'block_id',
+  conversation: 'block_id',
+  turn: 'turn_id',
+  task: 'task_id',
+} as const satisfies Record<keyof typeof OWNED_KINDS, keyof Notification>;
 
 async function closeOwnedNotifications(
   trx: Trx,
@@ -1561,7 +1577,7 @@ async function closeOwnedNotifications(
   const closed = await trx
     .updateTable('notification')
     .set({ acked_at: at.toISOString() })
-    .where(kind === 'turn' ? 'turn_id' : 'block_id', '=', ownerId)
+    .where(OWNER_COLUMN[kind], '=', ownerId)
     .where('kind', 'in', OWNED_KINDS[kind])
     .where('acked_at', 'is', null)
     .returning(['kind', 'source_key'])

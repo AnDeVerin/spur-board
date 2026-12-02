@@ -27,7 +27,7 @@ import {
 } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
 import { emit, parsePr, taskChangeAt, taskPr, type Trx } from './board-utils.ts';
-import { retireTaskBlocks } from './archive.ts';
+import { retireEndedTask, retireTaskBlocks } from './archive.ts';
 import { writeTaskColumn } from './task-column.ts';
 import { closeTurns, openTurn } from './turns.ts';
 
@@ -384,9 +384,9 @@ async function reviewsRoundHeld(
  * untaken turn closes `moved` when the facts no longer give a round due in the visit or the head
  * moved. Then a due round in Review opens one turn for the bound orchestrator on the current head, unless the
  * visit's last round was submitted without an answer in the facts (`reviewsRoundHeld`). Each
- * column write sets `terminal_at`: the time it entered Done, else null. A move into Done, and
- * any read of a merged or closed PR, in either mode, closes the task's open blocks with outcome
- * `archived` (`retireTaskBlocks`).
+ * column write sets `terminal_at`: the time it entered Done, else null. A move into Done closes
+ * the task's open blocks with outcome `archived` (`retireTaskBlocks`); any read of a merged or
+ * closed PR, in either mode, also ends its rings and cancels its unsent ones (`retireEndedTask`).
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -414,10 +414,11 @@ export async function dispatchReviewTask(
   // The store types a column as a dev column; `writeTaskColumn` checks it is a reviews column.
   const to = move?.column as ColumnId;
   const terminal_at = move?.column === 'done' ? (task.terminal_at ?? at.toISOString()) : null;
-  // Its open blocks end with the request, and with the PR wherever the task is, Done included,
-  // in either mode, as the archive at the PR's end closed them before Done held the task.
-  if (move?.column === 'done' || (read.pr !== null && read.pr.state !== 'open'))
-    await retireTaskBlocks(trx, task, { actor: 'system', at: at.toISOString() });
+  // Its open blocks end with the request. The PR's end, wherever the task is, Done included, in
+  // either mode, also ends its rings, as the archive at the PR's end did before Done held the task.
+  const retire = { actor: 'system', at: at.toISOString() } as const;
+  if (read.pr !== null && read.pr.state !== 'open') await retireEndedTask(trx, task, retire);
+  else if (move?.column === 'done') await retireTaskBlocks(trx, task, retire);
   if (shadow) {
     if (move === null) return;
     await emit(trx, 'task_shadow_moved', task.project, task.id, at.toISOString(), {

@@ -3,6 +3,7 @@ import type { Row } from '../store/schema.ts';
 import { RECONCILED_KINDS } from '../domain/fromYou.ts';
 import { emit, taskChangeAt, type Trx } from './board-utils.ts';
 import { closeOpenBlock } from './blocks.ts';
+import { closeTaskNotifications } from './doorbells.ts';
 import { clearItem } from './feed.ts';
 import { taskSubject } from './subject.ts';
 import { closeTurns } from './turns.ts';
@@ -50,13 +51,41 @@ export async function archiveTask(
     .orderBy('id')
     .execute();
   for (const item of items) await clearItem(trx, item.id, new Date(at), actor);
+  await cancelTaskRings(trx, task);
+  await trx
+    .updateTable('task')
+    .set({ membership: 'archived', archive_reason: reason, last_change_at: taskChangeAt(at) })
+    .where('id', '=', task.id)
+    .execute();
+  await emit(trx, 'task_archived', task.project, task.id, at, { reason }, actor);
+}
+
+/**
+ * Ends what a reviews task's merged or closed PR leaves behind without taking the task off the
+ * board: closes its open blocks (`retireTaskBlocks`), ends the ring series of its notifications,
+ * an unread answer included, and cancels its unsent doorbells as an archive does. A second call
+ * writes nothing.
+ */
+export async function retireEndedTask(
+  trx: Trx,
+  task: Row<'task'>,
+  ctx: { actor: ActorId; at: string },
+): Promise<void> {
+  await retireTaskBlocks(trx, task, ctx);
+  await closeTaskNotifications(trx, task.id, new Date(ctx.at));
+  await cancelTaskRings(trx, task);
+}
+
+/** Cancels the unsent doorbells of `task`'s notifications and comments. */
+async function cancelTaskRings(trx: Trx, task: Row<'task'>): Promise<void> {
   const comments = await trx
     .selectFrom('comment')
     .select('id')
     .where('task_id', '=', task.id)
     .execute();
-  // A ring is cancelled even when uncertain: a repeated ring for an archived task is not worth
-  // sending. A claimed ring is the sender's; it drops one that has not started (`ringTask`).
+  // A ring is cancelled even when uncertain: a repeated ring for an archived task or an ended PR
+  // is not worth sending. A claimed ring is the sender's; it drops one that has not started
+  // (`ringTask`).
   await trx
     .updateTable('outbox')
     .set({ state: 'dead', last_error: 'superseded' })
@@ -79,10 +108,4 @@ export async function archiveTask(
       ]),
     )
     .execute();
-  await trx
-    .updateTable('task')
-    .set({ membership: 'archived', archive_reason: reason, last_change_at: taskChangeAt(at) })
-    .where('id', '=', task.id)
-    .execute();
-  await emit(trx, 'task_archived', task.project, task.id, at, { reason }, actor);
 }

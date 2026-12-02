@@ -6825,6 +6825,22 @@ describe('mode switch', () => {
             await ask();
           }
           expect((await openBlocks()).length).toBe(1);
+          // A question the operator answered, its answer rung to the idle orchestrator, unread.
+          const answered = await ask();
+          await ctx.answer('operator', `B${String(answered.id)}`, 'Head A.');
+          await ctx.session({ ...sessionFacts('rev-1', 'rev'), health: 'waiting' });
+          await ctx.ring();
+          const answerRings = async () =>
+            ctx.store.db
+              .selectFrom('notification')
+              .innerJoin('outbox', 'outbox.id', 'notification.last_outbox_id')
+              .select(['notification.acked_at', 'outbox.state', 'outbox.last_error'])
+              .where('notification.task_id', '=', (await reviewTask(ctx)).id)
+              .where('notification.kind', '=', 'answer')
+              .execute();
+          expect(await answerRings()).toEqual([
+            { acked_at: null, state: 'pending', last_error: null },
+          ]);
           const ending = {
             ...facts,
             state: end,
@@ -6840,18 +6856,35 @@ describe('mode switch', () => {
             .selectFrom('block')
             .select(['id', 'outcome', 'unblocked_by'])
             .where('task_id', '=', task.id)
+            .where('id', '!=', answered.id)
             .orderBy('id')
             .execute();
           expect(closed.map(({ outcome, unblocked_by }) => ({ outcome, unblocked_by }))).toEqual(
             closed.map(() => ({ outcome: 'archived', unblocked_by: 'system' })),
           );
           expect(closed[0]?.id).toBe(first.id);
-          // An unchanged later read writes no further event.
+          // The unread answer rings no more: its queued ring is cancelled, its series ended.
+          expect(await answerRings()).toEqual([
+            { acked_at: ctx.at(), state: 'dead', last_error: 'superseded' },
+          ]);
+          // An unchanged later read writes nothing; no ring follows and no item is raised.
+          const rows = async () =>
+            Promise.all(
+              (['notification', 'outbox', 'operator_item'] as const).map((table) =>
+                ctx.store.db.selectFrom(table).selectAll().execute(),
+              ),
+            );
+          const before = await rows();
           const events = (await journal(ctx, task.id)).length;
-          ctx.wait(DAY);
-          await ctx.reviewPr(ending);
-          await ctx.tick();
+          // Three hourly passes outlast a whole ring series, short of the archive slot.
+          for (let hour = 0; hour < 3; hour++) {
+            ctx.wait(DAY / 24);
+            await ctx.reviewPr(ending);
+            await ctx.tick();
+            await ctx.ring();
+          }
           expect((await journal(ctx, task.id)).length).toBe(events);
+          expect(await rows()).toEqual(before);
         },
       );
 
