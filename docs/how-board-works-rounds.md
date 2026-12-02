@@ -56,8 +56,9 @@ dismissal on GitHub still applies, and a request made after the review starts a 
 
 ## Late reports
 
-Any other valid report is stored as late (`late: true`) and moves nothing, so a review already
-posted is never lost. The result gives `closed` and the Board's `head`:
+Any other valid report is stored as late (`late: true`), so a review already posted is never lost.
+It moves nothing itself; on a task the operator reviews the next pass may move the task (below).
+The result gives `closed` and the Board's `head`:
 
 - `closed: false`: the turn is still yours. Review `head` and report it on the same turn. If the
   Board's `head` was behind the reported `sha`, send the same report again with a new key: the
@@ -69,8 +70,15 @@ content after it is late.
 
 On a task the agent reviews, a late report changes no placement: its review on GitHub places the
 task as any review of ours. On a task the operator reviews, a review that only late reports name
-does not count: the request it answered is pending again, so the task stays in `yours` or returns
-there on the next pass. A review an accepted report also names still counts.
+does not count. The request it answered is pending again, and the task stays in `yours` or returns
+there on the next pass, unless:
+
+- another review of ours, a comment included, came after that request;
+- the request was withdrawn;
+- no event of that request is stored.
+
+Then the other facts place the task, or it stays where it is. A review an accepted report also
+names still counts.
 
 ## Skipped
 
