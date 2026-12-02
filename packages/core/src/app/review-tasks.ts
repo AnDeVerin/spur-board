@@ -26,6 +26,7 @@ import {
 import type { Row } from '../store/schema.ts';
 import { emit, taskChangeAt, type Trx } from './board-utils.ts';
 import { retireEndedTask, retireTaskBlocks } from './archive.ts';
+import { enqueueReviewsLine } from './outbox.ts';
 import { REVIEW_COLUMN } from './review-reports.ts';
 import {
   cancellingTurn,
@@ -333,10 +334,11 @@ function placeReviewTask(
   pr: PrFacts | null,
   facts: ReviewsFacts | null,
   options: ReviewsOptions,
-): Pick<ReviewsPlacement, 'column' | 'reason' | 'roundDue'> {
+): Pick<ReviewsPlacement, 'column' | 'reason' | 'roundDue' | 'headMoved'> {
   if (facts !== null) return reviewsPlacement(facts, options);
-  if (pr === null || pr.state === 'open') return { column: null, reason: null, roundDue: false };
-  return { column: 'done', reason: pr.state, roundDue: false };
+  const base = { roundDue: false, headMoved: false };
+  if (pr === null || pr.state === 'open') return { ...base, column: null, reason: null };
+  return { ...base, column: 'done', reason: pr.state };
 }
 
 /**
@@ -409,6 +411,36 @@ export async function reviewsRoundBlocked(
 }
 
 /**
+ * Whether a review round of the agent is due on reviews task `task`, by the round rules or asked for
+ * by the operator and still queued, when no round runs. It counts also while nothing can open its
+ * turn: no orchestrator is bound, or the last round was submitted without an answer
+ * (`reviewsRoundHeld`). Null means unknown: no PR link, no readable snapshot, or an open PR
+ * without round facts.
+ */
+export async function reviewsRoundDue(
+  trx: Trx,
+  task: Row<'task'>,
+  project: Project,
+): Promise<boolean | null> {
+  const read = await readReviewsPr(trx, task, project);
+  if (read === null || read.pr === null) return null;
+  const { pr, facts } = read;
+  if (facts === null) return pr.state === 'open' ? null : false;
+  if (task.round_queued === 1 && facts.state === 'open' && !facts.draft) return true;
+  return placeReviewTask(pr, facts, placementOptions(project, task, { roundRunning: false }))
+    .roundDue;
+}
+
+/** The feed line of a reviews task's move into Done, by its reason. */
+const ENDED_LINES: Record<ReviewsDoneReason, string> = {
+  merged: 'ended: merged',
+  merged_before_review: 'merged before review',
+  closed: 'ended: closed',
+  request_withdrawn: 'ended: request withdrawn',
+  skipped: 'ended: skipped: trivial change',
+};
+
+/**
  * Places reviews task `task` by the round rules. Writes nothing while `project` has no reviews
  * flow, the task has no PR link or its GitHub source is blind, or the rules hold or keep the
  * column. Done is not final: a task in Done leaves it whenever the rules place it elsewhere,
@@ -429,7 +461,8 @@ export async function reviewsRoundBlocked(
  * Author or Approved when they also hold no verdict of ours. Each column write sets `terminal_at`:
  * the time it entered Done, else null. A move into Done closes the task's open blocks with outcome
  * `archived` (`retireTaskBlocks`); any read of a merged or closed PR, in either mode, also ends its
- * rings and cancels its unsent ones (`retireEndedTask`).
+ * rings and cancels its unsent ones (`retireEndedTask`). In `on` mode a move into Done, and a move
+ * out of Approved for a new head, each write one feed line (`enqueueReviewsLine`).
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -458,7 +491,12 @@ export async function dispatchReviewTask(
   const asked = wanted && !blocked(read.facts);
   // A draft alone delays the round, so it stays queued, in Done too.
   const delayed = wanted && !blocked(read.facts && { ...read.facts, draft: false });
-  const { column, reason, roundDue } = placeReviewTask(
+  const {
+    column,
+    reason,
+    roundDue,
+    headMoved: headSinceVerdict,
+  } = placeReviewTask(
     read.pr,
     read.facts,
     placementOptions(project, task, {
@@ -504,6 +542,20 @@ export async function dispatchReviewTask(
       to: move.column,
       reason: move.reason,
     });
+    const line =
+      move.column === 'done' && isDoneReason(move.reason)
+        ? ENDED_LINES[move.reason]
+        : from === 'approved' && move.reason === 'review_due' && headSinceVerdict && !asked
+          ? `new commit ${(read.pr?.headSha ?? '').slice(0, 7).toLowerCase()} after approval`
+          : null;
+    if (line !== null)
+      await enqueueReviewsLine(trx, {
+        task: current,
+        anchor: `moved:${String(task.id)}:${String(current.column_epoch)}`,
+        text: line,
+        config,
+        at,
+      });
   }
   // A turn nobody took holds nothing (trap 3), unless the operator asked for it: when the round is
   // neither due nor asked for in the same visit, a draft for one, it closes `moved`; on a new head

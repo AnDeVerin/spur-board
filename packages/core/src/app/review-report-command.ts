@@ -4,6 +4,7 @@ import type { Row } from '../store/schema.ts';
 import { emit, taskView, type Trx } from './board-utils.ts';
 import { CommandError, type Mutation } from './commands.ts';
 import { dispatchTasks } from './dispatch.ts';
+import { enqueueReviewsLine } from './outbox.ts';
 import { REVIEW_COLUMN, reviewsPr } from './review-reports.ts';
 import { pollTaskPr, type SubmitPrepared } from './submissions.ts';
 import { current, taskById, turnById, turnVisitTarget } from './turn-commands.ts';
@@ -48,7 +49,8 @@ async function sameReports(trx: Trx, turn: Row<'turn'>, input: Input) {
  * it back. It is accepted only while the turn is open in the current visit, the flow runs, the task
  * is not archived and the sha is the board's head of the pull request; then the turn closes
  * `submitted` and the round rules place the task with it. Any other is late and moves nothing. The
- * same content again adds nothing, unless the stored one is late and this one is accepted.
+ * same content again adds nothing, unless the stored one is late and this one is accepted. Each
+ * stored report writes one feed line, late or not, without its note.
  */
 export function createReviewReportMutation(deps: {
   config: Config;
@@ -114,7 +116,7 @@ export function createReviewReportMutation(deps: {
         modeOf(project, 'reviews') === 'on' &&
         head === input.sha;
       if (!accepted && same.length > 0) return result(true);
-      await trx
+      const report = await trx
         .insertInto('review_report')
         .values({
           turn_id: turn.id,
@@ -129,7 +131,8 @@ export function createReviewReportMutation(deps: {
           author: ctx.actor,
           reported_at: ctx.at,
         })
-        .execute();
+        .returning('id')
+        .executeTakeFirstOrThrow();
       const at = new Date(ctx.at);
       if (accepted) await closeTurns(trx, { taskId: task.id, reason: 'submitted', at });
       const { turn: id, sha, verdict, p1, p2, p3, reviewId, note } = input;
@@ -152,6 +155,15 @@ export function createReviewReportMutation(deps: {
         },
         ctx.actor,
       );
+      await enqueueReviewsLine(trx, {
+        task,
+        anchor: `report:${String(report.id)}`,
+        text:
+          `${accepted ? '' : 'late report of '}${id} on ${sha.slice(0, 7)}: ${verdict}, ` +
+          `P1 ${String(p1)}, P2 ${String(p2)}, P3 ${String(p3)}`,
+        config,
+        at,
+      });
       if (accepted)
         await dispatchTasks(trx, [task.id], {
           config,
