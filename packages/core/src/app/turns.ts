@@ -138,6 +138,7 @@ export async function openTurn(
     column: turn.column,
     addressee: turn.role,
     reason: turn.reason,
+    ...(startedBy === undefined ? {} : { startedBy }),
   });
   if (role === 'operator') {
     await raiseItem(trx, {

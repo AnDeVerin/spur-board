@@ -174,7 +174,14 @@ export const eventPayloadSchemas = {
   // `waiting` lists the cancelled check runs inside a right-of-Dev `checksGate` grace window,
   // `confirmed` the ones this poll turned red.
   checks_changed: z.looseObject({ ...prChange, sha: S, waiting: checkRuns, confirmed: checkRuns }),
-  review_submitted: z.looseObject({ repo: S, pr: N, reviewer: S, state: S }),
+  review_submitted: z.looseObject({
+    repo: S,
+    pr: N,
+    reviewer: S,
+    state: S,
+    /** On a reviews task: the operator's own review, not one of the agent's rounds. */
+    operatorReview: z.literal(true).optional(),
+  }),
   /** A review was asked of the reviews flow's reviewer or team on a PR a dev task holds. */
   review_requested: z.looseObject({ repo: S, pr: N, reviewer: S }),
   mergeable_changed: z.looseObject(prChange),
@@ -317,6 +324,8 @@ export const eventPayloadSchemas = {
     column: z.enum(ANY_COLUMN_IDS),
     addressee: role,
     reason: z.string(),
+    /** What started the review round; absent on a turn that is none and on older lines. */
+    startedBy: z.enum(ROUND_STARTERS).optional(),
   }),
   turn_taken: z.looseObject({ turn: S, taker: actorIdSchema }),
   turn_closed: z.looseObject({ turn: S, outcome: z.enum(TURN_OUTCOMES) }),

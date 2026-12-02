@@ -4,6 +4,7 @@ import {
   EVENT_VERSION,
   REVIEWS_DONE_REASONS,
   REVIEWS_MOVE_REASONS,
+  ROUND_STARTERS,
   parseEvent,
   type EventKind,
 } from '../src/index.ts';
@@ -68,6 +69,22 @@ describe('reviews moves', () => {
     expect(status('task_submitted', { turn: 'T1', column: 'agent-review', sha: 'abc1234' })).toBe(
       'ok',
     );
+  });
+
+  it('reads a turn_opened with and without what started its round', () => {
+    const turn = { turn: 'T1', column: 'agent-review', addressee: 'orchestrator:agent-review' };
+    const opened = { ...turn, reason: 'review due on abc1234' };
+    expect(status('turn_opened', opened)).toBe('ok');
+    for (const startedBy of ROUND_STARTERS)
+      expect(status('turn_opened', { ...opened, startedBy })).toBe('ok');
+    expect(status('turn_opened', { ...opened, startedBy: 'sideways' })).toBe('invalid');
+  });
+
+  it("reads a review_submitted with and without the operator's mark", () => {
+    const review = { repo: 'o/r', pr: 12, reviewer: 'agent-bot', state: 'approved' };
+    expect(status('review_submitted', review)).toBe('ok');
+    expect(status('review_submitted', { ...review, operatorReview: true })).toBe('ok');
+    expect(status('review_submitted', { ...review, operatorReview: false })).toBe('invalid');
   });
 
   it('reads the reason of a revived reviews task_added and rejects another', () => {

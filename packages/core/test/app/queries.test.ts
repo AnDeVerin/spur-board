@@ -1545,6 +1545,40 @@ describe('task history summaries', () => {
       summary: 'Review by rev on o/r#7: approved',
     },
     {
+      name: "the operator's own review",
+      rows: [
+        [
+          'review_submitted',
+          { repo: 'o/r', pr: 7, reviewer: 'me', state: 'approved', operatorReview: true },
+        ],
+      ],
+      summary: "Review by me on o/r#7: approved, the operator's own review",
+    },
+    {
+      name: 'a review round opened, with what started it',
+      rows: [
+        [
+          'turn_opened',
+          {
+            turn: 'T7',
+            column: 'agent-review',
+            addressee: 'orchestrator:agent-review',
+            reason: 'review due on abc1234',
+            startedBy: 're_request',
+          },
+        ],
+      ],
+      summary:
+        'Turn T7 opened in agent-review for orchestrator:agent-review: review due on abc1234 (re_request)',
+    },
+    {
+      name: 'a turn opened without a round starter',
+      rows: [
+        ['turn_opened', { turn: 'T7', column: 'dev', addressee: 'worker', reason: 'dev: no_pr' }],
+      ],
+      summary: 'Turn T7 opened in dev for worker: dev: no_pr',
+    },
+    {
       name: 'a review request on a PR of the task',
       rows: [['review_requested', { repo: 'o/r', pr: 7, reviewer: 'rev' }]],
       summary: 'Review requested from rev on PR o/r#7: the pull request stays on this task',

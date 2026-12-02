@@ -77,6 +77,8 @@ import { closeTurns, rerouteDemotedWorkerTurn } from './turns.ts';
 import { countCancelledChecks, NO_CANCELS, sameRun } from './cancelled-checks.ts';
 import { countedChecks } from '../domain/gates.ts';
 import { recordReviewRule } from './review-rule.ts';
+import { isOperatorReview } from './review-reports.ts';
+import { cancellingTurn, oursOf } from './review-rounds.ts';
 import { syncReviewTask, workedColumn } from './review-tasks.ts';
 import { recordApprovalPairs } from './approval-watch.ts';
 
@@ -824,13 +826,24 @@ async function pr(
         oldReview === undefined ||
         oldReview.submittedAt !== review.submittedAt ||
         oldReview.state !== review.state
-      )
+      ) {
+        // A journal row cannot be corrected: while a cancellation is not confirmed, the agent's late
+        // report may still name the review.
+        const owner = config.projects.find((entry) => entry.id === task.project);
+        const ours = owner === undefined ? undefined : oursOf(owner);
+        const operatorReview =
+          task.flow === 'reviews' &&
+          review.reviewer.toLowerCase() === ours?.login.toLowerCase() &&
+          (await cancellingTurn(trx, task.id)) === undefined &&
+          (await isOperatorReview(trx, task.id, review));
         await emit(trx, 'review_submitted', task.project, task.id, at, {
           repo: fact.repo,
           pr: fact.number,
           reviewer: review.reviewer,
           state: review.state,
+          ...(operatorReview ? { operatorReview } : {}),
         });
+      }
     }
     if (!changed) continue;
     await emit(trx, 'pr_facts_changed', task.project, task.id, at, { facts: fact });
@@ -1826,6 +1839,7 @@ export function createObservationCore(deps: {
             (!completeSince.has('spur') || spurGap)
             ? Date.parse(batch.observedAt)
             : undefined,
+          healthySince,
         );
         if (deps.productVersion !== undefined)
           await enqueueLiveAfterFirstPoll(trx, {
@@ -1848,7 +1862,15 @@ export function createObservationCore(deps: {
         await recordUsage(trx, source, usage, now);
         if (wasBlind !== null && state.blind === undefined)
           await dispatchSource(trx, source, { config, at: new Date(now), complete: completeSince });
-        await reconcileItems(trx, config, now, completeSince.has('spur'), warnSkipped);
+        await reconcileItems(
+          trx,
+          config,
+          now,
+          completeSince.has('spur'),
+          warnSkipped,
+          undefined,
+          healthySince,
+        );
       });
       if (state.blind !== undefined) healthySince.delete(source);
     },

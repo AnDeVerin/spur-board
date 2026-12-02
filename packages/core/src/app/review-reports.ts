@@ -178,9 +178,27 @@ export async function taskReviews(trx: Trx, taskId: number) {
 }
 
 /**
+ * Whether the review of ours submitted at `submittedAt` with `state` on the pull request of reviews
+ * task `taskId` is the operator's: the stored facts carry it, no report names it and no running
+ * round awaits its report. While a cancelled round is not confirmed it may still be the agent's: the
+ * caller checks `cancellingTurn`.
+ */
+export async function isOperatorReview(
+  trx: Trx,
+  taskId: number,
+  { state, submittedAt }: Pick<OwnReview, 'state' | 'submittedAt'>,
+): Promise<boolean> {
+  const { read, originOf } = await storedRounds(trx, taskId);
+  const review = read?.pr?.ownReviews?.find(
+    (entry) => entry.state === state && entry.submittedAt === submittedAt,
+  );
+  return review !== undefined && originOf(review) === 'operator';
+}
+
+/**
  * Where the reports of reviews task `taskId` of `project` and the reviews GitHub shows disagree at
- * `at`; `complete` holds each source's last complete poll. The operator items of #962 will read it;
- * nothing does yet.
+ * `at`; `complete` holds each source's last complete poll. The stalled-review items read it
+ * (`reviewItems`).
  * - `unreported`: verdicts of ours the running round still awaits a report of, `waitAfterMs` or
  *   more after they were submitted; none when it is 0.
  * - `missing`: the reports, late ones included, that name a review GitHub does not show on the
