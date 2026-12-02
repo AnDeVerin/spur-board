@@ -597,7 +597,7 @@ const reviewsFlow = z.strictObject({
     .min(0)
     .default(900_000)
     .describe(
-      'How long a review request may wait without a review round, or a review on GitHub without its round report, before the board raises an operator item for it, in milliseconds. 0 turns both off.',
+      'How long a review request may wait without a review round before the board raises an operator item for it, in milliseconds. 0 turns it off.',
     ),
   cancelAfterMs: durationMs(
     300_000,

@@ -8698,7 +8698,7 @@ describe('mode switch', () => {
             },
           );
 
-          it('runs a task of the operator by his own reviews, with no turn', async () => {
+          it("runs an operator-owned task by the operator's own reviews, with no turn", async () => {
             const { ctx, task } = await submitted();
             await operatorOwns(ctx);
             const requests = [T0, ctx.at()];

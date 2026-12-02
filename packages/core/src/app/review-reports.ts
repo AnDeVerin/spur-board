@@ -160,7 +160,7 @@ export async function taskRounds(trx: Trx, taskId: number) {
 
 /**
  * Where the reports of reviews task `taskId` of `project` and the reviews GitHub shows disagree at
- * `at`; `complete` holds each source's last complete poll. The operator items of #962 read it;
+ * `at`; `complete` holds each source's last complete poll. The operator items of #962 will read it;
  * nothing does yet.
  * - `unreported`: verdicts of ours the running round still awaits a report of, `waitAfterMs` or
  *   more after they were submitted; none when it is 0.
