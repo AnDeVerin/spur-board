@@ -3,10 +3,11 @@
 ## Reviews tasks
 
 A pull request found for review (`projects[].flows.reviews`) becomes a reviews task in Review
-(`agent-review`), with no ticket. Its columns are `agent-review`, `yours`, `author`, `approved`
-and `done`; `board columns describe` lists them under `flows`. `board order` refuses a reviews
-task (`order_not_allowed`), and `task add` refuses its key. Once `flows.reviews` is removed, the
-task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
+(`agent-review`), with no ticket, unless a dev task holds it
+([below](#one-pull-request-one-task)). Its columns are `agent-review`, `yours`, `author`,
+`approved` and `done`; `board columns describe` lists them under `flows`. `board order` refuses a
+reviews task (`order_not_allowed`), and `task add` refuses its key. Once `flows.reviews` is
+removed, the task stays as it is: a later read of its PR, `--refresh` included, changes nothing.
 
 ## Round rules
 
@@ -46,21 +47,22 @@ a reopen with the request withdrawn shows `request_withdrawn` and stays in `done
 ends with `closed`. In either mode, entering `done` or a read of its PR ended closes the task's
 open blocks with outcome `archived`; the PR's end stops its rings.
 
-A task in `done` is placed anew whenever the rules give another column. A new request returns
-it to `agent-review` (`review_due`); a reopen places it by the rules: `author` or `approved`
-after our verdict, `author` after our approval dismissed on the head, `agent-review` when a
-round is due, and `agent-review` with reason `no_verdict` (no turn) when the only review of ours
-is a comment. It stays in `done` only when the rules give `done`, as after a request withdrawn
-since only a comment of ours. `board task <task> --why` reads `nothing: <repo>#<n> ended (<reason>)`,
-with `; a reopen returns it` after `closed` or `; a new review request returns it` after
-`request_withdrawn`.
+Unless a dev task holds the PR ([below](#one-pull-request-one-task)), a task in `done` is placed
+anew whenever the rules give another column. A new request returns it to `agent-review`
+(`review_due`); a reopen places it by the rules: `author` or `approved` after our verdict,
+`author` after our approval dismissed on the head, `agent-review` when a round is due, and
+`agent-review` with reason `no_verdict` (no turn) when the only review of ours is a comment.
+Without such a dev task it stays in `done` only when the rules give `done`, as after a request
+withdrawn since only a comment of ours. `board task <task> --why` reads
+`nothing: <repo>#<n> ended (<reason>)`, with `; a reopen returns it` after `closed` or
+`; a new review request returns it` after `request_withdrawn`.
 
-The weekly archive slot archives a task in `done`, after complete polls of its repos. A read of
-its open PR that the rules place outside `done` brings it back to the column its `task_added`
-names; history reads `Back in author: PR o/r#12 reopened (verdict)` or `Back in agent-review:
-PR o/r#12 requested for review again (review_due)`. An unchanged read whose rules give `done`
-leaves it archived. A task you archived stays archived on a reopen or a request. A task archived
-at its PR's end before this version counts as in `done` for the return.
+The weekly archive slot archives a task in `done`, after complete polls of its repos. With the
+same exception, a read of its open PR that the rules place outside `done` brings it back to the
+column its `task_added` names; history reads `Back in author: PR o/r#12 reopened (verdict)` or
+`Back in agent-review: PR o/r#12 requested for review again (review_due)`. An unchanged read whose
+rules give `done` leaves it archived. A task you archived stays archived on a reopen or a request.
+A task archived at its PR's end before this version counts as in `done` for the return.
 
 ## Orchestrator and turns
 
