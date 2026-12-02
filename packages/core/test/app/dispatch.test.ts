@@ -8465,7 +8465,6 @@ describe('mode switch', () => {
 
         describe('operator actions', () => {
           const WHY = 'I know this module.';
-          const LATE_TEXT = 'posted before the stop reached the reviewer';
           const PR = 'o/r#12';
           /** The facts after our `state` review on head A, with nothing asked of us. */
           const answered = (state: 'approved' | 'changes_requested' | 'commented') =>
@@ -8486,7 +8485,6 @@ describe('mode switch', () => {
           };
           const view = async (ctx: Board) => (await ctx.keyed(PR).get()).task;
           const open = async (ctx: Board) => openReviewTurn(ctx, (await reviewTask(ctx)).id);
-          const cancelled = { closed_reason: 'cancelled', cancel_confirmed_at: null };
           /** The stop rings of the task, with the text of each ring put in the outbox. */
           const stops = async (ctx: Board) => {
             const bells = await ctx.store.db
@@ -8496,7 +8494,7 @@ describe('mode switch', () => {
               .execute();
             const rows = await ctx.store.db
               .selectFrom('outbox')
-              .select(['payload', 'state'])
+              .select('payload')
               .where('kind', '=', 'doorbell')
               .execute();
             const texts = rows
@@ -8567,7 +8565,9 @@ describe('mode switch', () => {
               cancelled: id,
             });
             const held = async () => {
-              expect(await reviewTurns(ctx, task.id)).toEqual([expect.objectContaining(cancelled)]);
+              expect(await reviewTurns(ctx, task.id)).toEqual([
+                expect.objectContaining({ closed_reason: 'cancelled', cancel_confirmed_at: null }),
+              ]);
               expect(await view(ctx)).toMatchObject({ column: 'agent-review', cancelling: id });
             };
             await held();
@@ -8611,9 +8611,7 @@ describe('mode switch', () => {
               expect(await ringDue(trx, bell, ctx.config(), at)).toBe(true);
               await recordRingDelivery(trx, bell, 1, 'rev-1', at, ctx.config());
             });
-            await ctx.ack(REV, id).catch((error: unknown) => {
-              expect(error).toMatchObject({ code: 'turn_closed' });
-            });
+            await expect(ctx.ack(REV, id)).resolves.toMatchObject({ acked: [id] });
             for (let pass = 0; pass < 3; pass++) {
               ctx.wait(DAY);
               await ctx.reviewPr({
@@ -8718,7 +8716,10 @@ describe('mode switch', () => {
               expect(got.rounds).toEqual([
                 expect.objectContaining({
                   outcome: 'cancelled',
-                  report: expect.objectContaining({ late: true, text: LATE_TEXT }) as unknown,
+                  report: expect.objectContaining({
+                    late: true,
+                    text: 'posted before the stop reached the reviewer',
+                  }) as unknown,
                 }),
               ]);
             },

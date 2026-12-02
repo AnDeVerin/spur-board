@@ -8,7 +8,7 @@ import { blindSources, dispatchTasks } from './dispatch.ts';
 import { closeTurnNotification } from './doorbells.ts';
 import { storedKey } from './membership.ts';
 import { REVIEW_COLUMN, reviewsPr } from './review-reports.ts';
-import { cancellingTurn, isCancelling } from './review-rounds.ts';
+import { cancellingTurn, isCancelling, turnRef } from './review-rounds.ts';
 import { reviewsRoundBlocked } from './review-tasks.ts';
 import { taskById, turnById, turnVisitTarget } from './turn-commands.ts';
 import { ringCancelledHolder } from './turn-waits.ts';
@@ -81,7 +81,7 @@ export function createReviewActions(deps: {
         .where('id', '=', task.id)
         .execute();
       const taken = open?.acked_at === null ? undefined : open;
-      const cancelled = taken === undefined ? null : `T${String(taken.id)}`;
+      const cancelled = taken === undefined ? null : turnRef(taken.id);
       // The holder must stop its reviewer; nobody works an untaken turn, so it only moves on.
       if (taken !== undefined) {
         await closeTurns(trx, { taskId: task.id, reason: 'cancelled', at, actor: ctx.actor });
@@ -119,12 +119,9 @@ export function createReviewActions(deps: {
       if (blocked !== null) throw notAllowed(blocked);
       const open = await unclosedTurn(trx, task.id);
       const running = open !== undefined && open.acked_at !== null;
-      if (open !== undefined) {
-        const turn = `T${String(open.id)}`;
-        // An untaken turn is the round already; one round at most waits behind a running one.
-        if (!running || task.round_queued === 1)
-          return { task: taskView(task), turn, queued: running };
-      }
+      // An untaken turn is the round already; one round at most waits behind a running one.
+      if (open !== undefined && (!running || task.round_queued === 1))
+        return { task: taskView(task), turn: turnRef(open.id), queued: running };
       await trx
         .updateTable('task')
         .set({ review_owner: 'agent', round_queued: 1 })
@@ -136,13 +133,13 @@ export function createReviewActions(deps: {
         task.project,
         task.id,
         ctx.at,
-        { queued: running, ...(running ? { turn: `T${String(open.id)}` } : {}) },
+        { queued: running, ...(running ? { turn: turnRef(open.id) } : {}) },
         ctx.actor,
       );
       const view = await settle(trx, task.id, ctx);
       const turn = await unclosedTurn(trx, task.id);
       if (turn === undefined) throw new Error(`no review round opened on ${task.key}`);
-      return { task: view, turn: `T${String(turn.id)}`, queued: running };
+      return { task: view, turn: turnRef(turn.id), queued: running };
     },
   };
 

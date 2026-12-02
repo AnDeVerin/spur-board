@@ -201,8 +201,9 @@ const BACK: Partial<Record<ReviewsDoneReason, string>> = {
  * What a reviews task waits for, by the first that holds: once the operator archived it, nothing,
  * since `task add` refuses its key and no reopen brings it back; once it ended, nothing, with what
  * returns it to the board or to the round rules unless a dev task holds its pull request; the
- * confirmation that the reviewer of a cancelled turn stopped; the open turn of its round; after a round that ended without a review of ours, that review or a new
- * request; else the merge or close of its pull request `ref`, which ends it.
+ * confirmation that the reviewer of a cancelled turn stopped; the open turn of its round; after a
+ * round that ended without a review of ours, that review or a new request; else the merge or close
+ * of its pull request `ref`, which ends it.
  */
 export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
   const { ref, archived, column, doneReason, turn } = facts;

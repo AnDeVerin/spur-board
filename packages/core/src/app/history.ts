@@ -355,7 +355,7 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
   review_reported: (p) =>
     `Review report ${p.turn} on ${p.sha.slice(0, 7)}: ${p.verdict}, P1 ${String(p.p1)}, P2 ${String(p.p2)}, P3 ${String(p.p3)}, ${p.late ? 'late' : 'accepted'}${optional(' — ', p.note)}`,
   review_taken_over: (p) =>
-    `Review taken over by the operator${optional(', ', p.turn)}${p.turn === undefined ? '' : ' cancelled'}: ${p.reason}`,
+    `Review taken over by the operator${p.turn === undefined ? '' : `, ${p.turn} cancelled`}: ${p.reason}`,
   review_round_requested: (p) =>
     p.queued
       ? `Review round queued by the operator${optional(' behind ', p.turn)}`

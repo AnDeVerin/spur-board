@@ -401,7 +401,7 @@ async function reviewsDoneReason(
   task: Row<'task'>,
   project: Project,
 ): Promise<ReviewsDoneReason | undefined> {
-  if (task.flow !== 'reviews' || !inDone(task, project)) return undefined;
+  if (!inDone(task, project)) return undefined;
   const read = await readReviewsPr(trx, task, project);
   if (read?.facts != null) {
     const { column, reason } = reviewsPlacement(

@@ -21,7 +21,8 @@ import { acceptedReport, REVIEW_COLUMN, reviewsPr, taskReports } from './review-
 
 type Project = Config['projects'][number];
 
-const turnRef = (turnId: number) => `T${String(turnId)}`;
+/** The ID of turn `turnId` as callers see it. */
+export const turnRef = (turnId: number) => `T${String(turnId)}`;
 
 /**
  * Who "us" is in `project`'s reviews flow: its reviewer login, by default the operator's, and its
