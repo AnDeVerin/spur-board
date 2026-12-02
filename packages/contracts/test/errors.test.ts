@@ -32,7 +32,7 @@ describe('error catalog', () => {
     });
   });
 
-  it('pins the 40 codes in order, with HTTP status and exit code', () => {
+  it('pins the 44 codes in order, with HTTP status and exit code', () => {
     const table = Object.entries(ERRORS).map(([code, { status, exit }]) => [code, status, exit]);
     expect(table).toEqual([
       ['usage', 400, 2],
@@ -54,6 +54,7 @@ describe('error catalog', () => {
       ['submit_sha_required', 409, 1],
       ['head_mismatch', 409, 1],
       ['return_not_allowed', 409, 1],
+      ['report_invalid', 409, 1],
       ['move_not_allowed', 409, 1],
       ['move_outside_todo_group', 409, 1],
       ['work_started', 409, 1],
@@ -202,6 +203,19 @@ describe('error catalog', () => {
       status: 501,
       body: { code: 'not_implemented', requestId: 'req-missing' },
     });
+  });
+
+  it('states every review report rule in the catalog hint, which is all MCP shows', () => {
+    const { hint } = ERRORS.report_invalid;
+    for (const rule of [
+      'only an agent-review turn',
+      'approve needs p1 0 and p2 0',
+      'request_changes needs p1 or p2 above 0',
+      'both need the review id',
+      'skipped needs p1, p2 and p3 all 0',
+    ])
+      expect(hint).toContain(rule);
+    expect(ERRORS.not_turn_taker.hint).toContain('submit, return or report');
   });
 
   it('rejects incomplete recovery metadata', () => {

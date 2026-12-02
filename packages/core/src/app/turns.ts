@@ -4,6 +4,7 @@ import {
   type ActorId,
   type Config,
   type PrEntityRef,
+  type RoundStarter,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -78,9 +79,11 @@ export async function openTurn(
     config: Config;
     /** The actor whose operation opens the turn; absent for tick and observation. */
     opener?: ActorId | undefined;
+    /** What started the review round; absent for a turn that is none. */
+    startedBy?: RoundStarter;
   },
 ): Promise<Turn> {
-  const { task, reason, handed, at, config, opener } = input;
+  const { task, reason, handed, at, config, opener, startedBy } = input;
   const unclosed = await trx
     .selectFrom('turn')
     .selectAll()
@@ -126,6 +129,7 @@ export async function openTurn(
       closed_reason: null,
       created_at: at.toISOString(),
       head_sha: snapshot?.head_sha.toLowerCase() ?? null,
+      started_by: startedBy ?? null,
     })
     .returningAll()
     .executeTakeFirstOrThrow();

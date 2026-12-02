@@ -26,6 +26,8 @@ import {
   MEMBERSHIPS,
   PR_LINK_STATES,
   REQUIRED_COLUMN_IDS,
+  REVIEW_VERDICTS,
+  ROUND_STARTERS,
   SESSION_END_REASONS,
   SESSION_LINK_ROLES,
   TASK_HOLDS,
@@ -199,6 +201,11 @@ it('lists turn outcomes', () => {
     'mode_changed',
     'archived',
   ]);
+});
+
+it('lists review verdicts and round starters', () => {
+  expect(REVIEW_VERDICTS).toEqual(['approve', 'request_changes', 'skipped']);
+  expect(ROUND_STARTERS).toEqual(['request', 're_request', 'new_commit', 'operator']);
 });
 
 it('lists the columns a project checks gate may name, each left of qa', () => {

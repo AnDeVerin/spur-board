@@ -20,14 +20,16 @@ import {
   reviewsFacts,
   reviewsPlacement,
   roundSettled,
+  roundStarter,
   type Ours,
   type ReviewsFacts,
   type ReviewsOptions,
   type ReviewsPlacement,
 } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
-import { emit, parsePr, taskChangeAt, taskPr, type Trx } from './board-utils.ts';
+import { emit, taskChangeAt, type Trx } from './board-utils.ts';
 import { retireEndedTask, retireTaskBlocks } from './archive.ts';
+import { acceptedReport, REVIEW_COLUMN, reviewsPr } from './review-reports.ts';
 import { writeTaskColumn } from './task-column.ts';
 import { closeTurns, openTurn } from './turns.ts';
 
@@ -36,12 +38,8 @@ import { closeTurns, openTurn } from './turns.ts';
 // archived from Done by the weekly slot, and back when the rules place it out of Done again. The
 // tracker never knows it.
 
-/**
- * The column a reviews task starts in. The store types a task's column as a dev column; this is
- * the one place a reviews column is written into it.
- */
+/** The column a reviews task starts in; the store takes it as `REVIEW_COLUMN`. */
 const START: AnyColumnId = 'agent-review';
-const START_COLUMN = START as ColumnId;
 
 type Project = Config['projects'][number];
 
@@ -121,7 +119,7 @@ export async function syncReviewTask(
     if (!archivedByBoard(task) || fact.state !== 'open' || fact.foundBy !== 'review') return;
     // Judged as the dispatcher then judges it, so an unchanged read never revives a task the
     // rules keep in Done, and the dispatcher moves a revived task where it was revived to.
-    const facts = reviewsFacts(fact, ours);
+    const facts = reviewsFacts(fact, ours, await acceptedReport(trx, task.id));
     if (facts === null) return;
     const { column, reason } = reviewsPlacement(facts, placementOptions(project, IN_DONE));
     if (column === null || column === 'done' || reason === null || reason === 'merged') return;
@@ -142,6 +140,7 @@ export async function syncReviewTask(
       pr: fact.number,
       reason,
       ...(previousState !== undefined && previousState !== 'open' ? { reopened: true } : {}),
+      ...(reason === 'review_due' ? { startedBy: roundStarter(facts) } : {}),
     });
     return;
   }
@@ -175,8 +174,8 @@ export async function syncReviewTask(
       flow: 'reviews',
       membership: 'active',
       archive_reason: null,
-      column: START_COLUMN,
-      shadow_column: modeOf(project, 'reviews') === 'shadow' ? START_COLUMN : null,
+      column: REVIEW_COLUMN,
+      shadow_column: modeOf(project, 'reviews') === 'shadow' ? REVIEW_COLUMN : null,
       created_at: at,
       manual_include: 0,
       manual_exclude: 0,
@@ -271,24 +270,20 @@ async function revivedFromDone(trx: Trx, task: Row<'task'>): Promise<boolean> {
 }
 
 /**
- * The pull request of reviews task `task`, its stored facts and their round facts; null without
- * a PR link. `pr` is null without a readable snapshot, `facts` also when it carries no round
+ * The pull request of reviews task `task`, its stored facts and their round facts with the
+ * accepted report; null without a PR link. `pr` is null without a readable snapshot, `facts` also when it carries no round
  * facts.
  */
 async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
-  const link = await taskPr(trx, task.id);
-  if (link === null) return null;
-  const snapshot = await trx
-    .selectFrom('pr_snapshot')
-    .select('detail')
-    .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
-    .where('number', '=', link.number)
-    .executeTakeFirst();
-  const pr = parsePr(snapshot?.detail);
+  const read = await reviewsPr(trx, task.id);
+  if (read === null) return null;
+  const { pr } = read;
   const ours = oursOf(project);
   const facts: ReviewsFacts | null =
-    pr === null || ours === undefined ? null : reviewsFacts(pr, ours);
-  return { link, pr, facts };
+    pr === null || ours === undefined
+      ? null
+      : reviewsFacts(pr, ours, await acceptedReport(trx, task.id));
+  return { ...read, facts };
 }
 
 const isDoneReason = (reason: string): reason is ReviewsDoneReason =>
@@ -449,17 +444,18 @@ export async function dispatchReviewTask(
   // opens anew below on that head. A taken turn runs on to its submit. Without round facts the
   // rules cannot tell, so the turn stays.
   const head = read.pr?.headSha.toLowerCase();
-  if (
+  const untaken =
     move === null &&
     read.facts !== null &&
     open !== undefined &&
     open.closed_at === null &&
-    open.acked_at === null &&
-    (!roundDue || (head !== undefined && open.head_sha !== null && open.head_sha !== head))
-  )
+    open.acked_at === null;
+  const headMoved =
+    untaken && head !== undefined && open.head_sha !== null && open.head_sha !== head;
+  if (untaken && (!roundDue || headMoved))
     await closeTurns(trx, { taskId: task.id, reason: 'moved', at });
   if (
-    current.column !== START_COLUMN ||
+    current.column !== REVIEW_COLUMN ||
     !roundDue ||
     read.facts === null ||
     head === undefined ||
@@ -474,6 +470,7 @@ export async function dispatchReviewTask(
     at,
     config,
     opener: ctx.actor,
+    startedBy: headMoved ? 'new_commit' : roundStarter(read.facts),
   });
 }
 

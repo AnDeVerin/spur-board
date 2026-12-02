@@ -190,6 +190,7 @@ interface ReviewsWaitFacts {
 const BACK: Partial<Record<ReviewsDoneReason, string>> = {
   closed: 'a reopen',
   request_withdrawn: 'a new review request',
+  skipped: 'a new head or a new review request',
 };
 
 /**
@@ -207,7 +208,7 @@ export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
       `nothing: the operator archived the task; a reopen of ${ref} does not bring it back`,
     );
   const back = doneReason === undefined ? undefined : BACK[doneReason];
-  const ended = `nothing: ${ref} ended (${doneReason ?? 'closed'})`;
+  const ended = `nothing: ${ref} ended (${doneReason === 'skipped' ? 'skipped: trivial change' : (doneReason ?? 'closed')})`;
   if (archived === 'board')
     return wait('archived', back === undefined ? ended : `${ended}; ${back} brings the task back`);
   if (column === 'done')

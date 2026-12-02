@@ -345,6 +345,20 @@ export type TurnOutcome = (typeof TURN_OUTCOMES)[number];
 export const TURN_WAIT_OUTCOMES = ['woken', 'submitted', 'closed', 'ended', 'limit'] as const;
 export type TurnWaitOutcome = (typeof TURN_WAIT_OUTCOMES)[number];
 
+/**
+ * The verdict a review round report names: `skipped` reports a trivial change the agent did not
+ * review, with no review on GitHub.
+ */
+export const REVIEW_VERDICTS = ['approve', 'request_changes', 'skipped'] as const;
+export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
+
+/**
+ * What started a review round: the first request to us, a repeated one, a new head, or the
+ * operator, which nothing writes yet.
+ */
+export const ROUND_STARTERS = ['request', 're_request', 'new_commit', 'operator'] as const;
+export type RoundStarter = (typeof ROUND_STARTERS)[number];
+
 /** The exit conditions of the column gates, as `board task --why` names them. */
 export const GATE_CONDITIONS = [
   'pr_open',

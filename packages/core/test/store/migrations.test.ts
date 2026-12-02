@@ -37,6 +37,12 @@ import { SLACK_ON } from '../support/config.ts';
 import { insertSampleRows, sampleRows, tableNames } from './sample-rows.ts';
 
 const INDEXES: Record<string, { table: string; columns: string[]; partialUnique: boolean }> = {
+  review_report_turn: {
+    table: 'review_report',
+    columns: ['turn_id', 'id'],
+    partialUnique: false,
+  },
+  review_report_accepted: { table: 'review_report', columns: ['turn_id'], partialUnique: true },
   source_cost_source_at: { table: 'source_cost', columns: ['source', 'at'], partialUnique: false },
   task_stable_tracker_id: {
     table: 'task',
@@ -174,6 +180,7 @@ const POST_0029_TURN = [
   'wait_ended_at',
   'wait_count',
   'waited_ms',
+  'started_by',
 ];
 
 /** `row` without the columns a later migration added. */
@@ -1032,7 +1039,8 @@ describe('migrate', () => {
       { ...old, turn_id: null },
       { ...old, id: 7, source_key: 'removed:1', kind: 'removed', turn_id: null },
     ]);
-    insertRaw(raw, 'turn', { ...sampleRows.turn, closed_at: null, closed_reason: null });
+    const turn = without(sampleRows.turn, ['started_by']);
+    insertRaw(raw, 'turn', { ...turn, closed_at: null, closed_reason: null });
     const insert = (row: Record<string, unknown>) => {
       insertRaw(raw, 'notification', without({ ...old, ...row }, ['id']));
     };
@@ -1139,6 +1147,7 @@ describe('migrate', () => {
       '0031_merge_observation',
       '0032_confirmed_issue_miss',
       '0033_task_flow',
+      '0034_review_report',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
@@ -1161,11 +1170,34 @@ describe('migrate', () => {
     insertRaw(raw, 'task', review);
     insertRaw(raw, 'task', todo);
 
-    expect(migrate(raw, real).applied).toEqual(['0033_task_flow']);
+    expect(migrate(raw, real).applied).toEqual(['0033_task_flow', '0034_review_report']);
     expect(rows(raw, 'task')).toEqual([
       { ...review, flow: 'dev' },
       { ...todo, flow: 'dev' },
     ]);
+  });
+
+  it('keeps stored turns at 0034 with no round starter and takes one accepted report each', () => {
+    const { raw } = rawDb(join(tempDir(), 'board.db'));
+    migrate(raw, real.slice(0, 33));
+    insertRaw(raw, 'task', sampleRows.task);
+    const turn = without(sampleRows.turn, ['started_by']);
+    insertRaw(raw, 'turn', turn);
+
+    expect(migrate(raw, real).applied).toEqual(['0034_review_report']);
+    expect(rows(raw, 'turn')).toEqual([{ ...turn, started_by: null }]);
+    expect(raw.pragma('foreign_key_check')).toEqual([]);
+
+    const report = sampleRows.review_report;
+    insertRaw(raw, 'review_report', report);
+    insertRaw(raw, 'review_report', { ...report, id: 2, late: 1 });
+    insertRaw(raw, 'review_report', { ...report, id: 3, late: 1 });
+    expect(() => {
+      insertRaw(raw, 'review_report', { ...report, id: 4 });
+    }).toThrow(/UNIQUE/);
+    expect(() => {
+      insertRaw(raw, 'review_report', { ...report, id: 5, late: 2 });
+    }).toThrow(/CHECK/);
   });
 
   it('rebuilds block, comment and notification for a project-level block', () => {
@@ -1402,6 +1434,7 @@ describe('migration pins', () => {
     '0032_confirmed_issue_miss.sql':
       '38855964960391ee7a4ac4cd5e57b6952752be6ce8f1455776721663af7dd706',
     '0033_task_flow.sql': 'c67b4a545a69ed5db86cc9532967f263305dec18c250b460bd6d6b0b76c457ec',
+    '0034_review_report.sql': '11fb19f901b700a096e21760e7e9ca2c375a1a97e5fbd84679ec112a181e008b',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',
     '0002_delivery.sql': '52180cad0a4577d8ad6a60eca748116f4ccd61142115581a3c9ea3a72d2cfa1d',

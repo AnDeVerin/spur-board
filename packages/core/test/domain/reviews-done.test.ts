@@ -16,11 +16,13 @@ import {
   T3,
   T4,
   facts,
+  me,
   pending,
   placed,
   removed,
   requested,
   review,
+  team,
 } from './reviews-rules-fixtures.ts';
 
 // Done is not final in the reviews flow: a task in Done (`inDone`) is placed anew by the round
@@ -116,6 +118,89 @@ describe('reviewsPlacement of a task in Done', () => {
     ],
   ])('%s', (_name, input, options, expected) => {
     expect(reviewsPlacement(input, options)).toEqual(expected);
+  });
+});
+
+describe('reviewsPlacement after a skip of the head A at T2', () => {
+  const skipped = { commitSha: A, at: T2 };
+  const after = (patch: Partial<PrFacts>): ReviewsFacts => ({
+    ...facts({ requestEvents: [requested(T1)], ...patch }),
+    skipped,
+  });
+  const due = (rest = {}) => placed('agent-review', 'review_due', { roundDue: true, ...rest });
+  const DONE = placed('done', 'skipped');
+  const commentOn = (sha: string, at = T3) => [review('commented', sha, at)];
+  it.each<[string, ReviewsFacts, ReviewsPlacement]>([
+    ['the request still pending: Done', after({ reviewRequests: pending() }), DONE],
+    ['no request pending: Done', after({}), DONE],
+    ['a comment before the skip: Done', after({ ownReviews: commentOn(A, T1) }), DONE],
+    ['a comment after the skip on the same head: Done', after({ ownReviews: commentOn(A) }), DONE],
+    ['an approval before the skip: Done', after({ ownReviews: [review('approved', A, T1)] }), DONE],
+    ['a new head: due', after({ headSha: B, reviewRequests: pending() }), due()],
+    ['a new head after a comment: due', after({ headSha: B, ownReviews: commentOn(A) }), due()],
+    [
+      'only a comment of ours on the new head: no further round',
+      after({ headSha: B, ownReviews: commentOn(B) }),
+      placed('agent-review', 'no_verdict'),
+    ],
+    [
+      'the head after a comment-only one: due again',
+      after({ headSha: 'd'.repeat(40), ownReviews: commentOn(B) }),
+      due(),
+    ],
+    [
+      'a later request: due',
+      after({ reviewRequests: pending(), requestEvents: [requested(T1), requested(T3)] }),
+      due(),
+    ],
+    [
+      'a comment answered the later request: the skip no longer stands',
+      after({
+        reviewRequests: pending(),
+        requestEvents: [requested(T1), requested(T3)],
+        ownReviews: commentOn(A, T4),
+      }),
+      placed('agent-review', 'no_verdict'),
+    ],
+    [
+      'a later team request, withdrawn: the skip stands',
+      after({
+        reviewRequests: pending(),
+        requestEvents: [requested(T1, me), requested(T3, team), removed(T4, team)],
+      }),
+      DONE,
+    ],
+    [
+      'a later verdict of ours: Author',
+      after({ ownReviews: [review('changes_requested', A, T3)] }),
+      placed('author', 'verdict'),
+    ],
+    [
+      'the request withdrawn: request_withdrawn',
+      after({ requestEvents: [requested(T1), removed(T3)] }),
+      placed('done', 'request_withdrawn'),
+    ],
+    ['merged: merged', after({ state: 'merged' }), placed('done', 'merged')],
+    [
+      'merged on a head nobody looked at: merged_before_review',
+      after({ state: 'merged', headSha: B }),
+      placed('done', 'merged_before_review'),
+    ],
+  ])('%s', (_name, input, expected) => {
+    expect(reviewsPlacement(input, IN_DONE)).toEqual(expected);
+  });
+
+  it('holds outside Done once a comment answered the later request', () => {
+    const answered = after({
+      requestEvents: [requested(T1), requested(T3)],
+      ownReviews: commentOn(A, T4),
+    });
+    expect(reviewsPlacement(answered, AGENT)).toEqual(placed(null, null));
+  });
+
+  it('settles the round whose turn opened at or before the skip', () => {
+    expect(roundSettled(after({}), { openedAt: T2, closedAt: T3 })).toBe(true);
+    expect(roundSettled(after({}), { openedAt: T3, closedAt: T4 })).toBe(false);
   });
 });
 

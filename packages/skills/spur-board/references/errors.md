@@ -21,7 +21,7 @@
 - `block_not_open`: Read the task with `board task <KEY>` to see the current blocks.
 - `wrong_block_type`: Read the block type with `board task <KEY>` and use the operation for that type.
 - `turn_closed`: Read your open turns with `board inbox` and act only on a turn listed there.
-- `not_turn_taker`: Take the turn with `board inbox ack` first; only the session that took it can submit or return it.
+- `not_turn_taker`: Take an open turn with `board inbox ack` first; only the session that took a turn can submit, return or report it.
 - `submit_basis_invalid`: Use from and a nonblank reason for carried, a nonblank reason for skipped, and from only with carried; a submit without sha takes only a nonblank reason, no basis or from.
 - `submit_source_not_tested`: Choose a tested submission SHA on this task, or a carried SHA with a tested origin; otherwise test or explicitly skip with a reason.
 - `submit_sha_required`: Submit the pull request head; only a turn outside Dev on a task with no linked pull request closes without a commit.
@@ -30,3 +30,4 @@
 - `not_operator`: Ask the operator to end the wait; as its holder, submit or return the turn, or start a shorter wait.
 - `turn_wait_limit`: Submit or return the turn; the operator gets an inbox item once the wait ends.
 - `no_active_wait`: Read the turn with `board task <KEY>`; there is no wait left to end.
+- `report_invalid`: Report only an agent-review turn. approve needs p1 0 and p2 0; request_changes needs p1 or p2 above 0; both need the review id. skipped needs p1, p2 and p3 all 0.

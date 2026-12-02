@@ -8,6 +8,8 @@ import type {
   ReviewsCondition,
   ReviewsMoveReason,
   ReviewState,
+  ReviewVerdict,
+  RoundStarter,
 } from '@spur-board/contracts';
 
 // The round rules of the reviews flow: where a reviews task belongs from its pull request's facts,
@@ -74,13 +76,65 @@ export interface ReviewsFacts {
   }[];
   /** Our submitted reviews, oldest first, with lowercase commits. */
   ownReviews: readonly { state: ReviewState; commitSha: string; submittedAt: string }[];
+  /** The agent's latest accepted report skipped this lowercase commit as a trivial change. */
+  skipped?: { commitSha: string; at: string };
+}
+
+/** The accepted round report the rules read with the facts. */
+export interface RoundReport {
+  verdict: ReviewVerdict;
+  /** The review as reported: its node id or its number; null for a skip without one. */
+  reviewId: string | null;
+  /** Lowercase. */
+  commitSha: string;
+  at: string;
+}
+
+type OwnReview = NonNullable<PrFacts['ownReviews']>[number];
+
+/** Whether `reviewId`, a node id or the number its web URL ends in, names `review`. */
+export function namesReview(reviewId: string, review: Pick<OwnReview, 'id' | 'url'>): boolean {
+  return (
+    review.id === reviewId ||
+    (/^\d+$/.test(reviewId) && review.url?.endsWith(`#pullrequestreview-${reviewId}`) === true)
+  );
+}
+
+/**
+ * Our reviews with the one `report` names as reported: it takes the reported verdict and commit and
+ * keeps its time; a dismissed one stays dismissed. One the read does not show yet is added at the
+ * report's time. A skip changes none.
+ */
+function withReport(
+  reviews: readonly OwnReview[],
+  report: RoundReport | undefined,
+): readonly OwnReview[] {
+  if (report === undefined || report.verdict === 'skipped' || report.reviewId === null)
+    return reviews;
+  const { reviewId, commitSha, at } = report;
+  const state = report.verdict === 'approve' ? 'approved' : 'changes_requested';
+  const named = reviews.find((review) => namesReview(reviewId, review));
+  if (named !== undefined)
+    return reviews.map((review) =>
+      review === named
+        ? { ...review, commitSha, state: review.state === 'dismissed' ? 'dismissed' : state }
+        : review,
+    );
+  const before = reviews.filter((review) => !after(review.submittedAt, at));
+  return [
+    ...before,
+    { id: reviewId, state, commitSha, submittedAt: at },
+    ...reviews.filter((review) => after(review.submittedAt, at)),
+  ];
 }
 
 /**
  * Reads the round facts of `pr`, or null when the read carries no request events or no own
- * reviews: a snapshot written without the reviews flow tells nothing about rounds.
+ * reviews: a snapshot written without the reviews flow tells nothing about rounds. `report` is the
+ * task's newest accepted round report: it stands for its own review only (`withReport`), so the
+ * newest verdict of ours by time still places the task.
  */
-export function reviewsFacts(pr: PrFacts, ours: Ours): ReviewsFacts | null {
+export function reviewsFacts(pr: PrFacts, ours: Ours, report?: RoundReport): ReviewsFacts | null {
   if (pr.requestEvents === undefined || pr.ownReviews === undefined) return null;
   return {
     state: pr.state,
@@ -90,11 +144,14 @@ export function reviewsFacts(pr: PrFacts, ours: Ours): ReviewsFacts | null {
     requestEvents: pr.requestEvents
       .filter((event) => isOurs(event.reviewer, ours))
       .map(({ type, reviewer: { kind, id }, at }) => ({ type, reviewer: { kind, id }, at })),
-    ownReviews: pr.ownReviews.map(({ state, commitSha, submittedAt }) => ({
+    ownReviews: withReport(pr.ownReviews, report).map(({ state, commitSha, submittedAt }) => ({
       state,
       commitSha: commitSha.toLowerCase(),
       submittedAt,
     })),
+    ...(report?.verdict === 'skipped'
+      ? { skipped: { commitSha: report.commitSha, at: report.at } }
+      : {}),
   };
 }
 
@@ -119,8 +176,8 @@ export interface ReviewsPlacement {
   /** The column, or null to hold where the task is. */
   column: AnyColumnId | null;
   /**
-   * Why; `merged`, `merged_before_review`, `closed` and `request_withdrawn` end it in Done, null
-   * with a hold.
+   * Why; `merged`, `merged_before_review`, `closed`, `request_withdrawn` and `skipped` end it in
+   * Done, null with a hold.
    */
   reason: ReviewsMoveReason | 'merged' | null;
   /** A review round of the agent is due now. */
@@ -134,15 +191,59 @@ export interface ReviewsPlacement {
 const after = (time: string, than: string) => Date.parse(time) > Date.parse(than);
 
 /**
+ * Whether a time answers the latest request to `reviewer`: it is strictly later, or no event names
+ * that request.
+ */
+function answersRequest(facts: ReviewsFacts, reviewer: Reviewer): (time: string) => boolean {
+  const since = facts.requestEvents.findLast(
+    (event) => event.type === 'requested' && sameReviewer(event.reviewer, reviewer),
+  );
+  return (time) => since === undefined || after(time, since.at);
+}
+
+/** The pending requests to us that neither a review of ours nor `skip` answers. */
+function unanswered(facts: ReviewsFacts, skip: ReviewsFacts['skipped']): Reviewer[] {
+  return facts.requests.filter((request) => {
+    const answers = answersRequest(facts, request);
+    return (
+      !facts.ownReviews.some((review) => answers(review.submittedAt)) &&
+      (skip === undefined || !answers(skip.at))
+    );
+  });
+}
+
+const isVerdict = (review: ReviewsFacts['ownReviews'][number]) => review.state !== 'commented';
+
+/**
+ * Whether the agent's skip still decides: no verdict of ours was submitted after it and no request
+ * to us was made after it, one withdrawn since aside. A comment never ends it.
+ */
+function skipStands(facts: ReviewsFacts, skip: NonNullable<ReviewsFacts['skipped']>): boolean {
+  return (
+    !facts.ownReviews.some((review) => isVerdict(review) && after(review.submittedAt, skip.at)) &&
+    !facts.requestEvents.some(
+      (event) =>
+        event.type === 'requested' &&
+        after(event.at, skip.at) &&
+        facts.requestEvents.findLast((other) => sameReviewer(other.reviewer, event.reviewer))
+          ?.type === 'requested',
+    )
+  );
+}
+
+/**
  * Places a reviews task by its round facts; the first rule that matches wins:
- * 1. a merged or closed pull request ends it: merged with no review of ours is
- *    `merged_before_review`;
+ * 1. a merged or closed pull request ends it: merged with no review of ours and no skip on the
+ *    head is `merged_before_review`;
  * 2. a running round finishes in Review, a draft included;
  * 3. a review is due when a request to us is pending with no review of ours after the latest
  *    request event naming that same reviewer (with no such event, any review of ours answers it);
+ *    the agent's skip of the head answers it as a review does;
  * 4. with no request to us pending, a reviewer whose latest request event is a removal, with no
  *    verdict of ours after its latest request (a comment is none) and no request to us after the
- *    removal in journal order, makes the task done;
+ *    removal in journal order, makes the task done. Next, a skip that stands (`skipStands`) makes
+ *    it done on the skipped head (`skipped`); on another head a review is due while no review of
+ *    ours is on it; any other skip decides nothing;
  * 5. a review is due when the setting starts a round on a new head, no review of ours is on the
  *    head and our latest verdict is an approval or was dismissed on another commit (GitHub
  *    dismisses a stale approval on a push);
@@ -158,19 +259,17 @@ const after = (time: string, than: string) => Date.parse(time) > Date.parse(than
  * request events keep their journal order.
  */
 export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): ReviewsPlacement {
-  const lastVerdict = facts.ownReviews.findLast(
-    (review) =>
-      review.state === 'approved' ||
-      review.state === 'changes_requested' ||
-      review.state === 'dismissed',
-  );
+  const lastVerdict = facts.ownReviews.findLast(isVerdict);
+  const { skipped } = facts;
+  const headSkip = skipped?.commitSha === facts.headSha ? skipped : undefined;
   const headMoved = lastVerdict !== undefined && lastVerdict.commitSha !== facts.headSha;
   const base = { roundDue: false, headMoved, draftHeld: false };
   if (facts.state === 'merged')
     return {
       ...base,
       column: 'done',
-      reason: facts.ownReviews.length === 0 ? 'merged_before_review' : 'merged',
+      reason:
+        facts.ownReviews.length === 0 && headSkip === undefined ? 'merged_before_review' : 'merged',
     };
   if (facts.state !== 'open') return { ...base, column: 'done', reason: facts.state };
   if (options.roundRunning) return { ...base, column: 'agent-review', reason: 'review_due' };
@@ -182,18 +281,11 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     headMoved,
     draftHeld: facts.draft,
   };
-  type OwnReview = ReviewsFacts['ownReviews'][number];
-  const anyReview = () => true;
-  const verdict = (review: OwnReview) => review.state !== 'commented';
-  const answered = (reviewer: Reviewer, counts: (review: OwnReview) => boolean) => {
-    const since = facts.requestEvents.findLast(
-      (event) => event.type === 'requested' && sameReviewer(event.reviewer, reviewer),
-    );
-    return facts.ownReviews.some(
-      (review) => counts(review) && (since === undefined || after(review.submittedAt, since.at)),
-    );
+  if (unanswered(facts, headSkip).length > 0) return due;
+  const decided = (reviewer: Reviewer) => {
+    const answers = answersRequest(facts, reviewer);
+    return facts.ownReviews.some((review) => isVerdict(review) && answers(review.submittedAt));
   };
-  if (facts.requests.some((request) => !answered(request, anyReview))) return due;
   const withdrawn = (event: ReviewsFacts['requestEvents'][number], index: number) =>
     event.type === 'removed' &&
     !facts.requestEvents.slice(index + 1).some((other) => other.type === 'requested') &&
@@ -202,13 +294,18 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
     facts.requestEvents.some(
       (other) => other.type === 'requested' && sameReviewer(other.reviewer, event.reviewer),
     ) &&
-    !answered(event.reviewer, verdict);
+    !decided(event.reviewer);
   if (facts.requests.length === 0 && facts.requestEvents.some(withdrawn))
     return { ...base, column: 'done', reason: 'request_withdrawn' };
+  const headReviewed = facts.ownReviews.some((review) => review.commitSha === facts.headSha);
+  if (skipped !== undefined && skipStands(facts, skipped)) {
+    if (headSkip !== undefined) return { ...base, column: 'done', reason: 'skipped' };
+    if (!headReviewed) return due;
+  }
   if (
     options.roundOnNewHeadAfterApprove &&
     (lastVerdict?.state === 'approved' || (lastVerdict?.state === 'dismissed' && headMoved)) &&
-    !facts.ownReviews.some((review) => review.commitSha === facts.headSha)
+    !headReviewed
   )
     return due;
   if (
@@ -231,7 +328,7 @@ export function reviewsPlacement(facts: ReviewsFacts, options: ReviewsOptions): 
 
 /**
  * Whether the facts answered a finished round, so the next one may start: a review of ours
- * submitted at or after the round's turn opened, or a request to us made after it closed. At or
+ * submitted or a skip made at or after the round's turn opened, or a request to us made after it closed. At or
  * after, not strictly after: GitHub's clock and the board's may differ by a little.
  */
 export function roundSettled(
@@ -240,10 +337,30 @@ export function roundSettled(
 ): boolean {
   return (
     facts.ownReviews.some((review) => !after(round.openedAt, review.submittedAt)) ||
+    (facts.skipped !== undefined && !after(round.openedAt, facts.skipped.at)) ||
     facts.requestEvents.some(
       (event) => event.type === 'requested' && after(event.at, round.closedAt),
     )
   );
+}
+
+/**
+ * What starts the round the facts give as due: `new_commit` when a review or a skip of ours answered
+ * every pending request, on any head; `re_request` when an unanswered one repeats a request or
+ * follows a review or skip of ours; else `request`.
+ */
+export function roundStarter(facts: ReviewsFacts): RoundStarter {
+  const open = unanswered(facts, facts.skipped);
+  if (open.length === 0) return 'new_commit';
+  const repeated = open.some(
+    (request) =>
+      facts.requestEvents.filter(
+        (event) => event.type === 'requested' && sameReviewer(event.reviewer, request),
+      ).length > 1,
+  );
+  return repeated || facts.ownReviews.length > 0 || facts.skipped !== undefined
+    ? 're_request'
+    : 'request';
 }
 
 /** The reviews flow columns: its own ones and the shared Done. */
@@ -267,7 +384,7 @@ export function reviewsConditionText(
 ): string {
   switch (condition) {
     case 'review_submitted':
-      return 'A review of ours is submitted after each pending request to us was last made.';
+      return 'A review of ours is submitted after each pending request to us was last made, or the agent reports the head skipped.';
     case 'request_withdrawn':
       return 'The request to us is withdrawn with no approval or changes requested of ours since it: the task is done.';
     case 'approval_dismissed':
