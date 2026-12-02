@@ -8118,20 +8118,21 @@ describe('mode switch', () => {
       describe('one pull request, one task', () => {
         const FRESH = '2026-11-04T07:50:00.000Z';
         /** The operator links PR #12 to the dev task; GitHub answers the read before the link. */
-        const linkToDev = (ctx: Board, facts: PrFacts = reviewFacts()) => {
+        const linkToDev = (ctx: Board, facts: PrFacts = reviewFacts(), number = 12) => {
           ctx.pollAnswers(ok({ status: 'ok', facts, observedAt: ctx.at() }));
-          return ctx.linkPr(12);
+          return ctx.linkPr(number);
         };
         /** The link row a version before the refusal wrote: PR #12 on the dev task too. */
-        const doubleLink = async (ctx: Board, key = KEY) =>
+        const doubleLink = async (ctx: Board, key = KEY, number = 12) =>
           ctx.store.db
             .insertInto('link')
             .values({
               task_id: (await ctx.keyedRow(key)).id,
               entity: 'pr',
               repo: 'o/r',
-              number: 12,
-              pr_state: 'active',
+              number,
+              // A task has one active open PR link: a further one is a conflict link.
+              pr_state: number === 12 ? 'active' : 'conflict',
               session_id: null,
               role: null,
               source: 'manual',
@@ -8377,6 +8378,44 @@ describe('mode switch', () => {
             expect(back).toMatchObject({ membership: 'active' });
             expect(worked(back)).toBe('agent-review');
             expect(await openReviewTurns(ctx, review.id)).toHaveLength(mode === 'on' ? 1 : 0);
+          },
+        );
+
+        // What the link guard refuses, and what it lets through beside a live reviews task.
+        const readEnded = (state: 'merged' | 'closed') => (ctx: Board) =>
+          ctx.reviewPr({ ...merged, state }, 'o/r', 'proj', true);
+        const guard: [string, (ctx: Board) => Promise<unknown>, number, 'refused' | 'allowed'][] = [
+          ['its own open PR', () => Promise.resolve(), 12, 'refused'],
+          [
+            'a link the restored dev task already has',
+            async (ctx) => {
+              await ctx.reviewPr(withdrawn);
+              await linkToDev(ctx);
+              await ctx.archive();
+              await ctx.reviewPr(requestedAfterWithdrawal);
+              await ctx.add();
+            },
+            12,
+            'allowed',
+          ],
+          ['a secondary link of it', (ctx) => doubleLink(ctx, 'o/r#12', 13), 13, 'allowed'],
+          ['its PR read merged while GitHub is blind', readEnded('merged'), 12, 'allowed'],
+          ['its PR read closed while GitHub is blind', readEnded('closed'), 12, 'allowed'],
+        ];
+        it.each(guard)(
+          'guards a link beside a live reviews task: %s',
+          async (_name, arrange, number, verdict) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(firstRound[0]);
+            await arrange(ctx);
+            const review = await reviewTask(ctx);
+            expect(review).toMatchObject({ column: 'agent-review', membership: 'active' });
+            const link = linkToDev(ctx, reviewFacts({ number }), number);
+            if (verdict === 'refused')
+              await expect(link).rejects.toMatchObject({ code: 'link_conflict' });
+            else
+              await expect(link).resolves.toEqual({ task: KEY, target: `o/r#${String(number)}` });
+            expect(await reviewTask(ctx)).toEqual(review);
           },
         );
 

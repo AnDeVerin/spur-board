@@ -134,23 +134,29 @@ async function prConflict(
 }
 
 /**
- * Refuses to link a PR that a live reviews task of `project` other than `task` works: one pull
- * request belongs to one task. An ended reviews task does not block the link, nor does any once
- * the project's reviews flow is removed: nothing would end it.
+ * Refuses a new link of an open PR that is the own PR of a live reviews task of the project other
+ * than `task`: one pull request belongs to one task. An ended reviews task does not block the
+ * link, nor one that holds the PR as a further link, nor any once the project's reviews flow is
+ * removed: nothing would end it.
  */
 async function reviewsConflict(
   trx: Trx,
-  task: { id: number },
-  project: Config['projects'][number],
+  task: { id: number; project: string },
+  config: Config,
   pr: { repo: string; number: number },
 ) {
-  if (project.flows?.reviews === undefined) return;
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (project?.flows?.reviews === undefined) return;
   const holders = await tasksWithPr(trx, { project: project.id, flow: 'reviews', ...pr });
-  const live = holders.find((holder) => holder.id !== task.id && reviewsTaskLive(holder, project));
+  const own = `${pr.repo}#${String(pr.number)}`;
+  const live = holders.find(
+    (holder) =>
+      holder.id !== task.id && holder.tracker_id === own && reviewsTaskLive(holder, project),
+  );
   if (live !== undefined)
     throw new CommandError(
       'link_conflict',
-      `${pr.repo}#${String(pr.number)} is tracked as a review request by task ${live.key}. To work on it as our own task, take it over there with review.take (not in this version yet), or wait until that task ends.`,
+      `${own} is tracked as a review request by task ${live.key}. To work on it as our own task, take it over there with review.take (not in this version yet), or wait until that task ends.`,
     );
 }
 
@@ -173,7 +179,6 @@ async function run(
   const open = facts?.state !== 'closed' && facts?.state !== 'merged';
   if (!remove && pr !== null) {
     const project = config.projects.find((entry) => entry.id === task.project);
-    if (project !== undefined) await reviewsConflict(trx, task, project, pr);
     const status = await trx
       .selectFrom('ticket_snapshot')
       .select('status')
@@ -290,6 +295,9 @@ async function run(
     (input.mode !== 'pr' || current.pr_state === 'active')
   )
     return { task: key, target };
+  // After the no-op above: a link the task already has is no second presence. The read before this
+  // call may show the PR ended while the reviews task still waits for the dispatcher.
+  if (pr !== null && open) await reviewsConflict(trx, task, config, pr);
   const role =
     input.mode === 'session'
       ? orchestrator
