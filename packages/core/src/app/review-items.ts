@@ -8,10 +8,11 @@ import {
   REVIEW_WAIT_KEY,
   type ItemCandidate,
 } from '../domain/fromYou.ts';
+import type { ReviewsFacts } from '../domain/reviews-rules.ts';
 import type { Row, TaskTable } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
 import { REVIEW_COLUMN, reviewGaps } from './review-reports.ts';
-import { cancellingTurn, readReviewsPr, turnRef, visitTurn } from './review-rounds.ts';
+import { readReviewsPr, turnRef, visitTurn } from './review-rounds.ts';
 import { reviewsRoundDue } from './review-tasks.ts';
 import { readStatusColumnEntries, sourceInterval } from './status-views.ts';
 
@@ -20,8 +21,6 @@ import { readStatusColumnEntries, sourceInterval } from './status-views.ts';
 // nothing, so its item clears. One that stands but may not be raised now, or cannot be judged on
 // the facts at hand, is held: an open item stays and none is raised. The fingerprint of each
 // (`hashedSummary`) names only its episode, so a closed item stays closed through it.
-
-type Project = Config['projects'][number];
 
 const iso = (time: number | string) => new Date(time).toISOString();
 
@@ -92,11 +91,10 @@ async function untakenSince(trx: Trx, turn: Row<'turn'>): Promise<string> {
 async function dueSince(
   trx: Trx,
   task: Row<'task'>,
-  project: Project,
+  facts: ReviewsFacts | null | undefined,
   last: Row<'turn'> | undefined,
 ): Promise<string> {
   const [entry] = await readStatusColumnEntries(trx, new Set([task.project]), task.id);
-  const facts = (await readReviewsPr(trx, task, project))?.facts;
   const times = [
     entry?.at ?? task.created_at,
     last?.closed_at ?? null,
@@ -157,12 +155,20 @@ export async function reviewItems(
     const turn = await visitTurn(trx, task);
     const unclosed = turn?.closed_at === null ? turn : undefined;
     const running = unclosed !== undefined && unclosed.acked_at !== null ? unclosed : undefined;
+    const cancelled = await trx
+      .selectFrom('turn')
+      .select(['id', 'closed_at'])
+      .where('task_id', '=', task.id)
+      .where('closed_reason', '=', 'cancelled')
+      .where('cancel_confirmed_at', 'is', null)
+      .orderBy('id')
+      .execute();
 
     if (
       waitAfterMs > 0 &&
       task.column === REVIEW_COLUMN &&
       running === undefined &&
-      (await cancellingTurn(trx, task.id)) === undefined
+      cancelled.length === 0
     ) {
       const prefix = `${REVIEW_WAIT_KEY}${String(task.id)}:`;
       const due = unclosed !== undefined || (await reviewsRoundDue(trx, task, project));
@@ -170,7 +176,7 @@ export async function reviewItems(
       else if (due) {
         const since =
           unclosed === undefined
-            ? await dueSince(trx, task, project, turn)
+            ? await dueSince(trx, task, read?.facts, turn)
             : await untakenSince(trx, unclosed);
         const none =
           unclosed === undefined ? 'none has started' : `nobody has taken ${turnRef(unclosed.id)}`;
@@ -186,14 +192,11 @@ export async function reviewItems(
     }
 
     const known = read?.pr?.ownReviews !== undefined;
-    const gaps =
-      known && source !== null
-        ? await reviewGaps(trx, task.id, {
-            project,
-            at: new Date(now),
-            complete: new Map(factAt === null ? [] : [[source, factAt]]),
-          })
-        : { unreported: [], missing: [] };
+    const gaps = await reviewGaps(trx, task.id, {
+      project,
+      at: new Date(now),
+      complete: new Map(source === null || factAt === null ? [] : [[source, factAt]]),
+    });
 
     if (running !== undefined && waitAfterMs > 0) {
       const key = `${REVIEW_UNREPORTED_KEY}${String(task.id)}:${String(running.id)}`;
@@ -230,14 +233,6 @@ export async function reviewItems(
         });
       }
 
-    const cancelled = await trx
-      .selectFrom('turn')
-      .select(['id', 'closed_at'])
-      .where('task_id', '=', task.id)
-      .where('closed_reason', '=', 'cancelled')
-      .where('cancel_confirmed_at', 'is', null)
-      .orderBy('id')
-      .execute();
     for (const { id, closed_at: closedAt } of cancelled) {
       if (closedAt === null) continue;
       put(waited(closedAt, cancelAfterMs), {
