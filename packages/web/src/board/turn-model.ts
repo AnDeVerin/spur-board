@@ -57,7 +57,7 @@ export const NO_COMMIT_REASON_HINT = 'Required. Shown in the history.';
  * The note of a reviews-flow turn, which has no actions: the server refuses the operator's take
  * (`takeover_required`), so the section names what moves it instead.
  */
-export const REVIEWS_NOTE =
+const REVIEWS_NOTE =
   "Start a session in the review orchestrator's Spur project; an operator cannot take a reviews turn.";
 
 /** A reviews-flow turn: of a reviews task, or in `agent-review` when an older daemon sends no flow. */
