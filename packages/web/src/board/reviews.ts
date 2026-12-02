@@ -181,7 +181,8 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
   const ours = column === 'agent-review' || column === 'yours';
   const running = row.turn?.column === 'agent-review' && row.turn.taken !== null;
   const verdict = review?.verdict ?? null;
-  const afterApproval = review?.due === 'new_commit' && verdict?.state === 'approved';
+  // A draft gets no round, so a new commit on it asks for nothing.
+  const afterApproval = !draft && review?.due === 'new_commit' && verdict?.state === 'approved';
   const again = review?.due === 're_request';
   const waitsSince = review?.waitsSince ?? null;
   const chips: RequestMark[] = [];

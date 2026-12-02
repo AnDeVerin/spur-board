@@ -139,6 +139,15 @@ describe('cardMarks', () => {
       'none',
     ],
     [
+      'a draft with a new commit after our approval',
+      request(1, 'agent-review', {
+        pr: { draft: true },
+        review: { due: 'new_commit', headMoved: true, verdict: verdict('approved') },
+      }),
+      ['ghost draft', 'ready approved'],
+      'none',
+    ],
+    [
       'queued in shadow mode',
       shadowed(request(1, 'agent-review', { review: { due: 'request' } })),
       [],

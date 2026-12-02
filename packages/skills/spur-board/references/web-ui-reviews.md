@@ -32,7 +32,8 @@ Marks, as they apply:
 - `queued`: an agent round is due and not started. Left out in shadow mode, on a draft, and beside
   `new commit after approval`, `re-requested` or `waits`, so its absence does not mean no round is
   due.
-- `new commit after approval`: a round is due because the head moved after our approval.
+- `new commit after approval`: a round is due because the head moved after our approval. Never on
+  a draft.
 - `waits <age>`: a due round has not started for `flows.reviews.waitAfterMs` (15 minutes by
   default) or longer. Never in shadow mode, with 0, or on a draft.
 - The latest verdict: `changes requested · 1 P1 · 1 P2`, `approved` or `approved · 3 P3`. Your own
