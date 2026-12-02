@@ -109,8 +109,7 @@ async function statusReview(
     enteredAt,
     due,
     waitsSince: since !== null && seenAt - Date.parse(since) >= waitAfterMs ? since : null,
-    headMoved: placement?.headMoved ?? false,
-    ...reviewSummary(stored, project, ctx.complete),
+    ...reviewSummary(stored, task.review_owner, project, ctx.complete),
   };
 }
 

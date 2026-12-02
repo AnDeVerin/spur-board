@@ -38,7 +38,8 @@ Marks, as they apply:
   default) or longer. Never in shadow mode, with 0, or on a draft.
 - The latest verdict: `changes requested · 1 P1 · 1 P2`, `approved` or `approved · 3 P3`. Your own
   review on GitHub has no counts: on a request the agent reviews it adds `Your review`.
-  `review dismissed`: GitHub dismissed it.
+  `review dismissed`: GitHub dismissed it. A [late report](how-board-works-rounds.md#late-reports)
+  GitHub shows no review of never replaces another verdict.
 - A verdict ending in `· board only`: the round reported it, but GitHub shows no such review.
 - `head moved`, in Author and Approved: new commits since our review, with no new round yet.
 - `yours`: you own the request, so the agent does not start; left out in the Yours column.

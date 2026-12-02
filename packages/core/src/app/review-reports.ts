@@ -3,8 +3,10 @@ import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import {
+  namedOnlyLate,
   namesReview,
   reviewOrigin,
+  withReport,
   type NamedReport,
   type OwnReview,
   type RoundReport,
@@ -43,6 +45,13 @@ export async function reviewsPr(trx: Trx, taskId: number) {
   return { link, pr: parsePr(snapshot?.detail), observedAt: snapshot?.observed_at ?? null };
 }
 
+const roundReport = (row: Row<'review_report'>): RoundReport => ({
+  verdict: row.verdict,
+  reviewId: row.review_id,
+  commitSha: row.reported_sha,
+  at: row.reported_at,
+});
+
 /** The newest accepted report of the task, which the round rules read; a late one never counts. */
 export async function acceptedReport(trx: Trx, taskId: number): Promise<RoundReport | undefined> {
   const row = await trx
@@ -53,13 +62,7 @@ export async function acceptedReport(trx: Trx, taskId: number): Promise<RoundRep
     .where('review_report.late', '=', 0)
     .orderBy('review_report.id', 'desc')
     .executeTakeFirst();
-  if (row === undefined) return undefined;
-  return {
-    verdict: row.verdict,
-    reviewId: row.review_id,
-    commitSha: row.reported_sha,
-    at: row.reported_at,
-  };
+  return row === undefined ? undefined : roundReport(row);
 }
 
 /** Every report of the task, the accepted one of a turn after its late ones. */
@@ -214,46 +217,68 @@ function unshownReports(
 }
 
 /**
- * The newest taken round of `stored`, numbered as `taskReviews` numbers it, and our newest verdict
- * by time: the report each round shows, at the time of the review it names when GitHub shows it,
- * or the operator's own review. A skip and a comment are no verdict. `boardOnly`: the report names
- * a review GitHub does not show (`unshownReports`).
+ * The newest taken round of `stored`, numbered as `taskReviews` numbers it, our newest verdict, and
+ * whether it is on another commit than the head. A skip, a comment and a review the running round
+ * awaits are no verdict. Accepted reports stand for their reviews as in placement (`withReport`),
+ * but take nothing from one on another commit. A late report counts only as the review GitHub shows,
+ * and not at all on a task the operator reviews (`namedOnlyLate`); on the agent's, one whose review
+ * GitHub does not show is given while there is no other verdict. `boardOnly`: the report names a
+ * review GitHub does not show (`unshownReports`).
  */
 export function reviewSummary(
   stored: StoredRounds,
+  owner: Row<'task'>['review_owner'],
   project: Project,
   complete: ReadonlyMap<string, string>,
-): Pick<StatusReview, 'round' | 'verdict'> {
-  const { turns, shown, read, originOf } = stored;
+): Pick<StatusReview, 'round' | 'headMoved' | 'verdict'> {
+  const { turns, rows, shown, read, originOf } = stored;
   const ownReviews = read?.pr?.ownReviews ?? [];
-  const unshown = unshownReports(stored, project, complete);
-  const verdicts: { at: string; verdict: NonNullable<StatusReview['verdict']> }[] = [];
-  for (const review of ownReviews) {
-    const { state, submittedAt } = review;
-    if (state === 'commented' || originOf(review) !== 'operator') continue;
+  const names = (row: Row<'review_report'>, review: OwnReview) =>
+    row.review_id !== null && namesReview(row.review_id, review);
+  const onCommit = (row: Row<'review_report'>, review: OwnReview) =>
+    review.commitSha.toLowerCase() === row.reported_sha;
+  const verdictRows = rows.filter((row) => row.verdict !== 'skipped');
+  const reports = owner === 'operator' ? rows.map(namedReport) : [];
+  let reviews: readonly OwnReview[] = ownReviews.filter(
+    (review) => !namedOnlyLate(review, reports),
+  );
+  for (const row of verdictRows.filter(({ late }) => late === 0))
+    reviews = withReport(
+      reviews.filter((review) => !names(row, review) || onCommit(row, review)),
+      roundReport(row),
+    );
+  const unshownLate = verdictRows.findLast(
+    (row) =>
+      owner === 'agent' &&
+      row.late === 1 &&
+      shown.get(row.turn_id) === row &&
+      !ownReviews.some((review) => names(row, review) && onCommit(row, review)),
+  );
+  const newest =
+    reviews.findLast((review) => review.state !== 'commented' && originOf(review) !== 'awaited') ??
+    (unshownLate && withReport([], roundReport(unshownLate))[0]);
+  const taken = turns.findLastIndex((turn) => turn.acked_at !== null) + 1;
+  const round = taken === 0 ? null : taken;
+  if (newest === undefined || newest.state === 'commented')
+    return { round, headMoved: false, verdict: null };
+  const { state } = newest;
+  const head = read?.pr?.headSha.toLowerCase();
+  const headMoved = head !== undefined && newest.commitSha.toLowerCase() !== head;
+  // The accepted report that names it, else the newest late one.
+  const report = rows.findLast((row) => names(row, newest));
+  if (report === undefined) {
     const verdict = { state, by: 'operator', findings: null, boardOnly: false } as const;
-    verdicts.push({ at: submittedAt, verdict });
+    return { round, headMoved, verdict };
   }
-  for (const report of turns.flatMap((turn) => shown.get(turn.id) ?? [])) {
-    const { verdict, review_id: id, p1, p2, p3 } = report;
-    if (verdict === 'skipped') continue;
-    const named = id === null ? undefined : ownReviews.find((review) => namesReview(id, review));
-    const reported = verdict === 'approve' ? 'approved' : 'changes_requested';
-    verdicts.push({
-      at: named?.submittedAt ?? report.reported_at,
-      verdict: {
-        state: named?.state === 'dismissed' ? 'dismissed' : reported,
-        by: 'agent',
-        findings: { p1, p2, p3 },
-        boardOnly: unshown.some(
-          (row) => row.review_id === id && row.reported_sha === report.reported_sha,
-        ),
-      },
-    });
-  }
-  const newest = verdicts.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
-  const round = turns.findLastIndex((turn) => turn.acked_at !== null) + 1;
-  return { round: round === 0 ? null : round, verdict: newest?.verdict ?? null };
+  const { p1, p2, p3 } = report;
+  const boardOnly = unshownReports(stored, project, complete).some(
+    (row) => names(row, newest) && onCommit(row, newest),
+  );
+  return {
+    round,
+    headMoved,
+    verdict: { state, by: 'agent', findings: { p1, p2, p3 }, boardOnly },
+  };
 }
 
 /**

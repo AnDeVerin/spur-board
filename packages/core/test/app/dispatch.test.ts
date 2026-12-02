@@ -9103,6 +9103,89 @@ describe('mode switch', () => {
               });
             });
 
+            // Our approval on the head A, of a round or of the operator, and a late request for
+            // changes on B.
+            type Shown = 'not shown' | 'before the approval' | 'after the approval' | 'alone';
+            const approved = { state: 'approved', boardOnly: false };
+            const kept = {
+              agent: { ...approved, by: 'agent', findings: { p1: 0, p2: 0, p3: 2 } },
+              operator: { ...approved, by: 'operator', findings: null },
+            };
+            const late = { state: 'changes_requested', by: 'agent', boardOnly: false, findings };
+            type Side = 'agent' | 'operator';
+            it.each<[Side, Shown, Side, AnyColumnId, object | null]>([
+              ...(['agent', 'operator'] as const).flatMap<[Side, Shown, Side, AnyColumnId, object]>(
+                (by) => [
+                  ['agent', 'not shown', by, 'approved', kept[by]],
+                  ['agent', 'before the approval', by, 'approved', kept[by]],
+                  ['agent', 'after the approval', by, 'author', late],
+                  ['operator', 'not shown', by, 'approved', kept[by]],
+                  ['operator', 'before the approval', by, 'approved', kept[by]],
+                  ['operator', 'after the approval', by, 'approved', kept[by]],
+                ],
+              ),
+              ['agent', 'alone', 'agent', 'author', late],
+              ['operator', 'alone', 'agent', 'yours', null],
+            ])(
+              'counts a late report as placement does: on a task of the %s, its review %s, approved by the %s',
+              async (owner, shown, by, to, verdict) => {
+                const reportApproval = shown !== 'alone' && by === 'agent';
+                const { ctx, id } = await (reportApproval ? taken() : submitted());
+                ctx.wait(60_000);
+                const approval = posted(ctx, {
+                  id: 'review-20',
+                  state: 'approved',
+                  url: undefined,
+                });
+                if (reportApproval)
+                  await ctx.report(REV, { turn: id, ...said('approve'), reviewId: 'review-20' });
+                if (owner === 'operator') await operatorOwns(ctx);
+                ctx.wait(60_000);
+                await ctx.report(REV, { turn: id, ...said('request_changes', B) });
+                expect((await stored(ctx)).at(-1)?.late).toBe(1);
+                const submittedAt = shown === 'before the approval' ? T1 : ctx.at();
+                const review9 = posted(ctx, { commitSha: B, submittedAt });
+                const own = {
+                  'not shown': [approval],
+                  'before the approval': [review9, approval],
+                  'after the approval': [approval, review9],
+                  alone: [review9],
+                }[shown];
+                await ctx.reviewPr(read([T0], own));
+                expect(await column(ctx)).toBe(to);
+                const got = await review(ctx);
+                expect(got.verdict).toEqual(verdict);
+                expect(got.headMoved).toBe(verdict === late);
+              },
+            );
+
+            it.each([
+              ['agent', { ...late, boardOnly: true }],
+              ['operator', null],
+            ] as const)(
+              'with no other verdict, on a task of the %s, a late report GitHub shows no review of',
+              async (owner, verdict) => {
+                const { ctx, id } = await submitted();
+                if (owner === 'operator') await operatorOwns(ctx);
+                await ctx.report(REV, { turn: id, ...said('request_changes', B) });
+                await ctx.reviewPr({ ...due, updatedAt: LATER });
+                expect(await column(ctx)).toBe(owner === 'agent' ? 'agent-review' : 'yours');
+                expect(await review(ctx)).toMatchObject({ verdict, headMoved: verdict !== null });
+              },
+            );
+
+            it('takes nothing from the review a report names when it is on another commit', async () => {
+              const { ctx, id } = await taken();
+              await ctx.report(REV, { turn: id, ...said('approve') });
+              const other = posted(ctx, { state: 'dismissed', commitSha: B, submittedAt: T1 });
+              const between = posted(ctx, { id: 'review-7', submittedAt: T2, url: undefined });
+              await ctx.reviewPr(read([T0], [other, between]));
+              expect(await review(ctx)).toMatchObject({
+                headMoved: false,
+                verdict: { ...kept.agent, boardOnly: true },
+              });
+            });
+
             it('takes a skip for no verdict', async () => {
               const { ctx, id } = await taken();
               await ctx.report(REV, { turn: id, ...said('skipped') });

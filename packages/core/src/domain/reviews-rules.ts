@@ -127,6 +127,15 @@ export function reviewOrigin(
   return roundSince !== null && !after(roundSince, review.submittedAt) ? 'awaited' : 'operator';
 }
 
+/** Whether `reports` name `review` and every one that does is late. */
+export function namedOnlyLate(
+  review: Pick<OwnReview, 'id' | 'url'>,
+  reports: readonly NamedReport[],
+): boolean {
+  const naming = reports.filter((report) => names(report, review));
+  return naming.length > 0 && naming.every((report) => report.late);
+}
+
 /**
  * The reviews of ours and the pending requests to us of `pr` as if no review that only late
  * `reports` name had been submitted. One review may be reported by its node id and by its number,
@@ -139,10 +148,7 @@ function withoutLateReviews(
   facts: Pick<ReviewsFacts, 'requests' | 'requestEvents'>,
   reports: readonly NamedReport[],
 ): { ownReviews: readonly OwnReview[]; requests: readonly Reviewer[] } {
-  const isDropped = (review: OwnReview) => {
-    const naming = reports.filter((report) => names(report, review));
-    return naming.length > 0 && naming.every((report) => report.late);
-  };
+  const isDropped = (review: OwnReview) => namedOnlyLate(review, reports);
   const dropped = ownReviews.filter(isDropped);
   const kept = ownReviews.filter((review) => !isDropped(review));
   const restored = facts.requestEvents.filter(
@@ -165,7 +171,7 @@ function withoutLateReviews(
  * keeps its time; a dismissed one stays dismissed. One the read does not show yet is added at the
  * report's time. A skip changes none.
  */
-function withReport(
+export function withReport(
   reviews: readonly OwnReview[],
   report: RoundReport | undefined,
 ): readonly OwnReview[] {
