@@ -63,15 +63,21 @@ const described = (element: Element) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** The Reviews board of `state`, read at `NOW`. */
-async function reviews(state: ReviewsState, url = '/?flow=reviews') {
+/** The Reviews board of `state`, read at `NOW`; `routes` replace the daemon's answers. */
+async function reviews(
+  state: ReviewsState,
+  url = '/?flow=reviews',
+  routes: Partial<Daemon['routes']> = {},
+) {
   history.replaceState(null, '', url);
   const d = reviewsDaemon(state);
+  Object.assign(d.routes, routes);
   mount(d, {}, () => NOW);
   await settle();
   return d;
 }
 const board = (...rows: RequestRow[]): ReviewsState => ({ rows, figures: [0, 0] });
+const DEFAULT = STATES['default'] ?? board();
 
 describe('the listed states', () => {
   it.each(Object.entries(STATES))(
@@ -110,13 +116,10 @@ describe('the listed states', () => {
 
 describe('columns from columns.describe', () => {
   it('follow its order, each with its count, executor line, tooltip and heading', async () => {
-    const d = reviewsDaemon(STATES['default'] ?? board());
-    const columns = reviewsColumns();
-    d.routes['columns.describe'] = () =>
-      Promise.resolve(envelope(describeAnswer([...columns].reverse())));
-    history.replaceState(null, '', '/?flow=reviews');
-    mount(d, {}, () => NOW);
-    await settle();
+    await reviews(DEFAULT, undefined, {
+      'columns.describe': () =>
+        Promise.resolve(envelope(describeAnswer(reviewsColumns().reverse()))),
+    });
     expect(all('main h2').map((item) => item.textContent)).toEqual([
       'Done',
       'Approved',
@@ -134,12 +137,9 @@ describe('columns from columns.describe', () => {
   });
 
   it('reads no orchestrator bound when Review has none', async () => {
-    const d = reviewsDaemon(STATES['default'] ?? board());
-    d.routes['columns.describe'] = () =>
-      Promise.resolve(envelope(describeAnswer(reviewsColumns(null))));
-    history.replaceState(null, '', '/?flow=reviews');
-    mount(d);
-    await settle();
+    await reviews(DEFAULT, undefined, {
+      'columns.describe': () => Promise.resolve(envelope(describeAnswer(reviewsColumns(null)))),
+    });
     expect(section('Review').textContent).toContain('no orchestrator bound');
     expect(section('Review').textContent).not.toContain('the agent reviews');
   });
@@ -154,11 +154,7 @@ describe('columns from columns.describe', () => {
   });
 
   it('skeletons and a blank line while status.get is pending', async () => {
-    history.replaceState(null, '', '/?flow=reviews');
-    const d = reviewsDaemon(STATES['default'] ?? board());
-    d.routes['status.get'] = never;
-    mount(d);
-    await settle();
+    await reviews(DEFAULT, undefined, { 'status.get': never });
     expect(line().textContent).toBe('\u00a0');
     expect(tabName()).toBe('Reviews');
     expect(one('main').getAttribute('aria-busy')).toBe('true');
@@ -166,25 +162,16 @@ describe('columns from columns.describe', () => {
   });
 
   it('skeletons under the figures while columns.describe is pending', async () => {
-    history.replaceState(null, '', '/?flow=reviews');
-    const d = reviewsDaemon(STATES['default'] ?? board());
-    d.routes['columns.describe'] = never;
-    mount(d);
-    await settle();
+    await reviews(DEFAULT, undefined, { 'columns.describe': never });
     expect(line().textContent).toContain('3 wait for us');
     expect(one('main').getAttribute('aria-busy')).toBe('true');
     expect(all('[data-skeleton]').length).toBeGreaterThan(0);
   });
 
   it('a failed describe says so; the next read brings the columns', async () => {
-    const d = reviewsDaemon(STATES['default'] ?? board());
-    const answer = d.routes['columns.describe'];
-    d.routes['columns.describe'] = failure;
-    history.replaceState(null, '', '/?flow=reviews');
-    mount(d);
-    await settle();
+    const d = await reviews(DEFAULT, undefined, { 'columns.describe': failure });
     expect(one('main').textContent).toBe('The columns could not be read. The board tries again.');
-    d.routes['columns.describe'] = answer;
+    d.routes['columns.describe'] = () => Promise.resolve(envelope(describeAnswer()));
     d.send(hello);
     await settle();
     expect(section('Review')).toBeDefined();
@@ -256,7 +243,7 @@ describe('the request card', () => {
   });
 
   it('a filter miss dims the card and keeps the figures', async () => {
-    await reviews(STATES['default'] ?? board());
+    await reviews(DEFAULT);
     const input = one('input[aria-label="Filter tasks"]');
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#12');
@@ -298,7 +285,7 @@ describe('live updates', () => {
   });
 
   it('a refresh that changes no figure keeps the text nodes of the line', async () => {
-    const d = await reviews(STATES['default'] ?? board());
+    const d = await reviews(DEFAULT);
     d.send(hello);
     await settle();
     const nodes = () => {
@@ -363,13 +350,9 @@ describe('old data', () => {
   });
 
   it('a failed first read shows only its banner and a blank line', async () => {
-    history.replaceState(null, '', '/?flow=reviews');
-    const d = reviewsDaemon(board());
-    d.routes['status.get'] = failure;
-    mount(d);
-    await settle();
+    await reviews(board(), undefined, { 'status.get': failure });
     expect(one('main').textContent).toBe('');
-    expect(line().textContent).toBe(' ');
+    expect(line().textContent).toBe('\u00a0');
     expect(container().textContent).toContain('does not answer');
   });
 });

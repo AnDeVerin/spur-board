@@ -15,7 +15,7 @@ export function Figures({ figures }: { figures: ReturnType<typeof reviewFigures>
   return (
     <p className={styles.figures} role="status">
       {figures === undefined ? (
-        ' '
+        '\u00a0'
       ) : (
         <>
           <b>{figures.us}</b> wait for us · <b>{figures.author}</b> wait for the author

@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
 import { reviewsPlacement, roundStarter } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
-import type { Trx } from './board-utils.ts';
+import { latest, type Trx } from './board-utils.ts';
 import { reviewSummary, storedRounds, type StatusReview } from './review-reports.ts';
 import {
   placementOptions,
@@ -43,10 +43,7 @@ async function workedSince(
           .orderBy('id', 'desc')
           .executeTakeFirst()
       : undefined;
-  const times = [real, shadow?.at].filter((time) => time !== undefined);
-  return times.length === 0
-    ? task.created_at
-    : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  return latest([real, shadow?.at]) ?? task.created_at;
 }
 
 /**

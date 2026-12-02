@@ -66,8 +66,8 @@ function reviewsView(
   if (snapshot.status === undefined)
     return snapshot.readFailed ? { kind: 'failed' } : { kind: 'loading', names: UNNAMED };
   const rows = snapshot.status.tasks.filter(isReviewRow);
-  if (rows.length === 0) return { kind: 'reviews', board: board('empty') };
-  const columns = reviewColumns(snapshot.columns, snapshot.project, rows);
+  const columns =
+    rows.length === 0 ? 'empty' : reviewColumns(snapshot.columns, snapshot.project, rows);
   return columns === 'pending'
     ? { kind: 'loading', names: UNNAMED }
     : { kind: 'reviews', board: board(columns) };
