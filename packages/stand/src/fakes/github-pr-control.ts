@@ -168,6 +168,9 @@ export const prControlSchema = z.discriminatedUnion('verb', [
   z.strictObject({ ...target, verb: z.literal('merge') }),
   z.strictObject({ ...target, verb: z.literal('close') }),
   z.strictObject({ ...target, verb: z.literal('reopen') }),
+  // Turns the PR into a draft, or marks it ready for review; its pending requests stay.
+  z.strictObject({ ...target, verb: z.literal('draft') }),
+  z.strictObject({ ...target, verb: z.literal('ready') }),
   z.strictObject({ ...target, verb: z.literal('conflict') }),
   z.strictObject({ ...target, verb: z.literal('push'), sha: z.string().regex(SHA) }),
   z.strictObject({ ...target, verb: z.literal('comment'), ...feedbackAuthor, ...commentBody }),
