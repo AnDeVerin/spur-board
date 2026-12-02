@@ -95,7 +95,7 @@ A live reviews task (on the board, not in `done`) keeps its PR: keyed
 naming it. Wait until it ends; the take-over (`review.take`) is not in this version yet. An
 ended or archived one blocks no link.
 
-While a dev task on the board holds the PR, no reviews task is created and an ended one stays
+While an unarchived dev task holds the PR, no reviews task is created and an ended one stays
 ended on a reopen or a new request; `--why` then drops its `; ... returns it` tail. A pending
 request to us adds one History line to the dev task, once per PR (`review_requested`).
 
