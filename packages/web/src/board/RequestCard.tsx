@@ -81,7 +81,9 @@ export function RequestCard({
   // A Done row has no marks but a cancellation in flight; its reason stands in their place.
   const marks = workedColumn(row) === 'done' ? undefined : cardMarks(row, now);
   const marked =
-    marks !== undefined && (marks.running || marks.cancelling || marks.chips.length > 0);
+    marks === undefined
+      ? row.cancelling !== undefined
+      : marks.running || marks.cancelling || marks.chips.length > 0;
   const since = enteredAt(row);
   const number = shortKey(row.key);
   const time = since !== null && (
@@ -124,13 +126,12 @@ export function RequestCard({
               {pr.author}
             </span>
           )}
-          {row.cancelling !== undefined && (
-            <>
-              {' '}
-              <Cancelling />
-            </>
-          )}
         </span>
+        {marked && (
+          <span id={`${id}-marks`} className={styles.marks}>
+            <Cancelling />
+          </span>
+        )}
       </a>
     );
   }

@@ -308,6 +308,8 @@ describe('live updates', () => {
     expect(described(card(12))).toContain('cancelling the round…');
     expect(card(12).dataset['rail']).toBe('attention');
     expect(described(card(13))).toBe('merged · anna cancelling the round…');
+    // On a line of its own, so it never shortens the author.
+    expect(card(13).querySelector('[id$="-meta"]')?.textContent).toBe('merged · anna');
     expect(card(13).dataset['rail']).toBeUndefined();
     d.routes['status.get'] = () => Promise.resolve(envelope(status(rows())));
     await invalidate(d);
