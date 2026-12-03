@@ -101,11 +101,21 @@ const isQueued = (value: BoardTask, row: BoardRow | undefined) =>
 const isShadow = (row: BoardRow | undefined) =>
   row?.shadowColumn !== undefined || row?.review?.roundRefusals?.includes('shadow') === true;
 
-/** A draft whose move would be ours and that no round runs on: the author has the ball. */
+/**
+ * Whether the operator has the ball. The column alone never tells: core keeps a request they took
+ * over where it was until the stop is confirmed or a blind source recovers. In Author and Approved
+ * it waits for the author only by a verdict of ours; without the row that is taken as given.
+ */
+const operatorHolds = (value: BoardTask, row: BoardRow | undefined) =>
+  isYours(value) &&
+  (!['author', 'approved'].includes(atColumn(value)) || row?.review?.verdict === null);
+
+/** A draft the agent would review and that no round runs on: the author has the ball. */
 const isPausedDraft = (value: BoardTask, row: BoardRow | undefined) =>
   row !== undefined &&
   requestPr(row)?.draft === true &&
   atColumn(value) === 'agent-review' &&
+  !isYours(value) &&
   !isRunning(value);
 
 function stateText(value: BoardTask, row: BoardRow | undefined): string {
@@ -117,6 +127,7 @@ function stateText(value: BoardTask, row: BoardRow | undefined): string {
   }
   if (membership === 'archived') return 'archived';
   if (cancelling !== undefined) return 'taken over: cancelling the round';
+  if (operatorHolds(value, row)) return 'taken over: you review on GitHub';
   const verdict = row?.review?.verdict ?? null;
   const changes = verdict?.state === 'changes_requested';
   if (column === 'agent-review') {
@@ -125,9 +136,8 @@ function stateText(value: BoardTask, row: BoardRow | undefined): string {
     if (!isQueued(value, row)) return 'in Review: no round is due';
     return isShadow(row) ? 'tracked: no round in shadow mode' : 'queued for a round';
   }
+  if (column !== 'author' && column !== 'approved') return `in ${column}`;
   const yours = isYours(value);
-  if (column !== 'author' && column !== 'approved')
-    return yours ? 'taken over: you review on GitHub' : `in ${column}`;
   if (yours && verdict?.by === 'operator') {
     if (column === 'approved') return 'you approved: waiting for the merge';
     if (changes) return 'you requested changes: waiting for the author';
@@ -140,15 +150,15 @@ function ballText(value: BoardTask, row: BoardRow): string {
   const { doneReason, membership } = value.task;
   const column = atColumn(value);
   if (doneReason !== undefined || column === 'done' || membership === 'archived') return 'nobody';
+  if (operatorHolds(value, row)) {
+    const login = row.review?.reviewer ?? null;
+    return login === null ? 'you' : `you (${login})`;
+  }
   const name = requestPr(row)?.author;
   const author = name === undefined ? 'the author' : `the author, ${name}`;
   if (isPausedDraft(value, row)) return `${author}: not ready for review`;
   if (column === 'author') return author;
   if (column === 'approved') return 'the author: waiting for the merge';
-  if (isYours(value)) {
-    const login = row.review?.reviewer ?? null;
-    return login === null ? 'you' : `you (${login})`;
-  }
   if (isRunning(value)) return 'the agent reviewer';
   if (isShadow(row)) return 'nobody: the flow is in shadow mode';
   return isQueued(value, row) ? 'the agent reviewer' : 'nobody: no round is due';
@@ -159,6 +169,24 @@ function headText(head: string, review: NonNullable<BoardRow['review']>): string
   return `${sha(head)} · ${
     review.verdict?.state === 'approved' ? 'newer than our approval' : 'moved since our review'
   }`;
+}
+
+/** The newest round somebody took, as the daemon gives it; Rounds lists the others too. */
+function roundText(value: BoardTask, round: number | null): string {
+  if (round !== null) return String(round);
+  return rounds(value).length === 0 ? 'none yet' : 'none taken';
+}
+
+/** Our last verdict. A late one does not count on a request the operator owns; Rounds has it. */
+function verdictText(value: BoardTask, verdict: NonNullable<BoardRow['review']>['verdict']) {
+  if (verdict !== null)
+    return `${verdictWords(verdict)}${verdict.by === 'operator' ? ' · your review' : ''}`;
+  const late = rounds(value).findLast(
+    ({ report }) => report?.late === true && report.verdict !== 'skipped',
+  );
+  return late === undefined
+    ? 'none yet'
+    : `none that counts: round ${String(late.number)} reported late`;
 }
 
 /** The row of a newest reported round GitHub shows no review of; the same words as in Rounds. */
@@ -183,19 +211,13 @@ export function reviewFacts(value: BoardTask, row: BoardRow | undefined, now: nu
       ...missingRow(value),
     ];
   const pr = requestPr(row);
-  const { verdict, requestedAt } = review;
+  const { requestedAt } = review;
   return [
     state,
     ...(pr?.state === 'open' && pr.draft ? [{ key: 'Draft', value: 'rounds paused' }] : []),
-    { key: 'Round', value: review.round === null ? 'none yet' : String(review.round) },
+    { key: 'Round', value: roundText(value, review.round) },
     ...(pr ? [{ key: 'Head', value: headText(pr.headSha, review) }] : []),
-    {
-      key: 'Last verdict',
-      value:
-        verdict === null
-          ? 'none yet'
-          : `${verdictWords(verdict)}${verdict.by === 'operator' ? ' · your review' : ''}`,
-    },
+    { key: 'Last verdict', value: verdictText(value, review.verdict) },
     ...missingRow(value),
     { key: 'Ball', value: ballText(value, row) },
     ...(requestedAt == null
@@ -464,10 +486,23 @@ export function actionHints(
 /** A piece of a form text: plain words, or a commit or login that stands out. */
 export type TextPart = string | { kind: 'sha' | 'login'; text: string };
 
+/** Why a take-over leaves the request in Done; null when nothing does. */
+export const heldInDone = (row: BoardRow | undefined): string | null =>
+  row?.review?.roundRefusals?.includes('dev_task') === true
+    ? 'A dev task holds this pull request, so the request stays in Done until it is unlinked there.'
+    : null;
+
+/** A text with the sentence that follows it, when there is one. */
+export const sentences = (...parts: (string | null)[]) => present(parts).join(' ');
+
 /** The Take over form: its label, what it does, and its button. */
-export const takeOverForm = (value: BoardTask) => ({
+export const takeOverForm = (value: BoardTask, row: BoardRow | undefined) => ({
   label: `Take over ${shortKey(value.task.key)}: reason`,
-  note: `${isRunning(value) ? 'The running round is cancelled. ' : ''}The agent starts no more rounds on this pull request: the review is yours. Nothing is posted to GitHub.`,
+  note: sentences(
+    isRunning(value) ? 'The running round is cancelled.' : null,
+    'The agent starts no more rounds on this pull request: the review is yours. Nothing is posted to GitHub.',
+    heldInDone(row),
+  ),
   go: 'Take over',
 });
 

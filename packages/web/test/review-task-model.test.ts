@@ -173,9 +173,32 @@ describe('reviewFacts', () => {
     ],
     [
       'a round being cancelled',
-      get('yours', { ...OPERATOR, cancelling: 'T1' }),
-      row('yours'),
+      get('agent-review', { ...OPERATOR, cancelling: 'T1' }),
+      row('agent-review', { review: { owner: 'operator' } }),
       'taken over: cancelling the round',
+      'you (rev-login)',
+    ],
+    [
+      'a round being cancelled on a draft',
+      get('agent-review', { ...OPERATOR, cancelling: 'T1' }),
+      row('agent-review', { ...DRAFT, review: { owner: 'operator' } }),
+      'taken over: cancelling the round',
+      'you (rev-login)',
+    ],
+    [
+      'taken over while the source is blind',
+      get('agent-review', OPERATOR),
+      row('agent-review', {
+        review: { owner: 'operator', roundRefusals: ['source_unreadable'] },
+      }),
+      'taken over: you review on GitHub',
+      'you (rev-login)',
+    ],
+    [
+      'taken over in Author with no verdict that counts, while the source is blind',
+      get('author', OPERATOR),
+      row('author', { review: { owner: 'operator', roundRefusals: ['source_unreadable'] } }),
+      'taken over: you review on GitHub',
       'you (rev-login)',
     ],
     [
@@ -208,6 +231,24 @@ describe('reviewFacts', () => {
     ],
   ])('%s: who has the ball', (_name, value, task, state, ball) => {
     expect(facts(value, task)).toMatchObject({ State: state, Ball: ball });
+  });
+
+  it('tells a round nobody took and a late verdict that does not count', () => {
+    const value = (entry: Record<string, unknown>, fields = {}) =>
+      facts(get('yours', fields, { rounds: [round(entry)] }), row('yours'));
+    expect(facts(get(), row('author'))).toMatchObject({
+      Round: 'none yet',
+      'Last verdict': 'none yet',
+    });
+    expect(value({ outcome: 'moved' })).toMatchObject({
+      Round: 'none taken',
+      'Last verdict': 'none yet',
+    });
+    const late = { outcome: 'cancelled', report: report(LATE) };
+    expect(value(late, OPERATOR)['Last verdict']).toBe('none that counts: round 1 reported late');
+    expect(
+      value({ ...late, report: report({ ...LATE, verdict: 'skipped' }) }, OPERATOR)['Last verdict'],
+    ).toBe('none yet');
   });
 
   it('a shadow row in Review is tracked', () => {

@@ -167,12 +167,24 @@ describe('the forms', () => {
   });
 
   it('Take over names the running round it cancels', () => {
-    const { label, note: plain } = takeOverForm(get());
+    const { label, note: plain } = takeOverForm(get(), undefined);
     expect(label).toBe('Take over #12: reason');
     expect(plain).not.toContain('cancelled');
-    expect(takeOverForm(get('agent-review', {}, { turn: openRound('T1') })).note).toBe(
+    expect(takeOverForm(get('agent-review', {}, { turn: openRound('T1') }), undefined).note).toBe(
       `The running round is cancelled. ${plain}`,
     );
+  });
+});
+
+describe('a Done request whose pull request a dev task holds', () => {
+  const HELD =
+    'A dev task holds this pull request, so the request stays in Done until it is unlinked there.';
+  it('Take over says the request stays in Done, and stays open', () => {
+    const value = get('done', { doneReason: 'request_withdrawn' });
+    const task = row('done', { review: { roundRefusals: ['dev_task'] } });
+    expect(takeOverForm(value, task).note).toBe(`${takeOverForm(value, row('done')).note} ${HELD}`);
+    expect(takeOverForm(value, undefined).note).not.toContain('dev task');
+    expect(actionHints(value, task).take).toEqual([]);
   });
 });
 

@@ -5,7 +5,14 @@ import { ProblemError } from '../lib/api.ts';
 import type { BoardData, BoardTask } from './data.ts';
 import { BoardUnavailableError } from './intents.ts';
 import type { BoardRow } from './model.ts';
-import { actionHints, newRoundForm, takeOverForm, type TextPart } from './review-task-model.ts';
+import {
+  actionHints,
+  heldInDone,
+  newRoundForm,
+  sentences,
+  takeOverForm,
+  type TextPart,
+} from './review-task-model.ts';
 import styles from './ReviewActions.module.css';
 
 type Form = 'take' | 'round';
@@ -14,6 +21,7 @@ type RoundAnswer = Parameters<Parameters<BoardData['newRoundIntent']>[1]>[0];
 
 const MAX = 20_000;
 const TOO_LONG = 'Reason must be 20,000 characters or fewer.';
+const TAKEN = 'Taken over.';
 const FAILED = 'The request failed. Send again to retry.';
 
 /** Only the daemon's hint and the refusal to send have operator-facing text. */
@@ -172,7 +180,7 @@ export function ReviewActions({
     send(
       () => takeOverIntent(value.task.key, reason),
       reason,
-      () => 'Taken over.',
+      () => TAKEN,
     );
   };
   const round = newRoundForm(value, row);
@@ -186,11 +194,13 @@ export function ReviewActions({
       '',
       () => {
         const answer = started.current;
-        if (answer?.queued === true)
-          return `Round ${String(number)} is queued behind the running one.`;
+        // Past tense: the line stays while the live facts above and below it move on.
+        if (answer?.queued === true) return `Round ${String(number)} was queued.`;
         // An answer that names a known untaken turn is that round, not one more.
         const same = value.rounds?.find((entry) => entry.turn === answer?.turn);
-        return `Round ${String(same?.number ?? number)} waits for the reviewer to take it.`;
+        return same === undefined
+          ? `Round ${String(number)} was requested.`
+          : `Round ${String(same.number)} was already requested.`;
       },
     );
   };
@@ -231,7 +241,7 @@ export function ReviewActions({
       </Button>
     </div>
   );
-  const takeOver = takeOverForm(value);
+  const takeOver = takeOverForm(value, row);
   const noteId = `${id}-note`;
   const suffix = unavailable === undefined ? '' : ` ${unavailable}`;
   return (
@@ -250,7 +260,7 @@ export function ReviewActions({
           {action('round', 'New round…')}
         </div>
         <p role="status" className={styles.status}>
-          {done}
+          {done === TAKEN ? sentences(done, heldInDone(row)) : done}
         </p>
       </div>
       {form !== null && (

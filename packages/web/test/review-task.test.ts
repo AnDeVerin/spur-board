@@ -343,10 +343,31 @@ describe('Take over', () => {
     expect(form()?.textContent).toContain('Live updates are lost. Review actions cannot be sent.');
     expect(button('Take over…').disabled).toBe(false);
   });
+
+  it('on a Done request of a dev task says the request stays in Done while that holds', async () => {
+    const rows = (...roundRefusals: string[]) => [
+      request(12, 'done', { review: { roundRefusals }, row: { doneReason: 'request_withdrawn' } }),
+    ];
+    const { d } = await open(
+      requestGet('done', { doneReason: 'request_withdrawn' }),
+      rows('dev_task'),
+    );
+    d.send(hello);
+    await settle();
+    await click('Take over…');
+    type('Mine.');
+    await click('Take over');
+    expect(statusLine()).toBe(
+      'Taken over. A dev task holds this pull request, so the request stays in Done until it is unlinked there.',
+    );
+    d.routes['status.get'] = () => Promise.resolve(envelope(status(rows())));
+    await invalidate(d);
+    expect(statusLine()).toBe('Taken over.');
+  });
 });
 
 describe('New round', () => {
-  it('is a confirmation; the status line says who it waits for', async () => {
+  it('is a confirmation; the status line says what was asked', async () => {
     const { writes } = await open(requestGet('author', {}, { rounds: [round()] }));
     await click('New round…');
     expect(writes).toEqual([]);
@@ -357,7 +378,7 @@ describe('New round', () => {
     expect(writes.map(({ op, input }) => ({ op, input }))).toEqual([
       { op: 'review.round', input: { task: KEY } },
     ]);
-    expect(statusLine()).toBe('Round 2 waits for the reviewer to take it.');
+    expect(statusLine()).toBe('Round 2 was requested.');
     expect(document.activeElement).toBe(button('New round…'));
     // Opening a form clears the line.
     await click('Take over…');
@@ -378,7 +399,7 @@ describe('New round', () => {
     await click('New round…');
     expect(form()?.textContent).toContain('Queues round 2 behind the running one.');
     await click('Queue round 2');
-    expect(statusLine()).toBe('Round 2 is queued behind the running one.');
+    expect(statusLine()).toBe('Round 2 was queued.');
   });
 
   it('hands a request the operator owns back; a refusal shows its hint in the form', async () => {
@@ -406,7 +427,7 @@ describe('New round', () => {
     d.routes['review.round'] = starts;
     await click('Start round 2');
     expect(form()).toBeNull();
-    expect(statusLine()).toBe('Round 2 waits for the reviewer to take it.');
+    expect(statusLine()).toBe('Round 2 was requested.');
     expect(writes).toHaveLength(2);
     expect(writes[1]?.key).toBe(writes[0]?.key);
   });
@@ -420,7 +441,26 @@ describe('New round', () => {
     d.routes['review.round'] = () =>
       Promise.resolve(envelope({ task: taskGet().task, turn: 'T3', queued: true }));
     await click('Start round 1');
-    expect(statusLine()).toBe('Round 1 is queued behind the running one.');
+    expect(statusLine()).toBe('Round 1 was queued.');
+  });
+
+  it('that finds a round already waiting says so', async () => {
+    const { d } = await open(
+      requestGet(
+        'agent-review',
+        {},
+        {
+          turn: openRound('T9', { taken: null }),
+          rounds: [round({ turn: 'T9', outcome: null, endedAt: null })],
+        },
+      ),
+      [request(12, 'agent-review')],
+    );
+    d.routes['review.round'] = () =>
+      Promise.resolve(envelope({ task: taskGet().task, turn: 'T9', queued: false }));
+    await click('New round…');
+    await click('Start round 1');
+    expect(statusLine()).toBe('Round 1 was already requested.');
   });
 });
 

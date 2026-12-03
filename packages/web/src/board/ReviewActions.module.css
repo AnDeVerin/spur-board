@@ -17,6 +17,10 @@
   padding: 0;
   list-style: none;
 }
+.hint p {
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+}
 .buttons {
   display: flex;
   flex-wrap: wrap;

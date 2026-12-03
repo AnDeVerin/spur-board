@@ -14,7 +14,7 @@ there.
 ## Columns
 
 - Review, Yours, Author, Approved and Done come from `columns.describe`, each with its count and a
-  short line on who acts; its tooltip is the whole sentence. Review reads `no orchestrator bound`
+  short line on who acts; tooltip: the whole sentence. Review reads `no orchestrator bound`
   when nobody runs its rounds.
 - An empty column is a spine; its tooltip has both texts. With no
   request the Board reads `Nobody is waiting for your review`.
@@ -25,8 +25,8 @@ there.
 
 ## Request card
 
-Number and title (two lines, whole on hover), author (shortened when long, whole on hover), round once one was taken, head and time in the column. A click or Enter opens the task view.
-Marks, as they apply:
+Number and title (two lines), author (shortened when long), both whole on hover, round once one was taken, head and time in the column. A click or Enter opens the task view.
+Marks that apply:
 
 - `cancelling the round…`: you took over during a round; the stop is not confirmed. A Done row
   shows it too.
@@ -67,14 +67,15 @@ top to bottom: title, author, **Open on GitHub**, notice, [actions](#actions), *
 wait strip, **Turn**, **Blocks**, **Comments**; no Why it is here, Approvals or Latest submission.
 Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 12:00`.
 
-- **Facts**: State, Draft (`rounds paused`), Round, Head, Last verdict, Ball (who acts next) and
-  Requested, with `· re-requested since` while a new request waits. A task of another project has
-  only State and `Waits for`.
+- **Facts**: State, Draft (`rounds paused`), Round (newest taken), Head, Last verdict (no late
+  one on a request you own), Ball (who acts next) and Requested, with
+  `· re-requested since` while a new request waits. A task of another project has only State and
+  `Waits for`.
 - **Rounds**, newest first: number, head, verdict, findings (`2 blockers: 1 P1, 1 P2 · 3 P3` or
   `no findings`), note, **Review on GitHub**, times and who started it; with no report, how it ended.
   `Your review` is your own, with no number or findings.
 - `not submitted to the board`: the running round has not reported our review on GitHub. Shown
-  from the first read, before the inbox item.
+  before the inbox item.
 - `no review found on GitHub`, in Facts too for the newest report: GitHub lacks the reported review.
 - `reported late` or, on a cancelled round, `posted before the stop reached the reviewer`: a
   [late report](how-board-works-rounds.md#late-reports).
@@ -107,4 +108,4 @@ A [stalled review](how-board-works-blocks.md#stalled-reviews) has a title, its d
 - A blind pull request source shows the Board's warning and dims the cards of its repository; they
   stay links and show what was known at the last read. No new `waits` appears.
 - After a failed read the columns dim, as on Dev.
-- When the columns cannot be read, a message says so and the Board tries again.
+- When the columns cannot be read, the Board says so and tries again.
