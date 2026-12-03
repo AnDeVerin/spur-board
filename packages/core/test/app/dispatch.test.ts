@@ -10067,7 +10067,7 @@ describe('mode switch', () => {
                 .values({
                   ...link,
                   ...rest,
-                  source: 'operator',
+                  source: 'manual',
                   banned: 0,
                   created_at: ctx.at(),
                   ticket_key: null,
