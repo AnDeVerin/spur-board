@@ -17,6 +17,7 @@ import {
   formattedDocs,
   readyMirrorExample,
   registeredCommands,
+  reviewsFlowExample,
 } from './gen-docs.ts';
 
 const cli = readFileSync(new URL('../docs/cli.md', import.meta.url), 'utf8');
@@ -137,6 +138,39 @@ describe('generated public references', () => {
     ]);
     const ignoreChecks = rows.find((line) => line.includes('.ignoreChecks (object)'));
     expect(ignoreChecks).toContain('github-rules');
+  });
+
+  it('the reviews flow example parses in shadow with a bound orchestrator and a one-way note', () => {
+    const section = configuration
+      .split('## Example: review pull requests of other authors\n')[1]
+      ?.split('\n## ')[0];
+    const block = section?.split('```yaml\n')[1]?.split('```')[0];
+    expect(block).toBe(reviewsFlowExample);
+    const reviews = configSchema.parse(YAML.parse(block ?? '')).projects[0]?.flows?.reviews;
+    expect(reviews?.mode).toBe('shadow');
+    expect(reviews?.orchestrator).toBe('example-pr-reviewer');
+    for (const text of ['agent-review', 'mode: on', 'one-way', '1.8.0', 'shadow'])
+      expect(section).toContain(text);
+    for (const text of ['forward-only', 'newer schema', 'config.yaml', 'columns'])
+      expect(section).toContain(text);
+    expect(section).not.toMatch(/\bsafe/i);
+    // Every backticked command is registered, flags included; the longest registered path wins.
+    const commands = registeredCommands().sort((a, b) => b.path.length - a.path.length);
+    const spans = [...(section ?? '').matchAll(/`board ([^`]+)`/g)].map((match) => match[1] ?? '');
+    expect(spans).toContain('rollback');
+    for (const span of spans) {
+      const found = commands.find(({ path }) => `${span} `.startsWith(`${path} `));
+      expect(found, span).toBeDefined();
+      const flags = (found?.command.options ?? []).map((option) => option.long);
+      for (const flag of span.match(/--[a-z-]+/g) ?? []) expect(flags).toContain(flag);
+    }
+    const flows = configuration
+      .split('\n')
+      .find((line) => line.startsWith('| `projects[].flows` '));
+    for (const text of ['one-way', 'in shadow too', '1.8.0', 'newer schema', 'forward-only'])
+      expect(flows).toContain(text);
+    expect(flows).toContain('does not restore config.yaml');
+    expect(flows).not.toMatch(/\bsafe|Then roll back|fails while/i);
   });
 
   it('cli.md names waitsFor, every kind and --all', () => {

@@ -26,9 +26,10 @@ const binaryPath = fileURLToPath(new URL('../../cli/src/bin.mjs', import.meta.ur
 const refsPath = fileURLToPath(new URL('../spur-board/references/', import.meta.url));
 const docsPath = fileURLToPath(new URL('../../../docs/', import.meta.url));
 // The how-board-works pages in index order, the index first (its empty topic), then web-ui pages.
-const guideTopics = ' columns turns waits history blocks inbox slack done reviews rounds web'.split(
-  ' ',
-);
+const guideTopics =
+  ' columns turns waits history blocks inbox slack done reviews rounds reviews-setup web'.split(
+    ' ',
+  );
 const guideNames = guideTopics
   .map((topic) => `how-board-works${topic === '' ? '' : `-${topic}`}.md`)
   .concat(
@@ -48,6 +49,7 @@ const guideDocs = guideNames.map((name) => readFileSync(`${docsPath}/${name}`, '
 const guideTexts = guideNames.map((name) => readFileSync(`${refsPath}/${name}`, 'utf8'));
 const skill = readFileSync(skillPath, 'utf8');
 const workerFlow = readFileSync(`${refsPath}/worker-flow.md`, 'utf8');
+const reviewFlow = readFileSync(`${refsPath}/review-flow.md`, 'utf8');
 const setupSkill = readFileSync(setupSkillPath, 'utf8');
 const guidePaths = [readmePath, setupGuidePath, troubleshootingPath, runbookPath, examplePath];
 guidePaths.push(overviewPath, quickstartPath, cliReadmePath);
@@ -67,7 +69,7 @@ const binarySource = readFileSync(binaryPath, 'utf8');
 const references = renderCommandReferences();
 const referenceTexts = references.map((r) => readFileSync(`${refsPath}/${r.fileName}`, 'utf8'));
 const referenceText = referenceTexts.join('\n');
-const fullText = [skill, workerFlow, ...referenceTexts, ...guideTexts].join('\n');
+const fullText = [skill, workerFlow, reviewFlow, ...referenceTexts, ...guideTexts].join('\n');
 const operations = [...OPERATIONS].sort(
   (left, right) => right.cli.command.split(' ').length - left.cli.command.split(' ').length,
 );
@@ -244,18 +246,20 @@ describe('product skill sync', () => {
         ...references.map((reference) => reference.fileName),
         ...guideNames,
         'worker-flow.md',
+        'review-flow.md',
       ].sort(),
     );
     for (const [index, reference] of references.entries()) {
       expect(referenceTexts[index]).toBe(reference.content);
       expect(Buffer.byteLength(reference.content)).toBeLessThanOrEqual(6553); // 80% of 8192
     }
-    expect(Buffer.byteLength(workerFlow)).toBeLessThanOrEqual(6553);
+    for (const page of [workerFlow, reviewFlow])
+      expect(Buffer.byteLength(page)).toBeLessThanOrEqual(6553);
   });
 
   it('ships the identical bounded manual guide and links it from the skill', () => {
     // guideDocs reads every listed guide, so the count rules out an unlisted docs page.
-    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(21);
+    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(22);
     for (const [index, reference] of guideTexts.entries()) {
       expect(reference).toBe(guideDocs[index]);
       expect(Buffer.byteLength(reference)).toBeLessThan(8192);

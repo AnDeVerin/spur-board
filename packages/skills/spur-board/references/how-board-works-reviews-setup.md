@@ -1,0 +1,50 @@
+# Reviews flow: setup and limits
+
+How to turn on the [reviews flow](how-board-works-reviews.md), what it means for a downgrade, and
+what it does not cover yet. Enable it only for repositories whose pull request authors you trust:
+the reviewer agent posts approvals by itself.
+
+## Enable
+
+1. Add `projects[].flows.reviews` to the project; its mode defaults to `shadow`. Set
+   `projects[].flows.reviews.reviewerLogin` when the reviewer account is not
+   `projects[].operatorGithubLogin`, and `projects[].flows.reviews.teams` for team requests; a team
+   request needs a GitHub token with `read:org`. Restart the daemon.
+   [Example](https://github.com/AnDeVerin/spur-board/blob/main/docs/configuration.md#example-review-pull-requests-of-other-authors).
+2. Watch it in `shadow`: `board status` lists each pull request found for review as a row with
+   `flow: reviews` and its `shadowColumn`, and the web shell shows them in Reviews. No turn opens.
+3. Bind an orchestrator: `projects[].flows.reviews.orchestrator` names a `projects[].spurProjects[]`
+   entry with role `orchestrator`, or a board-wide orchestrator lists `agent-review` in its
+   `spurProjects[].columns`. `board columns describe` names it, and doctor's `orchestrator.sessions`
+   check lists `agent-review` for it. Its sessions follow the review flow page of the spur-board
+   skill (`references/review-flow.md`).
+4. Set `projects[].flows.reviews.mode` to `on` and restart. The first complete poll opens a turn
+   for every due task. A switch back to `shadow` is the emergency stop
+   ([Modes](how-board-works-reviews.md#modes)).
+
+## Downgrade
+
+Adding `projects[].flows.reviews` is one-way, in `shadow` too. From the first poll, the pull
+request snapshots of the project repos carry review request events and the reviewer's own reviews
+(read since 1.7.0) and how each pull request was found (since 1.8.0); 1.8.0 is the first release
+that reads them all. Polls do not remove them, and neither does removing the block.
+
+- An older release refuses a database with a newer schema.
+- A rollback across a schema change restores the backup taken before the update and loses the
+  Board changes recorded since the update started
+  ([Failed update or rollback](https://github.com/AnDeVerin/spur-board/blob/main/TROUBLESHOOTING.md#failed-update-or-rollback)).
+- A downgrade by any other means is unsupported: migrations are forward-only.
+
+A rollback does not restore `config.yaml`, and an older release's config refuses the flow. Before
+a rollback to a release without reviews turns, remove `projects[].flows.reviews` from every
+project and `agent-review` from the `spurProjects[].columns` of every board-wide orchestrator,
+drop each such entry that no longer fills a column, an empty `columns` included, and restart.
+
+## Known limits
+
+- A reviews task is meant for one pull request. With a follow-up pull request linked to the same
+  request, earlier rounds can read `no review found on GitHub`.
+- New round runs on the head the Board holds when the request arrives, which can be newer than the
+  head the form showed.
+- A repeated New round, from another tab or after a lost reply, can queue one extra round; Rounds
+  in the task view shows it.

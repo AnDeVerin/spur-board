@@ -136,6 +136,18 @@ shows no Backlog band.
 `board status` shows the column of each non-archived task in your projects, and
 `board columns describe` shows a project's columns and gates.
 
+## The reviews flow
+
+A project can also track the pull requests of other authors that request your review. Each becomes
+a reviews task in its own columns: Review (`agent-review`), Yours, Author, Approved and Done. The
+reviewer agent of an orchestrator bound to `agent-review` reviews the pull request, posts its
+review on GitHub, approvals included, and reports it with `board report`; the Board itself still
+writes nothing to GitHub. You watch the rounds and can take a review over with
+`board review take`. Enable it only for repositories whose pull request authors you trust. It
+starts in `shadow`, where the Board only records where each task would go. See the
+[Reviews flow](how-board-works-reviews.md) and its
+[setup and limits](how-board-works-reviews-setup.md).
+
 ## Where to go next
 
 - [Quickstart](quickstart.md): from a fresh host to a first task in Done with the minimal

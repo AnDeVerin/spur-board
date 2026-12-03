@@ -1,5 +1,9 @@
 # Reviews flow
 
+The reviewer agent posts its reviews on GitHub by itself, approvals included, under the reviewer
+account (`reviewerLogin`, by default `operatorGithubLogin`). Enable the flow only for repositories
+whose pull request authors you trust.
+
 ## Reviews tasks
 
 A pull request found for review (`projects[].flows.reviews`) becomes a reviews task in Review
@@ -106,18 +110,9 @@ each names the other (`why.alsoOn`). Your own PRs are unaffected.
 
 Who gets its questions and comments: [addressees](how-board-works-blocks.md#addressees).
 
-## Rollback
+## Setup, downgrade and limits
 
-Before a rollback to a version without reviews turns, in this order:
-
-1. Set `flows.reviews.mode` to `shadow` and restart: the flow's turns close.
-2. Remove `flows.reviews` from every project and `agent-review` from the `columns` of every
-   board-wide `spurProjects[]` orchestrator, drop each such entry that no longer fills a column
-   in some project, an empty `columns` included, and restart. The older config refuses the
-   orchestrator and such entries, and with `flows.reviews` an older version that finds PRs for
-   review can bring back a task the weekly slot archived, then fail `board status` on its
-   `agent-review` submit.
-3. Archive each reviews task (`flow: reviews` in `board status`): an older version cannot read
-   the reviews moves, turns, reasons and the `orchestrator:agent-review` addressee.
-
-Then roll back (older versions: `flows` in `docs/configuration.md`).
+Adding `flows.reviews` is one-way for a downgrade, in `shadow` too: removing it does not remove
+the pull request facts it stores, and 1.8.0 is the first release that reads them. How to enable
+the flow, what a downgrade needs and the known limits:
+[Reviews flow: setup and limits](how-board-works-reviews-setup.md).

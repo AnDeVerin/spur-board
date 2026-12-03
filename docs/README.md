@@ -17,6 +17,9 @@ Start with the user guides in order; contributors read the second list.
 
 - [CLI reference](cli.md): every command and flag.
 - [How the Board works](how-board-works.md) and the [web UI](web-ui.md).
+- Reviews of other authors' pull requests: the [Reviews flow](how-board-works-reviews.md), its
+  [setup and limits](how-board-works-reviews-setup.md) and the
+  [Reviews board](web-ui-reviews.md).
 - [Minimal example](../examples/minimal/): a complete Slack-free config for one repository.
 - [Changelog](../CHANGELOG.md) and the [security policy](../SECURITY.md).
 

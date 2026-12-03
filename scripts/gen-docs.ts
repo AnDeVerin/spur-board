@@ -40,6 +40,26 @@ export const approvalWatchExample = readFileSync(
   new URL('../packages/contracts/test/fixtures/approval-watch-project.yaml', import.meta.url),
   'utf8',
 );
+/** The example config of `## Example: review pull requests of other authors`. */
+export const reviewsFlowExample = `projects:
+  - id: web
+    tracker:
+      type: github-issues
+      repo: example-org/web
+    repos: [example-org/web]
+    operatorGithubLogin: octocat
+    spurProjects:
+      - name: example-pr-reviewer
+        role: orchestrator
+    flows:
+      reviews:
+        mode: shadow
+        orchestrator: example-pr-reviewer
+operator:
+  slack: U0000000000
+digest:
+  tz: UTC
+`;
 const program = createProgram({ io: { isTTY: false, stdout: () => {}, stderr: () => {} } });
 type CliCommand = ReturnType<typeof createProgram>;
 const operationByCommand = new Map(
@@ -380,6 +400,18 @@ export function renderConfigurationDocs(): string {
     '```yaml',
     contributorRepoExample.trimEnd(),
     '```',
+    '',
+    '## Example: review pull requests of other authors',
+    '',
+    'Enable the reviews flow only for repositories whose pull request authors you trust: the reviewer agent posts its reviews on GitHub by itself, approvals included, under the reviewer account (`reviewerLogin`, by default `operatorGithubLogin`). The Board never writes to GitHub.',
+    '',
+    '`projects[].flows.reviews` makes the board find the open pull requests of other authors in the project repos that request a review from `reviewerLogin` or a team in `teams`, and track each as a reviews task in the columns `agent-review`, `yours`, `author`, `approved` and `done`. Start in `shadow`, the default mode: the board records where each task would go, `board status` lists the tasks with `flow: reviews`, and no turn opens. `flows.reviews.orchestrator` binds the `agent-review` column to a `spurProjects` entry with `role: orchestrator`; instead, a board-wide orchestrator in top-level `spurProjects` can list `agent-review` in its `columns`. `board columns describe` shows the binding. When the shadow columns look right, set `mode: on` and restart: the board then hands each due review round to the orchestrator as an `agent-review` turn. See [the reviews flow setup](how-board-works-reviews-setup.md).',
+    '',
+    '```yaml',
+    reviewsFlowExample.trimEnd(),
+    '```',
+    '',
+    'Adding the block is one-way for a downgrade, in `shadow` too: from the first poll the board stores the pull request facts of the flow, and neither removing the block nor polling removes them; 1.8.0 is the first release that reads them. An older release refuses a database with a newer schema. `board rollback` across a schema change restores the backup taken before the update and loses the Board changes recorded since. A downgrade by any other means is unsupported: migrations are forward-only. `board rollback` does not restore `config.yaml`: before a rollback to a release without reviews turns, remove `flows.reviews` from every project and `agent-review` from the `columns` of every board-wide orchestrator, drop each such entry that no longer fills a column, and restart.',
     '',
     ...SESSION_LINKS,
     '',

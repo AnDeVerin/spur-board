@@ -12,6 +12,7 @@ Choose the topic for the decision or action in front of you:
 - [Done follows the ticket](how-board-works-done.md): check when a task is finished.
 - [Reviews flow](how-board-works-reviews.md): how pull requests found for review move, end in `done` and come back, and which task keeps a pull request.
 - [Review rounds](how-board-works-rounds.md): who runs the turns of a reviews task, the operator's take-over and new round, the round report, late reports, `skipped`, `rounds` and `ownReviews`.
+- [Reviews flow: setup and limits](how-board-works-reviews-setup.md): enable the flow, bind an orchestrator, what it means for a downgrade, and known limits.
 - [Browser access and web shell](how-board-works-web.md): the web listener and its checks, what the [web UI](web-ui.md) reads and how it stays live.
 
 Read effective project configuration with `board config get`, then the current overview with
