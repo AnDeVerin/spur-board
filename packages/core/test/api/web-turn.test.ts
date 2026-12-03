@@ -80,20 +80,19 @@ const WRITES = [
   { id: 'task.submit', input: { turn: 'T9', sha: 'a'.repeat(40) } },
   { id: 'task.return', input: { turn: 'T9', reason: 'Fix the parser.' } },
   { id: 'task.wait', input: { turn: 'T9', end: true } },
+  { id: 'review.take', input: { task: 'o/r#9', reason: 'I know this module.' } },
+  { id: 'review.round', input: { task: 'o/r#9' } },
 ];
 
-it.each(WRITES)(
-  'lets the Turn section reach the $id handler as operator',
-  async ({ id, input }) => {
-    const runOperation = vi.fn();
-    const { post } = await setup(runOperation);
-    const response = await post(id, input, `web-${id}`);
-    // 403 would mean the web listener refused the op before its handler; not_found is the handler's.
-    expect(response.statusCode).toBe(404);
-    expect(response.json()).toMatchObject({ code: 'not_found' });
-    expect(runOperation).toHaveBeenCalledWith(id, input);
-  },
-);
+it.each(WRITES)('lets the task view reach the $id handler as operator', async ({ id, input }) => {
+  const runOperation = vi.fn();
+  const { post } = await setup(runOperation);
+  const response = await post(id, input, `web-${id}`);
+  // 403 would mean the web listener refused the op before its handler; not_found is the handler's.
+  expect(response.statusCode).toBe(404);
+  expect(response.json()).toMatchObject({ code: 'not_found' });
+  expect(runOperation).toHaveBeenCalledWith(id, input);
+});
 
 it.each(WRITES)('refuses $id on the web without a key', async ({ id, input }) => {
   const runOperation = vi.fn();

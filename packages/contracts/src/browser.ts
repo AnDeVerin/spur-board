@@ -39,7 +39,7 @@ import {
   taskViewSchema,
   taskWhySchema,
 } from './ops/schemas.ts';
-import { taskTurnsShape } from './ops/review-schemas.ts';
+import { reviewWriteOperations, taskTurnsShape } from './ops/review-schemas.ts';
 import { latestSubmissionSchema } from './ops/turn-schemas.ts';
 import { errorDetailSchema } from './errors.ts';
 export { successEnvelopeSchema } from './errors.ts';
@@ -518,4 +518,5 @@ export const browserOperations = {
     output: itemOutputSchema,
   },
   ...turnWriteOperations,
+  ...reviewWriteOperations,
 } as const;

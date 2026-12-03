@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { ANY_COLUMN_IDS, INBOX_KINDS, INBOX_SEVERITIES, VIAS } from '../enums.ts';
+import {
+  ANY_COLUMN_IDS,
+  FLOW_IDS,
+  INBOX_KINDS,
+  INBOX_SEVERITIES,
+  STALLED_REVIEWS,
+  VIAS,
+} from '../enums.ts';
 import { blockIdSchema, itemIdSchema, taskKeySchema, turnIdSchema } from '../ids.ts';
 
 // The entries of `inbox.operator`.
@@ -94,6 +101,16 @@ export const inboxEntrySchema = z
         'On a block: web, slack, cli or mcp when the closing write arrived that way (cli and mcp as the board client reported it), else null; absent on other entries.',
       ),
     noSession: inboxNoSessionSchema.optional(),
+    flow: z
+      .enum(FLOW_IDS)
+      .optional()
+      .describe('Flow of the task; present only when it is a reviews task.'),
+    stalledReview: z
+      .enum(STALLED_REVIEWS)
+      .optional()
+      .describe(
+        'On a stalled-review item only, what stalled. wait: a due round nobody took; unreported: a review on GitHub the running round has not reported; missing: a reported review GitHub does not show; cancel: a cancelled round whose reviewer is not confirmed stopped.',
+      ),
   })
   .describe('One entry of the operator inbox.');
 

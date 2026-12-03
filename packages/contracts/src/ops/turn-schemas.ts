@@ -5,6 +5,7 @@ import {
   ADDRESSEE_ROLES,
   ANY_COLUMN_IDS,
   COLUMN_IDS,
+  ROUND_REFUSALS,
   ROUND_STARTERS,
   SUBMISSION_BASES,
   TURN_OUTCOMES,
@@ -224,6 +225,27 @@ export const statusReviewSchema = z
       .nullable()
       .describe(
         'Our newest verdict by time; a skip and a comment are none. A late report counts only as the review GitHub shows, or while there is no other verdict; on a task the operator took over it does not count. Null when none.',
+      ),
+    requestedAt: z.iso
+      .datetime()
+      .nullable()
+      .optional()
+      .describe(
+        'When a review was first requested from us, ISO 8601 UTC; null when no request is read. Absent from an older daemon.',
+      ),
+    reviewer: z
+      .string()
+      .min(1)
+      .nullable()
+      .optional()
+      .describe(
+        'GitHub login the reviews are posted with; null without a reviews flow. Absent from an older daemon.',
+      ),
+    roundRefusals: z
+      .array(z.enum(ROUND_REFUSALS))
+      .optional()
+      .describe(
+        'Every reason review.round would refuse the task now, the one it names first; empty when it would not. Absent from an older daemon.',
       ),
   })
   .describe('Where the review of a reviews task stands.');

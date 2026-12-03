@@ -361,6 +361,32 @@ export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 export const ROUND_STARTERS = ['request', 're_request', 'new_commit', 'operator'] as const;
 export type RoundStarter = (typeof ROUND_STARTERS)[number];
 
+/**
+ * Why `review.round` refuses a reviews task the Board has not archived, in the order it checks: a
+ * cancelled round is not confirmed stopped, shadow mode, a blind or not yet read GitHub source,
+ * review facts not read, a merged or closed pull request, a draft, no orchestrator bound to
+ * `agent-review`, or a dev task that holds the pull request of a task in Done.
+ */
+export const ROUND_REFUSALS = [
+  'cancelling',
+  'shadow',
+  'source_unreadable',
+  'facts_unread',
+  'pr_ended',
+  'draft',
+  'no_orchestrator',
+  'dev_task',
+] as const;
+export type RoundRefusal = (typeof ROUND_REFUSALS)[number];
+
+/**
+ * What a stalled-review item of the operator inbox is about: a due round that waits, a review
+ * posted with no report, a report of a review GitHub does not show, or a cancelled round not
+ * confirmed stopped.
+ */
+export const STALLED_REVIEWS = ['wait', 'unreported', 'missing', 'cancel'] as const;
+export type StalledReview = (typeof STALLED_REVIEWS)[number];
+
 /** The exit conditions of the column gates, as `board task --why` names them. */
 export const GATE_CONDITIONS = [
   'pr_open',

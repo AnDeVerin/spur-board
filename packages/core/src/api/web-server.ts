@@ -13,9 +13,17 @@ import { createEventHub, installEventStream } from './sse.ts';
 /**
  * The task panel's turn writes take and close a turn or end its wait; the operator caller would
  * otherwise get a fresh key per request, so a keyless retry could take or close a turn again or
- * end a later wait.
+ * end a later wait. The same goes for the review writes: a keyless retry could cancel a later
+ * round or queue one more.
  */
-const KEYED_WEB_WRITES = new Set(['inbox.ack', 'task.submit', 'task.return', 'task.wait']);
+const KEYED_WEB_WRITES = new Set([
+  'inbox.ack',
+  'task.submit',
+  'task.return',
+  'task.wait',
+  'review.take',
+  'review.round',
+]);
 
 export interface WebOptions extends Pick<
   ApiOptions,
