@@ -149,8 +149,9 @@ export function indexEntry(alias: unknown): IndexEntry | undefined {
  * rollup or a `SUCCESS` one and every listed check green: a rollup that stays failed or pending
  * can hide a check that finished since, and a skipped check can turn required unseen. A
  * `reviewOnly` PR, requested only because it was found for review, skips that check rule while
- * no check run is cancelled: no dev gate reads its checks, and the open refresh bounds how stale
- * they get. A cancelled run keeps the rule, so core never counts a cancel twice from one read.
+ * no check run is cancelled: no dev gate reads its checks. The open refresh is a reuse cutoff:
+ * the first poll at or after it attempts a full read instead. A cancelled run keeps the rule, so
+ * core never counts a cancel twice from one read.
  */
 export function reusable(
   cached: CachedPr | undefined,
