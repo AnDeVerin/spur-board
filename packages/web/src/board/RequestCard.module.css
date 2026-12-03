@@ -94,6 +94,9 @@
   font-size: var(--text-micro);
   color: var(--color-text-secondary);
 }
+.live[data-tone='warn'] {
+  color: var(--color-text-attention);
+}
 .paused {
   font-size: var(--text-micro);
   color: var(--color-text-tertiary);

@@ -15,10 +15,20 @@ import styles from './RequestCard.module.css';
 
 const classes = (...names: (string | undefined)[]) => names.filter(Boolean).join(' ');
 
-/** A round runs, the chips, and why a draft gets no round. */
-function Marks({ marks: { running, chips, paused }, id }: { marks: CardMarks; id: string }) {
+/** The cancellation in flight, on a card and on a Done row. */
+const Cancelling = () => (
+  <span className={styles.live} data-tone="warn">
+    <StatusDot tone="warn" hollow />
+    cancelling the round…
+  </span>
+);
+
+/** What runs now, the chips, and why a draft gets no round. */
+function Marks({ marks, id }: { marks: CardMarks; id: string }) {
+  const { running, cancelling, chips, paused } = marks;
   return (
     <span id={id} className={styles.marks}>
+      {cancelling && <Cancelling />}
       {running && (
         <span className={styles.live}>
           <StatusDot tone="working" />
@@ -68,9 +78,10 @@ export function RequestCard({
 }) {
   const id = useId();
   const pr = requestPr(row);
-  // A Done row has no marks; its reason stands in their place.
+  // A Done row has no marks but a cancellation in flight; its reason stands in their place.
   const marks = workedColumn(row) === 'done' ? undefined : cardMarks(row, now);
-  const marked = marks !== undefined && (marks.running || marks.chips.length > 0);
+  const marked =
+    marks !== undefined && (marks.running || marks.cancelling || marks.chips.length > 0);
   const since = enteredAt(row);
   const number = shortKey(row.key);
   const time = since !== null && (
@@ -112,6 +123,12 @@ export function RequestCard({
               {reason && ' · '}
               {pr.author}
             </span>
+          )}
+          {row.cancelling !== undefined && (
+            <>
+              {' '}
+              <Cancelling />
+            </>
           )}
         </span>
       </a>
