@@ -348,6 +348,11 @@ export interface PollContext {
   terminalPrs?: readonly { ref: PrEntityRef; state: 'merged' | 'closed' }[];
   /** Due state-only checks. These do not participate in A4 or gone accounting. */
   prRechecks?: readonly PrEntityRef[];
+  /**
+   * Requested PRs this source found for review that no dev task holds: the adapter may re-emit
+   * their cached facts whatever their checks, which only a dev gate judges. Absent: none.
+   */
+  reviewOnlyPrs?: readonly PrEntityRef[];
   /** The cursor the previous batch returned; absent on the first poll. */
   cursor?: SourceCursor | undefined;
   /** Persisted consecutive misses for requested PRs and tickets; loaded after a restart. */

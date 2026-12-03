@@ -6674,6 +6674,32 @@ describe('source-specific terminal PR processing', () => {
       expect(await requested(first)).toEqual([]);
     }
   });
+  it('lists an open PR found for review as review-only until it closes or a dev task holds it', async () => {
+    const reviewing = configSchema.parse({
+      ...shared,
+      projects: shared.projects.map((project) =>
+        project.id === 'board' ? { ...project, flows: { reviews: { mode: 'shadow' } } } : project,
+      ),
+    });
+    const reviewOnly = async (c: ReturnType<typeof createObservationCore>, src: string) =>
+      (await c.context(src)).reviewOnlyPrs;
+    const found = setup(reviewing);
+    await observe(found.core, first, 'open', [], 'review');
+    expect(await reviewOnly(found.core, first)).toEqual([ref]);
+    expect(await reviewOnly(found.core, second)).toBeUndefined();
+    const flowless = createObservationCore({ store: found.store, config: shared, clock });
+    expect(await reviewOnly(flowless, first)).toBeUndefined();
+    await observe(found.core, first, 'closed', [], 'review');
+    expect(await reviewOnly(found.core, first)).toBeUndefined();
+
+    const held = setup(reviewing);
+    await held.apply(held.mutations.add, { task: 'o/r#9' }, 'operator');
+    await observe(held.core, first, 'open', ['o/r#9']);
+    await observe(held.core, first, 'open', [], 'review');
+    const context = await held.core.context(first);
+    expect(context.observe.prs).toEqual([ref]);
+    expect(context.reviewOnlyPrs).toBeUndefined();
+  });
   it.each([
     ['an open read', 'open', 'open', 'review', []],
     ['a reopen', 'closed', 'open', 'review', []],

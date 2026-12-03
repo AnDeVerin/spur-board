@@ -1431,6 +1431,8 @@ export function createObservationCore(deps: {
       }
       const terminal = new Set(terminalPrs.map(({ ref }) => refKey(ref)));
       const requested = [...linked, ...forReview].filter((ref) => !terminal.has(refKey(ref)));
+      // No dev task holds these, so no gate reads their checks: the adapter may reuse their facts.
+      const reviewOnlyPrs = forReview.filter((ref) => !terminal.has(refKey(ref)));
       const sessions =
         source === 'spur'
           ? (
@@ -1488,6 +1490,7 @@ export function createObservationCore(deps: {
         }),
         ...(feedbackCursors.length === 0 ? {} : { feedbackCursors }),
         ...(continuations.length === 0 ? {} : { continuations }),
+        ...(reviewOnlyPrs.length === 0 ? {} : { reviewOnlyPrs }),
       };
     },
     async observe(source, observation: AcceptedObservation) {

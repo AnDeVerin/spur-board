@@ -84,7 +84,8 @@ export interface IndexEntry {
   /**
    * Whether every listed check is green whether or not it is required: a completed check run
    * that succeeded or was neutral, or a successful status. The index omits `isRequired`, so a
-   * skipped check could turn required with the fingerprint unchanged.
+   * skipped check could turn required with the fingerprint unchanged. Not read for a PR held only
+   * for review.
    */
   green: boolean;
   /**
@@ -134,19 +135,26 @@ export function indexEntry(alias: unknown): IndexEntry | undefined {
  * The cached facts when the index shows the PR unchanged since its last full read and lists
  * every check, review, review thread and review request. An open PR is reused only with no
  * rollup or a `SUCCESS` one and every listed check green: a rollup that stays failed or pending
- * can hide a check that finished since, and a skipped check can turn required unseen.
+ * can hide a check that finished since, and a skipped check can turn required unseen. A
+ * `reviewOnly` PR, requested only because it was found for review, skips that check rule: no dev
+ * gate reads its checks, and the open refresh bounds how stale they get.
  */
 export function reusable(
   cached: CachedPr | undefined,
   entry: IndexEntry | undefined,
   cursorKey: string,
   now: number,
+  reviewOnly = false,
 ): PrFacts | undefined {
   if (cached === undefined || entry === undefined) return undefined;
   if (cached.fingerprint !== entry.fingerprint || cached.cursorKey !== cursorKey) return undefined;
   if (!cached.facts.feedbackComplete || !entry.complete) return undefined;
   if (now - cached.readAt >= (entry.open ? OPEN_REFRESH_MS : CLOSED_REFRESH_MS)) return undefined;
-  if (entry.open && ((entry.rollup !== null && entry.rollup !== 'SUCCESS') || !entry.green)) {
+  if (
+    !reviewOnly &&
+    entry.open &&
+    ((entry.rollup !== null && entry.rollup !== 'SUCCESS') || !entry.green)
+  ) {
     return undefined;
   }
   return cached.facts;
