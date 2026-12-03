@@ -7,6 +7,7 @@ import { focusRing, quiet } from '../src/ds/index.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { config, daemon, deferred, envelope, failure, inbox, taskGet } from './board-fixtures.ts';
 import { mount, mountEachTest, press, settle } from './board-harness.ts';
+import { requestGet } from './reviews-fixtures.ts';
 
 mountEachTest();
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
@@ -231,4 +232,105 @@ describe('inbox task navigation without configuration', () => {
       );
     },
   );
+});
+
+describe('entries of reviews tasks', () => {
+  const KEY = 'ex/repo#12';
+  const ACTION = 'what to do';
+  const entry = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    project: 'b',
+    kind: 'board_observation',
+    severity: 'attention',
+    text: `ex/repo#12: what happened: ${ACTION}`,
+    action: ACTION,
+    at: '2026-11-15T14:00:00.000Z',
+    task: KEY,
+    ...extra,
+  });
+  const reviews = { flow: 'reviews' };
+  /** Project `a` on its Dev tab with the inbox open; `b` has both flows. */
+  async function openInbox(items: unknown[], handled: unknown[] = [], search = '') {
+    history.replaceState(null, '', `/${search}`);
+    const d = daemon();
+    d.routes['config.get'] = () =>
+      Promise.resolve(
+        envelope({
+          ...config,
+          projects: config.projects.map((project) => ({
+            ...project,
+            flows: [
+              { id: 'dev', mode: 'on' },
+              { id: 'reviews', mode: 'on' },
+            ],
+          })),
+        }),
+      );
+    d.routes['inbox.operator'] = () => Promise.resolve(envelope({ items, handled }));
+    d.routes['task.get'] = () =>
+      Promise.resolve(envelope(requestGet('agent-review', { project: 'b' })));
+    const storage = mount(d, { 'board-project': 'a' });
+    await settle();
+    const trigger = [...document.querySelectorAll('header button')].find((item) =>
+      item.textContent.includes('inbox'),
+    );
+    if (!trigger) throw new Error('no inbox button');
+    press(trigger, 'click');
+    await settle();
+    return storage;
+  }
+  const selected = () =>
+    document.querySelector('header [role="tab"][aria-selected="true"]')?.textContent;
+
+  it('shows the four stalled-review items by title, with the daemon text, action and Open #N', async () => {
+    const kinds = [
+      ['wait', 'Review request waits without a round'],
+      ['unreported', 'A review is on GitHub but the reviewer did not submit it to the board'],
+      ['missing', 'A round was submitted but no review is on GitHub'],
+      ['cancel', 'Cancellation not confirmed'],
+    ] as const;
+    const items = kinds.map(([stalledReview], index) =>
+      entry(`I${String(index + 1)}`, { ...reviews, stalledReview }),
+    );
+    await openInbox(items, [{ ...items[0], id: 'I9', handledAt: '2026-11-15T15:00:00.000Z' }]);
+    for (const [index, [, title]] of kinds.entries()) {
+      const row = find(`[data-inbox-id="I${String(index + 1)}"]`);
+      expect(row.textContent).toContain(`${title}ex/repo#12: what happened${ACTION}Open #12`);
+    }
+    const handled = find('[data-inbox-id="I9"]');
+    expect(handled.textContent).toContain('ex/repo#12: what happened');
+    for (const text of [ACTION, 'Open #12']) expect(handled.textContent).not.toContain(text);
+    expect(handled.getAttribute('href')).toBe('?open=ex%2Frepo%2312');
+  });
+
+  it('switches to the project and the Reviews tab, then opens the task; Back restores Dev', async () => {
+    const storage = await openInbox([entry('I1', { ...reviews, stalledReview: 'wait' })]);
+    expect(selected()).toBe('Dev');
+    const search = location.search;
+    press(find('[data-inbox-id="I1"]'), 'click');
+    await settle();
+    expect(location.search).toBe('?flow=reviews&open=ex%2Frepo%2312');
+    expect(history.state).toEqual({ inbox: true, project: 'b' });
+    expect(storage.get('board-project')).toBe('b');
+    expect(selected()).toContain('Reviews');
+    expect(dialogs().at(-1)?.textContent).toContain('#12');
+    act(() => {
+      history.replaceState(null, '', `/${search}`);
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    expect(selected()).toBe('Dev');
+    expect(dialogs()).toHaveLength(1);
+  });
+
+  it.each([
+    ['', '?open=ex%2Frepo%2312', 'Dev'],
+    ['?flow=reviews', '?flow=reviews&open=ex%2Frepo%2312', 'Reviews'],
+  ])('an entry with no flow keeps the URL flow of "%s"', async (search, next, tab) => {
+    await openInbox([entry('I1')], [], search);
+    press(find('[data-inbox-id="I1"]'), 'click');
+    await settle();
+    expect(location.search).toBe(next);
+    expect(selected()).toContain(tab);
+  });
 });

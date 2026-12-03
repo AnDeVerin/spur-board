@@ -22,6 +22,14 @@ interface CloseState {
   error?: { text: string; unavailable: boolean } | undefined;
 }
 
+/** The title of a stalled-review entry; the daemon's text and action below it say the rest. */
+const STALLED: Readonly<Record<NonNullable<Entry['stalledReview']>, string>> = {
+  wait: 'Review request waits without a round',
+  unreported: 'A review is on GitHub but the reviewer did not submit it to the board',
+  missing: 'A round was submitted but no review is on GitHub',
+  cancel: 'Cancellation not confirmed',
+};
+
 const closable = (entry: Entry) =>
   browserOperations['item.close'].input.safeParse({ item: entry.id }).success;
 const turns = (count: number) => (count === 1 ? '1 turn waits' : `${String(count)} turns wait`);
@@ -191,8 +199,23 @@ export function InboxPanel({
           ]
             .filter((part) => part !== undefined)
             .join('; ')}.`;
+    const stalled = entry.stalledReview;
     const body =
-      known === undefined ? (
+      stalled !== undefined ? (
+        <>
+          <span className={styles.title}>
+            <StatusDot tone={handled ? 'unknown' : 'warn'} />
+            <span>{STALLED[stalled]}</span>
+          </span>
+          <span className={styles.description}>{description}</span>
+          {!handled && entry.action !== undefined && (
+            <span className={`${styles.action ?? ''} ${styles.small ?? ''}`}>{entry.action}</span>
+          )}
+          {!handled && entry.task !== null && (
+            <span className={styles.open}>Open {shortKey(entry.task)}</span>
+          )}
+        </>
+      ) : known === undefined ? (
         <>
           <span>{description}</span>
           {entry.action !== undefined && <span className={styles.action}>{entry.action}</span>}
