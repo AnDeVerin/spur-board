@@ -407,6 +407,9 @@ export const statusTaskSchema = taskViewSchema
       .array(statusSessionFactsSchema)
       .optional()
       .describe(`Latest facts for linked sessions. ${detailOnly}`),
+    review: turns.statusReviewSchema
+      .optional()
+      .describe('Where the review stands. Present only with detail, on a reviews task.'),
     turn: turns.statusTurnSchema.nullable().describe('Unclosed task turn, or null.'),
     prSummary: z
       .array(turns.prSummarySchema)

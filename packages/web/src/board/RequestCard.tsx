@@ -1,0 +1,144 @@
+import { Fragment, useId } from 'react';
+import { Chip, focusRing, Icon, quiet, StatusDot } from '../ds/index.ts';
+import { age } from './card.ts';
+import { open } from './Card.tsx';
+import { matchesFilter, openHref, shortKey, type BoardRow } from './model.ts';
+import {
+  cardMarks,
+  doneWords,
+  enteredAt,
+  requestPr,
+  workedColumn,
+  type CardMarks,
+} from './reviews.ts';
+import styles from './RequestCard.module.css';
+
+const classes = (...names: (string | undefined)[]) => names.filter(Boolean).join(' ');
+
+/** A round runs, the chips, and why a draft gets no round. */
+function Marks({ marks: { running, chips, paused }, id }: { marks: CardMarks; id: string }) {
+  return (
+    <span id={id} className={styles.marks}>
+      {running && (
+        <span className={styles.live}>
+          <StatusDot tone="working" />
+          round running
+        </span>
+      )}
+      {chips.map((chip) => (
+        // A space between marks keeps the words apart in the description; flex drops it.
+        <Fragment key={chip.text}>
+          {' '}
+          <Chip tone={chip.tone} title={chip.title} wrap>
+            {chip.text}
+          </Chip>
+          {chip.note !== undefined && <span className={styles.hidden}> {chip.note}</span>}
+          {chip.text === 'draft' && paused && (
+            <>
+              {' '}
+              <span className={styles.paused}>no round until ready</span>
+            </>
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A review request: a link to `?open=<key>` with the pull request's number and title, author,
+ * round, head, time in the column and its marks. In Done it is a row with the reason. Dimmed,
+ * never removed, when the filter misses; `frozen` dims it as stale data. Without pull request
+ * facts it shows the short key.
+ */
+export function RequestCard({
+  row,
+  filter,
+  frozen,
+  now,
+  onOpen,
+}: {
+  row: BoardRow;
+  filter: string;
+  /** The pull request source is blind: the card shows what was known at its last read. */
+  frozen: boolean;
+  now: number | undefined;
+  /** Asks the board to open the task. */
+  onOpen: (key: string) => void;
+}) {
+  const id = useId();
+  const pr = requestPr(row);
+  // A Done row has no marks; its reason stands in their place.
+  const marks = workedColumn(row) === 'done' ? undefined : cardMarks(row, now);
+  const marked = marks !== undefined && (marks.running || marks.chips.length > 0);
+  const since = enteredAt(row);
+  const number = shortKey(row.key);
+  const time = since !== null && (
+    <span className={styles.age} title="Time in this column">
+      {age(since, now)}
+    </span>
+  );
+  const link = {
+    href: openHref(row.key),
+    title: pr?.title ?? row.key,
+    'aria-label': pr === undefined ? number : `${number} ${pr.title}`,
+    'aria-describedby': marked ? `${id}-meta ${id}-marks` : `${id}-meta`,
+    'data-dimmed': matchesFilter(row, filter) ? undefined : '',
+    'data-frozen': frozen ? '' : undefined,
+    onClick: (event: Parameters<typeof open>[0]) => {
+      open(event, row.key, onOpen);
+    },
+  };
+  if (marks === undefined) {
+    const reason = doneWords(row);
+    return (
+      <a className={classes(styles.done, quiet, focusRing)} {...link}>
+        <span className={styles.doneLine}>
+          <span className={styles.doneIcon} data-loud={reason?.loud === true ? '' : undefined}>
+            <Icon name={reason?.icon ?? 'check'} />
+          </span>
+          <b className={styles.number}>{number}</b>
+          <span className={styles.doneTitle}>{pr?.title}</span>
+          {time}
+        </span>
+        <span id={`${id}-meta`} className={styles.meta}>
+          {reason?.loud === true ? (
+            <Chip tone="warn">{reason.words}</Chip>
+          ) : (
+            reason && <span className={styles.whole}>{reason.words}</span>
+          )}
+          {pr && (
+            <span className={styles.author} title={pr.author}>
+              {reason && ' · '}
+              {pr.author}
+            </span>
+          )}
+        </span>
+      </a>
+    );
+  }
+  const round = row.review?.round ?? null;
+  return (
+    <a className={classes(styles.card, quiet, focusRing)} data-rail={marks.rail} {...link}>
+      <span className={styles.title}>
+        <b className={styles.number}>{number}</b>
+        {pr?.title}
+      </span>
+      <span id={`${id}-meta`} className={styles.meta}>
+        {pr && (
+          <span className={styles.who}>
+            <span className={styles.author} title={pr.author}>
+              {pr.author}
+            </span>
+            <span className={styles.whole}>
+              {round !== null && ` · round ${String(round)}`}
+              {` · ${pr.headSha.slice(0, 7)}`}
+            </span>
+          </span>
+        )}{' '}
+        {time}
+      </span>
+      {marked && <Marks marks={marks} id={`${id}-marks`} />}
+    </a>
+  );
+}

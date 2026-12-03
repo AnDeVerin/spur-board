@@ -67,6 +67,8 @@ describe('fakeBody', () => {
     [['github', 'pr', '7', 'merge'], {}, pr('merge')],
     [['github', 'pr', '7', 'close'], {}, pr('close')],
     [['github', 'pr', '7', 'reopen'], {}, pr('reopen')],
+    [['github', 'pr', '7', 'draft'], {}, pr('draft')],
+    [['github', 'pr', '7', 'ready'], {}, pr('ready')],
     [['github', 'pr', '7', 'conflict'], {}, pr('conflict')],
     [['github', 'pr', '7', 'push', SHA], {}, pr('push', { sha: SHA })],
     [['github', 'pr', '7', 'comment'], {}, pr('comment')],

@@ -6,7 +6,7 @@ import type { BoardConfig, BoardSnapshot } from './data.ts';
 export type BoardProject = BoardConfig['projects'][number];
 export type BoardColumnConfig = BoardProject['columns'][number];
 export type BoardRow = Output<'status.get'>['tasks'][number];
-type BoardSource = Output<'status.get'>['sources'][number];
+export type BoardSource = Output<'status.get'>['sources'][number];
 type BoardGroup = NonNullable<BoardColumnConfig['group']>;
 type PartSource = NonNullable<BoardColumnConfig['source']>;
 /** A part the board fills from a GitHub Project field. */
@@ -30,7 +30,7 @@ export interface BoardColumn {
 
 const DEV_COLUMNS: ReadonlySet<string> = new Set(COLUMNS.map(({ id }) => id));
 
-/** True for a column of the dev board; a reviews task sits in a reviews column, on no board yet. */
+/** True for a column of the dev board; a reviews task sits in a reviews column. */
 export const isDevColumn = (column: string): column is BoardColumnConfig['id'] =>
   DEV_COLUMNS.has(column);
 
@@ -286,6 +286,10 @@ const sinceText = (source: BoardSource) =>
     ? 'has never completed a poll'
     : `has not answered since ${formatDataTime(Date.parse(source.lastCompleteAt))}`;
 
+/** Whether the source's facts may be old: it is blind, or stale and not warming up. */
+export const isBlind = (source: BoardSource): boolean =>
+  source.blindReason !== null || (source.stale && !source.warmingUp);
+
 /**
  * Blind or stale sources of the chosen project and the shared spur; other projects' are left out.
  * A GitHub Project mirror whose last read failed is named too, as its frozen Backlog notice can
@@ -300,9 +304,7 @@ function blindBanner(
   const blind = sources.filter(
     (source) =>
       (source.project === null || source.project === project) &&
-      (source.blindReason !== null ||
-        (source.stale && !source.warmingUp) ||
-        (isMirror(source) && source.failure != null)),
+      (isBlind(source) || (isMirror(source) && source.failure != null)),
   );
   const [first] = blind;
   if (first === undefined) return undefined;

@@ -14,6 +14,7 @@ import {
   status,
 } from './board-fixtures.ts';
 import { all, container, mount, mountEachTest, one, press, settle } from './board-harness.ts';
+import { describeAnswer } from './reviews-fixtures.ts';
 
 mountEachTest();
 
@@ -49,12 +50,14 @@ const button = (text: string) => {
 const trigger = () => one('header button[aria-controls]');
 const tablist = () => container().querySelector('[role="tablist"][aria-label="Flow"]');
 const tab = (name: 'Dev' | 'Reviews') => {
-  const found = all('[role="tab"]').find((item) => item.textContent === name);
+  // The Reviews tab may carry its count after the name.
+  const found = all('[role="tab"]').find((item) => item.textContent.replace(/\d+$/, '') === name);
   if (!found) throw new Error(`no tab ${name}`);
   return found;
 };
 const panels = () => all('[role="tabpanel"]');
-const banners = () => all('[role="alert"], [role="status"]');
+// The figures line of Reviews is a status too, a paragraph; a banner is not.
+const banners = () => all('[role="alert"], [role="status"]:not(p)');
 const links = () => all('main a');
 const pop = (url: string) => {
   act(() => {
@@ -62,8 +65,8 @@ const pop = (url: string) => {
     dispatchEvent(new PopStateEvent('popstate'));
   });
 };
-const TITLE = 'No review requests yet';
-const TEXT = 'Pull requests that ask for your review will show here once the board reads them.';
+const TITLE = 'Nobody is waiting for your review';
+const TEXT = 'Review requests appear here.';
 const REVIEWS_SHADOW = 'Shadow mode: cards are tracked, the agent does not review';
 const DEV_SHADOW = 'Shadow mode: the board computes columns and turns but does not act.';
 
@@ -85,7 +88,7 @@ describe('flow tabs', () => {
         `${String(index)} before ${String(index + 1)}`,
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(all('[role="tab"]').map((item) => item.textContent)).toEqual(['Dev', 'Reviews']);
-    // The Reviews tab carries no count yet.
+    // No request waits, so the Reviews tab carries no count.
     expect(tab('Reviews').getAttribute('aria-label')).toBeNull();
     expect(one('header').textContent).not.toContain('dispatcher');
   });
@@ -113,7 +116,7 @@ describe('flow tabs', () => {
     expect(tab('Reviews').getAttribute('aria-label')).toBeNull();
   });
 
-  it('a reviews task gives no Dev card and no unknown columns; Reviews keeps its empty state', async () => {
+  it('a reviews task gives no Dev card and no unknown columns; Reviews shows it', async () => {
     const d = withTwoFlows();
     d.routes['status.get'] = () =>
       Promise.resolve(
@@ -121,6 +124,7 @@ describe('flow tabs', () => {
           status([row('ex/repo#7', 'dev'), row('o/r#12', 'agent-review', { ticket: null })]),
         ),
       );
+    d.routes['columns.describe'] = () => Promise.resolve(envelope(describeAnswer()));
     mount(d);
     await settle();
     expect(links().map((link) => link.title)).toContain('ex/repo#7');
@@ -128,8 +132,8 @@ describe('flow tabs', () => {
     expect(container().textContent).not.toContain('#12');
     expect(container().textContent).not.toContain('unknown columns');
     press(tab('Reviews'), 'click');
-    expect(panels()[0]?.textContent).toContain(TITLE);
-    expect(links()).toEqual([]);
+    expect(panels()[0]?.textContent).not.toContain(TITLE);
+    expect(links().map((link) => link.title)).toEqual(['o/r#12']);
   });
 
   it('only reviews tasks: the Dev tab shows its empty state', async () => {
@@ -174,25 +178,25 @@ describe('flow tabs', () => {
     expect(links()).toEqual([]);
   });
 
-  it('reviews panel while status.get is pending: no skeletons and no aria-busy', async () => {
+  it('reviews panel while status.get is pending: skeletons and aria-busy', async () => {
     history.replaceState(null, '', '/?flow=reviews');
     const d = withTwoFlows();
     d.routes['status.get'] = never;
     mount(d);
     await settle();
     expect(tab('Reviews').getAttribute('aria-selected')).toBe('true');
-    expect(panels()[0]?.textContent).toContain(TITLE);
-    expect(all('[data-skeleton]')).toEqual([]);
-    expect(one('main').getAttribute('aria-busy')).toBeNull();
+    expect(panels()[0]?.textContent).not.toContain(TITLE);
+    expect(all('[data-skeleton]')).toHaveLength(4);
+    expect(one('main').getAttribute('aria-busy')).toBe('true');
   });
 
-  it('reviews panel after status.get failed: the error banner above the empty state', async () => {
+  it('reviews panel after status.get failed: the error banner and no empty state', async () => {
     history.replaceState(null, '', '/?flow=reviews');
     const d = withTwoFlows();
     d.routes['status.get'] = failure;
     mount(d);
     await settle();
-    expect(panels()[0]?.textContent).toContain(TITLE);
+    expect(panels()[0]?.textContent).toBe('');
     const alert = banners().find((banner) => banner.getAttribute('role') === 'alert');
     expect(alert?.textContent).toContain('does not answer');
   });

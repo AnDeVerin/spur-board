@@ -501,6 +501,60 @@ describe('catalog', () => {
       expect(parse([{ ...own, [field]: undefined }]), field).toBe(false);
   });
 
+  it('takes a status.get row with and without review, each field of it required', () => {
+    const at = '2026-01-05T09:30:00.000Z';
+    const row = {
+      key: 'acme/web#42',
+      project: 'web',
+      column: 'author',
+      columnEnteredAt: at,
+      membership: 'active',
+      flow: 'reviews',
+      state: 'ticket not observed',
+      prCount: 1,
+      sessionCount: 0,
+      openBlocks: 0,
+      blocks: [],
+      turn: null,
+      prSummary: null,
+      links: { ticket: null, prs: [], sessions: [] },
+    };
+    const verdict = {
+      state: 'changes_requested',
+      by: 'agent',
+      findings: { p1: 1, p2: 1, p3: 0 },
+      boardOnly: false,
+    };
+    const review = {
+      owner: 'agent',
+      enteredAt: at,
+      round: 2,
+      due: 're_request',
+      waitsSince: at,
+      headMoved: true,
+      verdict,
+    };
+    const parse = (value?: unknown) =>
+      statusTaskSchema.safeParse({ ...row, ...(value === undefined ? {} : { review: value }) })
+        .success;
+    expect(parse()).toBe(true);
+    expect(parse(review)).toBe(true);
+    expect(parse({ ...review, round: null, due: null, waitsSince: null, verdict: null })).toBe(
+      true,
+    );
+    expect(
+      parse({
+        ...review,
+        verdict: { ...verdict, state: 'dismissed', by: 'operator', findings: null },
+      }),
+    ).toBe(true);
+    expect(parse({ ...review, verdict: { ...verdict, state: 'commented' } })).toBe(false);
+    for (const field of Object.keys(review))
+      expect(parse({ ...review, [field]: undefined }), field).toBe(false);
+    for (const field of Object.keys(verdict))
+      expect(parse({ ...review, verdict: { ...verdict, [field]: undefined } }), field).toBe(false);
+  });
+
   it('projects operation grants and mode grants by role', () => {
     const byId = new Map(OPERATIONS.map((operation) => [operation.id, operation]));
     const schema = byId.get('schema.get');
@@ -1269,8 +1323,9 @@ describe('snapshot', () => {
     // cancelled turn outcome, three event kinds, the optional task reviewOwner and cancelling, the
     // optional inbox.get cancellations and rounds[].report.text, and rewords the inbox.get and
     // review.report guidance, the review_due and no_verdict move reasons and the flows texts.
+    // #964 adds the optional review of a detailed status.get row of a reviews task.
     expect(await catalogVersion(baseline)).toBe(
-      'b011c9e8501245ec7d6948d59e768e2f45e8a090daf35201f27f4b8f7a448f43',
+      'fdea1944c046eb964c4638f0cd2927fc004878216d4d8f0c543ef1ba307fa346',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

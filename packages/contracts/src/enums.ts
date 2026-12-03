@@ -138,8 +138,8 @@ export const FLOW_IDS = ['dev', 'reviews'] as const;
 export type FlowId = (typeof FLOW_IDS)[number];
 
 /**
- * Columns of the `reviews` flow before its shared Done, in order. They are on no board and in no
- * schema yet: `COLUMNS`, `COLUMN_IDS` and the default board hold the dev columns only.
+ * Columns of the `reviews` flow before its shared Done, in order, as the Reviews board shows them.
+ * `COLUMNS`, `COLUMN_IDS` and the default board hold the dev columns only.
  */
 const REVIEWS_COLUMNS = [
   {

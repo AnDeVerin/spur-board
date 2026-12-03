@@ -1656,6 +1656,33 @@ describe('state probes and reopen', () => {
   });
 });
 
+describe('draft and ready', () => {
+  it('set isDraft at a new updatedAt, keep the head and the requests, and refuse an ended PR', async () => {
+    created(7, { headRefOid: SHA });
+    const before = factsOf(await pollRepo(fakes, BOARD), 7);
+    expect(before).toMatchObject({ draft: false, headSha: SHA });
+    expect(before.reviewRequests).toHaveLength(1);
+    let last = before.updatedAt;
+    for (const [verb, draft] of [
+      ['draft', true],
+      ['ready', false],
+    ] as const) {
+      const { status, body } = pr(fakes, 7, verb);
+      expect(status).toBe(200);
+      const { updatedAt } = body as { updatedAt: string };
+      expect(Date.parse(updatedAt)).toBeGreaterThan(Date.parse(last));
+      last = updatedAt;
+      expect(factsOf(await pollRepo(fakes, BOARD), 7)).toMatchObject({
+        draft,
+        headSha: SHA,
+        reviewRequests: before.reviewRequests,
+      });
+    }
+    expect(pr(fakes, 7, 'close').status).toBe(200);
+    for (const verb of ['draft', 'ready']) expect(pr(fakes, 7, verb).status).toBe(409);
+  });
+});
+
 describe('ProjectMirror', () => {
   const MIRROR = { owner: 'stand-org', number: 1, field: 'Status', value: 'Ready' };
   const LIVE = new URL(
