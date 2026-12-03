@@ -105,6 +105,7 @@ export function ReviewActions({
   const back = useRef<Form | null>(null);
   const hints = actionHints(value, row);
   const off = { take: hints.take.length > 0, round: hints.round.length > 0 };
+  const round = newRoundForm(value, row);
   const opener = (name: Form) =>
     root.current?.querySelector<HTMLElement>(`[data-action="${name}"]`);
 
@@ -134,7 +135,7 @@ export function ReviewActions({
     const active = document.activeElement;
     if (active === null || active === document.body || active === button) root.current?.focus();
     // `sending` too: a busy button is not disabled, so it turns off only when the send ends.
-  }, [off.take, off.round, unavailable, sending]);
+  }, [off.take, off.round, unavailable, sending, round.waits]);
   useEffect(() => {
     if (form === null || !shown) return;
     // Runs before the layer's own listener on the window, which leaves a handled event alone.
@@ -200,8 +201,10 @@ export function ReviewActions({
       return 'taken';
     });
   };
-  const round = newRoundForm(value, row);
+  // A round that waits is sent again only as the same request after a lost reply.
+  const idle = round.waits && !unanswered;
   const startRound = () => {
+    if (idle) return;
     send('round', () => roundAsks.send(task, value.rounds?.map(({ turn }) => turn) ?? []));
   };
   const failed = error ?? (unanswered && !sending ? FAILED : undefined);
@@ -335,7 +338,7 @@ export function ReviewActions({
                   type="submit"
                   variant="primary"
                   busy={sending}
-                  disabled={!sending && (unavailable !== undefined || ended.length > 0)}
+                  disabled={!sending && (idle || unavailable !== undefined || ended.length > 0)}
                   describedBy={ended.length > 0 ? endedId : noteId}
                 >
                   {sending ? 'Starting' : unanswered ? 'Send again' : round.go}

@@ -244,7 +244,7 @@ describe('the forms', () => {
     });
     expect(note(value(null), row('agent-review'))).toEqual({
       go: 'Round 1 already waits',
-      note: 'Round 1 already waits for the reviewer; asking again changes nothing.',
+      note: 'Round 1 already waits for the reviewer; there is nothing to send.',
     });
   });
 

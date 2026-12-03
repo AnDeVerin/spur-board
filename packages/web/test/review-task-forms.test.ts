@@ -9,6 +9,7 @@ import {
   button,
   click,
   describedBy,
+  escape,
   form,
   group,
   invalidate,
@@ -124,6 +125,69 @@ describe('an open form whose action turns off', () => {
       expect(document.activeElement).toBe(group());
     },
   );
+});
+
+// A round nobody took yet is the one asked for: the form says so and sends nothing.
+describe('New round on a round that already waits', () => {
+  it('on a round that already waits only says so: it sends nothing', async () => {
+    const { d, writes } = await open(
+      requestGet(
+        'agent-review',
+        {},
+        {
+          turn: openRound('T9', { taken: null }),
+          rounds: [round({ turn: 'T9', outcome: null, endedAt: null })],
+        },
+      ),
+      [request(12, 'agent-review')],
+    );
+    d.send(hello);
+    await settle();
+    await click('New round…');
+    const submit = button('Round 1 already waits');
+    expect(submit.disabled).toBe(true);
+    expect(describedBy(submit)).toBe(
+      'Round 1 already waits for the reviewer; there is nothing to send.',
+    );
+    // Enter in the form, and a click on the disabled button.
+    const shown = form();
+    if (shown) press(shown, 'submit', { cancelable: true });
+    press(submit, 'click');
+    await settle();
+    expect(writes).toEqual([]);
+    expect(statusLine()).toBe('');
+    expect(document.activeElement).toBe(button('New round…'));
+    await escape();
+    expect(form()).toBeNull();
+    await click('New round…');
+    await click('Cancel');
+    expect(form()).toBeNull();
+    expect(document.activeElement).toBe(button('New round…'));
+  });
+
+  it('a form whose round turns out to wait stops offering it; focus stays in the actions', async () => {
+    const { d, writes } = await open(requestGet('agent-review', {}, { rounds: [round()] }), [
+      request(12, 'agent-review'),
+    ]);
+    d.send(hello);
+    await settle();
+    await click('New round…');
+    act(() => {
+      button('Start round 2').focus();
+    });
+    const waits = {
+      turn: openRound('T2', { taken: null }),
+      rounds: [round(), round({ number: 2, turn: 'T2', outcome: null, endedAt: null })],
+    };
+    d.routes['task.get'] = () => Promise.resolve(envelope(requestGet('agent-review', {}, waits)));
+    await invalidate(d);
+    expect(button('Round 2 already waits').disabled).toBe(true);
+    expect(document.activeElement).toBe(group());
+    const shown = form();
+    if (shown) press(shown, 'submit', { cancelable: true });
+    await settle();
+    expect(writes).toEqual([]);
+  });
 });
 
 // A request opened by its link while another project is chosen has no status row.

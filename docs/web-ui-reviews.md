@@ -96,7 +96,8 @@ page in the same browser tab.
 - **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
   cancelled. On a request already yours it reads `Yours` and is off.
 - **New round…** starts a round on the head, or queues one more behind a running one. A request you
-  own goes back to the agent, as the form says.
+  own goes back to the agent, as the form says. While a round waits for the reviewer the form only
+  says so and sends nothing.
 
 Every reason an action is off is listed. Both: a round is being cancelled, the task is archived, the
 PR was merged or closed when last read. New round only: shadow mode, an unreadable source, a PR not

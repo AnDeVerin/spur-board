@@ -440,25 +440,6 @@ describe('New round', () => {
     expect(writes).toHaveLength(2);
     expect(writes[1]?.key).toBe(writes[0]?.key);
   });
-
-  it('that finds a round already waiting says so', async () => {
-    const { d } = await open(
-      requestGet(
-        'agent-review',
-        {},
-        {
-          turn: openRound('T9', { taken: null }),
-          rounds: [round({ turn: 'T9', outcome: null, endedAt: null })],
-        },
-      ),
-      [request(12, 'agent-review')],
-    );
-    d.routes['review.round'] = () =>
-      Promise.resolve(envelope({ task: taskGet().task, turn: 'T9', queued: false }));
-    await click('New round…');
-    await click('Round 1 already waits');
-    expect(statusLine()).toBe('Round 1 was already requested.');
-  });
 });
 
 describe('Escape and focus', () => {

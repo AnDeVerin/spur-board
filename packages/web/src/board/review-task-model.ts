@@ -561,12 +561,13 @@ export function roundAnswerText(value: BoardTask, { turn, queued, already }: Rou
 
 /**
  * The New round form: what it does and its button. On a request the operator owns, in Done too, the
- * round hands it back to the agent.
+ * round hands it back to the agent. `waits`: a round nobody took yet is the one asked for, so the form
+ * only says so and sends nothing; a write could find it taken and queue one more.
  */
 export function newRoundForm(
   value: BoardTask,
   row: BoardRow | undefined,
-): { note: TextPart[]; go: string } {
+): { note: TextPart[]; go: string; waits: boolean } {
   const open = openTurn(value);
   const untaken =
     open?.taken === null ? rounds(value).find(({ turn }) => turn === open.id) : undefined;
@@ -594,21 +595,23 @@ export function newRoundForm(
         ...verdict,
       ],
       go: `Hand back and start ${round}`,
+      waits: false,
     };
   if (untaken !== undefined)
     return {
-      note: [
-        `Round ${String(number)} already waits for the reviewer; asking again changes nothing.`,
-      ],
+      note: [`Round ${String(number)} already waits for the reviewer; there is nothing to send.`],
       go: `Round ${String(number)} already waits`,
+      waits: true,
     };
   if (isRunning(value))
     return {
       note: [`Queues ${round} behind the running one.`, ...verdict],
       go: `Queue ${round}`,
+      waits: false,
     };
   return {
     note: [`Starts ${round} on `, ...head('head '), ' now, without a re-request.', ...verdict],
     go: `Start ${round}`,
+    waits: false,
   };
 }
