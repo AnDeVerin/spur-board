@@ -175,7 +175,13 @@ const reviewRoundSchema = z
           .boolean()
           .optional()
           .describe(
-            'Whether GitHub shows no such review: a complete poll since the report did not find it. Absent from an older daemon and when the project left the config.',
+            'Whether GitHub shows no such review: a complete poll since the report did not find it; false also while no such poll ran. Absent from an older daemon and when the project left the config.',
+          ),
+        postedAt: z.iso
+          .datetime()
+          .optional()
+          .describe(
+            'When the reported review was submitted, ISO 8601 UTC, as GitHub shows it on the reported commit; present only once it does.',
           ),
       })
       .nullable()

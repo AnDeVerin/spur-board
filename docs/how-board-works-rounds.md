@@ -127,8 +127,8 @@ cancelled round.
 
 `board task <task>` of a reviews task lists `rounds`, oldest first: `number`, `turn`, `head`,
 `startedBy` (`request`, `re_request`, `new_commit`, `operator`; null for an older round),
-`startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with the
-`url` when known and `boardOnly` (GitHub shows no such review).
+`startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with
+`url`, `boardOnly` (not on GitHub) and `postedAt` (when posted there).
 
 Your own reviews are in `ownReviews`, oldest first: `state` (`approved`, `changes_requested` or
 `dismissed`), `head`, `at` and `url` (null when not read). It holds no agent review or comment.

@@ -1,5 +1,5 @@
 {
-  "version": "1e68f3170c947fe45765d573e184a6abd64ab0ef998398cc60f71b3bb4ff60af",
+  "version": "53cb00b26f3eb0ab0cca25308de637e945dd3e02b9ab9a49d249f936008dd623",
   "grants": [
     "operator",
     "project-agent",
@@ -2103,6 +2103,11 @@
                   "type": "string",
                   "maxLength": 16,
                   "pattern": "^T[1-9]\\d{0,14}$"
+                },
+                "reviewPr": {
+                  "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "submission": {
                   "description": "Latest submission; null when none, absent on older servers.",
@@ -5216,6 +5221,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -5922,8 +5932,14 @@
                           "description": "When the report was stored, ISO 8601 UTC."
                         },
                         "boardOnly": {
-                          "description": "Whether GitHub shows no such review: a complete poll since the report did not find it. Absent from an older daemon and when the project left the config.",
+                          "description": "Whether GitHub shows no such review: a complete poll since the report did not find it; false also while no such poll ran. Absent from an older daemon and when the project left the config.",
                           "type": "boolean"
+                        },
+                        "postedAt": {
+                          "description": "When the reported review was submitted, ISO 8601 UTC, as GitHub shows it on the reported commit; present only once it does.",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                         }
                       },
                       "required": [
@@ -7475,6 +7491,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -9541,6 +9562,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -9670,6 +9696,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12766,6 +12797,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12976,6 +13012,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13480,6 +13521,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13645,6 +13691,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13805,6 +13856,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13947,6 +14003,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -14229,6 +14290,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -14649,6 +14715,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],

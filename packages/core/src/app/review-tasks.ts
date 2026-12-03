@@ -24,7 +24,7 @@ import {
   type ReviewsPlacement,
 } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
-import { emit, taskChangeAt, type Trx } from './board-utils.ts';
+import { emit, taskChangeAt, taskPr, type Trx } from './board-utils.ts';
 import { retireEndedTask, retireTaskBlocks } from './archive.ts';
 import { enqueueReviewsLine } from './outbox.ts';
 import { REVIEW_COLUMN } from './review-reports.ts';
@@ -385,15 +385,21 @@ async function reviewsDoneReason(
   return read?.pr?.state === 'merged' ? 'merged' : 'closed';
 }
 
-/** What only task views show of a reviews task: why it ended, and its unconfirmed cancellation. */
+/**
+ * What only task views show of a reviews task: why it ended, its unconfirmed cancellation, and the
+ * pull request it is worked on (`taskPr`) when that is not the one it was created for.
+ */
 export async function reviewsView(trx: Trx, task: Row<'task'>, project: Project | undefined) {
   if (task.flow !== 'reviews') return {};
   const doneReason =
     project === undefined ? undefined : await reviewsDoneReason(trx, task, project);
   const cancelling = await cancellingTurn(trx, task.id);
+  const pr = await taskPr(trx, task.id);
+  const ref = pr === null ? null : `${pr.repo}#${String(pr.number)}`;
   return {
     ...(doneReason === undefined ? {} : { doneReason }),
     ...(cancelling === undefined ? {} : { cancelling }),
+    ...(ref === null || ref.toLowerCase() === task.tracker_id ? {} : { reviewPr: ref }),
   };
 }
 

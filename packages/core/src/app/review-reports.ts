@@ -169,7 +169,8 @@ const reviewView = <State extends string>(review: Omit<OwnReview, 'state'> & { s
  * What `task.get` lists of reviews task `taskId`, both oldest first. `rounds`: each `agent-review`
  * turn with its accepted report, else its newest late one, and for the running one the earliest
  * review it has not reported. `boardOnly`: the report names a review GitHub does not show
- * (`unshownReports`); left out when `project` left the config. `ownReviews`: of the reviews of ours
+ * (`unshownReports`); left out when `project` left the config. `postedAt`: when the review it names
+ * was submitted, once GitHub shows it (`shownReview`). `ownReviews`: of the reviews of ours
  * in the facts, only the operator's verdicts, which no report names and no running round awaits. A
  * comment is no verdict.
  */
@@ -185,6 +186,7 @@ export async function taskReviews(
   const [awaited] = awaitedReviews(stored);
   const rounds = turns.map((turn, index) => {
     const report = shown.get(turn.id);
+    const posted = report && shownReview(report, read?.pr?.ownReviews ?? []);
     const running = turn.acked_at !== null && turn.closed_at === null;
     return {
       number: index + 1,
@@ -212,6 +214,7 @@ export async function taskReviews(
                 : {}),
               at: report.reported_at,
               ...(unshown === undefined ? {} : { boardOnly: unshown.includes(report) }),
+              ...(posted === undefined ? {} : { postedAt: posted.submittedAt }),
             },
       ...(running && awaited !== undefined ? { unreported: reviewView(awaited) } : {}),
     };
@@ -242,6 +245,17 @@ export async function isOperatorReview(
   return review !== undefined && originOf(review) === 'operator';
 }
 
+/** The review of `ownReviews` that `row` names, on the reported commit. */
+const shownReview = (
+  { review_id: id, reported_sha: sha }: Row<'review_report'>,
+  ownReviews: readonly OwnReview[],
+): OwnReview | undefined =>
+  id === null
+    ? undefined
+    : ownReviews.find(
+        (review) => namesReview(id, review) && review.commitSha.toLowerCase() === sha,
+      );
+
 /**
  * The reports, late ones included, that name a review GitHub does not show on the reported commit;
  * `complete` holds each source's last complete poll. Only once a complete poll started at or after
@@ -261,13 +275,11 @@ function unshownReports(
       (seen) => seen != null && Date.parse(seen) >= Date.parse(time),
     );
   return rows.filter(
-    ({ verdict, review_id: id, reported_sha: sha, reported_at: reportedAt }) =>
-      verdict !== 'skipped' &&
-      id !== null &&
-      readSince(reportedAt) &&
-      !ownReviews.some(
-        (review) => namesReview(id, review) && review.commitSha.toLowerCase() === sha,
-      ),
+    (row) =>
+      row.verdict !== 'skipped' &&
+      row.review_id !== null &&
+      readSince(row.reported_at) &&
+      shownReview(row, ownReviews) === undefined,
   );
 }
 

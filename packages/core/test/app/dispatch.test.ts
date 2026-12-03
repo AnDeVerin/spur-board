@@ -10027,6 +10027,63 @@ describe('mode switch', () => {
               },
             );
 
+            it('gives the time of the reported review only once GitHub shows it on the reported commit', async () => {
+              const { ctx, id } = await taken();
+              await ctx.keyed('o/r#12').take('I know this module.');
+              await ctx.report(REV, { turn: id, ...said('request_changes') });
+              await ctx.cancelled(REV, id);
+              const at = async () => (await rounds(ctx))?.[0]?.report;
+              // Not checked yet: neither missing nor posted.
+              expect(await at()).toMatchObject({ late: true, boardOnly: false });
+              expect(await at()).not.toHaveProperty('postedAt');
+              await ctx.reviewPr({ ...due, updatedAt: LATER });
+              expect(await at()).toMatchObject({ boardOnly: true });
+              expect(await at()).not.toHaveProperty('postedAt');
+              await ctx.reviewPr(read([T0], [posted(ctx, { commitSha: B, submittedAt: T1 })]));
+              expect(await at()).not.toHaveProperty('postedAt');
+              await ctx.reviewPr(read([T0], [posted(ctx, { submittedAt: T1 })]));
+              expect(await at()).toMatchObject({ boardOnly: false, postedAt: T1 });
+            });
+
+            it('names the pull request a round runs on when it is not the one of the key', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              const shown = async () => {
+                const [row] = (await ctx.statusRows(true)).filter((task) => task.key === 'o/r#12');
+                return [row?.reviewPr, (await ctx.keyed('o/r#12').get()).task.reviewPr];
+              };
+              expect(await shown()).toEqual([undefined, undefined]);
+              const { id } = await reviewTask(ctx);
+              // The original closed; the operator linked its follow-up.
+              await ctx.store.db
+                .updateTable('link')
+                .set({ pr_open: 0 })
+                .where('task_id', '=', id)
+                .execute();
+              const link = { task_id: id, entity: 'pr', repo: 'o/r', number: 13 } as const;
+              const rest = { pr_state: 'active', session_id: null, role: null } as const;
+              await ctx.store.db
+                .insertInto('link')
+                .values({
+                  ...link,
+                  ...rest,
+                  source: 'operator',
+                  banned: 0,
+                  created_at: ctx.at(),
+                  ticket_key: null,
+                  pr_open: 1,
+                  reopen_hidden_at: null,
+                })
+                .execute();
+              expect(await shown()).toEqual(['o/r#13', 'o/r#13']);
+              await ctx.store.db
+                .updateTable('link')
+                .set({ banned: 1 })
+                .where('number', '=', 13)
+                .execute();
+              expect(await shown()).toEqual([undefined, undefined]);
+            });
+
             it('marks a verdict and its round board-only after a complete poll since the report misses its review', async () => {
               const { ctx, id } = await taken();
               await ctx.report(REV, { turn: id, ...said('request_changes') });

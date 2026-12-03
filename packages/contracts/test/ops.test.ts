@@ -535,6 +535,8 @@ describe('catalog', () => {
     const unreported = { state: 'approved', head: sha, at, url: null };
     expect(parse(round)).toBe(true);
     expect(parse({ ...round, report: { ...report, boardOnly: true }, unreported })).toBe(true);
+    expect(parse({ ...round, report: { ...report, postedAt: at } })).toBe(true);
+    expect(parse({ ...round, report: { ...report, postedAt: null } })).toBe(false);
     expect(parse({ ...round, unreported: null })).toBe(false);
     expect(parse({ ...round, unreported: { ...unreported, state: 'commented' } })).toBe(false);
   });
@@ -1386,10 +1388,11 @@ describe('snapshot', () => {
     // review.report guidance, the review_due and no_verdict move reasons and the flows texts.
     // #964 adds the optional review of a detailed status.get row of a reviews task.
     // #965 sets web on review.take and review.round and adds the optional requestedAt, reviewer and
-    // roundRefusals of that review, rounds[].report.boardOnly and rounds[].unreported of task.get,
-    // and flow and stalledReview of inbox.operator entries.
+    // roundRefusals of that review, rounds[].report.boardOnly, rounds[].report.postedAt and
+    // rounds[].unreported of task.get, the optional task reviewPr, and flow and stalledReview of
+    // inbox.operator entries.
     expect(await catalogVersion(baseline)).toBe(
-      '1d5d6bb0217a0490484711ddf60a006011c5c48126ed082dce5e96329a5fc9b4',
+      '47c9b9dce60a86a8dd789da295b9652c5a4fc6bb49a4cf62590dbfabb9d55453',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
