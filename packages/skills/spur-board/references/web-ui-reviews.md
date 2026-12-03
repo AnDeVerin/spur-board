@@ -70,8 +70,9 @@ Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 1
 
 - **Facts**: State, Draft (`rounds paused`), Round (newest taken), Head, Last verdict (no late
   one on a request you own), Ball (who acts next) and Requested, with
-  `· re-requested since` while a new request waits. A task of another project has only State and
-  `Waits for`, and New round stays off.
+  `· re-requested since` while a new request waits. A task of another project has only State,
+  `Waits for` (not when archived) and Review (when `missingRounds` names a round), and New round
+  stays off.
 - **Rounds**, newest first: number, commit of the review, verdict, findings
   (`2 blockers: 1 P1, 1 P2 · 3 P3` or `no findings`), note, **Review on GitHub**, times, who started
   it and, when the review is on another commit, the one it started on; with no report, how it ended.
