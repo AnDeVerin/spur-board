@@ -126,6 +126,31 @@ describe('an open form whose action turns off', () => {
   );
 });
 
+// A request opened by its link while another project is chosen has no status row.
+describe('a request with no row', () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['a draft', {}],
+    [
+      'a running round',
+      { turn: openRound('T1'), rounds: [round({ outcome: null, endedAt: null })] },
+    ],
+    ['nothing in the way', { rounds: [round()] }],
+  ])('%s: New round is off with why, Take over is open', async (_name, extra) => {
+    const { d, writes } = await open(requestGet('agent-review', {}, extra), []);
+    d.send(hello);
+    await settle();
+    expect(button('New round…').disabled).toBe(true);
+    expect(describedBy(button('New round…'))).toContain(
+      "The board has not read whether a round can start. Open the request from its project's board.",
+    );
+    expect(button('Take over…').disabled).toBe(false);
+    await click('Take over…');
+    type('Mine.');
+    await click('Take over');
+    expect(writes.map(({ op }) => op)).toEqual(['review.take']);
+  });
+});
+
 describe('New round after a lost reply', () => {
   const OPEN = { outcome: null, endedAt: null };
   const first = (extra = {}) => round({ turn: 'T1', ...extra });

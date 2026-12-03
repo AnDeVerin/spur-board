@@ -70,14 +70,14 @@ Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 1
 - **Facts**: State, Draft (`rounds paused`), Round (newest taken), Head, Last verdict (no late
   one on a request you own), Ball (who acts next) and Requested, with
   `· re-requested since` while a new request waits. A task of another project has only State and
-  `Waits for`.
+  `Waits for`, and New round stays off.
 - **Rounds**, newest first: number, commit of the review, verdict, findings
   (`2 blockers: 1 P1, 1 P2 · 3 P3` or `no findings`), note, **Review on GitHub**, times, who started
   it and, when the review is on another commit, the one it started on; with no report, how it ended.
   `Your review` is your own, with no number or findings.
 - `not submitted to the board`: the running round has not reported our review on GitHub. Shown
   before the inbox item.
-- `no review found on GitHub`, in Facts too for the newest report: GitHub lacks the reported review.
+- `no review found on GitHub`: GitHub lacks the reported review. Facts names every such round.
   `not seen on GitHub yet`: no poll looked since. Without `yet` the PR ended, so polls may
   never look.
 - `reported late` or, on a cancelled round with its review on GitHub, `posted before the stop reached

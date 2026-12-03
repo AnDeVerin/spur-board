@@ -145,10 +145,8 @@ describe('the Overview of a request', () => {
     expect(section('Facts')?.textContent).toContain('Waits forwaiting: what the task waits for');
     expect(section('Rounds')?.textContent).toContain('No round has started.');
     expect(button('Take over…').disabled).toBe(false);
-    await click('New round…');
-    expect(form()?.textContent).toContain(
-      'Starts round 1 on the current head now, without a re-request. The reviewer posts its verdict to GitHub.',
-    );
+    // Only the row tells what keeps a round from starting.
+    expect(button('New round…').disabled).toBe(true);
   });
 
   it('shows a skeleton for Facts until status.get settles', async () => {
@@ -157,7 +155,8 @@ describe('the Overview of a request', () => {
     });
     expect(section('Facts')?.querySelector('[data-skeleton], [aria-hidden="true"]')).not.toBeNull();
     expect(section('Facts')?.textContent).not.toContain('State');
-    expect(button('New round…').disabled).toBe(false);
+    expect(button('New round…').disabled).toBe(true);
+    expect(button('Take over…').disabled).toBe(false);
   });
 });
 

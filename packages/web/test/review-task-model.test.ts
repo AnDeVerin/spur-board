@@ -284,13 +284,47 @@ describe('reviewFacts', () => {
     expect(next).not.toHaveProperty('Draft');
   });
 
-  it('names the review missing on GitHub only for the newest reported round', () => {
-    const gone = round({ report: report({ boardOnly: true }) });
-    const later = { number: 2, turn: 'T2', startedAt: ago(60) };
-    const at = (...rounds: unknown[]) => facts(get('author', {}, { rounds }), row('author'));
-    expect(at(gone)['Review']).toBe('no review found on GitHub');
-    expect(at(gone, round(later))['Review']).toBe('no review found on GitHub');
-    expect(at(gone, round({ ...later, report: report() }))).not.toHaveProperty('Review');
+  // As the stalled-review item: every report GitHub does not show, one per review and commit.
+  const later = { number: 2, turn: 'T2', startedAt: ago(60) };
+  const third = { number: 3, turn: 'T3', startedAt: ago(30) };
+  const gone = (id = '1', sha = 'a'.repeat(40)) => report({ boardOnly: true, reviewId: id, sha });
+  it.each<[string, unknown[], string | undefined]>([
+    ['none', [round({ report: report() }), round({ ...later, report: report() })], undefined],
+    ['newest only', [round({ report: report() }), round({ ...later, report: gone('2') })], ' 2'],
+    [
+      'older only, a later round shown',
+      [round({ report: gone() }), round({ ...later, report: report({ reviewId: '2' }) })],
+      ' 1',
+    ],
+    ['older only, a later round without report', [round({ report: gone() }), round(later)], ' 1'],
+    ['both', [round({ report: gone() }), round({ ...later, report: gone('2') })], 's 1 and 2'],
+    [
+      'three',
+      [
+        round({ report: gone() }),
+        round({ ...later, report: gone('2') }),
+        round({ ...third, report: gone('3') }),
+      ],
+      's 1, 2 and 3',
+    ],
+    [
+      'one review reported twice',
+      [round({ report: gone() }), round({ ...later, report: gone() })],
+      ' 2',
+    ],
+    [
+      'one review on two commits',
+      [round({ report: gone() }), round({ ...later, report: gone('1', 'b'.repeat(40)) })],
+      's 1 and 2',
+    ],
+  ])('names every round whose review GitHub does not show: %s', (_name, rounds, which) => {
+    const shown = facts(get('author', {}, { rounds }), row('author'))['Review'];
+    expect(shown).toBe(
+      which === undefined ? undefined : `no review found on GitHub: round${which}`,
+    );
+    expect(reviewFacts(get('author', {}, { rounds }), undefined, NOW).at(-1)?.value).toBe(
+      shown ?? 'what the task waits for',
+    );
   });
 
   it('omits a fact an older daemon does not send', () => {
@@ -306,7 +340,7 @@ describe('reviewFacts', () => {
       expect(reviewFacts(get('author', {}, gone), task, NOW)).toEqual([
         { key: 'State', value: 'waiting for the author' },
         { key: 'Waits for', value: 'what the task waits for', status: 'wait' },
-        { key: 'Review', value: 'no review found on GitHub' },
+        { key: 'Review', value: 'no review found on GitHub: round 1' },
       ]);
     expect(reviewFacts(get('yours', { membership: 'archived' }), undefined, NOW)).toEqual([
       { key: 'State', value: 'archived' },

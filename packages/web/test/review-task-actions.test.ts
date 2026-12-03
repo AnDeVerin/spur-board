@@ -67,12 +67,17 @@ describe('actionHints', () => {
     expect(actionHints(running, row('agent-review'))).toMatchObject({ take: [], round: [] });
   });
 
+  // Without the row nothing tells a draft, a blind source or a missing orchestrator.
+  const UNKNOWN =
+    "The board has not read whether a round can start. Open the request from its project's board.";
   it.each([
-    ['no row', undefined],
-    ['an older row', row('author', { review: { roundRefusals: undefined } })],
-  ])('%s: only the reasons of task.get', (_name, task) => {
-    const hints = (column: string, fields = {}) => actionHints(get(column, fields), task);
-    expect(hints('author')).toEqual({ take: [], round: [], yours: false });
+    ['no row', undefined, [UNKNOWN]],
+    ['an older row', row('author', { review: { roundRefusals: undefined } }), []],
+  ])('%s: only the reasons of task.get', (_name, task, unknown) => {
+    const hints = (column: string, fields = {}, extra = {}) =>
+      actionHints(get(column, fields, extra), task);
+    expect(hints('author')).toEqual({ take: [], round: unknown, yours: false });
+    expect(hints('agent-review', {}, { turn: openRound('T1') }).round).toEqual(unknown);
     const archived = hints('author', { membership: 'archived' });
     expect(archived.take).toEqual(['This task is archived.']);
     expect(archived.round).toEqual(archived.take);
@@ -83,7 +88,7 @@ describe('actionHints', () => {
     });
     expect(hints('yours', OPERATOR)).toEqual({
       take: ['This request is already yours.'],
-      round: [],
+      round: unknown,
       yours: true,
     });
   });
@@ -97,10 +102,10 @@ describe('actionHints', () => {
       yours,
     } = actionHints(get('done', { ...owner, doneReason }), undefined);
     expect(yours).toBe(false);
-    expect(next).toEqual(take);
     expect(take).toEqual(
       ENDED.includes(doneReason) ? [closed(doneReason.replaceAll('_', ' '))] : [],
     );
+    expect(next).toEqual(take.length > 0 ? take : [UNKNOWN]);
   });
 
   // Take over follows the pull request's current state, as `review.take` takes a Done request; New
@@ -125,7 +130,7 @@ describe('actionHints', () => {
     ]
   >([
     ['reopened, held', 'closed', links('open'), done('open', ['dev_task']), [], [DEV]],
-    ['reopened, no row', 'closed', links('open'), undefined, [], []],
+    ['reopened, no row', 'closed', links('open'), undefined, [], [UNKNOWN]],
     ['reopened, older row', 'closed', links('open'), done('open'), [], []],
     [
       'reopened, unreadable',

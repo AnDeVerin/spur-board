@@ -16,11 +16,11 @@ import {
   verdictWords,
   workedColumn,
 } from './reviews.ts';
+import { ENDINGS, findingsText, OWN_CHIPS, STARTERS, VERDICT_CHIPS } from './review-words.ts';
 import { whyRows, type WhyRow } from './task-model.ts';
 
 type Round = NonNullable<BoardTask['rounds']>[number];
 type Report = NonNullable<Round['report']>;
-type OwnReview = NonNullable<BoardTask['ownReviews']>[number];
 type RoundRefusal = NonNullable<NonNullable<BoardRow['review']>['roundRefusals']>[number];
 
 const MISSING = 'no review found on GitHub';
@@ -227,10 +227,27 @@ function verdictText(value: BoardTask, verdict: NonNullable<BoardRow['review']>[
     : `none that counts: round ${String(late.number)} reported late`;
 }
 
-/** The row of a newest reported round GitHub shows no review of; the same words as in Rounds. */
+/**
+ * The rounds whose review GitHub does not show, as the stalled-review item names them: of several
+ * reports of one review on one commit the last.
+ */
 function missingRow(value: BoardTask): WhyRow[] {
-  const newest = rounds(value).findLast(({ report }) => report !== null);
-  return newest?.report?.boardOnly === true ? [{ key: 'Review', value: MISSING }] : [];
+  const gone = rounds(value).filter(({ report }) => report?.boardOnly === true);
+  const numbers = gone
+    .filter(
+      ({ report }, index) =>
+        !gone
+          .slice(index + 1)
+          .some(
+            (later) =>
+              later.report?.sha === report?.sha && later.report?.reviewId === report?.reviewId,
+          ),
+    )
+    .map(({ number }) => String(number));
+  const last = numbers.pop();
+  if (last === undefined) return [];
+  const which = numbers.length === 0 ? `round ${last}` : `rounds ${numbers.join(', ')} and ${last}`;
+  return [{ key: 'Review', value: `${MISSING}: ${which}` }];
 }
 
 /**
@@ -290,47 +307,6 @@ export interface RoundLine {
   /** The times, who started the round, and its commit when the review is on another one. */
   sub: string;
 }
-
-/** Findings as the reviewer counts them: P1 and P2 block, P3 does not. */
-function findingsText({ p1, p2, p3 }: Pick<Report, 'p1' | 'p2' | 'p3'>): string {
-  const blockers = p1 + p2;
-  const levels = [p1 > 0 ? `${String(p1)} P1` : '', p2 > 0 ? `${String(p2)} P2` : ''];
-  const parts = [
-    blockers > 0
-      ? `${String(blockers)} ${blockers === 1 ? 'blocker' : 'blockers'}: ${levels.filter(Boolean).join(', ')}`
-      : '',
-    p3 > 0 ? `${String(p3)} P3` : '',
-  ];
-  return parts.filter(Boolean).join(' · ') || 'no findings';
-}
-
-const VERDICT_CHIPS: Readonly<Record<Report['verdict'], { tone: ChipTone; text: string }>> = {
-  approve: { tone: 'ready', text: 'approved' },
-  request_changes: { tone: 'default', text: 'changes requested' },
-  skipped: { tone: 'default', text: 'skipped: trivial change' },
-};
-const OWN_CHIPS: Readonly<Record<OwnReview['state'], { tone: ChipTone; text: string }>> = {
-  approved: VERDICT_CHIPS.approve,
-  changes_requested: VERDICT_CHIPS.request_changes,
-  dismissed: { tone: 'default', text: 'review dismissed' },
-};
-const STARTERS: Readonly<Record<NonNullable<Round['startedBy']>, string>> = {
-  request: 'request',
-  re_request: 're-request',
-  new_commit: 'new commit',
-  operator: 'operator',
-};
-/** How a round with no report ended. */
-const ENDINGS: Readonly<Record<NonNullable<Round['outcome']>, string>> = {
-  submitted: 'submitted without a report',
-  cancelled: 'cancelled by take-over · no verdict',
-  moved: 'ended without a verdict',
-  returned: 'ended without a verdict',
-  corrected: 'ended without a verdict',
-  rerouted: 'ended without a verdict',
-  mode_changed: 'ended: the flow mode changed · no verdict',
-  archived: 'ended: the task was archived · no verdict',
-};
 
 const safe = (url: string | null | undefined) => {
   const href = url == null ? null : safeExternalUrl(url);
@@ -480,6 +456,9 @@ export function lateNotice(
 
 const ARCHIVED = 'This task is archived.';
 const CANCELLING = 'Wait until the round is cancelled.';
+// Only the status row tells a draft, a blind source, a missing orchestrator or a dev task.
+const UNKNOWN =
+  "The board has not read whether a round can start. Open the request from its project's board.";
 const closedText = (reason: string) => `Closed: ${reason}. Nothing to do here.`;
 
 const endedText = (value: BoardTask, row: BoardRow | undefined) => {
@@ -503,7 +482,8 @@ const present = (reasons: readonly (string | null)[]) =>
 /**
  * Every reason each action is off, none when it is open. New round repeats what the daemon would
  * refuse (`roundRefusals`); without it, as for Take over, only what `task.get` and the pull
- * request's state tell, and the daemon's refusal shows in the form.
+ * request's state tell, and the daemon's refusal shows in the form. Without the row's review New
+ * round is never open on facts not read: `UNKNOWN` when nothing else holds it.
  */
 export function actionHints(
   value: BoardTask,
@@ -514,18 +494,19 @@ export function actionHints(
   const stopping = cancelling === undefined ? null : CANCELLING;
   const yours = isYours(value);
   const refusals = row?.review?.roundRefusals;
+  const round = present([
+    archived,
+    ...(refusals === undefined
+      ? [stopping, endedText(value, row)]
+      : refusals.map((reason) =>
+          reason === 'pr_ended'
+            ? (endedText(value, row) ?? closedText('closed'))
+            : REFUSALS[reason],
+        )),
+  ]);
   return {
     yours,
-    round: present([
-      archived,
-      ...(refusals === undefined
-        ? [stopping, endedText(value, row)]
-        : refusals.map((reason) =>
-            reason === 'pr_ended'
-              ? (endedText(value, row) ?? closedText('closed'))
-              : REFUSALS[reason],
-          )),
-    ]),
+    round: round.length === 0 && row?.review === undefined ? [UNKNOWN] : round,
     take: present([
       archived,
       stopping,
