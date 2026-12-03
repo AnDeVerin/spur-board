@@ -3944,6 +3944,23 @@ describe('PR index cache', () => {
       },
     );
     it.each([
+      ['SUCCESS', [indexCheck('CANCELLED')]],
+      ['FAILURE', [indexCheck('CANCELLED')]],
+      ['FAILURE', [indexCheck('SKIPPED'), { ...indexCheck('CANCELLED'), name: 'lint' }]],
+    ])(
+      'reads a reviews-only PR with a %s rollup and a cancelled check in full on every poll',
+      async (state, checks) => {
+        const run = scenario();
+        run.state.index = (n) => indexPr(n, { statusCheckRollup: rollup(state, checks) });
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+      },
+    );
+    it.each([
       [
         'new review request',
         {

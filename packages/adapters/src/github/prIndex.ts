@@ -84,10 +84,16 @@ export interface IndexEntry {
   /**
    * Whether every listed check is green whether or not it is required: a completed check run
    * that succeeded or was neutral, or a successful status. The index omits `isRequired`, so a
-   * skipped check could turn required with the fingerprint unchanged. Not read for a PR held only
-   * for review.
+   * skipped check could turn required with the fingerprint unchanged. Read for a PR held only for
+   * review only while `cancelled` is set.
    */
   green: boolean;
+  /**
+   * Whether a completed check run concluded cancelled, the state core counts toward confirming a
+   * cancel as red. A replacement suite need not list a run yet, so only a full read shows it
+   * pending: a PR held only for review with such a run gets no reuse.
+   */
+  cancelled: boolean;
   /**
    * Whether every check, review, review thread and review request is in the index; past the
    * first page one could change unseen, while the full read pages them all.
@@ -123,6 +129,12 @@ export function indexEntry(alias: unknown): IndexEntry | undefined {
         : node.status === 'COMPLETED' &&
           (node.conclusion === 'SUCCESS' || node.conclusion === 'NEUTRAL'),
     ),
+    cancelled: (pr.statusCheckRollup?.contexts.nodes ?? []).some(
+      (node) =>
+        node.__typename === 'CheckRun' &&
+        node.status === 'COMPLETED' &&
+        node.conclusion?.toLowerCase() === 'cancelled',
+    ),
     complete:
       (pr.statusCheckRollup === null || whole(pr.statusCheckRollup.contexts)) &&
       whole(pr.reviews) &&
@@ -136,8 +148,9 @@ export function indexEntry(alias: unknown): IndexEntry | undefined {
  * every check, review, review thread and review request. An open PR is reused only with no
  * rollup or a `SUCCESS` one and every listed check green: a rollup that stays failed or pending
  * can hide a check that finished since, and a skipped check can turn required unseen. A
- * `reviewOnly` PR, requested only because it was found for review, skips that check rule: no dev
- * gate reads its checks, and the open refresh bounds how stale they get.
+ * `reviewOnly` PR, requested only because it was found for review, skips that check rule while
+ * no check run is cancelled: no dev gate reads its checks, and the open refresh bounds how stale
+ * they get. A cancelled run keeps the rule, so core never counts a cancel twice from one read.
  */
 export function reusable(
   cached: CachedPr | undefined,
@@ -151,7 +164,7 @@ export function reusable(
   if (!cached.facts.feedbackComplete || !entry.complete) return undefined;
   if (now - cached.readAt >= (entry.open ? OPEN_REFRESH_MS : CLOSED_REFRESH_MS)) return undefined;
   if (
-    !reviewOnly &&
+    (!reviewOnly || entry.cancelled) &&
     entry.open &&
     ((entry.rollup !== null && entry.rollup !== 'SUCCESS') || !entry.green)
   ) {
