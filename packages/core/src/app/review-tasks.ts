@@ -29,6 +29,7 @@ import { retireEndedTask, retireTaskBlocks } from './archive.ts';
 import { enqueueReviewsLine } from './outbox.ts';
 import { REVIEW_COLUMN } from './review-reports.ts';
 import {
+  cancellingRefusal,
   cancellingTurn,
   isCancelling,
   onDevTask,
@@ -37,8 +38,12 @@ import {
   reviewsRoundHeld,
   roundBlocked,
   roundFacts,
+  roundRefusals,
+  SHADOW_REFUSAL,
+  sourceRefusal,
   tasksWithPr,
   visitTurn,
+  type Refusal,
 } from './review-rounds.ts';
 import { writeTaskColumn } from './task-column.ts';
 import { closeTurns, openTurn } from './turns.ts';
@@ -392,21 +397,29 @@ export async function reviewsView(trx: Trx, task: Row<'task'>, project: Project 
   };
 }
 
-/** Why no round can start on reviews task `task` now, as a hint; null when one can. */
-export async function reviewsRoundBlocked(
+/** Every reason `review.round` refuses reviews task `task` now, the one it names first. */
+export async function reviewsRoundRefusals(
   trx: Trx,
   task: Row<'task'>,
   project: Project,
-  config: Config,
-): Promise<string | null> {
+  { config, blind }: { config: Config; blind: (source: string) => boolean },
+): Promise<Refusal[]> {
   const read = await readReviewsPr(trx, task, project);
-  return roundBlocked(read?.facts ?? null, {
-    orchestrated: columnOrchestrator(config, project.id, START) !== 'none',
-    onDevTask:
-      read !== null &&
-      workedColumn(task, project) === 'done' &&
-      (await onDevTask(trx, project, read.link)),
-  });
+  const cancelling = await cancellingTurn(trx, task.id);
+  return [
+    ...(cancelling === undefined ? [] : [cancellingRefusal(cancelling)]),
+    ...(modeOf(project, 'reviews') === 'shadow' ? [SHADOW_REFUSAL] : []),
+    ...(read !== null && blind(prSourceId(project.id, read.link.repo))
+      ? [sourceRefusal(read.link.repo)]
+      : []),
+    ...roundRefusals(read?.facts ?? null, {
+      orchestrated: columnOrchestrator(config, project.id, START) !== 'none',
+      onDevTask:
+        read !== null &&
+        workedColumn(task, project) === 'done' &&
+        (await onDevTask(trx, project, read.link)),
+    }),
+  ];
 }
 
 /**

@@ -2,6 +2,8 @@ import {
   RESERVED_PROJECT,
   SPUR_REQUEST_TIMEOUT,
   type Config,
+  type FlowId,
+  type StalledReview,
   type Via,
 } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -18,6 +20,7 @@ import {
   OPERATOR_BLOCK_KEY,
   SOURCE_KEY,
   stalledReviewAction,
+  stalledReviewKind,
   type ItemKind,
 } from '../domain/fromYou.ts';
 import type { Row } from '../store/schema.ts';
@@ -46,7 +49,7 @@ const HANDLED_WINDOW_MS = 24 * 60 * 60 * 1000;
 const HANDLED_MAX = 20;
 
 type Item = Row<'operator_item'>;
-type Owner = Pick<Row<'task'>, 'key' | 'project' | 'membership'>;
+type Owner = Pick<Row<'task'>, 'key' | 'project' | 'membership' | 'flow'>;
 type SourceState = Pick<
   Row<'source_state'>,
   'source' | 'blind_reason' | 'blind_message' | 'failure_code'
@@ -56,6 +59,7 @@ interface Joined {
   task_key: string | null;
   task_project: string | null;
   task_membership: Row<'task'>['membership'] | null;
+  task_flow: FlowId | null;
 }
 
 interface Entry {
@@ -71,6 +75,8 @@ interface Entry {
   column?: Row<'turn'>['column'];
   answeredVia?: Via | null;
   noSession?: NoSession;
+  flow?: FlowId;
+  stalledReview?: StalledReview;
   handledAt?: string;
 }
 
@@ -282,15 +288,23 @@ function newestFirst(at: (entry: Entry) => string) {
 }
 
 function owner(row: Joined): Owner | null {
-  return row.task_key === null || row.task_project === null || row.task_membership === null
+  const { task_key: key, task_project: project, task_membership: membership } = row;
+  return key === null || project === null || membership === null || row.task_flow === null
     ? null
-    : { key: row.task_key, project: row.task_project, membership: row.task_membership };
+    : { key, project, membership, flow: row.task_flow };
 }
+
+/** The task fields of an entry. */
+const taskFields = (task: Owner | null) => ({
+  task: task?.key ?? null,
+  ...(task?.flow === 'reviews' ? { flow: task.flow } : {}),
+});
 
 const taskColumns = [
   'task.key as task_key',
   'task.project as task_project',
   'task.membership as task_membership',
+  'task.flow as task_flow',
 ] as const;
 
 /**
@@ -419,6 +433,8 @@ export function createOperatorInbox(deps: {
                 action: ACTIONS[kind](item, { block, task, endedTurn: endedTurnOf(item) }),
               };
         const url = itemUrl(item, deliveries);
+        const stalledReview =
+          kind === 'board_observation' ? stalledReviewKind(item.item_key) : undefined;
         const fields = noSession ? noSessionFields(item, task?.key, config, waiting) : undefined;
         return {
           id: `I${String(item.id)}`,
@@ -428,9 +444,10 @@ export function createOperatorInbox(deps: {
           text: `${condition}: ${action}`,
           action,
           at: item.raised_at,
-          task: task?.key ?? null,
+          ...taskFields(task),
           ...(url === undefined ? {} : { url }),
           ...(fields === undefined ? {} : { noSession: fields }),
+          ...(stalledReview === undefined ? {} : { stalledReview }),
           ...(item.cleared_at === null ? {} : { handledAt: item.cleared_at }),
         };
       };
@@ -444,7 +461,7 @@ export function createOperatorInbox(deps: {
           severity: 'attention',
           text: block.reason,
           at: block.created_at,
-          task: task?.key ?? null,
+          ...taskFields(task),
           answeredVia: via,
           ...(block.unblocked_at === null || block.state === 'open'
             ? {}
@@ -461,7 +478,7 @@ export function createOperatorInbox(deps: {
           severity: 'attention',
           text: `Your turn T${String(turn.id)}: ${turn.reason}`,
           at: turn.created_at,
-          task: task.key,
+          ...taskFields(task),
           column: turn.column,
           ...(turn.closed_at === null ? {} : { handledAt: turn.closed_at }),
         };

@@ -5,6 +5,7 @@ import {
   type Config,
   type FlowId,
   type PrFacts,
+  type RoundRefusal,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import {
@@ -179,26 +180,69 @@ export async function cancellingTurn(trx: Trx, taskId: number): Promise<string |
   return turn === undefined ? undefined : turnRef(turn.id);
 }
 
+/** One reason `review.round` refuses a task, with the hint it answers. */
+export interface Refusal {
+  reason: RoundRefusal;
+  hint: string;
+}
+
+/** The refusal of the operator's actions while the stop of cancelled `turn` is not confirmed. */
+export const cancellingRefusal = (turn: string): Refusal => ({
+  reason: 'cancelling',
+  hint: `Turn ${turn} is cancelled and its reviewer is not confirmed stopped; wait until the orchestrator runs \`board review cancelled ${turn}\`.`,
+});
+
+export const SHADOW_REFUSAL: Refusal = {
+  reason: 'shadow',
+  hint: 'The reviews flow of this project is in shadow mode, which opens no turn; set flows.reviews.mode to on and restart the daemon.',
+};
+
+export const sourceRefusal = (repo: string): Refusal => ({
+  reason: 'source_unreadable',
+  hint: `The GitHub source of ${repo} is blind or not read yet in this daemon run; read \`board status\` and try again after its next complete poll.`,
+});
+
 /**
- * Why no round can start on the pull request with round facts `facts`, as a hint; null when one
- * can. `onDevTask`: the task is in Done and a dev task holds the pull request.
+ * Every reason no round can start on the pull request with round facts `facts`, the one to name
+ * first; a draft counts only while the pull request is open. `onDevTask`: the task is in Done and a
+ * dev task holds the pull request.
  */
-export function roundBlocked(
+export function roundRefusals(
   facts: ReviewsFacts | null,
   { orchestrated, onDevTask }: { orchestrated: boolean; onDevTask: boolean },
-): string | null {
+): Refusal[] {
+  const refusals: Refusal[] = [];
   if (facts === null)
-    return 'The Board has not read the review facts of the pull request yet; try again after its next poll.';
-  if (facts.state !== 'open')
-    return `The pull request is ${facts.state}; a round needs an open pull request.`;
-  if (facts.draft)
-    return 'The pull request is a draft; start the round once it is ready for review.';
+    refusals.push({
+      reason: 'facts_unread',
+      hint: 'The Board has not read the review facts of the pull request yet; try again after its next poll.',
+    });
+  else if (facts.state !== 'open')
+    refusals.push({
+      reason: 'pr_ended',
+      hint: `The pull request is ${facts.state}; a round needs an open pull request.`,
+    });
+  else if (facts.draft)
+    refusals.push({
+      reason: 'draft',
+      hint: 'The pull request is a draft; start the round once it is ready for review.',
+    });
   if (!orchestrated)
-    return 'No orchestrator is bound to agent-review; set flows.reviews.orchestrator and restart the daemon.';
+    refusals.push({
+      reason: 'no_orchestrator',
+      hint: 'No orchestrator is bound to agent-review; set flows.reviews.orchestrator and restart the daemon.',
+    });
   if (onDevTask)
-    return 'A dev task holds the pull request, so this task stays in Done; unlink the pull request there first.';
-  return null;
+    refusals.push({
+      reason: 'dev_task',
+      hint: 'A dev task holds the pull request, so this task stays in Done; unlink the pull request there first.',
+    });
+  return refusals;
 }
+
+/** The hint of the first of `roundRefusals`; null when a round can start. */
+export const roundBlocked = (...args: Parameters<typeof roundRefusals>): string | null =>
+  roundRefusals(...args)[0]?.hint ?? null;
 
 /**
  * The cancelled turns the caller's Spur project must confirm, as `inbox.get` lists them: those of

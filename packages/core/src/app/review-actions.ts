@@ -1,5 +1,4 @@
-import { prSourceId, type Config } from '@spur-board/contracts';
-import { modeOf } from '../domain/flows.ts';
+import type { Config } from '@spur-board/contracts';
 import type { Row } from '../store/schema.ts';
 import { taskTarget } from './blocks.ts';
 import { emit, taskView, type Trx } from './board-utils.ts';
@@ -7,9 +6,9 @@ import { CommandError, type CommandContext, type Mutation } from './commands.ts'
 import { blindSources, dispatchTasks } from './dispatch.ts';
 import { closeTurnNotification } from './doorbells.ts';
 import { storedKey } from './membership.ts';
-import { REVIEW_COLUMN, reviewsPr } from './review-reports.ts';
-import { cancellingTurn, isCancelling, turnRef } from './review-rounds.ts';
-import { reviewsRoundBlocked, workedColumn } from './review-tasks.ts';
+import { REVIEW_COLUMN } from './review-reports.ts';
+import { cancellingRefusal, cancellingTurn, isCancelling, turnRef } from './review-rounds.ts';
+import { reviewsRoundRefusals, workedColumn } from './review-tasks.ts';
 import { taskById, turnById, turnVisitTarget } from './turn-commands.ts';
 import { ringCancelledHolder } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
@@ -49,10 +48,7 @@ export function createReviewActions(deps: {
         `${key} is not a task of a running reviews flow; only a review request can be taken over or get a round.`,
       );
     const cancelling = await cancellingTurn(trx, task.id);
-    if (cancelling !== undefined)
-      throw notAllowed(
-        `Turn ${cancelling} is cancelled and its reviewer is not confirmed stopped; wait until the orchestrator runs \`board review cancelled ${cancelling}\`.`,
-      );
+    if (cancelling !== undefined) throw notAllowed(cancellingRefusal(cancelling).hint);
     return { task, project };
   }
 
@@ -107,18 +103,9 @@ export function createReviewActions(deps: {
     resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
     async run(trx, input, ctx) {
       const { task, project } = await actionable(trx, input.task);
-      if (modeOf(project, 'reviews') === 'shadow')
-        throw notAllowed(
-          'The reviews flow of this project is in shadow mode, which opens no turn; set flows.reviews.mode to on and restart the daemon.',
-        );
-      const pr = await reviewsPr(trx, task.id);
       const blind = await blindSources(trx, completeSince);
-      if (pr !== null && blind(prSourceId(project.id, pr.link.repo)))
-        throw notAllowed(
-          `The GitHub source of ${pr.link.repo} is blind or not read yet in this daemon run; read \`board status\` and try again after its next complete poll.`,
-        );
-      const blocked = await reviewsRoundBlocked(trx, task, project, config);
-      if (blocked !== null) throw notAllowed(blocked);
+      const [refusal] = await reviewsRoundRefusals(trx, task, project, { config, blind });
+      if (refusal !== undefined) throw notAllowed(refusal.hint);
       const open = await unclosedTurn(trx, task.id);
       const running = open !== undefined && open.acked_at !== null;
       // An untaken turn is the round already; one round at most waits behind a running one.

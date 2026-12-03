@@ -144,15 +144,48 @@ function reviewUrl(reviewId: string | null, read: StoredRounds['read']) {
 }
 
 /**
+ * Our verdicts on GitHub the running round has not reported, the earliest first: one fact for the
+ * round of `task.get` and, after its wait, for the stalled-review item. A comment is no verdict.
+ */
+function awaitedReviews({ read, originOf }: StoredRounds) {
+  return (read?.pr?.ownReviews ?? [])
+    .flatMap((review) =>
+      review.state !== 'commented' && originOf(review) === 'awaited'
+        ? [{ ...review, state: review.state }]
+        : [],
+    )
+    .sort((left, right) => Date.parse(left.submittedAt) - Date.parse(right.submittedAt));
+}
+
+/** A verdict of ours as `task.get` shows it. */
+const reviewView = <State extends string>(review: Omit<OwnReview, 'state'> & { state: State }) => ({
+  state: review.state,
+  head: review.commitSha.toLowerCase(),
+  at: review.submittedAt,
+  url: review.url ?? null,
+});
+
+/**
  * What `task.get` lists of reviews task `taskId`, both oldest first. `rounds`: each `agent-review`
- * turn with its accepted report, else its newest late one. `ownReviews`: of the reviews of ours in
- * the facts, only the operator's verdicts, which no report names and no running round awaits. A
+ * turn with its accepted report, else its newest late one, and for the running one the earliest
+ * review it has not reported. `boardOnly`: the report names a review GitHub does not show
+ * (`unshownReports`); left out when `project` left the config. `ownReviews`: of the reviews of ours
+ * in the facts, only the operator's verdicts, which no report names and no running round awaits. A
  * comment is no verdict.
  */
-export async function taskReviews(trx: Trx, taskId: number) {
-  const { turns, shown, read, originOf } = await storedRounds(trx, taskId);
+export async function taskReviews(
+  trx: Trx,
+  taskId: number,
+  project: Project | undefined,
+  complete: ReadonlyMap<string, string>,
+) {
+  const stored = await storedRounds(trx, taskId);
+  const { turns, shown, read, originOf } = stored;
+  const unshown = project && unshownReports(stored, project, complete);
+  const [awaited] = awaitedReviews(stored);
   const rounds = turns.map((turn, index) => {
     const report = shown.get(turn.id);
+    const running = turn.acked_at !== null && turn.closed_at === null;
     return {
       number: index + 1,
       turn: `T${String(turn.id)}`,
@@ -178,14 +211,15 @@ export async function taskReviews(trx: Trx, taskId: number) {
                 ? { text: 'posted before the stop reached the reviewer' }
                 : {}),
               at: report.reported_at,
+              ...(unshown === undefined ? {} : { boardOnly: unshown.includes(report) }),
             },
+      ...(running && awaited !== undefined ? { unreported: reviewView(awaited) } : {}),
     };
   });
   const ownReviews = (read?.pr?.ownReviews ?? []).flatMap((review) => {
-    const { state, commitSha, submittedAt, url } = review;
+    const { state } = review;
     if (state === 'commented' || originOf(review) !== 'operator') return [];
-    const head = commitSha.toLowerCase();
-    return [{ state, head, at: submittedAt, url: url ?? null }];
+    return [reviewView({ ...review, state })];
   });
   return { rounds, ownReviews };
 }
@@ -306,8 +340,8 @@ export function reviewSummary(
  * Where the reports of reviews task `taskId` of `project` and the reviews GitHub shows disagree at
  * `at`; `complete` holds each source's last complete poll. The stalled-review items read it
  * (`reviewItems`); `status.get` reads the unshown reports through `reviewSummary`.
- * - `unreported`: verdicts of ours the running round still awaits a report of, `waitAfterMs` or
- *   more after they were submitted; none when it is 0.
+ * - `unreported`: verdicts of ours the running round still awaits a report of (`awaitedReviews`),
+ *   `waitAfterMs` or more after they were submitted; none when it is 0.
  * - `missing`: the unshown reports (`unshownReports`), one per review and commit. A review no read
  *   shows cannot tell that a node id and a number name it alike.
  * Both are empty while the stored facts carry no reviews of ours.
@@ -325,12 +359,8 @@ export async function reviewGaps(
   const stored = await storedRounds(trx, taskId);
   const ownReviews = stored.read?.pr?.ownReviews ?? [];
   const waitAfterMs = project.flows?.reviews?.waitAfterMs ?? 0;
-  const unreported = ownReviews.filter(
-    (review) =>
-      waitAfterMs > 0 &&
-      review.state !== 'commented' &&
-      stored.originOf(review) === 'awaited' &&
-      at.getTime() - Date.parse(review.submittedAt) >= waitAfterMs,
+  const unreported = awaitedReviews(stored).filter(
+    (review) => waitAfterMs > 0 && at.getTime() - Date.parse(review.submittedAt) >= waitAfterMs,
   );
   const unshown = unshownReports(stored, project, complete);
   const sameReview = (a: string | null, b: string | null) =>

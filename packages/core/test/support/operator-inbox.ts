@@ -1,4 +1,4 @@
-import { configSchema, type ActorId } from '@spur-board/contracts';
+import { configSchema, type ActorId, type ColumnId, type FlowId } from '@spur-board/contracts';
 import type { Kysely } from 'kysely';
 import type { Store } from '../../src/index.ts';
 import type { Tables } from '../../src/store/schema.ts';
@@ -56,7 +56,7 @@ export const ownOnly = configSchema.parse(base);
 
 export async function task(
   trx: Trx,
-  input: { project: string; key: string; membership?: 'active' | 'archived' },
+  input: { project: string; key: string; membership?: 'active' | 'archived'; flow?: FlowId },
 ): Promise<number> {
   const row = await trx
     .insertInto('task')
@@ -67,7 +67,8 @@ export async function task(
       key: input.key,
       membership: input.membership ?? 'active',
       archive_reason: input.membership === 'archived' ? 'manual' : null,
-      column: 'dev',
+      flow: input.flow ?? 'dev',
+      column: (input.flow === 'reviews' ? 'agent-review' : 'dev') as ColumnId,
       shadow_column: null,
       created_at: ago(48 * HOUR),
       last_change_at: null,

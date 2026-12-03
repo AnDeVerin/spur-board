@@ -296,6 +296,43 @@ describe('inbox.operator actions', () => {
     }
   });
 
+  it('names what stalled on a stalled-review item, open and handled, and the flow of a reviews task', async () => {
+    const { store, inbox } = setup();
+    const expected = await store.transaction(async (trx) => {
+      const request = await task(trx, { project: 'first', key: 'o/first#1', flow: 'reviews' });
+      const dev = await task(trx, { project: 'first', key: 'o/first#2' });
+      const raise = (key: string, clearedAt: string | null = null, kind = 'board_observation') =>
+        item(trx, { key, kind, taskId: request, clearedAt });
+      const id = String(request);
+      const reviews = { flow: 'reviews' };
+      return [
+        [await raise(`review-wait:${id}:${ago(1)}`), { ...reviews, stalledReview: 'wait' }],
+        [await raise(`review-unreported:${id}:4`), { ...reviews, stalledReview: 'unreported' }],
+        [await raise(`review-missing:${id}:abc:77`), { ...reviews, stalledReview: 'missing' }],
+        [await raise(`review-cancel:${id}:4`), { ...reviews, stalledReview: 'cancel' }],
+        [await raise(`review-cancel:${id}:3`, ago(HOUR)), { ...reviews, stalledReview: 'cancel' }],
+        [await raise('no-session:first:agent-review'), reviews],
+        [await raise(`review-rule:${id}`), reviews],
+        [`B${String(await block(trx, { taskId: request }))}`, reviews],
+        [await turn(trx, { taskId: request, role: 'operator' }), reviews],
+        [await item(trx, { key: 'filter:2', kind: 'board_observation', taskId: dev }), {}],
+        [`B${String(await block(trx, { taskId: dev }))}`, {}],
+        [await item(trx, { key: 'misc:1', kind: 'board_observation' }), {}],
+      ] as const;
+    });
+
+    const { items, handled } = await inbox();
+
+    const got = [...items, ...handled].map(({ id, flow, stalledReview }) => [
+      id,
+      {
+        ...(flow === undefined ? {} : { flow }),
+        ...(stalledReview === undefined ? {} : { stalledReview }),
+      },
+    ]);
+    expect(new Map(got as [string, object][])).toEqual(new Map<string, object>(expected));
+  });
+
   it('tells the operator to retake an operator turn whose ended holder no worker can replace', async () => {
     const { store, inbox } = setup();
     const ids = await store.transaction(async (trx) => {
