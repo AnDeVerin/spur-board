@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { daemon, envelope, orchestratorTaskGet, taskGet, type Daemon } from './board-fixtures.ts';
 import { mount, mountEachTest, one, press, remount, settle } from './board-harness.ts';
+import { requestGet } from './reviews-fixtures.ts';
 
 mountEachTest();
 
@@ -168,6 +169,25 @@ describe('task view sections', () => {
     press(chevron('submission'), 'click');
     expect(states()).toEqual({ ...DEFAULTS, blocks: false, submission: true });
     expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+  });
+
+  it('a review request keeps Facts and Rounds under their own keys', async () => {
+    const d = daemon();
+    d.routes['task.get'] = () => Promise.resolve(envelope(requestGet()));
+    history.replaceState(null, '', '/?open=ex%2Frepo%2312');
+    const stored = mount(d, { 'board-section:facts': 'closed' });
+    await settle();
+    const toggle = (title: string) => {
+      const found = [...dialog().querySelectorAll('section')]
+        .find((section) => section.querySelector('[id$="-title"]')?.textContent === title)
+        ?.querySelector('button[aria-expanded]');
+      if (!found) throw new Error(`no ${title} section`);
+      return found;
+    };
+    expect(toggle('Facts').getAttribute('aria-expanded')).toBe('false');
+    expect(toggle('Rounds').getAttribute('aria-expanded')).toBe('true');
+    press(toggle('Rounds'), 'click');
+    expect(stored.get('board-section:rounds')).toBe('closed');
   });
 
   it('reads an unknown stored value as the default', async () => {

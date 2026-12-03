@@ -87,7 +87,7 @@ describe('a card never says two things that contradict each other', () => {
     ['the agent does not start', 'a round is running'],
     ['the agent does not start', 'round running'],
     ['the agent does not start', 'waits '],
-    ['GitHub shows no such review', 'Our last verdict on GitHub'],
+    ['GitHub shows no such review', 'Our last verdict'],
     ['· Your review', 'Our last '],
     ['· Your review', 'the agent does not start'],
   ])('%s, and %s', (one, other) => {

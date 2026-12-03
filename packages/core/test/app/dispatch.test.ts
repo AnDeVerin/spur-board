@@ -15,6 +15,7 @@ import {
   type PrReviewRule,
   type ReviewsDoneReason,
   type ReviewsMoveReason,
+  type RoundRefusal,
   type SessionFacts,
   type TicketFacts,
   CHECKS_IGNORED_NOTE,
@@ -43,7 +44,7 @@ import { returnCounts } from '../../src/app/course-check.ts';
 import { dispatchTasks, moveLeft } from '../../src/app/dispatch.ts';
 import { mayCount } from '../../src/app/external-rounds.ts';
 import { outboxBodySchema } from '../../src/app/outbox.ts';
-import { reviewGaps } from '../../src/app/review-reports.ts';
+import { reviewGaps, taskReviews } from '../../src/app/review-reports.ts';
 import { editInboundComment, openBlock, recordInboundBlockMessage } from '../../src/app/blocks.ts';
 import { taskSubject } from '../../src/app/subject.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
@@ -8448,6 +8449,8 @@ describe('mode switch', () => {
                 url: 'https://github.com/o/r/pull/12#pullrequestreview-2001',
                 late: false,
                 at: expect.any(String) as unknown,
+                // GitHub shows only PRR_9.
+                boardOnly: true,
               },
             },
             expect.objectContaining({
@@ -9542,6 +9545,96 @@ describe('mode switch', () => {
             },
           );
 
+          // Facts reads `missingRounds`: exactly the rounds of the review-missing: items.
+          describe('missingRounds of task.get', () => {
+            const missingRounds = async (ctx: Board) =>
+              (await ctx.keyed('o/r#12').get()).missingRounds;
+            /** The rounds of the gaps the items read, by the turn of each report. */
+            const gapRounds = async (ctx: Board) => {
+              const { id } = await reviewTask(ctx);
+              const turns = (await reviewTurns(ctx, id)).map((turn) => turn.id);
+              const [project] = ctx.config().projects;
+              if (project === undefined) throw new Error('no project');
+              const found = await ctx.store.transaction((trx) =>
+                reviewGaps(trx, id, { project, at: new Date(ctx.at()), complete: ctx.complete() }),
+              );
+              const numbers = found.missing.map((row) => turns.indexOf(row.turn_id) + 1);
+              return [...new Set(numbers)].sort((a, b) => a - b);
+            };
+            /**
+             * One round per entry of `reports`, each reporting its reviews as `[id, sha]` on head A,
+             * a report on B late; then a read shows the reviews in `shown`.
+             */
+            async function reportedRounds(
+              reports: (readonly [string, string])[][],
+              shown: (readonly [string, string])[],
+            ) {
+              const { ctx, id } = await taken();
+              // The on-demand poll fails: a report decides by the stored head A.
+              ctx.pollAnswers(err({ kind: 'timeout', message: 'No answer' }));
+              let turn = id;
+              for (const [index, round] of reports.entries()) {
+                if (index > 0) {
+                  ({ turn } = await ctx.keyed('o/r#12').round());
+                  await ctx.ack(REV, turn);
+                }
+                for (const [reviewId, sha] of round)
+                  await ctx.report(REV, { turn, ...said('request_changes', sha), reviewId });
+              }
+              const reviews = shown.map(([reviewId, commitSha]) =>
+                posted(ctx, { id: reviewId, commitSha, url: undefined }),
+              );
+              await ctx.reviewPr(read([T0], reviews));
+              return ctx;
+            }
+            const one = (reviewId: string, sha = A) => [[reviewId, sha] as const];
+            it.each<
+              [string, (readonly [string, string])[][], (readonly [string, string])[], number[]]
+            >([
+              [
+                'none',
+                [one('r1'), one('r2')],
+                [
+                  ['r1', A],
+                  ['r2', A],
+                ],
+                [],
+              ],
+              ['newest only', [one('r1'), one('r2')], [['r1', A]], [2]],
+              ['older only, a later round shown', [one('r1'), one('r2')], [['r2', A]], [1]],
+              ['older only, a later round without report', [one('r1'), []], [], [1]],
+              ['both', [one('r1'), one('r2')], [], [1, 2]],
+              ['three', [one('r1'), one('r2'), one('r3')], [], [1, 2, 3]],
+              ['one review reported twice', [one('r1'), one('r1')], [], [2]],
+              ['one review on two commits', [one('r1'), one('r1', B)], [], [1, 2]],
+              [
+                'one turn: a missing late report, then an accepted one shown',
+                [
+                  [
+                    ['r1', B],
+                    ['r2', A],
+                  ],
+                ],
+                [['r2', A]],
+                [1],
+              ],
+            ])('%s', async (_name, reports, shown, expected) => {
+              const ctx = await reportedRounds(reports, shown);
+              expect(await gapRounds(ctx)).toEqual(expected);
+              expect(await missingRounds(ctx)).toEqual(expected);
+            });
+
+            it('is left out when the project left the config', async () => {
+              const ctx = await reportedRounds([one('r1')], []);
+              const { id } = await reviewTask(ctx);
+              const found = await ctx.store.transaction((trx) =>
+                taskReviews(trx, id, undefined, ctx.complete()),
+              );
+              expect(found).not.toHaveProperty('missingRounds');
+              expect(await missingRounds(ctx)).toEqual([1]);
+            });
+          });
+
           it('never gives a skip as missing', async () => {
             const { ctx, id } = await taken();
             await ctx.report(REV, { turn: id, ...said('skipped'), reviewId: '2001' });
@@ -9702,6 +9795,9 @@ describe('mode switch', () => {
                 waitsSince: null,
                 headMoved: false,
                 verdict: null,
+                requestedAt: T0,
+                reviewer: 'agent-bot',
+                roundRefusals: [],
               });
               const [turn] = await reviewTurns(ctx, (await reviewTask(ctx)).id);
               const id = `T${String(turn?.id)}`;
@@ -9906,17 +10002,201 @@ describe('mode switch', () => {
               });
             });
 
-            it('marks a verdict board-only after a complete poll since the report misses its review', async () => {
+            it('gives the first request to us, whoever else was asked, and the login we review with', async () => {
+              const ctx = await started(ON);
+              const other = { kind: 'user' as const, id: 'someone' };
+              const requestEvents = [
+                { ...requested(T0), reviewer: other },
+                requested(T1),
+                { ...requested(T2), type: 'removed' as const },
+                requested(LATER),
+              ];
+              await ctx.reviewPr({ ...due, requestEvents });
+              expect(await review(ctx)).toMatchObject({ requestedAt: T1, reviewer: 'agent-bot' });
+              await ctx.reviewPr({ requestEvents: undefined, ownReviews: undefined });
+              expect(await review(ctx)).toMatchObject({ requestedAt: null, reviewer: 'agent-bot' });
+            });
+
+            /** What the hint of a refused `review.round` says, by its reason. */
+            const HINTS: Record<RoundRefusal, RegExp> = {
+              cancelling: /is cancelled and its reviewer is not confirmed stopped/,
+              shadow: /in shadow mode/,
+              source_unreadable: /blind or not read yet/,
+              facts_unread: /has not read the review facts/,
+              pr_ended: /needs an open pull request/,
+              draft: /is a draft/,
+              no_orchestrator: /No orchestrator is bound/,
+              dev_task: /A dev task holds the pull request/,
+            };
+            const SHADOW: Options = { ...ON, reviewsMode: 'shadow' };
+            const draft = { ...due, draft: true, updatedAt: LATER };
+            const onRead = async (options: Options, ...facts: Partial<PrFacts>[]) => {
+              const ctx = await started(options);
+              for (const patch of facts) await ctx.reviewPr(patch);
+              return ctx;
+            };
+            it.each<[string, RoundRefusal[], () => Promise<Board>]>([
+              ['an untaken round', [], () => onRead(ON, due)],
+              ['a running round', [], async () => (await taken()).ctx],
+              ['a request withdrawn', [], () => onRead(ON, due, withdrawn)],
+              [
+                'a round being cancelled',
+                ['cancelling'],
+                async () => {
+                  const { ctx } = await taken();
+                  await ctx.keyed('o/r#12').take('I know this module.');
+                  return ctx;
+                },
+              ],
+              ['shadow mode', ['shadow'], () => onRead(SHADOW, due)],
+              [
+                'a blind source',
+                ['source_unreadable'],
+                async () => {
+                  const ctx = await onRead(ON, due);
+                  await ctx.blind(GITHUB, true);
+                  return ctx;
+                },
+              ],
+              [
+                'a source with no complete poll since the start',
+                ['source_unreadable'],
+                async () => {
+                  const ctx = await onRead(ON, due);
+                  ctx.restart();
+                  return ctx;
+                },
+              ],
+              [
+                'no round facts',
+                ['facts_unread'],
+                () => onRead(ON, { requestEvents: undefined, ownReviews: undefined }),
+              ],
+              ['a merged pull request', ['pr_ended'], () => onRead(ON, due, merged)],
+              [
+                'a merged draft, which is no draft any more',
+                ['pr_ended'],
+                () => onRead(ON, due, { ...merged, draft: true }),
+              ],
+              ['a draft', ['draft'], () => onRead(ON, draft)],
+              ['no orchestrator', ['no_orchestrator'], () => onRead({ reviewsMode: 'on' }, due)],
+              [
+                'a dev task that holds it in Done',
+                ['dev_task'],
+                async () => {
+                  const ctx = await onRead(ON, due, withdrawn);
+                  const answer = { status: 'ok' as const, facts: reviewFacts(withdrawn) };
+                  ctx.pollAnswers(ok({ ...answer, observedAt: ctx.at() }));
+                  await ctx.linkPr(12);
+                  return ctx;
+                },
+              ],
+              [
+                'a draft in shadow mode on a blind source with no orchestrator',
+                ['shadow', 'source_unreadable', 'draft', 'no_orchestrator'],
+                async () => {
+                  const ctx = await onRead({ reviewsMode: 'shadow' }, draft);
+                  await ctx.blind(GITHUB, true);
+                  return ctx;
+                },
+              ],
+            ])(
+              'lists every reason review.round refuses, the first one in its hint: %s',
+              async (_what, refusals, begin) => {
+                const ctx = await begin();
+                expect((await review(ctx)).roundRefusals).toEqual(refusals);
+                const [first] = refusals;
+                const call = ctx.keyed('o/r#12').round();
+                if (first === undefined)
+                  await expect(call).resolves.toHaveProperty('turn', expect.any(String));
+                else
+                  await expect(call).rejects.toMatchObject({
+                    code: 'review_not_allowed',
+                    hint: expect.stringMatching(HINTS[first]) as unknown,
+                  });
+              },
+            );
+
+            it('gives the time of the reported review only once GitHub shows it on the reported commit', async () => {
+              const { ctx, id } = await taken();
+              await ctx.keyed('o/r#12').take('I know this module.');
+              await ctx.report(REV, { turn: id, ...said('request_changes') });
+              await ctx.cancelled(REV, id);
+              const at = async () => (await rounds(ctx))?.[0]?.report;
+              // Not checked yet: neither missing nor posted.
+              expect(await at()).toMatchObject({ late: true, boardOnly: false });
+              expect(await at()).not.toHaveProperty('postedAt');
+              await ctx.reviewPr({ ...due, updatedAt: LATER });
+              expect(await at()).toMatchObject({ boardOnly: true });
+              expect(await at()).not.toHaveProperty('postedAt');
+              await ctx.reviewPr(read([T0], [posted(ctx, { commitSha: B, submittedAt: T1 })]));
+              expect(await at()).not.toHaveProperty('postedAt');
+              await ctx.reviewPr(read([T0], [posted(ctx, { submittedAt: T1 })]));
+              expect(await at()).toMatchObject({ boardOnly: false, postedAt: T1 });
+            });
+
+            it('names the pull request a round runs on when it is not the one of the key', async () => {
+              const ctx = await started(ON);
+              await ctx.reviewPr(due);
+              const shown = async () => {
+                const [row] = (await ctx.statusRows(true)).filter((task) => task.key === 'o/r#12');
+                return [row?.reviewPr, (await ctx.keyed('o/r#12').get()).task.reviewPr];
+              };
+              expect(await shown()).toEqual([undefined, undefined]);
+              const { id } = await reviewTask(ctx);
+              // The original closed; the operator linked its follow-up.
+              await ctx.store.db
+                .updateTable('link')
+                .set({ pr_open: 0 })
+                .where('task_id', '=', id)
+                .execute();
+              const link = { task_id: id, entity: 'pr', repo: 'o/r', number: 13 } as const;
+              const rest = { pr_state: 'active', session_id: null, role: null } as const;
+              await ctx.store.db
+                .insertInto('link')
+                .values({
+                  ...link,
+                  ...rest,
+                  source: 'manual',
+                  banned: 0,
+                  created_at: ctx.at(),
+                  ticket_key: null,
+                  pr_open: 1,
+                  reopen_hidden_at: null,
+                })
+                .execute();
+              expect(await shown()).toEqual(['o/r#13', 'o/r#13']);
+              await ctx.store.db
+                .updateTable('link')
+                .set({ banned: 1 })
+                .where('number', '=', 13)
+                .execute();
+              expect(await shown()).toEqual([undefined, undefined]);
+            });
+
+            it('marks a verdict and its round board-only after a complete poll since the report misses its review', async () => {
               const { ctx, id } = await taken();
               await ctx.report(REV, { turn: id, ...said('request_changes') });
+              const marked = async () =>
+                (await rounds(ctx))?.map((round) => round.report?.boardOnly);
               const verdict = { state: 'changes_requested', by: 'agent', findings };
               expect((await review(ctx)).verdict).toEqual({ ...verdict, boardOnly: false });
+              expect(await marked()).toEqual([false]);
               await ctx.repo('o/r');
               expect((await review(ctx)).verdict?.boardOnly).toBe(false);
+              expect(await marked()).toEqual([false]);
               await ctx.reviewPr({ ...due, updatedAt: LATER });
               expect((await review(ctx)).verdict).toEqual({ ...verdict, boardOnly: true });
+              expect((await marked())?.[0]).toBe(true);
+              // With the project out of the config nothing tells what its source read.
+              const { id: taskId } = await reviewTask(ctx);
+              const { rounds: orphaned } = await ctx.store.transaction((trx) =>
+                taskReviews(trx, taskId, undefined, ctx.complete()),
+              );
+              expect(orphaned[0]?.report).not.toHaveProperty('boardOnly');
               await ctx.reviewPr(read([T0], [posted(ctx)]));
               expect((await review(ctx)).verdict).toEqual({ ...verdict, boardOnly: false });
+              expect((await marked())?.[0]).toBe(false);
             });
 
             it('gives the newest verdict: the report, its dismissal, then one of the operator', async () => {
@@ -10436,6 +10716,43 @@ describe('mode switch', () => {
             await run.ctx.ack(REV, next);
             await run.ctx.tick();
             expect(await names(run.ctx)).toEqual([]);
+          });
+
+          it('shows the unreported review in task.get from its first read, before the item and with waitAfterMs 0', async () => {
+            const unreported = async (ctx: Board) =>
+              (await ctx.keyed(PR).get()).rounds?.map((round) => round.unreported);
+            for (const reviewsWaitAfterMs of [15 * MIN, 0]) {
+              const run = await running({ ...ON, reviewsWaitAfterMs });
+              const { ctx } = run;
+              expect(await unreported(ctx)).toEqual([undefined]);
+              await postReview(run, 'review-9');
+              const first = run.since;
+              // A later one, read first in the list: both name the earliest.
+              ctx.wait(MIN);
+              await postReview(run, 'review-10');
+              run.facts = { ...run.facts, ownReviews: run.facts.ownReviews?.toReversed() };
+              await github(run);
+              const entry = { state: 'changes_requested', head: A, at: first, url: null };
+              expect(await unreported(ctx)).toEqual([entry]);
+              expect(await names(ctx)).toEqual([]);
+              ctx.wait(15 * MIN);
+              await both(run);
+              expect(await unreported(ctx)).toEqual([entry]);
+              expect((await open(ctx)).map((row) => row.text)).toEqual(
+                reviewsWaitAfterMs === 0 ? [] : [expect.stringContaining(`, ${first})`)],
+              );
+              // Reported, the later one is left.
+              await ctx.report(REV, { turn: run.id, ...said('request_changes', B) });
+              expect((await unreported(ctx))?.[0]?.at).toBe(run.since);
+              await ctx.report(REV, {
+                turn: run.id,
+                ...said('request_changes'),
+                reviewId: 'review-10',
+              });
+              await ctx.tick();
+              expect(await unreported(ctx)).toEqual([undefined]);
+              expect(await names(ctx)).toEqual([]);
+            }
           });
 
           it('turns review-wait and review-unreported off with waitAfterMs 0', async () => {

@@ -1,4 +1,9 @@
-import { eventPayloadSchemas, type EventKind, type FlowId } from '@spur-board/contracts';
+import {
+  eventPayloadSchemas,
+  type Config,
+  type EventKind,
+  type FlowId,
+} from '@spur-board/contracts';
 import type { Selectable } from 'kysely';
 import type { TurnTable } from '../store/schema.ts';
 import { turnReturn, type Trx } from './board-utils.ts';
@@ -33,9 +38,16 @@ async function taskTurnView(trx: Trx, turn: Selectable<TurnTable>) {
 /**
  * The turns `task.get` shows: the task's unclosed turn, and with `detail` its last closed turns,
  * newest first. A reviews task also lists its review rounds and the operator's own reviews, oldest
- * first.
+ * first; `project` is the task's, undefined once it left the config, and `complete` holds each
+ * source's last complete poll.
  */
-export async function taskTurns(trx: Trx, task: { id: number; flow: FlowId }, detail: boolean) {
+export async function taskTurns(
+  trx: Trx,
+  task: { id: number; flow: FlowId },
+  detail: boolean,
+  project: Config['projects'][number] | undefined,
+  complete: ReadonlyMap<string, string>,
+) {
   const open = await trx
     .selectFrom('turn')
     .selectAll()
@@ -44,7 +56,7 @@ export async function taskTurns(trx: Trx, task: { id: number; flow: FlowId }, de
     .orderBy('id', 'desc')
     .executeTakeFirst();
   const turn = open === undefined ? null : await taskTurnView(trx, open);
-  const reviews = task.flow === 'reviews' ? await taskReviews(trx, task.id) : {};
+  const reviews = task.flow === 'reviews' ? await taskReviews(trx, task.id, project, complete) : {};
   if (!detail) return { turn, ...reviews };
   const closed = await trx
     .selectFrom('turn')

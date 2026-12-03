@@ -21,20 +21,25 @@ type Findings = readonly [p1: number, p2: number, p3: number];
 /**
  * One step of a request:
  * - `take`: the orchestrator takes the open round turn; `skip` reports it as a trivial change;
- * - `{ round }`: a review on GitHub and its report; `{ unposted }`: a report that names a review
- *   GitHub does not show;
+ * - `{ round }`: a review on GitHub and its report, with the reviewer's `note` if given;
+ *   `{ unposted }`: a report that names a review GitHub does not show; `unreported`: a review on
+ *   GitHub the running round does not report;
  * - `{ own }`: the operator's own review on GitHub, with no round running;
- * - `takeOver`: the operator takes the request over, with no round running;
+ * - `takeOver`: the operator takes the request over, which cancels a running round; `{ late }`: the
+ *   review and its report that went out before the stop; `confirm`: the orchestrator confirms it;
  * - `again`: a new head and a new request to us;
  * - the rest are the GitHub fake's verbs, `withdraw` the removed request.
  */
 type Step =
   | 'take'
   | 'skip'
-  | { round: Findings }
+  | { round: Findings; note?: string }
   | { unposted: Findings }
+  | { late: Findings }
+  | 'unreported'
   | { own: 'APPROVED' | 'CHANGES_REQUESTED' }
   | 'takeOver'
+  | 'confirm'
   | 'again'
   | 'push'
   | 'draft'
@@ -42,7 +47,7 @@ type Step =
   | 'merge'
   | 'close';
 
-interface Request {
+export interface Request {
   /** Its name in the scenario's `prs`. */
   name: string;
   title: string;
@@ -96,12 +101,17 @@ async function takeTurns(board: Board, taken: readonly Live[]): Promise<void> {
   );
 }
 
-/** Reports the round `live` took; a report the board stores as late is a broken scenario. */
-async function report(board: Board, live: Live, found: Findings | 'skipped', reviewId?: string) {
+/** Reports the round `live` took; a report the board judges other than `late` breaks the scenario. */
+async function report(
+  board: Board,
+  live: Live,
+  found: Findings | 'skipped',
+  { late = false, ...more }: { reviewId?: string; note?: string | undefined; late?: boolean } = {},
+) {
   const [p1, p2, p3] = found === 'skipped' ? [0, 0, 0] : found;
   const verdict = found === 'skipped' ? 'skipped' : p1 + p2 > 0 ? 'request_changes' : 'approve';
   const turn = live.turn ?? '';
-  const { late } = await board.call(
+  const answer = await board.call(
     'orchestrator',
     'review.report',
     {
@@ -111,11 +121,12 @@ async function report(board: Board, live: Live, found: Findings | 'skipped', rev
       p1,
       p2,
       p3,
-      ...(reviewId === undefined ? {} : { reviewId }),
+      ...more,
     },
     `report-${turn}`,
   );
-  if (late) throw new Error(`the report of ${turn} on ${live.key} is late`);
+  if (answer.late !== late)
+    throw new Error(`the report of ${turn} on ${live.key} is ${answer.late ? '' : 'not '}late`);
 }
 
 /** Plays `step` on `live`, `take` aside, which `playGroup` batches. */
@@ -134,11 +145,14 @@ async function play(board: Board, fakes: ScenarioFakes, live: Live, step: Step):
   if (typeof step === 'object') {
     if ('own' in step) await review(step.own);
     else if ('unposted' in step)
-      await report(board, live, step.unposted, `PRR_${String(live.number)}_unposted`);
+      await report(board, live, step.unposted, {
+        reviewId: `PRR_${String(live.number)}_unposted`,
+      });
     else {
-      const [p1, p2] = step.round;
-      const id = await review(p1 + p2 > 0 ? 'CHANGES_REQUESTED' : 'APPROVED');
-      await report(board, live, step.round, id);
+      const late = 'late' in step;
+      const found = late ? step.late : step.round;
+      const reviewId = await review(found[0] + found[1] > 0 ? 'CHANGES_REQUESTED' : 'APPROVED');
+      await report(board, live, found, { reviewId, late, ...(late ? {} : { note: step.note }) });
     }
     return;
   }
@@ -152,6 +166,17 @@ async function play(board: Board, fakes: ScenarioFakes, live: Live, step: Step):
         { task: live.key, reason: 'I review this one myself.' },
         `take-over-${live.key}`,
       );
+      return;
+    case 'confirm':
+      await board.call(
+        'orchestrator',
+        'review.cancelled',
+        { turn: live.turn ?? '' },
+        `confirm-${live.turn ?? ''}`,
+      );
+      return;
+    case 'unreported':
+      await review('CHANGES_REQUESTED');
       return;
     case 'skip':
       return report(board, live, 'skipped');
@@ -211,7 +236,7 @@ async function playGroup(
 }
 
 /** A scenario whose reviews flow runs in `mode` with `groups` of requests, the oldest first. */
-function boardOf(
+export function boardOf(
   name: string,
   summary: string,
   mode: 'on' | 'shadow',
@@ -260,7 +285,7 @@ function boardOf(
   };
 }
 
-const request = (
+export const request = (
   name: string,
   column: Request['column'],
   title: string,
@@ -278,7 +303,10 @@ const TAKEN_OVER: readonly Step[] = [
   { round: [0, 5, 2] },
   'again',
   'take',
-  { round: [0, 5, 4] },
+  {
+    round: [0, 5, 4],
+    note: '3 findings from round 1 are still open, the author has not replied',
+  },
   'takeOver',
   'again',
 ];

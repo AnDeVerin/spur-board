@@ -271,7 +271,7 @@ describe('cardMarks', () => {
         review: { owner: 'operator', round: 1 },
       }),
       ['you yours'],
-      'none',
+      'attention',
     ],
     [
       'the head moved after our approval, re-requested',
@@ -349,13 +349,20 @@ describe('cardMarks', () => {
   it('tells whose verdict it is in the tooltip, and repeats the board-only cause', () => {
     const chip = (latest: unknown) =>
       marks(request(1, 'author', { review: { verdict: latest } })).chips[0];
-    expect(chip(verdict('approved'))?.title).toBe('Our last verdict on GitHub');
+    expect(chip(verdict('approved'))?.title).toBe('Our last verdict');
     expect(chip(own('approved'))?.title).toBe('Your review on GitHub');
     expect(chip(verdict('dismissed'))?.title).toBe('Our last review was dismissed on GitHub');
     expect(chip(own('dismissed'))?.title).toBe('Your review was dismissed on GitHub');
     const missing = chip(verdict('approved', { boardOnly: true }));
     expect(missing?.title).toBe('GitHub shows no such review');
     expect(missing?.note).toBe('GitHub shows no such review');
+  });
+
+  it('a cancellation in flight is marked until the fact is gone, and pauses no draft', () => {
+    const task = (cancelling?: string) =>
+      marks(request(1, 'yours', { pr: { draft: true }, row: { cancelling } }));
+    expect(task('T9')).toMatchObject({ cancelling: true, rail: 'attention', paused: false });
+    expect(task()).toMatchObject({ cancelling: false, rail: 'none', paused: true });
   });
 
   it('a row without `review` keeps its draft mark', () => {

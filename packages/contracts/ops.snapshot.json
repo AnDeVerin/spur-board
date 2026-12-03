@@ -1,5 +1,5 @@
 {
-  "version": "c2edd5e8bc3a62ea9077572f6a410a84dec42f303225d0785b13a2226305469d",
+  "version": "3a1b34365abc5696dc45a0fb2dc07115c53d36b2d7bd4a9e2833762fb51a131a",
   "grants": [
     "operator",
     "project-agent",
@@ -2104,6 +2104,11 @@
                   "maxLength": 16,
                   "pattern": "^T[1-9]\\d{0,14}$"
                 },
+                "reviewPr": {
+                  "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                  "type": "string",
+                  "minLength": 1
+                },
                 "submission": {
                   "description": "Latest submission; null when none, absent on older servers.",
                   "anyOf": [
@@ -3290,6 +3295,38 @@
                         { "type": "null" }
                       ],
                       "description": "Our newest verdict by time; a skip and a comment are none. A late report counts only as the review GitHub shows, or while there is no other verdict; on a task the operator took over it does not count. Null when none."
+                    },
+                    "requestedAt": {
+                      "description": "When a review was first requested from us, ISO 8601 UTC; null when no request is read. Absent from an older daemon.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "reviewer": {
+                      "description": "GitHub login the reviews are posted with; null without a reviews flow. Absent from an older daemon.",
+                      "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                    },
+                    "roundRefusals": {
+                      "description": "Every reason review.round would refuse the task now, the one it names first; empty when it would not. Absent from an older daemon.",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "cancelling",
+                          "shadow",
+                          "source_unreadable",
+                          "facts_unread",
+                          "pr_ended",
+                          "draft",
+                          "no_orchestrator",
+                          "dev_task"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -5184,6 +5221,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -5888,6 +5930,16 @@
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                           "description": "When the report was stored, ISO 8601 UTC."
+                        },
+                        "boardOnly": {
+                          "description": "Whether GitHub shows no such review: a complete poll since the report did not find it; false also while no such poll ran. Absent from an older daemon and when the project left the config.",
+                          "type": "boolean"
+                        },
+                        "postedAt": {
+                          "description": "When the reported review was submitted, ISO 8601 UTC, as GitHub shows it on the reported commit; present only once it does.",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                         }
                       },
                       "required": [
@@ -5907,6 +5959,34 @@
                     { "type": "null" }
                   ],
                   "description": "The accepted report, else the newest late one; null when none was sent."
+                },
+                "unreported": {
+                  "description": "The earliest review of ours on GitHub the running round has not reported; present only while there is one.",
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": ["approved", "changes_requested", "dismissed"],
+                      "description": "State of the review; a comment is never listed."
+                    },
+                    "head": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{40,64}$",
+                      "description": "Commit the review was given on."
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "description": "When the review was submitted, ISO 8601 UTC."
+                    },
+                    "url": {
+                      "anyOf": [{ "type": "string", "format": "uri" }, { "type": "null" }],
+                      "description": "Web URL of the review; null when not read."
+                    }
+                  },
+                  "required": ["state", "head", "at", "url"],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -5954,6 +6034,11 @@
               "additionalProperties": false,
               "description": "The operator's own review of a reviews task, with no counts."
             }
+          },
+          "missingRounds": {
+            "description": "Numbers of the rounds of a reviews task whose reports name a review GitHub does not show, as the review-missing: items name them, each once, oldest first; absent on a dev task and when the project left the config.",
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
           },
           "links": {
             "type": "array",
@@ -7411,6 +7496,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -8749,6 +8839,16 @@
                   "required": ["project", "column", "oldestTask", "since"],
                   "additionalProperties": false,
                   "description": "On a board_observation no-session item only: the column with no live session to ring; absent when the board cannot read it."
+                },
+                "flow": {
+                  "description": "Flow of the task; present only when it is a reviews task.",
+                  "type": "string",
+                  "enum": ["dev", "reviews"]
+                },
+                "stalledReview": {
+                  "description": "On a stalled-review item only, what stalled. wait: a due round nobody took; unreported: a review on GitHub the running round has not reported; missing: a reported review GitHub does not show; cancel: a cancelled round whose reviewer is not confirmed stopped.",
+                  "type": "string",
+                  "enum": ["wait", "unreported", "missing", "cancel"]
                 }
               },
               "required": ["id", "project", "kind", "severity", "text", "at", "task"],
@@ -8944,6 +9044,16 @@
                   "required": ["project", "column", "oldestTask", "since"],
                   "additionalProperties": false,
                   "description": "On a board_observation no-session item only: the column with no live session to ring; absent when the board cannot read it."
+                },
+                "flow": {
+                  "description": "Flow of the task; present only when it is a reviews task.",
+                  "type": "string",
+                  "enum": ["dev", "reviews"]
+                },
+                "stalledReview": {
+                  "description": "On a stalled-review item only, what stalled. wait: a due round nobody took; unreported: a review on GitHub the running round has not reported; missing: a reported review GitHub does not show; cancel: a cancelled round whose reviewer is not confirmed stopped.",
+                  "type": "string",
+                  "enum": ["wait", "unreported", "missing", "cancel"]
                 },
                 "handledAt": {
                   "type": "string",
@@ -9457,6 +9567,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -9586,6 +9701,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12682,6 +12802,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -12892,6 +13017,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13396,6 +13526,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13460,7 +13595,7 @@
         "destructive": true
       },
       "slack": null,
-      "web": null,
+      "web": true,
       "examples": [
         {
           "summary": "Take the review over during a running round",
@@ -13561,6 +13696,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13612,7 +13752,7 @@
         "destructive": true
       },
       "slack": null,
-      "web": null,
+      "web": true,
       "examples": [
         {
           "summary": "Start a round on the current head",
@@ -13721,6 +13861,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -13863,6 +14008,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -14145,6 +14295,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],
@@ -14565,6 +14720,11 @@
                 "type": "string",
                 "maxLength": 16,
                 "pattern": "^T[1-9]\\d{0,14}$"
+              },
+              "reviewPr": {
+                "description": "In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": ["key", "project", "column", "membership"],

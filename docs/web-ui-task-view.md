@@ -34,7 +34,7 @@ is selected once configuration arrives. Back and Forward restore both layers.
   the focus ring; text brightens on hover, focus within and touch.
   Pull requests written `<owner>/<repo>#<n>` open GitHub. Sessions open
   `<web.spurUiOrigin>/sessions/<session id>`; without that origin they stay plain.
-  Extra tickets, and the current ticket without a matching held card, use these ref rules:
+  Extra tickets, and the current one without a matching held card, use these ref rules:
   `<owner>/<repo>#<n>` opens GitHub; a Jira key such as `PROJ-12` uses the project's
   `ticketBrowseBase` only when its prefix before `-<number>` matches the task's, ignoring case.
   Other ticket refs, Jira keys from another project, or Jira keys without a browse base stay plain.
@@ -73,7 +73,7 @@ From a Todo-group column it names the first enabled column right of the group (e
 work starts).
 
 The section header sums up the failed and waiting conditions and the open blocks, or reads
-`all pass` or `unknown`. A reviews task: one row `Waits for: <text>`, also the header.
+`all pass` or `unknown`. A request has [its own view](web-ui-reviews.md#request-view).
 
 An open orchestrator or operator turn has a **Turn** section ([Turn](web-ui-task-turn.md)), then an
 open PR with approvals an **Approvals** section ([Approvals](web-ui-task-approvals.md)).

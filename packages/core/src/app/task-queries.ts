@@ -339,7 +339,7 @@ export function createTaskQueries(deps: {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
         task: { ...taskView(task), ...(await reviewsView(trx, task, project)) },
-        ...(await taskTurns(trx, task, input.detail === true)),
+        ...(await taskTurns(trx, task, input.detail === true, project, completeSince)),
         links: links.map(({ state, ...link }) => {
           const observed = PR_STATES.find((value) => value === state);
           const views = approvals.get(link.id);

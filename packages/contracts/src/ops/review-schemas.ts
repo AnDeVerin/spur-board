@@ -108,6 +108,22 @@ export const inboxCancellationSchema = z
   })
   .describe('A cancelled turn whose reviewer must be stopped and confirmed.');
 
+/**
+ * An own review of the operator in `task.get`. Not the `ownReviews` of the pull request facts, which
+ * hold every review by the flow's reviewer, the agent's and comments included.
+ */
+const taskOwnReviewSchema = z
+  .strictObject({
+    state: z
+      .enum(REVIEW_STATES)
+      .exclude(['commented'])
+      .describe('State of the review; a comment is never listed.'),
+    head: commitShaSchema.describe('Commit the review was given on.'),
+    at: z.iso.datetime().describe('When the review was submitted, ISO 8601 UTC.'),
+    url: webUrl.nullable().describe('Web URL of the review; null when not read.'),
+  })
+  .describe("The operator's own review of a reviews task, with no counts.");
+
 /** One review round of a reviews task: an `agent-review` turn with its report. */
 const reviewRoundSchema = z
   .strictObject({
@@ -155,27 +171,28 @@ const reviewRoundSchema = z
             'Why the report is late: present only for a late report of a turn the operator cancelled.',
           ),
         at: z.iso.datetime().describe('When the report was stored, ISO 8601 UTC.'),
+        boardOnly: z
+          .boolean()
+          .optional()
+          .describe(
+            'Whether GitHub shows no such review: a complete poll since the report did not find it; false also while no such poll ran. Absent from an older daemon and when the project left the config.',
+          ),
+        postedAt: z.iso
+          .datetime()
+          .optional()
+          .describe(
+            'When the reported review was submitted, ISO 8601 UTC, as GitHub shows it on the reported commit; present only once it does.',
+          ),
       })
       .nullable()
       .describe('The accepted report, else the newest late one; null when none was sent.'),
+    unreported: taskOwnReviewSchema
+      .optional()
+      .describe(
+        'The earliest review of ours on GitHub the running round has not reported; present only while there is one.',
+      ),
   })
   .describe('A review round of a reviews task.');
-
-/**
- * An own review of the operator in `task.get`. Not the `ownReviews` of the pull request facts, which
- * hold every review by the flow's reviewer, the agent's and comments included.
- */
-const taskOwnReviewSchema = z
-  .strictObject({
-    state: z
-      .enum(REVIEW_STATES)
-      .exclude(['commented'])
-      .describe('State of the review; a comment is never listed.'),
-    head: commitShaSchema.describe('Commit the review was given on.'),
-    at: z.iso.datetime().describe('When the review was submitted, ISO 8601 UTC.'),
-    url: webUrl.nullable().describe('Web URL of the review; null when not read.'),
-  })
-  .describe("The operator's own review of a reviews task, with no counts.");
 
 /** The turns, rounds and own reviews of `task.get`. */
 export const taskTurnsShape = {
@@ -194,4 +211,29 @@ export const taskTurnsShape = {
     .describe(
       "The operator's own reviews on GitHub of a reviews task, which no round report names, oldest first; absent on a dev task.",
     ),
+  missingRounds: z
+    .array(z.int().min(1))
+    .optional()
+    .describe(
+      'Numbers of the rounds of a reviews task whose reports name a review GitHub does not show, as the review-missing: items name them, each once, oldest first; absent on a dev task and when the project left the config.',
+    ),
 };
+
+/**
+ * The operator's two writes as `browserOperations` entries (`../browser.ts`), kept beside their
+ * schemas: the web review-request view calls them, and the catalog shares the same schema objects.
+ */
+export const reviewWriteOperations = {
+  'review.take': {
+    id: 'review.take',
+    kind: 'mutation',
+    input: reviewTakeInputSchema,
+    output: reviewTakeOutputSchema,
+  },
+  'review.round': {
+    id: 'review.round',
+    kind: 'mutation',
+    input: reviewRoundInputSchema,
+    output: reviewRoundOutputSchema,
+  },
+} as const;

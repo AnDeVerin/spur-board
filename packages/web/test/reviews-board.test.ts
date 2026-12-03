@@ -297,6 +297,26 @@ describe('live updates', () => {
     expect(tabName()).toBe('Reviews');
   });
 
+  it('a card and a Done row lose the cancelling mark when the confirmation arrives', async () => {
+    const rows = (cancelling?: string) => [
+      request(12, 'yours', { row: { reviewOwner: 'operator', cancelling } }),
+      request(13, 'done', { row: { doneReason: 'merged', cancelling } }),
+    ];
+    const d = await reviews(board(...rows('T9')));
+    d.send(hello);
+    await settle();
+    expect(described(card(12))).toContain('cancelling the round…');
+    expect(card(12).dataset['rail']).toBe('attention');
+    expect(described(card(13))).toBe('merged · anna cancelling the round…');
+    // On a line of its own, so it never shortens the author.
+    expect(card(13).querySelector('[id$="-meta"]')?.textContent).toBe('merged · anna');
+    expect(card(13).dataset['rail']).toBeUndefined();
+    d.routes['status.get'] = () => Promise.resolve(envelope(status(rows())));
+    await invalidate(d);
+    expect(one('main').textContent).not.toContain('cancelling');
+    expect(card(12).dataset['rail']).toBe('none');
+  });
+
   it('a card moves column without a reload', async () => {
     const d = await reviews(board(request(12, 'agent-review'), request(13, 'agent-review')));
     d.send(hello);

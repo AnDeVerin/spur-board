@@ -200,9 +200,7 @@ export async function reviewItems(
 
     if (running !== undefined && waitAfterMs > 0) {
       const key = `${REVIEW_UNREPORTED_KEY}${String(task.id)}:${String(running.id)}`;
-      const [first] = [...gaps.unreported].sort(
-        (left, right) => Date.parse(left.submittedAt) - Date.parse(right.submittedAt),
-      );
+      const [first] = gaps.unreported;
       if (!known) held.push(key);
       else if (first !== undefined && source !== null) {
         const { submittedAt, commitSha, state } = first;

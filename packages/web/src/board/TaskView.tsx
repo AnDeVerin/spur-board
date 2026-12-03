@@ -20,11 +20,16 @@ import { TaskTurn } from './TaskTurn.tsx';
 import { TaskApprovals } from './TaskApprovals.tsx';
 import { TaskWait } from './TaskWait.tsx';
 import { TaskSection, TaskSectionsProvider, type TaskSections } from './TaskSection.tsx';
+import type { BoardColumns } from './columns-data.ts';
+import { ReviewOverview } from './ReviewOverview.tsx';
+import { isRequest, requestHeader, requestLink } from './review-task-model.ts';
+import { isReviewRow, requestRef, sameRef } from './reviews.ts';
 import { isDevColumn, mirrorRefusal, shortKey, type BoardColumnConfig } from './model.ts';
 import {
   actorDisplayName,
   age,
   linkChips,
+  type LinkChip,
   submissionSummary,
   timeInColumn,
   whyRows,
@@ -35,8 +40,8 @@ import cardStyles from './Card.module.css';
 import type { BoardRow } from './model.ts';
 
 const TABS_ID = 'task-tabs';
-const TABS = [
-  { value: 'now', label: 'Now' },
+const tabs = (now: string) => [
+  { value: 'now', label: now },
   { value: 'history', label: 'History' },
 ];
 
@@ -45,8 +50,9 @@ export type TaskTitle = { state: 'loading' } | { state: 'ready'; text: string } 
 
 /**
  * The task view: a modal with the short key, `<column> · <time in column>` and the Now and
- * History tabs. Now holds links, Why, blocks and comments; History lists journal events and
- * reads only while shown. Key it by the task key so state resets for another task; each
+ * History tabs. Now holds links, Why, blocks and comments; on a review request it is Overview
+ * (`ReviewOverview`), with the wait, turn, blocks and comments below. History lists journal
+ * events and reads only while shown. Key it by the task key so state resets for another task; each
  * section starts in the open or closed state `sections` keeps for every task.
  */
 export function TaskView({
@@ -73,6 +79,10 @@ export function TaskView({
   submitTurnIntent,
   returnTurnIntent,
   endWaitIntent,
+  takeOverIntent,
+  roundAsks,
+  reviewUnavailable,
+  described,
   drafts,
   refreshTask,
   moveIntent,
@@ -91,6 +101,12 @@ export function TaskView({
   submitTurnIntent: BoardData['submitTurnIntent'];
   returnTurnIntent: BoardData['returnTurnIntent'];
   endWaitIntent: BoardData['endWaitIntent'];
+  takeOverIntent: BoardData['takeOverIntent'];
+  roundAsks: BoardData['roundAsks'];
+  /** Why the actions of a review request cannot be sent now; undefined while they can. */
+  reviewUnavailable: string | undefined;
+  /** `columns.describe` of the chosen project, which names the reviews columns. */
+  described: BoardColumns | undefined;
   drafts: BoardData['drafts'];
   refreshTask: BoardData['refreshTask'];
   moveIntent: BoardData['moveIntent'];
@@ -128,24 +144,47 @@ export function TaskView({
   }, [historyShown, onHistory]);
   const { value } = task;
   const key = value?.task.key ?? task.key;
-  const inColumn =
-    value === undefined ? undefined : timeInColumn(value.task.column, row, statusReadAt);
+  // A request opened from the board is known by its row before `task.get` answers.
+  const request = value === undefined ? row !== undefined && isReviewRow(row) : isRequest(value);
+  const header =
+    value === undefined
+      ? undefined
+      : request
+        ? requestHeader(value, row, described, statusReadAt)
+        : {
+            column: value.task.column.toUpperCase(),
+            time: timeInColumn(value.task.column, row, statusReadAt),
+          };
   const detail =
-    value === undefined ? undefined : (
+    header === undefined ? undefined : (
       <>
         {' · '}
-        <span className={styles.columnName}>{value.task.column.toUpperCase()}</span>
-        {inColumn !== undefined && (
+        <span className={styles.columnName}>{header.column}</span>
+        {header.time !== undefined && (
           <>
             {' · '}
-            <span className={styles.duration}>{inColumn}</span>
+            <span className={styles.duration}>{header.time}</span>
           </>
         )}
       </>
     );
   const failed = task.state === 'failed' || task.retrying;
+  // On a request "Open on GitHub" stands for its own pull request's chip.
+  const own = value !== undefined && request ? requestLink(value, row) : null;
   const chips =
-    value === undefined ? [] : linkChips(value.links, key, spurUiOrigin, ticketBrowseBase, row);
+    value === undefined
+      ? []
+      : linkChips(
+          own === null
+            ? value.links
+            : value.links.filter(
+                ({ kind, ref }) => kind !== 'pr' || !sameRef(ref, requestRef(value.task)),
+              ),
+          key,
+          spurUiOrigin,
+          ticketBrowseBase,
+          row,
+        );
   // Another Backlog part to move an active Backlog task to; Todo-group columns are adjacent.
   // A move into or out of a mirrored part is refused; its button stays, disabled.
   const todo = columns.filter(({ group }) => group === 'todo');
@@ -166,7 +205,15 @@ export function TaskView({
         onClose={onClose}
         title={<span title={key}>{shortKey(key)}</span>}
         detail={detail}
-        actions={<Tabs id={TABS_ID} label="Task view" tabs={TABS} value={tab} onChange={setTab} />}
+        actions={
+          <Tabs
+            id={TABS_ID}
+            label="Task view"
+            tabs={tabs(request ? 'Overview' : 'Now')}
+            value={tab}
+            onChange={setTab}
+          />
+        }
       >
         {notice}
         <TabPanel tabsId={TABS_ID} value={tab}>
@@ -189,57 +236,44 @@ export function TaskView({
                     Could not load the task.
                   </Banner>
                 )}
-                <div className={`${quiet} ${styles.top ?? ''}`}>
-                  {title.state === 'loading' ? (
-                    <Skeleton widths={[60]} />
-                  ) : (
-                    title.state === 'ready' && <h2 className={styles.title}>{title.text}</h2>
-                  )}
-                  {value === undefined
-                    ? task.state === 'loading' && <Skeleton />
-                    : chips.length > 0 && (
-                        <div className={styles.links}>
-                          {chips.map((chip, index) =>
-                            // A link has no id of its own; its position in the list stays put.
-                            chip.href === null ? (
-                              <span
-                                key={index}
-                                className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''}`}
-                                data-kind={chip.kind}
-                                title={chip.text}
-                              >
-                                <Icon name={chip.icon} />
-                                <span className={styles.linkText}>{chip.text}</span>
-                              </span>
-                            ) : (
-                              <a
-                                key={index}
-                                className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''} ${focusRing}`}
-                                data-kind={chip.kind}
-                                href={chip.href}
-                                aria-label={chip.label}
-                                title={chip.text}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                <Icon name={chip.icon} />
-                                <span className={styles.linkText}>{chip.text}</span>
-                              </a>
-                            ),
-                          )}
-                        </div>
-                      )}
-                  {value !== undefined && from !== undefined && moves.length > 0 && (
-                    <TaskMove
-                      taskKey={value.task.key}
-                      name={shortKey(key)}
-                      from={from}
-                      parts={moves}
-                      moveIntent={moveIntent}
-                      unavailable={moveUnavailable}
-                    />
-                  )}
-                </div>
+                {request && value !== undefined ? (
+                  <ReviewOverview
+                    value={value}
+                    row={row}
+                    pending={title.state === 'loading'}
+                    now={now}
+                    shown={tab === 'now'}
+                    unavailable={reviewUnavailable}
+                    takeOverIntent={takeOverIntent}
+                    roundAsks={roundAsks}
+                    links={chips.length > 0 ? <LinkChips chips={chips} /> : null}
+                  />
+                ) : (
+                  <div className={`${quiet} ${styles.top ?? ''}`}>
+                    {title.state === 'loading' ? (
+                      <Skeleton widths={[60]} />
+                    ) : (
+                      title.state === 'ready' && <h2 className={styles.title}>{title.text}</h2>
+                    )}
+                    {value === undefined
+                      ? task.state === 'loading' && <Skeleton />
+                      : chips.length > 0 && (
+                          <div className={styles.links}>
+                            <LinkChips chips={chips} />
+                          </div>
+                        )}
+                    {value !== undefined && from !== undefined && moves.length > 0 && (
+                      <TaskMove
+                        taskKey={value.task.key}
+                        name={shortKey(key)}
+                        from={from}
+                        parts={moves}
+                        moveIntent={moveIntent}
+                        unavailable={moveUnavailable}
+                      />
+                    )}
+                  </div>
+                )}
                 {value !== undefined && (
                   <TaskWait
                     turn={value.turn}
@@ -342,6 +376,37 @@ export function TaskView({
         </TabPanel>
       </Modal>
     </TaskSectionsProvider>
+  );
+}
+
+/** The task's link chips: a link has no id of its own, so its position in the list keys it. */
+function LinkChips({ chips }: { chips: readonly LinkChip[] }) {
+  return chips.map((chip, index) =>
+    chip.href === null ? (
+      <span
+        key={index}
+        className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''}`}
+        data-kind={chip.kind}
+        title={chip.text}
+      >
+        <Icon name={chip.icon} />
+        <span className={styles.linkText}>{chip.text}</span>
+      </span>
+    ) : (
+      <a
+        key={index}
+        className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''} ${focusRing}`}
+        data-kind={chip.kind}
+        href={chip.href}
+        aria-label={chip.label}
+        title={chip.text}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <Icon name={chip.icon} />
+        <span className={styles.linkText}>{chip.text}</span>
+      </a>
+    ),
   );
 }
 

@@ -1,8 +1,9 @@
 import {
-  parseActorId,
   RESERVED_PROJECT,
   SPUR_REQUEST_TIMEOUT,
   type Config,
+  type FlowId,
+  type StalledReview,
   type Via,
 } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -19,14 +20,21 @@ import {
   OPERATOR_BLOCK_KEY,
   SOURCE_KEY,
   stalledReviewAction,
+  stalledReviewKind,
   type ItemKind,
 } from '../domain/fromYou.ts';
 import type { Row } from '../store/schema.ts';
-import { authorize, isOperator, projectTarget, taskColumnOrchestrator } from './authorize.ts';
+import { authorize, isOperator, projectTarget } from './authorize.ts';
 import type { Trx } from './board-utils.ts';
 import { answeredVia, answeredViaColumn } from './blocks.ts';
 import { itemSubjects } from './items.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
+import {
+  ENDED_TURN_KEY,
+  endedTurnId,
+  endedTurns,
+  type EndedTurn,
+} from './operator-inbox-ended-turn.ts';
 import {
   noSessionFields,
   noSessionText,
@@ -41,7 +49,7 @@ const HANDLED_WINDOW_MS = 24 * 60 * 60 * 1000;
 const HANDLED_MAX = 20;
 
 type Item = Row<'operator_item'>;
-type Owner = Pick<Row<'task'>, 'key' | 'project' | 'membership'>;
+type Owner = Pick<Row<'task'>, 'key' | 'project' | 'membership' | 'flow'>;
 type SourceState = Pick<
   Row<'source_state'>,
   'source' | 'blind_reason' | 'blind_message' | 'failure_code'
@@ -51,6 +59,7 @@ interface Joined {
   task_key: string | null;
   task_project: string | null;
   task_membership: Row<'task'>['membership'] | null;
+  task_flow: FlowId | null;
 }
 
 interface Entry {
@@ -66,6 +75,8 @@ interface Entry {
   column?: Row<'turn'>['column'];
   answeredVia?: Via | null;
   noSession?: NoSession;
+  flow?: FlowId;
+  stalledReview?: StalledReview;
   handledAt?: string;
 }
 
@@ -270,58 +281,6 @@ function sourceText(
   };
 }
 
-const ENDED_TURN_KEY = 'ended-turn:';
-
-/** The turn id an `ended-turn:<turnId>:<session>` key names. */
-const endedTurnId = (key: string) => Number(key.slice(ENDED_TURN_KEY.length).split(':')[0]);
-
-/** An operator or reviews turn an `ended-turn:` item names; `spur` is a reviews turn's taker. */
-interface EndedTurn {
-  ref: string;
-  spur?: string;
-}
-
-/**
- * The operator and reviews (`orchestrator:agent-review`) turns that `ended-turn:` items name, by
- * id: one batched read. A reviews turn names the Spur project bound to `agent-review`, else the
- * ended holder's.
- */
-async function endedTurns(
-  trx: Trx,
-  items: readonly Item[],
-  config: Config,
-): Promise<Map<number, EndedTurn>> {
-  const ids = items.flatMap((item) =>
-    item.item_key.startsWith(ENDED_TURN_KEY) ? [endedTurnId(item.item_key)] : [],
-  );
-  if (ids.length === 0) return new Map();
-  const rows = await trx
-    .selectFrom('turn')
-    .innerJoin('task', 'task.id', 'turn.task_id')
-    .select(['turn.id', 'turn.role', 'turn.acked_by', 'task.project', 'task.flow'])
-    .where('turn.id', 'in', ids)
-    .where((eb) =>
-      eb.or([
-        eb('turn.role', '=', 'operator'),
-        eb.and([
-          eb('task.flow', '=', 'reviews'),
-          eb('turn.role', '=', 'orchestrator:agent-review'),
-        ]),
-      ]),
-    )
-    .execute();
-  return new Map(
-    rows.map((row) => {
-      const ref = `T${String(row.id)}`;
-      if (row.role === 'operator') return [row.id, { ref }];
-      const bound = taskColumnOrchestrator(config, row, 'agent-review');
-      const holder = row.acked_by === null ? null : parseActorId(row.acked_by);
-      const own = holder?.actor === 'agent' ? holder.actorRef.project : 'its Spur project';
-      return [row.id, { ref, spur: bound === 'none' ? own : bound }];
-    }),
-  );
-}
-
 /** Newest first by `at`, ties by id as text. */
 function newestFirst(at: (entry: Entry) => string) {
   return (left: Entry, right: Entry) =>
@@ -329,15 +288,23 @@ function newestFirst(at: (entry: Entry) => string) {
 }
 
 function owner(row: Joined): Owner | null {
-  return row.task_key === null || row.task_project === null || row.task_membership === null
+  const { task_key: key, task_project: project, task_membership: membership } = row;
+  return key === null || project === null || membership === null || row.task_flow === null
     ? null
-    : { key: row.task_key, project: row.task_project, membership: row.task_membership };
+    : { key, project, membership, flow: row.task_flow };
 }
+
+/** The task fields of an entry. */
+const taskFields = (task: Owner | null) => ({
+  task: task?.key ?? null,
+  ...(task?.flow === 'reviews' ? { flow: task.flow } : {}),
+});
 
 const taskColumns = [
   'task.key as task_key',
   'task.project as task_project',
   'task.membership as task_membership',
+  'task.flow as task_flow',
 ] as const;
 
 /**
@@ -466,6 +433,8 @@ export function createOperatorInbox(deps: {
                 action: ACTIONS[kind](item, { block, task, endedTurn: endedTurnOf(item) }),
               };
         const url = itemUrl(item, deliveries);
+        const stalledReview =
+          kind === 'board_observation' ? stalledReviewKind(item.item_key) : undefined;
         const fields = noSession ? noSessionFields(item, task?.key, config, waiting) : undefined;
         return {
           id: `I${String(item.id)}`,
@@ -475,9 +444,10 @@ export function createOperatorInbox(deps: {
           text: `${condition}: ${action}`,
           action,
           at: item.raised_at,
-          task: task?.key ?? null,
+          ...taskFields(task),
           ...(url === undefined ? {} : { url }),
           ...(fields === undefined ? {} : { noSession: fields }),
+          ...(stalledReview === undefined ? {} : { stalledReview }),
           ...(item.cleared_at === null ? {} : { handledAt: item.cleared_at }),
         };
       };
@@ -491,7 +461,7 @@ export function createOperatorInbox(deps: {
           severity: 'attention',
           text: block.reason,
           at: block.created_at,
-          task: task?.key ?? null,
+          ...taskFields(task),
           answeredVia: via,
           ...(block.unblocked_at === null || block.state === 'open'
             ? {}
@@ -508,7 +478,7 @@ export function createOperatorInbox(deps: {
           severity: 'attention',
           text: `Your turn T${String(turn.id)}: ${turn.reason}`,
           at: turn.created_at,
-          task: task.key,
+          ...taskFields(task),
           column: turn.column,
           ...(turn.closed_at === null ? {} : { handledAt: turn.closed_at }),
         };

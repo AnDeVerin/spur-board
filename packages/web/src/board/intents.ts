@@ -1,6 +1,6 @@
 import { createMutationIntent, ProblemError, type createApi, type Output } from '../lib/api.ts';
 
-/** `closeItemIntent`, `moveIntent` or `endWaitIntent` refused to send: the board is unavailable. */
+/** An intent of `createBoardIntent` refused to send: the board is unavailable. */
 export class BoardUnavailableError extends Error {
   constructor() {
     super('the board is unavailable.');
@@ -10,15 +10,20 @@ export class BoardUnavailableError extends Error {
 
 /**
  * Board-level intents on `api`: each is refused while `unavailable()`, shares a pending run, and
- * after a confirmed run calls `onConfirm` to re-read; later runs then return at once.
+ * after a confirmed run calls `onConfirm` to re-read; later runs then return at once. `key` is
+ * the idempotency key, a new one when not given.
  */
 export function createBoardIntent(api: ReturnType<typeof createApi>, unavailable: () => boolean) {
-  return <K extends 'item.close' | 'task.move' | 'task.order' | 'task.wait'>(
+  return <
+    K extends
+      'item.close' | 'task.move' | 'task.order' | 'task.wait' | 'review.take' | 'review.round',
+  >(
     id: K,
     input: Parameters<typeof createMutationIntent<K>>[2],
     onConfirm: (value: Output<K>) => void,
+    key: string = crypto.randomUUID(),
   ) => {
-    const intent = createMutationIntent(api, id, input);
+    const intent = createMutationIntent(api, id, input, () => key);
     let pending: Promise<void> | undefined;
     let confirmed = false;
     return {

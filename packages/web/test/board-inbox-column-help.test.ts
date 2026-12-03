@@ -357,6 +357,44 @@ describe('inbox no-session row column help', () => {
     }
   });
 
+  it.each([
+    ['same', 'a'],
+    ['other', 'b'],
+  ] as const)(
+    '%s project: an agent-review row opens its task on the Reviews tab',
+    async (_name, shown) => {
+      const { d } = board();
+      d.routes['config.get'] = () =>
+        Promise.resolve(
+          envelope({
+            ...CONFIG,
+            projects: CONFIG.projects.map((project) => ({
+              ...project,
+              flows: [
+                { id: 'dev', mode: 'on' },
+                { id: 'reviews', mode: 'on' },
+              ],
+            })),
+          }),
+        );
+      d.routes['inbox.operator'] = () =>
+        Promise.resolve(
+          envelope({
+            items: [{ ...ITEM, noSession: { ...ITEM.noSession, column: 'agent-review' } }],
+            handled: [],
+          }),
+        );
+      await openInbox(d, shown);
+      await clickRow();
+      expect(location.search).toBe('?flow=reviews&open=ex%2Frepo%237');
+      expect(history.state).toEqual({ inbox: true, project: 'a' });
+      expect(shownProject()).toBe('a');
+      expect(labels()).toEqual(['Inbox', expect.anything()]);
+      const tab = document.querySelector('header [role="tab"][aria-selected="true"]');
+      expect(tab?.textContent).toContain('Reviews');
+    },
+  );
+
   it('Back reopens the inbox without help; Forward closes it', async () => {
     const { d } = board();
     await openInbox(d);

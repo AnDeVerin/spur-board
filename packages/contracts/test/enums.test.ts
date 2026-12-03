@@ -27,9 +27,11 @@ import {
   PR_LINK_STATES,
   REQUIRED_COLUMN_IDS,
   REVIEW_VERDICTS,
+  ROUND_REFUSALS,
   ROUND_STARTERS,
   SESSION_END_REASONS,
   SESSION_LINK_ROLES,
+  STALLED_REVIEWS,
   TASK_HOLDS,
   WAITS_FOR_KINDS,
   TODO_GROUP_COLUMN_IDS,
@@ -207,6 +209,20 @@ it('lists turn outcomes', () => {
 it('lists review verdicts and round starters', () => {
   expect(REVIEW_VERDICTS).toEqual(['approve', 'request_changes', 'skipped']);
   expect(ROUND_STARTERS).toEqual(['request', 're_request', 'new_commit', 'operator']);
+});
+
+it('lists why a round is refused, in the order review.round checks, and what a stalled review is', () => {
+  expect(ROUND_REFUSALS).toEqual([
+    'cancelling',
+    'shadow',
+    'source_unreadable',
+    'facts_unread',
+    'pr_ended',
+    'draft',
+    'no_orchestrator',
+    'dev_task',
+  ]);
+  expect(STALLED_REVIEWS).toEqual(['wait', 'unreported', 'missing', 'cancel']);
 });
 
 it('lists the columns a project checks gate may name, each left of qa', () => {

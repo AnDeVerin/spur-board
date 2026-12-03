@@ -94,12 +94,15 @@
   font-size: var(--text-micro);
   color: var(--color-text-secondary);
 }
+.live[data-tone='warn'] {
+  color: var(--color-text-attention);
+}
 .paused {
   font-size: var(--text-micro);
   color: var(--color-text-tertiary);
 }
 
-/* A closed request: a row, not a card. The reason is its second line. */
+/* A closed request: a row, not a card. The reason is its second line, a cancellation in flight its third. */
 .done {
   flex: none;
   display: flex;
@@ -137,9 +140,12 @@
 .doneIcon[data-loud] {
   color: var(--color-status-attention);
 }
+.done .meta,
+.done .marks {
+  padding-left: calc(var(--size-icon) + var(--space-2));
+}
 .done .meta {
   align-items: center;
-  padding-left: calc(var(--size-icon) + var(--space-2));
   color: var(--color-text-secondary);
 }
 

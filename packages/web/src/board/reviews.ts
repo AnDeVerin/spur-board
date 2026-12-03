@@ -19,10 +19,17 @@ export const isReviewRow = (row: BoardRow): boolean =>
 /** The column the task is worked in: the shadow one in shadow mode. */
 export const workedColumn = (row: BoardRow) => row.shadowColumn ?? row.column;
 
-/** The facts of the pull request the task is for; undefined before they are read. */
-export const requestPr = ({ key, prs = [] }: BoardRow) =>
-  prs.find(({ repo, number }) => `${repo}#${String(number)}`.toLowerCase() === key.toLowerCase()) ??
-  prs[0];
+/**
+ * The pull request the task is worked on and a round runs on, as `<owner>/<repo>#<number>`: the one
+ * of its key unless the daemon names another, such as a linked follow-up.
+ */
+export const requestRef = ({ key, reviewPr }: Pick<BoardRow, 'key' | 'reviewPr'>) =>
+  reviewPr ?? key;
+export const sameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The facts of that pull request, never of another linked one; undefined before they are read. */
+export const requestPr = (row: BoardRow) =>
+  row.prs?.find(({ repo, number }) => sameRef(`${repo}#${String(number)}`, requestRef(row)));
 
 const isDraft = (row: BoardRow) => requestPr(row)?.draft === true;
 
@@ -112,7 +119,7 @@ export function reviewColumns(
 
 /** Whether the pull request source of the row's repo is blind, so its card shows older facts. */
 export function isFrozen(row: BoardRow, sources: readonly BoardSource[]): boolean {
-  const repo = requestPr(row)?.repo ?? row.key.split('#')[0] ?? '';
+  const repo = requestPr(row)?.repo ?? requestRef(row).split('#')[0] ?? '';
   const id = prSourceId(row.project, repo);
   return sources.some((source) => source.source === id && isBlind(source));
 }
@@ -129,6 +136,8 @@ export interface CardMarks {
   rail: 'attention' | 'working' | 'none';
   /** A round of ours runs now. */
   running: boolean;
+  /** A round was cancelled and its reviewer is not confirmed stopped. */
+  cancelling: boolean;
   chips: RequestMark[];
   /** A draft whose move is ours and that no round runs on: it gets none. */
   paused: boolean;
@@ -140,29 +149,38 @@ const counts = (findings: Verdict['findings'], keys: readonly ('p1' | 'p2' | 'p3
     findings !== null && findings[key] > 0 ? [`${String(findings[key])} ${key.toUpperCase()}`] : [],
   );
 
+/** A verdict in the compact form of a card: P1 and P2 block, an approval can carry P3 alone. */
+export function verdictWords({ state, findings }: Pick<Verdict, 'state' | 'findings'>): string {
+  if (state === 'dismissed') return 'review dismissed';
+  const approved = state === 'approved';
+  return [
+    approved ? 'approved' : 'changes requested',
+    ...counts(findings, approved ? ['p3'] : ['p1', 'p2']),
+  ].join(' · ');
+}
+
 /** The latest verdict of ours. Only one GitHub does not show asks for attention. */
 function verdictMark(verdict: Verdict, owner: 'agent' | 'operator'): RequestMark {
-  const { state, by, findings, boardOnly } = verdict;
+  const { state, by, boardOnly } = verdict;
+  const words = verdictWords(verdict);
   // On a request the operator owns, the mark needs no word on whose review it is.
   const own = by === 'operator' && owner === 'agent';
   if (state === 'dismissed')
     return {
       tone: 'default',
-      text: own ? 'review dismissed · Your review' : 'review dismissed',
+      text: own ? `${words} · Your review` : words,
       title: `${own ? 'Your' : 'Our last'} review was dismissed on GitHub`,
     };
-  const approved = state === 'approved';
-  const words = [approved ? 'approved' : 'changes requested'];
-  const tone = approved ? 'ready' : 'default';
-  if (by === 'operator') {
-    if (own) words.push('Your review');
-    return { tone, text: words.join(' · '), title: 'Your review on GitHub' };
-  }
-  // P1 and P2 block; an approval can carry P3 alone.
-  words.push(...counts(findings, approved ? ['p3'] : ['p1', 'p2']));
-  if (!boardOnly) return { tone, text: words.join(' · '), title: 'Our last verdict on GitHub' };
+  const tone = state === 'approved' ? 'ready' : 'default';
+  if (by === 'operator')
+    return {
+      tone,
+      text: own ? `${words} · Your review` : words,
+      title: 'Your review on GitHub',
+    };
+  if (!boardOnly) return { tone, text: words, title: 'Our last verdict' };
   const note = 'GitHub shows no such review';
-  return { tone: 'warn', text: [...words, 'board only'].join(' · '), title: note, note };
+  return { tone: 'warn', text: `${words} · board only`, title: note, note };
 }
 
 const HEAD_MOVED: Readonly<Record<Verdict['state'], string>> = {
@@ -173,8 +191,8 @@ const HEAD_MOVED: Readonly<Record<Verdict['state'], string>> = {
 
 /**
  * The marks of a request in an open column. Only a new commit after our approval, a round that
- * waits too long and a verdict GitHub does not show take the attention tone and rail. A row from
- * a daemon without `review` has only its turn and its draft.
+ * waits too long, a verdict GitHub does not show and a cancellation in flight take the attention
+ * tone and rail. A row from a daemon without `review` has only its turn, draft and cancellation.
  */
 export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
   const { review } = row;
@@ -182,6 +200,7 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
   const draft = isDraft(row);
   const ours = column === 'agent-review' || column === 'yours';
   const running = row.turn?.column === 'agent-review' && row.turn.taken !== null;
+  const cancelling = row.cancelling !== undefined;
   const verdict = review?.verdict ?? null;
   // A draft gets no round, so a new commit on it asks for nothing.
   const afterApproval = !draft && review?.due === 'new_commit' && verdict?.state === 'approved';
@@ -236,12 +255,13 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
       text: 'head moved',
       title: `${HEAD_MOVED[verdict?.state ?? 'dismissed']}; ${running ? 'a round is running' : 'no new round yet'}`,
     });
-  const attention = chips.some(({ tone }) => tone === 'warn');
+  const attention = cancelling || chips.some(({ tone }) => tone === 'warn');
   return {
     rail: attention ? 'attention' : running ? 'working' : 'none',
     running,
+    cancelling,
     chips,
-    paused: draft && ours && !running,
+    paused: draft && ours && !running && !cancelling,
   };
 }
 

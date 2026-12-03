@@ -88,6 +88,13 @@ export const taskViewSchema = z
       .describe(
         'In task.get and status.get: the cancelled turn whose reviewer the orchestrator has not confirmed stopped; absent otherwise.',
       ),
+    reviewPr: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'In task.get and status.get: the pull request a reviews task is worked on, as <owner>/<repo>#<number>; present only when it is not the one its key names.',
+      ),
   })
   .describe('A task on the board.');
 

@@ -12,6 +12,7 @@ import { createColumnView } from './column-view.ts';
 import { createColumnsRead, type ColumnsState } from './columns-data.ts';
 import { createBoardIntent, createHeldMoves, createOrderIntents } from './intents.ts';
 import { createSectionStore } from './sections.ts';
+import { createTaskIntents } from './task-intents.ts';
 import { createTurnIntent } from './turn-intent.ts';
 import { createUpdateCheck, type BoardUpdate, type UpdateOptions } from './update.ts';
 
@@ -499,8 +500,8 @@ export function createBoardData(options: BoardDataOptions) {
      * first status read issued after the confirm (`createOrderIntents`).
      */
     orderIntent: orders.with(boardIntent, status.refresh),
-    /** End an agent's wait on turn `turn` as the operator; refused as `closeItemIntent` is. */
-    endWaitIntent: (turn: string) => boardIntent('task.wait', { turn, end: true }, status.refresh),
+    /** The wait strip's and the review request's writes; refused as `closeItemIntent` is. */
+    ...createTaskIntents(boardIntent, status.refresh, refreshTask, options.update?.session),
     refreshTask: () => refreshWrittenTask(taskKey ?? '', taskEpoch),
     /** The block panel: `openBlock`, `retryBlock`, its writes and `refreshBlock`. */
     ...block.panel,

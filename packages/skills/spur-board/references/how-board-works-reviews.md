@@ -53,9 +53,12 @@ reads again. The first complete poll after a restart in `on` opens a turn for ev
 ## Done is not final
 
 `board status` rows and `board task <task>` carry `flow: reviews` on a reviews task, and
-`doneReason` while it is in `done` (its shadow column in `shadow` mode) or archived by the Board.
+`doneReason` while it is in `done` (its shadow column in `shadow` mode) or archived by the Board,
+and `reviewPr`, the PR it is worked on, when its key names another.
 `board status --detail` adds `review` to a reviews row: owner, last taken round, due round and,
-once it waited `waitAfterMs`, since when, our newest verdict, and whether the head moved since.
+once it waited `waitAfterMs`, since when, our newest verdict, whether the head moved since, the first
+request to us (`requestedAt`), our login (`reviewer`) and every reason `review.round` would be
+refused now (`roundRefusals`, empty when none).
 The reason comes from current facts: the rules' reason when they still give `done`,
 else the last move into `done`, else the PR state. So it can differ from the last history line:
 a reopen with the request withdrawn shows `request_withdrawn` and stays in `done`, while history

@@ -4,9 +4,15 @@ import { modeOf } from '../domain/flows.ts';
 import { reviewsPlacement, roundStarter } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
 import { latest, type Trx } from './board-utils.ts';
+import { blindSources } from './dispatch.ts';
 import { reviewSummary, storedRounds, type StatusReview } from './review-reports.ts';
-import { readReviewsPr, reviewsRoundHeld, visitTurn } from './review-rounds.ts';
-import { placementOptions, reviewsView, workedColumn } from './review-tasks.ts';
+import { oursOf, readReviewsPr, reviewsRoundHeld, visitTurn } from './review-rounds.ts';
+import {
+  placementOptions,
+  reviewsRoundRefusals,
+  reviewsView,
+  workedColumn,
+} from './review-tasks.ts';
 
 // What a `status.get` row carries only for a reviews task. Read from the stored facts by the rules
 // the dispatcher and `task.get` use; it writes nothing.
@@ -103,12 +109,19 @@ async function statusReview(
   const since = waits ? roundDueSince(task, stored.turns, { config: ctx.config, enteredAt }) : null;
   // Judged at the pull request's last read: while its source is blind no new wait appears.
   const seenAt = Math.min(ctx.at.getTime(), Date.parse(read?.observedAt ?? task.created_at));
+  const refusals = await reviewsRoundRefusals(trx, task, project, {
+    config: ctx.config,
+    blind: await blindSources(trx, ctx.complete),
+  });
   return {
     owner: task.review_owner,
     enteredAt,
     due,
     waitsSince: since !== null && seenAt - Date.parse(since) >= waitAfterMs ? since : null,
     ...reviewSummary(stored, task.review_owner, project, ctx.complete),
+    requestedAt: facts?.requestEvents.find((event) => event.type === 'requested')?.at ?? null,
+    reviewer: oursOf(project)?.login ?? null,
+    roundRefusals: refusals.map(({ reason }) => reason),
   };
 }
 

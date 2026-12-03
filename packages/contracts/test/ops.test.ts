@@ -146,7 +146,7 @@ describe('catalog', () => {
     ])
       expect(field.safeParse([bad]).success, JSON.stringify(bad)).toBe(false);
   });
-  it('defaults web off and exposes exactly the screen reads and ten operator writes', () => {
+  it('defaults web off and exposes exactly the screen reads and twelve operator writes', () => {
     expect(
       OPERATIONS.filter((op) => op.web !== null)
         .map((op) => op.id)
@@ -162,6 +162,8 @@ describe('catalog', () => {
       'inbox.get',
       'inbox.operator',
       'item.close',
+      'review.round',
+      'review.take',
       'status.get',
       'task.get',
       'task.history',
@@ -181,6 +183,8 @@ describe('catalog', () => {
       'comment.add',
       'inbox.ack',
       'item.close',
+      'review.round',
+      'review.take',
       'task.move',
       'task.order',
       'task.return',
@@ -501,6 +505,63 @@ describe('catalog', () => {
       expect(parse([{ ...own, [field]: undefined }]), field).toBe(false);
   });
 
+  it('takes a round with and without its unreported review and boardOnly', () => {
+    const at = '2026-01-05T09:30:00.000Z';
+    const sha = 'a'.repeat(40);
+    const report = {
+      verdict: 'approve',
+      sha,
+      p1: 0,
+      p2: 0,
+      p3: 0,
+      note: null,
+      reviewId: '7',
+      url: null,
+      late: false,
+      at,
+    };
+    const round = {
+      number: 1,
+      turn: 'T1',
+      head: sha,
+      startedBy: 'request',
+      startedAt: at,
+      endedAt: null,
+      outcome: null,
+      report,
+    };
+    const parse = (value: object) =>
+      browserOperations['task.get'].output.shape.rounds.safeParse([value]).success;
+    const unreported = { state: 'approved', head: sha, at, url: null };
+    expect(parse(round)).toBe(true);
+    expect(parse({ ...round, report: { ...report, boardOnly: true }, unreported })).toBe(true);
+    expect(parse({ ...round, report: { ...report, postedAt: at } })).toBe(true);
+    expect(parse({ ...round, report: { ...report, postedAt: null } })).toBe(false);
+    expect(parse({ ...round, unreported: null })).toBe(false);
+    const missing = browserOperations['task.get'].output.shape.missingRounds;
+    expect(missing.safeParse([1, 3]).success).toBe(true);
+    expect(missing.safeParse(undefined).success).toBe(true);
+    expect(missing.safeParse([0]).success).toBe(false);
+    expect(parse({ ...round, unreported: { ...unreported, state: 'commented' } })).toBe(false);
+  });
+
+  it('takes an inbox entry with and without its flow and stalled review', () => {
+    const entry = {
+      id: 'I1',
+      project: 'web',
+      kind: 'board_observation',
+      severity: 'attention',
+      text: 'Stalled',
+      at: '2026-01-05T09:30:00.000Z',
+      task: 'acme/web#42',
+    };
+    const parse = (extra: object) => inboxEntrySchema.safeParse({ ...entry, ...extra }).success;
+    expect(parse({})).toBe(true);
+    for (const stalledReview of ['wait', 'unreported', 'missing', 'cancel'])
+      expect(parse({ flow: 'reviews', stalledReview }), stalledReview).toBe(true);
+    expect(parse({ stalledReview: 'review-wait' })).toBe(false);
+  });
+
   it('takes a status.get row with and without review, each field of it required', () => {
     const at = '2026-01-05T09:30:00.000Z';
     const row = {
@@ -549,6 +610,11 @@ describe('catalog', () => {
       }),
     ).toBe(true);
     expect(parse({ ...review, verdict: { ...verdict, state: 'commented' } })).toBe(false);
+    // The fields an older daemon does not send.
+    const known = { requestedAt: at, reviewer: 'octocat', roundRefusals: ['draft', 'shadow'] };
+    expect(parse({ ...review, ...known })).toBe(true);
+    expect(parse({ ...review, requestedAt: null, reviewer: null, roundRefusals: [] })).toBe(true);
+    expect(parse({ ...review, roundRefusals: ['running'] })).toBe(false);
     for (const field of Object.keys(review))
       expect(parse({ ...review, [field]: undefined }), field).toBe(false);
     for (const field of Object.keys(verdict))
@@ -1234,6 +1300,7 @@ describe('comment shape', () => {
           'lastGoodAt',
           'columnEnteredAt',
           'readAt',
+          'requestedAt',
         ].some((name) => path.endsWith(name)) && !path.includes('.prSummary');
       expect(Array.isArray(node['anyOf']), path).toBe(nullable);
       const variants: unknown[] = Array.isArray(node['anyOf']) ? node['anyOf'] : [node];
@@ -1324,8 +1391,12 @@ describe('snapshot', () => {
     // optional inbox.get cancellations and rounds[].report.text, and rewords the inbox.get and
     // review.report guidance, the review_due and no_verdict move reasons and the flows texts.
     // #964 adds the optional review of a detailed status.get row of a reviews task.
+    // #965 sets web on review.take and review.round and adds the optional requestedAt, reviewer and
+    // roundRefusals of that review, rounds[].report.boardOnly, rounds[].report.postedAt and
+    // rounds[].unreported and missingRounds of task.get, the optional task reviewPr, and flow and
+    // stalledReview of inbox.operator entries.
     expect(await catalogVersion(baseline)).toBe(
-      'fdea1944c046eb964c4638f0cd2927fc004878216d4d8f0c543ef1ba307fa346',
+      '7cd37984cd211d1e92388817213209b8e71d321bea9e12f31167babafa046daf',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

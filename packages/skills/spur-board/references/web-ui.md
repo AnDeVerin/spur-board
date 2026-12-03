@@ -1,8 +1,9 @@
 # Web UI
 
 View the Board and freshness, answer operator questions, follow up on them, comment, close
-an operator inbox item, submit or return an orchestrator or operator turn, move a task between Backlog
-parts, and reorder a column's cards by hand.
+an operator inbox item, submit or return an orchestrator or operator turn, take over a review
+request or ask for a review round, move a task between Backlog parts, and reorder a column's cards by
+hand.
 Archived tasks are read-only; other actions use CLI, MCP or Slack.
 
 ## Opening it
@@ -24,7 +25,8 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
 ## Screens
 
 - [Board](web-ui-board.md): the header, the inbox, the task columns and the Backlog group.
-- [Reviews board](web-ui-reviews.md): the review requests of a project with the reviews flow.
+- [Reviews board](web-ui-reviews.md): the review requests of a project with the reviews flow, a
+  request's facts and rounds, **Take over…** and **New round…**.
 - [Status bar and services](web-ui-status.md): service health and the services panel.
 - [Task view](web-ui-task-view.md): a card or `?open=<task key>` opens links, **Why it is here**,
   **Approvals**, **Blocks**, **Comments** and **History** (journal events with channel, e.g.
@@ -40,7 +42,8 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
 
 ## Live and stale states
 
-Screen times are UTC, `hh:mm dd/mm/yy`.
+Screen times are UTC, `hh:mm dd/mm/yy`; Facts, Rounds and notices of a
+[review request](web-ui-reviews.md) use a shorter form.
 
 - **Loading**: skeleton columns, the inbox count `–`, and the switcher disabled until config
   answers.
@@ -60,7 +63,7 @@ Screen times are UTC, `hh:mm dd/mm/yy`.
   down. A failed request on either read still shows daemon down.
 - **Updated**: a daemon on another version answered. The page reloads itself with the same
   address and brings back unsent answer, follow-up and comment text; it waits up to 15 seconds
-  for an answer, follow-up or comment send in progress first, not for a Turn send. When it cannot (it already reloaded once for that version and
+  for an answer, follow-up or comment send in progress first, not for a Turn or review action. When it cannot (it already reloaded once for that version and
   still runs the older page, a send is still in progress after 15 seconds, or session storage
   fails), an error banner with **Reload** names the version and the columns dim; without session
   storage it warns that unsent text is lost. A **Reload** or **Retry now** that cannot save unsent

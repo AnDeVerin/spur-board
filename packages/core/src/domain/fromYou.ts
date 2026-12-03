@@ -1,4 +1,4 @@
-import { ITEM_KINDS, type INBOX_SEVERITIES } from '@spur-board/contracts';
+import { ITEM_KINDS, type INBOX_SEVERITIES, type StalledReview } from '@spur-board/contracts';
 import { createHash } from 'node:crypto';
 
 export type ItemKind = (typeof ITEM_KINDS)[number];
@@ -244,17 +244,28 @@ export const REVIEW_MISSING_KEY = 'review-missing:';
 /** `review-cancel:<taskId>:<turnId>`. */
 export const REVIEW_CANCEL_KEY = 'review-cancel:';
 
+/** What the stalled-review item with `key` is about, or undefined for another item's key. */
+export function stalledReviewKind(key: string): StalledReview | undefined {
+  if (key.startsWith(REVIEW_WAIT_KEY)) return 'wait';
+  if (key.startsWith(REVIEW_UNREPORTED_KEY)) return 'unreported';
+  if (key.startsWith(REVIEW_MISSING_KEY)) return 'missing';
+  return key.startsWith(REVIEW_CANCEL_KEY) ? 'cancel' : undefined;
+}
+
 /** The operator's action on a stalled-review item, or undefined for another item's key. */
 export function stalledReviewAction(key: string): string | undefined {
-  if (key.startsWith(REVIEW_WAIT_KEY))
-    return 'check the agent-review orchestrator, or take the review over';
-  if (key.startsWith(REVIEW_UNREPORTED_KEY))
-    return 'have the session that holds the turn report its review';
-  if (key.startsWith(REVIEW_MISSING_KEY))
-    return 'check the review on the pull request, then close the item';
-  if (key.startsWith(REVIEW_CANCEL_KEY))
-    return `check that the reviewer stopped; its orchestrator confirms with board review cancelled T${key.slice(key.lastIndexOf(':') + 1)}`;
-  return undefined;
+  switch (stalledReviewKind(key)) {
+    case 'wait':
+      return 'check the agent-review orchestrator, or take the review over';
+    case 'unreported':
+      return 'have the session that holds the turn report its review';
+    case 'missing':
+      return 'check the review on the pull request, then close the item';
+    case 'cancel':
+      return `check that the reviewer stopped; its orchestrator confirms with board review cancelled T${key.slice(key.lastIndexOf(':') + 1)}`;
+    case undefined:
+      return undefined;
+  }
 }
 
 /** The text of an item's feed line: its text, and for an external-quiet item its action. */
