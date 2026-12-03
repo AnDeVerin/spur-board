@@ -27,7 +27,7 @@ describe('Banner color bindings', () => {
     expect(values).toEqual([`var(${token})`]);
   });
 
-  it('keeps warning main text, the task wait strip and the warn chip as the only attention text token consumers', () => {
+  it('keeps warning main text, the task wait strip, the warn chip and the warn words of a review request as the only attention text token consumers', () => {
     const consumers = readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.(css|tsx?)$/.test(file))
       .flatMap((file) => {
@@ -37,8 +37,12 @@ describe('Banner color bindings', () => {
       });
     // The binding table requires the warning main color; #825 adds the wait strip's text on the
     // same attention fill, which needs the same AA contrast; #809 adds the warn chip's text, which
-    // sits on one or two stacked attention fills.
+    // sits on one or two stacked attention fills; #965 adds the words of a review request that ask
+    // for attention beside a dot or a link, on the card and in Rounds, as its prototype has them.
     expect(consumers).toEqual([
+      'board/RequestCard.module.css',
+      'board/ReviewOverview.module.css',
+      'board/ReviewOverview.module.css',
       'board/TaskWait.module.css',
       'ds/Banner/Banner.module.css',
       'ds/Chip/Chip.module.css',
