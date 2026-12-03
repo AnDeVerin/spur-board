@@ -35,10 +35,12 @@ that reads them all. Polls do not remove them, and neither does removing the blo
   ([Failed update or rollback](https://github.com/AnDeVerin/spur-board/blob/main/TROUBLESHOOTING.md#failed-update-or-rollback)).
 - A downgrade by any other means is unsupported: migrations are forward-only.
 
-A rollback does not restore `config.yaml`, and an older release's config refuses the flow. Before
-a rollback to a release without reviews turns, remove `projects[].flows.reviews` from every
-project and `agent-review` from the `spurProjects[].columns` of every board-wide orchestrator,
-drop each such entry that no longer fills a column, an empty `columns` included, and restart.
+A rollback does not restore `config.yaml`. Before a rollback to a release without reviews turns,
+remove `projects[].flows.reviews` from every project and `agent-review` from the
+`spurProjects[].columns` of every board-wide orchestrator, drop each such entry that no longer
+fills a column, an empty `columns` included, and restart. Such a release's config refuses
+`projects[].flows.reviews.orchestrator`, `agent-review` in `columns` and such entries; one before
+1.4.0 refuses `projects[].flows.reviews` too.
 
 ## Known limits
 
