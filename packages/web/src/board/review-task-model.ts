@@ -81,15 +81,17 @@ export function requestHeader(
   };
 }
 
+/** The task's link to the pull request it is worked on. */
+const prLink = ({ links, task }: BoardTask) =>
+  links.find(({ kind, ref }) => kind === 'pr' && sameRef(ref, requestRef(task)));
+
 /** The pull request page and its name: from the row's facts, else from the task's link. */
 export function requestLink(
   value: BoardTask,
   row: BoardRow | undefined,
 ): { href: string; label: string } | null {
   const pr = row && requestPr(row);
-  const link = value.links.find(
-    ({ kind, ref }) => kind === 'pr' && sameRef(ref, requestRef(value.task)),
-  );
+  const link = prLink(value);
   const href = pr ? safeExternalUrl(pr.url) : link ? taskLinkHref(link) : null;
   if (href === null) return null;
   const ref = pr ? `${pr.repo}#${String(pr.number)}` : (link?.ref ?? '');
@@ -319,10 +321,18 @@ function liveText(round: Round, value: BoardTask): RoundLine['live'] {
     : null;
 }
 
-/** `text` says the verdict was posted, so it needs the review on GitHub, as the link does. */
+/** Whether the pull request ended, as `task.get` tells it: no poll may read it again. */
+const isEnded = (value: BoardTask) =>
+  ENDED.has(value.task.doneReason ?? '') || (prLink(value)?.state ?? 'open') !== 'open';
+
+/**
+ * `text` says the verdict was posted, so it needs the review on GitHub, as the link does. `yet` is
+ * said only while a poll may still find the review.
+ */
 function reportWords(
   { verdict, late, text, postedAt, boardOnly, ...counts }: Report,
   outcome: Round['outcome'],
+  prEnded: boolean,
 ) {
   const shown = postedAt !== undefined;
   const stored = outcome === 'cancelled' && shown ? text : late ? 'reported late' : undefined;
@@ -330,7 +340,9 @@ function reportWords(
   return [
     ...(skipped ? [] : [findingsText(counts)]),
     ...(stored === undefined ? [] : [stored]),
-    ...(skipped || shown || boardOnly === true ? [] : ['not seen on GitHub yet']),
+    ...(skipped || shown || boardOnly === true
+      ? []
+      : [prEnded ? 'not seen on GitHub' : 'not seen on GitHub yet']),
   ];
 }
 
@@ -339,7 +351,7 @@ function roundLine(round: Round, value: BoardTask, now: number): RoundLine {
   const live = liveText(round, value);
   const words =
     report !== null
-      ? reportWords(report, outcome)
+      ? reportWords(report, outcome, isEnded(value))
       : live !== null
         ? []
         : [outcome === null ? 'not taken yet' : ENDINGS[outcome]];

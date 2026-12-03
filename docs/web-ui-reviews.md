@@ -77,7 +77,8 @@ Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 1
 - `not submitted to the board`: the running round has not reported our review on GitHub. Shown
   before the inbox item.
 - `no review found on GitHub`, in Facts too for the newest report: GitHub lacks the reported review.
-  `not seen on GitHub yet`: no poll looked since.
+  `not seen on GitHub yet`: no poll looked since. Without `yet` the PR ended, so polls may
+  never look.
 - `reported late` or, on a cancelled round with its review on GitHub, `posted before the stop reached
 the reviewer`: a [late report](how-board-works-rounds.md#late-reports).
 - Notices: `Cancelling the round…` until the confirmation arrives; `The verdict went out before the
@@ -87,7 +88,8 @@ stop` when that review is on GitHub and the request is still yours.
 
 Each opens a form; only its button sends. Escape closes the form first, then the view.
 A refusal, or why the action turned off meanwhile, shows in the form and keeps the reason. After a
-lost reply a retry repeats the same request. No approve action.
+lost reply a retry repeats the same request until the board tells what became of
+it. No approve action.
 
 - **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
   cancelled. On a request already yours it reads `Yours` and is off.

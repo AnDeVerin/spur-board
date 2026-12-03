@@ -26,6 +26,12 @@ const TAKEN = 'Taken over.';
 const AGAIN = 'Sends the same request again, not one for another round.';
 const FAILED = 'The request failed. Send again to retry.';
 
+/**
+ * The codes of the review handlers. They run after the look-up of the key, so their refusal tells
+ * that no earlier send of it wrote anything; every other code is given before that or tells nothing.
+ */
+const REFUSED: ReadonlySet<string> = new Set(['not_found', 'task_archived', 'review_not_allowed']);
+
 /** Only the daemon's hint and the refusal to send have operator-facing text. */
 const failureText = (cause: unknown) =>
   cause instanceof ProblemError
@@ -89,7 +95,8 @@ export function ReviewActions({
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  // The last send has no readable answer: it may have been written, so a retry repeats it.
+  // A send of this request has no readable answer and nothing since told what became of it: it may
+  // have been written, so a retry repeats it.
   const [unanswered, setUnanswered] = useState(false);
   const [done, setDone] = useState<'taken' | RoundAnswer | null>(null);
   // One intent per form and reason text, so a retry of the same text keeps its key.
@@ -133,7 +140,8 @@ export function ReviewActions({
     held.current = null;
     const active = document.activeElement;
     if (active === null || active === document.body || active === button) root.current?.focus();
-  }, [off.take, off.round, unavailable]);
+    // `sending` too: a busy button is not disabled, so it turns off only when the send ends.
+  }, [off.take, off.round, unavailable, sending]);
   useEffect(() => {
     if (form === null || !shown) return;
     // Runs before the layer's own listener on the window, which leaves a handled event alone.
@@ -175,10 +183,12 @@ export function ReviewActions({
       },
       (cause: unknown) => {
         setSending(false);
-        // The daemon's own refusal wrote nothing; its `unexpected` (HTTP 500) leaves that open. A
-        // send the board never made changes nothing.
-        if (cause instanceof ProblemError) setUnanswered(cause.code === 'unexpected');
-        else if (!(cause instanceof BoardUnavailableError)) setUnanswered(true);
+        // `unexpected` (HTTP 500) leaves open what was written. Another refusal, or a send the
+        // board never made, says nothing about an earlier send.
+        if (cause instanceof ProblemError) {
+          if (cause.code === 'unexpected') setUnanswered(true);
+          else if (REFUSED.has(cause.code)) setUnanswered(false);
+        } else if (!(cause instanceof BoardUnavailableError)) setUnanswered(true);
         setError(failureText(cause));
       },
     );
@@ -330,8 +340,7 @@ export function ReviewActions({
             <>
               {error !== undefined && ended.length === 0 && (
                 <Banner variant="error" icon="x" detail={error}>
-                  {/* Without an answer the round may have been asked for. */}
-                  {unanswered ? 'No answer from the board' : 'The round was not started'}
+                  {unanswered ? 'The round may have been started' : 'The round was not started'}
                 </Banner>
               )}
               <p id={noteId} className={styles.note}>

@@ -469,6 +469,26 @@ describe('roundLines', () => {
     expect(line(gone).words).toEqual([FINDINGS, 'reported late']);
   });
 
+  const pr = (state: string, ref = 'ex/repo#12') => ({
+    links: [{ kind: 'pr', ref, role: null, state }],
+  });
+  // Polls skip an ended pull request, so nothing may ever look for the review.
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, string]>([
+    ['merged', { doneReason: 'merged' }, {}, ''],
+    ['closed', { doneReason: 'closed' }, {}, ''],
+    ['merged before a review', { doneReason: 'merged_before_review' }, {}, ''],
+    ['merged by its link', {}, pr('merged'), ''],
+    ['closed by its link', {}, pr('closed'), ''],
+    ['another one merged', {}, pr('merged', 'ex/repo#13'), ' yet'],
+    ['the request withdrawn, still open', { doneReason: 'request_withdrawn' }, {}, ' yet'],
+  ])('a report not seen on GitHub, %s', (_name, task, extra, yet) => {
+    expect(line({ report: report({ postedAt: undefined }) }, extra, task)).toMatchObject({
+      links: [],
+      missing: null,
+      words: [FINDINGS, `not seen on GitHub${yet}`],
+    });
+  });
+
   it('never links a URL that is not http(s)', () => {
     const value = get('author', {}, { rounds: [round({ report: report() })] });
     const found = value.rounds?.[0]?.report;

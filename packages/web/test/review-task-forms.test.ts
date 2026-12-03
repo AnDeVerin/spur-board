@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { envelope, failure, hello, status, taskGet } from './board-fixtures.ts';
+import { deferred, envelope, failure, hello, problem, status, taskGet } from './board-fixtures.ts';
 import { mountEachTest, press, settle } from './board-harness.ts';
 import { emulateFocusFixup } from './ds-layers-helpers.ts';
 import {
@@ -94,6 +94,36 @@ describe('an open form whose action turns off', () => {
     expect(form()?.textContent).not.toContain('Send again to retry.');
     expect(area().value).toBe('Mine.');
   });
+
+  it.each([
+    ['Take over', 'review.take', 'Take over…', 'Take over'] as const,
+    ['New round', 'review.round', 'New round…', 'Start round 1'] as const,
+  ])(
+    '%s: off while the send runs, then the send fails: focus stays in the actions',
+    async (_name, op, opener, submit) => {
+      const { d } = await open();
+      d.send(hello);
+      await settle();
+      const held = deferred();
+      d.routes[op] = () => held.promise;
+      await click(opener);
+      if (op === 'review.take') type('Mine.');
+      await click(submit);
+      d.routes['task.get'] = () => Promise.resolve(envelope(requestGet('done', MERGED)));
+      d.routes['status.get'] = () =>
+        Promise.resolve(
+          envelope(
+            status([request(12, 'done', { row: MERGED, review: { roundRefusals: ['pr_ended'] } })]),
+          ),
+        );
+      await invalidate(d);
+      held.resolve(await problem('review_not_allowed', 409));
+      await settle();
+      expect(button(submit).disabled).toBe(true);
+      expect(form()?.textContent).toContain('Closed: merged. Nothing to do here.');
+      expect(document.activeElement).toBe(group());
+    },
+  );
 });
 
 describe('New round after a lost reply', () => {
@@ -136,5 +166,52 @@ describe('New round after a lost reply', () => {
     // Opened again, the form is a new request.
     await click('New round…');
     expect(form()?.textContent).not.toContain('Sends the same request again');
+  });
+
+  // Every code the web route, the command layer and the two review handlers answer with. Only a
+  // handler runs after the look-up of the key, so only its refusal tells that the first send wrote
+  // nothing.
+  it.each<[string, number, boolean]>([
+    ['starting', 503, true],
+    ['stopping', 503, true],
+    ['identity_unavailable', 503, true],
+    ['version_mismatch', 409, true],
+    ['idempotency_key_mismatch', 409, true],
+    ['forbidden', 403, true],
+    ['usage', 400, true],
+    ['wrong_id_kind', 400, true],
+    ['unexpected', 500, true],
+    ['not_found', 404, false],
+    ['task_archived', 409, false],
+    ['review_not_allowed', 409, false],
+  ])('then %s (%i): still the same request: %s', async (code, http, same) => {
+    const { d, writes } = await open(requestGet('agent-review', {}, { rounds: [first()] }), [
+      request(12, 'agent-review'),
+    ]);
+    d.send(hello);
+    await settle();
+    await click('New round…');
+    // With no lost reply before it, only `unexpected` leaves the outcome open.
+    d.routes['review.round'] = () => problem(code, http);
+    await click('Start round 2');
+    expect(form()?.textContent.includes('The round was not started')).toBe(code !== 'unexpected');
+    d.routes['review.round'] = failure;
+    await click(code === 'unexpected' ? 'Send again' : 'Start round 2');
+    d.routes['review.round'] = () => problem(code, http, 'What the daemon says.');
+    await click('Send again');
+    expect(form()?.textContent).toContain('What the daemon says.');
+    const later = { ...taken('T2'), rounds: [first(), second(OPEN)] };
+    d.routes['task.get'] = () => Promise.resolve(envelope(requestGet('agent-review', {}, later)));
+    await invalidate(d);
+    expect(form()?.textContent.includes('Sends the same request again')).toBe(same);
+    expect(form()?.textContent.includes('The round may have been started')).toBe(same);
+    expect(form()?.textContent.includes('The round was not started')).toBe(!same);
+    if (!same) return;
+    expect(form()?.textContent).not.toContain('round 3');
+    d.routes['review.round'] = () =>
+      Promise.resolve(envelope({ task: taskGet().task, turn: 'T2', queued: false }));
+    await click('Send again');
+    expect(new Set(writes.map(({ key }) => key)).size).toBe(1);
+    expect(statusLine()).toBe('Round 2 was requested.');
   });
 });
