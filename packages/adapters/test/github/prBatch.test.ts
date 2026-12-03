@@ -3735,6 +3735,7 @@ describe('PR index cache', () => {
         return source.poll({ ...context(prs, cursor), ...extra });
       },
       details: () => numbersSent(fetcher, 'PrDetails').flat(),
+      detailRequests: () => numbersSent(fetcher, 'PrDetails'),
       indexes: () => numbersSent(fetcher, 'PrIndex').flat(),
     };
   }
@@ -3899,6 +3900,142 @@ describe('PR index cache', () => {
     await run.poll([refOf(8)]);
     await run.poll([refOf(8)]);
     expect(run.details()).toEqual([8]);
+  });
+  describe('a PR held only for review', () => {
+    const reviewOnly = (...numbers: number[]) => ({ reviewOnlyPrs: numbers.map(refOf) });
+    const skippedIndex = (n: number, overrides: Record<string, unknown> = {}) =>
+      indexPr(n, { statusCheckRollup: rollup('SUCCESS', [indexCheck('SKIPPED')]), ...overrides });
+
+    it('re-emits an open PR held only for review while a check is skipped', async () => {
+      const run = scenario();
+      run.state.index = (n) => skippedIndex(n);
+      const first = await run.poll([refOf(8)], reviewOnly(8));
+      expect(run.details()).toEqual([8]);
+      const second = await run.poll([refOf(8)], reviewOnly(8));
+      expect(run.indexes()).toEqual([8]);
+      expect(run.details()).toEqual([]);
+      expect(batchSchema.parse(second)).toEqual(second);
+      expect(second.entities).toEqual([{ ref: refOf(8), status: 'ok' }]);
+      expect(factsFor(second, 8)).toEqual(factsFor(first, 8));
+    });
+    it.each([
+      ['SUCCESS', 'SKIPPED', indexCheck('SKIPPED')],
+      ['FAILURE', 'FAILURE', indexCheck('FAILURE')],
+      [
+        'PENDING',
+        'IN_PROGRESS',
+        { ...indexCheck('SUCCESS'), status: 'IN_PROGRESS', conclusion: null, completedAt: null },
+      ],
+    ])(
+      'reuses a reviews-only PR with a %s rollup and a %s check until the open refresh',
+      async (state, _check, check) => {
+        const run = scenario();
+        run.state.index = (n) => indexPr(n, { statusCheckRollup: rollup(state, [check]) });
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([]);
+        run.advance(OPEN_REFRESH_MS - 1);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([]);
+        run.advance(1);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+      },
+    );
+    it.each([
+      ['SUCCESS', [indexCheck('CANCELLED')]],
+      ['FAILURE', [indexCheck('CANCELLED')]],
+      ['FAILURE', [indexCheck('SKIPPED'), { ...indexCheck('CANCELLED'), name: 'lint' }]],
+    ])(
+      'reads a reviews-only PR with a %s rollup and a cancelled check in full on every poll',
+      async (state, checks) => {
+        const run = scenario();
+        run.state.index = (n) => indexPr(n, { statusCheckRollup: rollup(state, checks) });
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+        await run.poll([refOf(8)], reviewOnly(8));
+        expect(run.details()).toEqual([8]);
+      },
+    );
+    it.each([
+      [
+        'new review request',
+        {
+          reviewRequests: {
+            totalCount: 2,
+            nodes: [
+              { requestedReviewer: { __typename: 'User', login: 'reviewer' }, asCodeOwner: true },
+              { requestedReviewer: { __typename: 'User', login: 'other' }, asCodeOwner: false },
+            ],
+          },
+        },
+      ],
+      [
+        'new review',
+        {
+          reviews: {
+            totalCount: 2,
+            nodes: [
+              { id: 'PRR_1', state: 'APPROVED', lastEditedAt: null },
+              { id: 'PRR_2', state: 'CHANGES_REQUESTED', lastEditedAt: null },
+            ],
+          },
+        },
+      ],
+      ['push', { headRefOid: 'b'.repeat(40) }],
+      ['merge', { state: 'MERGED' }],
+      ['close', { state: 'CLOSED' }],
+    ])('reads a reviews-only PR in full on its next poll after a %s', async (_name, change) => {
+      const run = scenario();
+      run.state.index = (n) => skippedIndex(n);
+      await run.poll([refOf(8)], reviewOnly(8));
+      await run.poll([refOf(8)], reviewOnly(8));
+      expect(run.details()).toEqual([]);
+      run.state.index = (n) => skippedIndex(n, change);
+      await run.poll([refOf(8)], reviewOnly(8));
+      expect(run.details()).toEqual([8]);
+    });
+    it('still reads a dev-held PR with a skipped check in full when another PR is listed for review only', async () => {
+      const run = scenario();
+      run.state.index = (n) => skippedIndex(n);
+      await run.poll([refOf(8), refOf(9)], reviewOnly(9));
+      await run.poll([refOf(8), refOf(9)], reviewOnly(9));
+      expect(run.details()).toEqual([8]);
+    });
+    it('ignores a reviews-only entry for a PR of another repo', async () => {
+      const run = scenario();
+      run.state.index = (n) => skippedIndex(n);
+      const elsewhere = { reviewOnlyPrs: [{ ...refOf(8), repo: 'demo/other' }] };
+      await run.poll([refOf(8)], elsewhere);
+      await run.poll([refOf(8)], elsewhere);
+      expect(run.details()).toEqual([8]);
+    });
+    it('reads in full again once a reviews-only PR leaves the list', async () => {
+      const run = scenario();
+      run.state.index = (n) => skippedIndex(n);
+      await run.poll([refOf(8)], reviewOnly(8));
+      await run.poll([refOf(8)], reviewOnly(8));
+      expect(run.details()).toEqual([]);
+      await run.poll([refOf(8)]);
+      expect(run.details()).toEqual([8]);
+    });
+    it('sends no detail read for 10 reviews-only PRs per steady poll', async () => {
+      const numbers = Array.from({ length: 10 }, (_, i) => 8 + i);
+      const prs = numbers.map(refOf);
+      const steady = async (extra: object) => {
+        const run = scenario();
+        run.state.index = (n) => skippedIndex(n);
+        await run.poll(prs, extra);
+        await run.poll(prs, extra);
+        await run.poll(prs, extra);
+        return run.detailRequests();
+      };
+      expect(await steady({})).toEqual([numbers]);
+      expect(await steady(reviewOnly(...numbers))).toEqual([]);
+    });
   });
   it('re-emits an open PR whose checks are all neutral or successful', async () => {
     const run = scenario();

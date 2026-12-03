@@ -1021,10 +1021,23 @@ async function pollRepository({
       entryFor(ctx.feedbackCursors, repo, number) ?? 'none',
       entryFor(ctx.continuations, repo, number) ?? 'none',
     ]);
+  // Requested PRs found for review that no dev task links, archived ones included: reused
+  // whatever their checks.
+  const reviewOnly = new Set(
+    (ctx.reviewOnlyPrs ?? [])
+      .filter((ref) => ref.repo.toLowerCase() === repo.toLowerCase())
+      .map((ref) => ref.number),
+  );
   const changed: number[] = [];
   for (const number of numbers) {
     const cached = cache.get(number);
-    const facts = reusable(cached, entries.get(number), cursorKey(number), now());
+    const facts = reusable(
+      cached,
+      entries.get(number),
+      cursorKey(number),
+      now(),
+      reviewOnly.has(number) && byNumber.has(number),
+    );
     const ref = byNumber.get(number);
     if (facts !== undefined) {
       // The review rule goes out again with the facts: core may not have kept the first send.

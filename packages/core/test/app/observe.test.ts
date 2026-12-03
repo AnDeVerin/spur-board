@@ -6674,6 +6674,66 @@ describe('source-specific terminal PR processing', () => {
       expect(await requested(first)).toEqual([]);
     }
   });
+  it('lists an open PR found for review as review-only until it closes or a dev task holds it', async () => {
+    const reviewing = configSchema.parse({
+      ...shared,
+      projects: shared.projects.map((project) =>
+        project.id === 'board' ? { ...project, flows: { reviews: { mode: 'shadow' } } } : project,
+      ),
+    });
+    const reviewOnly = async (c: ReturnType<typeof createObservationCore>, src: string) =>
+      (await c.context(src)).reviewOnlyPrs;
+    const found = setup(reviewing);
+    await observe(found.core, first, 'open', [], 'review');
+    expect(await reviewOnly(found.core, first)).toEqual([ref]);
+    expect(await reviewOnly(found.core, second)).toBeUndefined();
+    const flowless = createObservationCore({ store: found.store, config: shared, clock });
+    expect(await reviewOnly(flowless, first)).toBeUndefined();
+    await observe(found.core, first, 'closed', [], 'review');
+    expect(await reviewOnly(found.core, first)).toBeUndefined();
+
+    const held = setup(reviewing);
+    await held.apply(held.mutations.add, { task: 'o/r#9' }, 'operator');
+    await observe(held.core, first, 'open', ['o/r#9']);
+    await observe(held.core, first, 'open', [], 'review');
+    const context = await held.core.context(first);
+    expect(context.observe.prs).toEqual([ref]);
+    expect(context.reviewOnlyPrs).toBeUndefined();
+  });
+  // An archived dev task keeps its link and `task.add` restores it without a PR read, so its PR
+  // stays under the strict reuse rule. A banned link never returns the PR to that task.
+  it.each([
+    ['an active dev link', 'active', undefined],
+    ['an archived dev link', 'archived', undefined],
+    ['a banned dev link', 'banned', [ref]],
+    ['no dev link', 'none', [ref]],
+  ] as const)(
+    'keeps an open PR found for review with %s in observe.prs and decides review-only by the link',
+    async (_name, link, expected) => {
+      const reviewing = configSchema.parse({
+        ...shared,
+        projects: shared.projects.map((project) =>
+          project.id === 'board' ? { ...project, flows: { reviews: { mode: 'shadow' } } } : project,
+        ),
+      });
+      const { store, core, apply, mutations } = setup(reviewing);
+      if (link !== 'none') {
+        await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+        await observe(core, first, 'open', ['o/r#9']);
+        if (link === 'archived') await apply(mutations.archive, { task: 'o/r#9' }, 'operator');
+        if (link === 'banned')
+          await store.db
+            .updateTable('link')
+            .set({ banned: 1 })
+            .where('entity', '=', 'pr')
+            .execute();
+      }
+      await observe(core, first, 'open', [], 'review');
+      const context = await core.context(first);
+      expect(context.observe.prs).toEqual([ref]);
+      expect(context.reviewOnlyPrs).toEqual(expected);
+    },
+  );
   it.each([
     ['an open read', 'open', 'open', 'review', []],
     ['a reopen', 'closed', 'open', 'review', []],
