@@ -49,7 +49,10 @@ export function mountEachTest(): void {
   });
 }
 
-/** Emulates browser focus fixup for each test: an element that turns inert loses focus to body. */
+/**
+ * Emulates browser focus fixup for each test: an element that turns inert, or a control that turns
+ * disabled, loses focus to body.
+ */
 export function emulateFocusFixup(): void {
   beforeEach(() => {
     // The originals, taken before the spies replace them.
@@ -58,8 +61,9 @@ export function emulateFocusFixup(): void {
     const toggleAttribute = Reflect.get(Element.prototype, 'toggleAttribute') as Method;
     const fixup = (element: Element, name: string) => {
       const active = document.activeElement;
-      if (name === 'inert' && element.hasAttribute('inert') && active && element.contains(active))
-        (active as HTMLElement).blur();
+      const lost =
+        name === 'inert' ? element.contains(active) : name === 'disabled' && element === active;
+      if (lost && element.hasAttribute(name)) (active as HTMLElement).blur();
     };
     vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (
       this: Element,

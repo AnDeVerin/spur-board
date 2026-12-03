@@ -14,6 +14,7 @@ import {
   chosenProject,
   flowOf,
   indicator,
+  isDevColumn,
   openHref,
   projectFlows,
   shownFlow,
@@ -36,6 +37,7 @@ import styles from './Board.module.css';
 const UNNAMED = [undefined, undefined, undefined, undefined];
 const WRITES = 'Answers and comments cannot be sent.';
 const MOVES = 'Moves cannot be sent.';
+const REVIEWS = 'Review actions cannot be sent.';
 
 function columnsView(snapshot: BoardSnapshot): ColumnsView {
   const project = chosenProject(snapshot);
@@ -275,9 +277,13 @@ export function Board({ data }: { data: BoardData }) {
     history.pushState(null, '', withParam(location.search, 'open', requested.task));
     setOpenKey(requested.task);
   }, [requested, requestedHead, view.kind]);
-  const openFromInbox = (project: string, task: string) => {
+  // A reviews entry opens its task on the Reviews tab; any other leaves the flow as it is.
+  const openFromInbox = (project: string, task: string, flow?: FlowId) => {
     setPendingProject(project);
-    history.pushState({ inbox: true, project }, '', withParam(location.search, 'open', task));
+    const { search } = location;
+    const base = flow === 'reviews' ? withParam(search, 'flow', flow) : search;
+    history.pushState({ inbox: true, project }, '', withParam(base, 'open', task));
+    setFlowParam(flowOf(base));
     setOpenKey(task);
   };
   const openBlockFromInbox = (project: string, id: string) => {
@@ -291,12 +297,13 @@ export function Board({ data }: { data: BoardData }) {
   };
   // Nothing until config.get answers and the shown project's view settles. Then the shown
   // project's row opens the column's help, or its task over the inbox when there is no head to
-  // open (an unknown project or column, a spine, a failed read); another project's row asks for
-  // help and the effect above decides once that project's view settles.
+  // open (an unknown project or column, a reviews column, a spine, a failed read); another
+  // project's row asks for help and the effect above decides once that project's view settles.
   const noSessionClick = (project: string, column: string): NoSessionClick =>
     snapshot.config === undefined || view.kind === 'loading'
       ? 'wait'
-      : !snapshot.config.projects.some(({ id }) => id === project) ||
+      : !isDevColumn(column) ||
+          !snapshot.config.projects.some(({ id }) => id === project) ||
           (snapshot.project === project && !hasHead(view, column))
         ? 'task'
         : 'help';
@@ -304,7 +311,8 @@ export function Board({ data }: { data: BoardData }) {
     const click = noSessionClick(request.project, request.column);
     if (click === 'wait') return;
     if (click === 'task') {
-      openFromInbox(request.project, request.task);
+      const flow = isDevColumn(request.column) ? undefined : 'reviews';
+      openFromInbox(request.project, request.task, flow);
       return;
     }
     // The help opens on a Dev column, so the board leaves any other flow.
@@ -445,7 +453,7 @@ export function Board({ data }: { data: BoardData }) {
             setBlockId(null);
           }}
           onOpen={(entry) => {
-            if (entry.task !== null) openFromInbox(entry.project, entry.task);
+            if (entry.task !== null) openFromInbox(entry.project, entry.task, entry.flow);
             else if (entry.kind === 'block') openBlockFromInbox(entry.project, entry.id);
           }}
           onColumnHelp={onColumnHelp}
@@ -502,6 +510,10 @@ export function Board({ data }: { data: BoardData }) {
           submitTurnIntent={data.submitTurnIntent}
           returnTurnIntent={data.returnTurnIntent}
           endWaitIntent={data.endWaitIntent}
+          takeOverIntent={data.takeOverIntent}
+          newRoundIntent={data.newRoundIntent}
+          reviewUnavailable={unavailable(snapshot, REVIEWS)}
+          described={snapshot.columns?.value}
           drafts={data.drafts}
           refreshTask={data.refreshTask}
           sections={{ get: data.sectionOpen, set: data.setSectionOpen }}

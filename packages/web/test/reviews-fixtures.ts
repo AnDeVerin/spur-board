@@ -37,6 +37,9 @@ const review = (extra: Record<string, unknown> = {}) => ({
   waitsSince: null,
   headMoved: false,
   verdict: null,
+  requestedAt: ago(90),
+  reviewer: 'rev-login',
+  roundRefusals: [],
   ...extra,
 });
 export const verdict = (state: string, extra: Record<string, unknown> = {}) => ({
@@ -85,6 +88,73 @@ export const roundTurn = (task: string) =>
     addressee: 'orchestrator:agent-review',
     taken: { by: 'agent:stand-qa/qa-1', at: ago(5) },
   });
+
+/** A closed round of `task.get`: the first one, submitted, with no report unless `extra` has one. */
+export const round = (extra: Record<string, unknown> = {}) => ({
+  number: 1,
+  turn: 'T1',
+  head: 'a'.repeat(40),
+  startedBy: 'request',
+  startedAt: ago(80),
+  endedAt: ago(70),
+  outcome: 'submitted',
+  report: null,
+  ...extra,
+});
+export const REVIEW_URL = 'https://github.com/ex/repo/pull/12#pullrequestreview-1';
+/** The report of a round: changes requested with one P1, one P2 and three P3. */
+export const report = (extra: Record<string, unknown> = {}) => ({
+  verdict: 'request_changes',
+  sha: 'a'.repeat(40),
+  p1: 1,
+  p2: 1,
+  p3: 3,
+  note: null,
+  reviewId: '1',
+  url: REVIEW_URL,
+  late: false,
+  at: ago(70),
+  boardOnly: false,
+  ...extra,
+});
+/** What a late report of a cancelled round carries. */
+export const LATE = { late: true, text: 'posted before the stop reached the reviewer' };
+/** The open `agent-review` turn of a `task.get`, taken unless `extra` says otherwise. */
+export const openRound = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  column: 'agent-review',
+  addressee: 'orchestrator:agent-review',
+  at: ago(10),
+  taken: { by: 'agent:stand-qa/qa-1', at: ago(5) },
+  handed: [],
+  closed: null,
+  ...extra,
+});
+/** `task.get` of request #12 in `column`; `task` fields and top-level ones over it. */
+export const requestGet = (
+  column = 'author',
+  task: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
+) => ({
+  task: { key: `${REPO}#12`, project: 'a', column, membership: 'active', flow: 'reviews', ...task },
+  turn: null,
+  links: [{ kind: 'pr', ref: `${REPO}#12`, role: null, state: 'open' }],
+  blocks: [],
+  comments: [],
+  rounds: [],
+  ownReviews: [],
+  why: {
+    waitsFor: { kind: 'merge', text: 'what the task waits for', actor: 'human' },
+    column,
+    dispatcher: 'on',
+    holds: [],
+    gates: [],
+    checksWaivedBy: null,
+    turn: null,
+    moves: [],
+  },
+  ...extra,
+});
 
 const done = (number: number, doneReason: string) =>
   request(number, 'done', { row: { doneReason } });
@@ -243,6 +313,17 @@ export const parsedRows = (rows: readonly RequestRow[]): BoardRow[] =>
   browserOperations['status.get'].output.parse(status([...rows])).tasks;
 export const parsedColumns = (columns?: unknown[]): BoardColumns =>
   browserOperations['columns.describe'].output.parse(describeAnswer(columns));
+
+/** `requestGet` as the screen reads it. */
+export const parsedRequest = (...args: Parameters<typeof requestGet>) =>
+  browserOperations['task.get'].output.parse(requestGet(...args));
+/** The status row of request #12, parsed. */
+export const requestRow = (column: string, extra: Parameters<typeof request>[2] = {}) => {
+  const [first] = parsedRows([request(12, column, extra)]);
+  if (!first) throw new Error('no row');
+  return first;
+};
+export const OPERATOR = { reviewOwner: 'operator' };
 
 /** A fake daemon whose project `a` has both flows and the rows of `state`. */
 export function reviewsDaemon({ rows, sources = [], mode = 'on' }: ReviewsState) {

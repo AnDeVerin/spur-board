@@ -19,7 +19,9 @@ type OpId =
   | 'task.return'
   | 'task.move'
   | 'task.order'
-  | 'task.wait';
+  | 'task.wait'
+  | 'review.take'
+  | 'review.round';
 type Route = (input: Record<string, unknown>) => Promise<Response>;
 
 export const envelope = (value: unknown) => Response.json({ ok: true, requestId: 'r1', value });
@@ -435,6 +437,9 @@ export function daemon(tasks: unknown[] = ROWS) {
       return Promise.resolve(envelope({ task: taskGet().task, block: opened }));
     },
     'task.wait': (input) => Promise.resolve(envelope({ turn: input['turn'], waits: 1 })),
+    'review.take': () => Promise.resolve(envelope({ task: taskGet().task, cancelled: null })),
+    'review.round': () =>
+      Promise.resolve(envelope({ task: taskGet().task, turn: 'T9', queued: false })),
     'item.close': (input) =>
       Promise.resolve(
         envelope({

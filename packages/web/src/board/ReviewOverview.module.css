@@ -1,0 +1,97 @@
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0 var(--space-3);
+}
+.title {
+  margin: 0;
+  font-size: var(--text-lead);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-title);
+  overflow-wrap: anywhere;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.none {
+  margin: 0;
+  color: var(--color-text-tertiary);
+}
+.rounds {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--size-hairline) solid var(--color-border-default);
+}
+.round {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2-5);
+  overflow-wrap: anywhere;
+}
+.round + .round {
+  border-top: var(--size-hairline) solid var(--color-border-default);
+}
+.main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5) var(--space-3);
+}
+.main b {
+  font-weight: var(--weight-medium);
+}
+.sha {
+  font: inherit;
+  color: var(--color-text-secondary);
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+}
+.live[data-tone='warn'] {
+  color: var(--color-text-attention);
+}
+/* The findings, how the round ended, and the reviewer's note. */
+.words {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+}
+.end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5) var(--space-3);
+  margin-left: auto;
+  font-size: var(--text-small);
+}
+.missing {
+  color: var(--color-text-attention);
+}
+.link {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  text-underline-offset: var(--space-0-25);
+}
+.link:hover {
+  color: var(--color-text-primary);
+}
+.sub {
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
+}

@@ -1,0 +1,217 @@
+import { describe, expect, it } from 'vitest';
+import {
+  actionHints,
+  lateNotice,
+  newRoundForm,
+  reviewFacts,
+  takeOverForm,
+  type TextPart,
+} from '../src/board/review-task-model.ts';
+import {
+  ago,
+  LATE,
+  NOW,
+  openRound,
+  report,
+  REVIEW_URL,
+  round,
+  verdict,
+  parsedRequest as get,
+  requestRow as row,
+  OPERATOR,
+} from './reviews-fixtures.ts';
+
+// The two actions of a review request and the late verdict notice as data. `NOW` is 12:00 UTC.
+
+const DONE_REASONS = ['merged', 'closed', 'merged_before_review', 'request_withdrawn', 'skipped'];
+const ENDED = DONE_REASONS.slice(0, 3);
+const facts = (value: ReturnType<typeof get>, task?: ReturnType<typeof row>) =>
+  Object.fromEntries(reviewFacts(value, task, NOW).map(({ key, value: text }) => [key, text]));
+const text = (parts: readonly TextPart[]) =>
+  parts.map((part) => (typeof part === 'string' ? part : part.text)).join('');
+
+describe('actionHints', () => {
+  const closed = (reason: string) => `Closed: ${reason}. Nothing to do here.`;
+  const WAIT = 'Wait until the round is cancelled.';
+
+  it('New round repeats every reason of the daemon, in its order; Take over stays open', () => {
+    const hints = (roundRefusals: string[], pr = {}) =>
+      actionHints(get('agent-review'), row('agent-review', { pr, review: { roundRefusals } }));
+    expect(hints([])).toEqual({ take: [], round: [], yours: false });
+    const all = hints(['shadow', 'source_unreadable', 'draft', 'no_orchestrator', 'dev_task']);
+    expect(all.take).toEqual([]);
+    expect(all.round).toEqual([
+      'Shadow mode: the agent does not review, so no round starts.',
+      'The request source is unreadable: rounds are paused.',
+      'Draft: rounds paused. New round opens when the pull request is ready for review.',
+      'No orchestrator is bound to Review, so no session takes a round.',
+      'A dev task holds this pull request. Unlink it there first.',
+    ]);
+    expect(hints(['cancelling', 'facts_unread']).round).toEqual([
+      WAIT,
+      'The board has not read the pull request yet. Try again after its next poll.',
+    ]);
+    expect(hints(['pr_ended'], { state: 'merged' })).toEqual({
+      take: [closed('merged')],
+      round: [closed('merged')],
+      yours: false,
+    });
+    // A running round is no reason.
+    const running = get('agent-review', {}, { turn: openRound('T1') });
+    expect(actionHints(running, row('agent-review'))).toMatchObject({ take: [], round: [] });
+  });
+
+  it.each([
+    ['no row', undefined],
+    ['an older row', row('author', { review: { roundRefusals: undefined } })],
+  ])('%s: only the reasons of task.get', (_name, task) => {
+    const hints = (column: string, fields = {}) => actionHints(get(column, fields), task);
+    expect(hints('author')).toEqual({ take: [], round: [], yours: false });
+    const archived = hints('author', { membership: 'archived' });
+    expect(archived.take).toEqual(['This task is archived.']);
+    expect(archived.round).toEqual(archived.take);
+    expect(hints('yours', { ...OPERATOR, cancelling: 'T1' })).toEqual({
+      take: [WAIT, 'This request is already yours.'],
+      round: [WAIT],
+      yours: true,
+    });
+    expect(hints('yours', OPERATOR)).toEqual({
+      take: ['This request is already yours.'],
+      round: [],
+      yours: true,
+    });
+  });
+
+  it.each(
+    DONE_REASONS.flatMap((reason) => [{}, OPERATOR].map((owner) => [reason, owner] as const)),
+  )('in Done (%s, %j) only an ended pull request closes both actions', (doneReason, owner) => {
+    const {
+      take,
+      round: next,
+      yours,
+    } = actionHints(get('done', { ...owner, doneReason }), undefined);
+    expect(yours).toBe(false);
+    expect(next).toEqual(take);
+    expect(take).toEqual(
+      ENDED.includes(doneReason) ? [closed(doneReason.replaceAll('_', ' '))] : [],
+    );
+  });
+
+  it.each([...DONE_REASONS.map((doneReason) => ({ doneReason })), { membership: 'archived' }])(
+    'a request that ended as %j is never called yours',
+    (ended) => {
+      const value = get(
+        'done',
+        { ...OPERATOR, ...ended },
+        { rounds: [round({ outcome: 'cancelled', report: report(LATE) })] },
+      );
+      const task = row('done', {
+        review: { owner: 'operator', verdict: verdict('changes_requested') },
+      });
+      const hints = actionHints(value, task);
+      expect(hints.yours).toBe(false);
+      expect(lateNotice(value, task, NOW)).toBeNull();
+      expect(facts(value, task)['Ball']).toBe('nobody');
+      const said = JSON.stringify([facts(value, task), facts(value), hints.take, hints.round]);
+      expect(said).not.toMatch(/\byours?\b|\byou\b/i);
+    },
+  );
+});
+
+describe('the forms', () => {
+  const note = (value: ReturnType<typeof get>, task?: ReturnType<typeof row>) => {
+    const form = newRoundForm(value, task);
+    return { number: form.number, go: form.go, note: text(form.note) };
+  };
+  const POSTS = 'The reviewer posts its verdict to GitHub as rev-login.';
+
+  it('New round starts the next round on the head', () => {
+    expect(note(get('author', {}, { rounds: [round()] }), row('author'))).toEqual({
+      number: 2,
+      go: 'Start round 2',
+      note: `Starts round 2 on head aaaaa12 now, without a re-request. ${POSTS}`,
+    });
+    expect(note(get()).note).toBe(
+      'Starts round 1 on the current head now, without a re-request. The reviewer posts its verdict to GitHub.',
+    );
+  });
+
+  it('queues behind a running round, and changes nothing while one waits', () => {
+    const open = round({ outcome: null, endedAt: null });
+    const value = (taken?: null) =>
+      get(
+        'agent-review',
+        {},
+        { rounds: [open], turn: openRound('T1', taken === null ? { taken } : {}) },
+      );
+    expect(note(value(), row('agent-review'))).toEqual({
+      number: 2,
+      go: 'Queue round 2',
+      note: `Queues round 2 behind the running one. ${POSTS}`,
+    });
+    expect(note(value(null), row('agent-review'))).toEqual({
+      number: 1,
+      go: 'Start round 1',
+      note: 'Round 1 already waits for the reviewer; asking again changes nothing.',
+    });
+  });
+
+  it.each(['yours', 'done'])('hands back a request the operator owns in %s', (column) => {
+    const value = get(column, OPERATOR, { rounds: [round()] });
+    expect(note(value, row(column))).toEqual({
+      number: 2,
+      go: 'Hand back and start round 2',
+      note: `Hands this pull request back to the agent and starts a round on aaaaa12. ${POSTS}`,
+    });
+    expect(note(value).note).toContain('starts a round on the current head.');
+  });
+
+  it('Take over names the running round it cancels', () => {
+    const { label, note: plain } = takeOverForm(get());
+    expect(label).toBe('Take over #12: reason');
+    expect(plain).not.toContain('cancelled');
+    expect(takeOverForm(get('agent-review', {}, { turn: openRound('T1') })).note).toBe(
+      `The running round is cancelled. ${plain}`,
+    );
+  });
+});
+
+describe('the late verdict notice', () => {
+  const LAST = { outcome: 'cancelled', report: report(LATE) };
+  const notice = (
+    entry: Record<string, unknown> = {},
+    task: Record<string, unknown> = {},
+    extra: Record<string, unknown> = {},
+  ) =>
+    lateNotice(
+      get('yours', { ...OPERATOR, ...task }, { rounds: [round({ ...LAST, ...entry })], ...extra }),
+      row('yours'),
+      NOW,
+    );
+  const ownAt = (minutes: number) => ({
+    ownReviews: [{ state: 'approved', head: 'a'.repeat(40), at: ago(minutes), url: null }],
+  });
+
+  it('says the verdict was posted and the request is still yours', () => {
+    expect(notice()).toEqual({
+      text: 'Round 1 posted "changes requested" to GitHub as rev-login at 10:50, before the stop reached the reviewer. The pull request is still yours.',
+      href: REVIEW_URL,
+    });
+    expect(notice({}, {}, ownAt(75))).not.toBeNull();
+  });
+
+  it.each<[string, ReturnType<typeof notice>]>([
+    ['the stop is not confirmed', notice({}, { cancelling: 'T1' })],
+    ['handed back', notice({}, { reviewOwner: undefined })],
+    ['merged', notice({}, { doneReason: 'merged' })],
+    ['archived', notice({}, { membership: 'archived' })],
+    ['the newest round was not cancelled', notice({ outcome: 'moved' })],
+    ['no report', notice({ report: null })],
+    ['a report with no late text', notice({ report: report() })],
+    ['a skip', notice({ report: report({ ...LATE, verdict: 'skipped' }) })],
+    ['a review GitHub does not show', notice({ report: report({ ...LATE, boardOnly: true }) })],
+    ['a later own review', notice({}, {}, ownAt(60))],
+  ])('is gone with: %s', (_name, shown) => {
+    expect(shown).toBeNull();
+  });
+});

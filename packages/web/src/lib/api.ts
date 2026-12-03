@@ -81,7 +81,9 @@ export function createMutationIntent<
     | 'task.return'
     | 'task.move'
     | 'task.order'
-    | 'task.wait',
+    | 'task.wait'
+    | 'review.take'
+    | 'review.round',
 >(
   api: ReturnType<typeof createApi>,
   id: K,

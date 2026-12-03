@@ -1,0 +1,55 @@
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* Why an action is off: a heading, then one line per reason. */
+.hint {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+}
+.hint p,
+.hint ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* Always mounted, so a screen reader hears its text; no space while it has none. */
+.status {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+}
+.status:not(:empty) {
+  margin-top: var(--space-2);
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--size-measure);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--size-hairline) solid var(--color-border-default);
+  border-top-color: var(--color-status-working);
+}
+/* What the button does: said once, above the button. */
+.note {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.note b {
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+}
+.sha {
+  font: inherit;
+  color: var(--color-text-secondary);
+}
