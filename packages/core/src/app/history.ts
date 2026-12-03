@@ -336,7 +336,8 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
   mergeable_changed: (p) => `Mergeable on ${ref(p.repo, p.pr)}: ${from(p.from, p.to)}`,
   pr_state_changed: (p) => `PR ${ref(p.repo, p.pr)}: ${from(p.from, p.to)}`,
   ticket_status_changed: (p) => `Ticket status: ${from(p.from, p.to)}`,
-  review_submitted: (p) => `Review by ${p.reviewer} on ${ref(p.repo, p.pr)}: ${p.state}`,
+  review_submitted: (p) =>
+    `Review by ${p.reviewer} on ${ref(p.repo, p.pr)}: ${p.state}${p.operatorReview === true ? ", the operator's own review" : ''}`,
   review_requested: (p) =>
     `Review requested from ${p.reviewer} on PR ${ref(p.repo, p.pr)}: the pull request stays on this task`,
   external_round: (p) =>

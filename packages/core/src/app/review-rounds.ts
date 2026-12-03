@@ -3,8 +3,10 @@ import {
   parseActorId,
   type ActorId,
   type Config,
+  type FlowId,
   type PrFacts,
 } from '@spur-board/contracts';
+import { sql } from 'kysely';
 import {
   reviewsFacts,
   roundSettled,
@@ -17,7 +19,7 @@ import { acceptedReport, REVIEW_COLUMN, reviewsPr, taskReports } from './review-
 
 // The review rounds of a reviews task as the dispatcher, the operator's actions and the inbox read
 // them: the round facts of its pull request, the turn of the current visit, a cancellation the
-// orchestrator has not confirmed, and what keeps a round from starting.
+// orchestrator has not confirmed, what keeps a round from starting, and which tasks hold the PR.
 
 type Project = Config['projects'][number];
 
@@ -32,6 +34,60 @@ export function oursOf(project: Project): Ours | undefined {
   const flow = project.flows?.reviews;
   if (flow === undefined) return undefined;
   return { login: flow.reviewerLogin ?? project.operatorGithubLogin, teams: flow.teams };
+}
+
+/** The tasks of `flow` in `project`, not archived, that a PR link not removed ties to the PR. */
+export function tasksWithPr(
+  trx: Trx,
+  pr: { project: string; flow: FlowId; repo: string; number: number },
+): Promise<Row<'task'>[]> {
+  return trx
+    .selectFrom('task')
+    .innerJoin('link', 'link.task_id', 'task.id')
+    .selectAll('task')
+    .distinct()
+    .where('task.project', '=', pr.project)
+    .where('task.flow', '=', pr.flow)
+    .where('task.membership', '!=', 'archived')
+    .where('link.entity', '=', 'pr')
+    .where(sql<boolean>`lower(link.repo) = ${pr.repo.toLowerCase()}`)
+    .where('link.number', '=', pr.number)
+    .where('link.banned', '=', 0)
+    .orderBy('task.id')
+    .execute();
+}
+
+/** The tasks of the other flow that hold a PR linked to `task`, as `task.get --why` names them. */
+export async function otherFlowTasks(trx: Trx, task: Row<'task'>) {
+  const flow: FlowId = task.flow === 'reviews' ? 'dev' : 'reviews';
+  const links = await trx
+    .selectFrom('link')
+    .select(['repo', 'number'])
+    .where('task_id', '=', task.id)
+    .where('entity', '=', 'pr')
+    .where('banned', '=', 0)
+    .orderBy('id')
+    .execute();
+  const alsoOn: { task: string; text: string }[] = [];
+  for (const { repo, number } of links) {
+    if (repo === null || number === null) continue;
+    for (const { key } of await tasksWithPr(trx, { project: task.project, flow, repo, number }))
+      alsoOn.push({
+        task: key,
+        text: `PR ${repo}#${String(number)} is also on the ${flow} task ${key}`,
+      });
+  }
+  return alsoOn.length === 0 ? {} : { alsoOn };
+}
+
+/** Whether a dev task on the board holds `pr`, the PR of a reviews task of `project`. */
+export async function onDevTask(
+  trx: Trx,
+  project: Project,
+  pr: { repo: string; number: number },
+): Promise<boolean> {
+  const { repo, number } = pr;
+  return (await tasksWithPr(trx, { project: project.id, flow: 'dev', repo, number })).length > 0;
 }
 
 /**

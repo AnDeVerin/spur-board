@@ -9,6 +9,7 @@ import {
   slackConfigured,
   type ActorId,
   type BlockType,
+  type Config,
   type ConversationRef,
   type Persona,
   type Action,
@@ -17,7 +18,8 @@ import {
 } from '@spur-board/contracts';
 import { sql, type ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
-import type { Tables } from '../store/schema.ts';
+import { modeOf } from '../domain/flows.ts';
+import type { Row, Tables } from '../store/schema.ts';
 import { taskUrl, type Trx } from './board-utils.ts';
 import { blockSubject, rowSubject } from './subject.ts';
 import { TASKLESS_FEED_KEY, raiseItemWith } from './item-raise.ts';
@@ -529,6 +531,36 @@ export async function enqueueCuratorAnswerLine(
     },
     parent: null,
     at: input.at,
+  });
+}
+
+/**
+ * One line per event of a reviews task; `anchor` names the event, so a retry adds none. Written only
+ * while the project's reviews flow is `on`. It stands for no operator item, so nothing edits it.
+ */
+export async function enqueueReviewsLine(
+  trx: Trx,
+  input: { task: Row<'task'>; anchor: string; text: string; config: Config; at: Date },
+): Promise<void> {
+  const { task, text, config, at } = input;
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (project === undefined || modeOf(project, 'reviews') !== 'on') return;
+  const itemKey = `reviews:${input.anchor}`;
+  const url = taskUrl(task, config);
+  await insertOutbox(trx, {
+    kind: 'feed.line',
+    dedupeKey: `feed.line:${itemKey}`,
+    payload: {
+      key: task.key,
+      text,
+      title: `${task.key} ${text}`,
+      persona: { name: 'board', role: 'board' },
+      itemKey,
+      taskId: task.id,
+      ...(url === '' ? {} : { url }),
+    },
+    parent: null,
+    at,
   });
 }
 

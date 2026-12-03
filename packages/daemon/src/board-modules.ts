@@ -50,6 +50,7 @@ export function createBoardModules(
         config: coreCtx.config,
         clock: coreCtx.clock,
         completeSince: core.completeSince,
+        healthySince: core.healthySince,
         warnSkipped: core.warnSkipped,
       });
       options.onTick?.();

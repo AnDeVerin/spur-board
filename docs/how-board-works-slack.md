@@ -14,6 +14,13 @@ your unblock with the reason `closed by the operator from the feed`; on an
 already closed block it only clears the line. Every block line says what Close
 does above the block's reason. An `external-quiet:` item line
 ends with its inbox action.
+With `flows.reviews.mode: on` the feed also gets one line per
+[reviews](how-board-works-reviews.md) event: a round report (verdict and P1, P2, P3
+counts), a late report, the end of a task with its reason, `merged before review`, and
+a new commit that moves a task out of `approved` because a review is due again: to
+`agent-review`, or to `yours` on a task you review, where no agent round opens. A new
+request or a round you asked for gives no new-commit line. `shadow` sends none, and no
+such line needs an action.
 `slack.channels.orchestrators`: block threads addressed to the operator by
 others. Answer in the existing block thread. A later reply on an answered
 block is a follow-up, the same as `board followup`.

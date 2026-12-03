@@ -185,6 +185,33 @@ async function outbox(manifest: StandManifest): Promise<OutboxMessage[]> {
   return ((await ok(manifest, '/fake/slack/outbox')) as { messages: OutboxMessage[] }).messages;
 }
 
+/** How many messages the fake Slack holds that carry `text`, once the outbox has drained. */
+async function posted(text: string): Promise<number> {
+  await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+  return (await outbox(current())).filter((message) => message.text.includes(text)).length;
+}
+
+/** The stalled-review items of the operator's inbox, as their text. */
+async function stalledReviews(): Promise<string[]> {
+  const { items } = await op<{ items: { kind: string; text: string }[] }>(
+    current(),
+    'inbox.operator',
+  );
+  return items
+    .filter(({ text }) =>
+      /a review round is due|has no report from|does not show there|not confirmed stopped/.test(
+        text,
+      ),
+    )
+    .map(({ text }) => text);
+}
+
+/** Shifts the stand clock by `minutes`, then polls every source. */
+async function later(minutes: number): Promise<void> {
+  await ok(current(), '/clock', { shiftMs: minutes * 60_000 });
+  await ok(current(), '/poll');
+}
+
 interface Inspected {
   instanceId: string;
   sessions: { id: string; status: string; stopReason?: string; retainInList?: true }[];
@@ -4077,6 +4104,12 @@ it('review-round: a requested colleague PR opens one agent-review turn rung to i
     flow: 'reviews',
     doneReason: 'merged_before_review',
   });
+  expect(await posted('merged before review')).toBe(1);
+  expect(await stalledReviews()).toEqual([]);
+  await later(16);
+  expect(await stalledReviews()).toEqual([
+    expect.stringContaining(`${repo}#2: a review round is due and nobody has taken T`),
+  ]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
@@ -4187,6 +4220,12 @@ it('review-round: a report on a moved head is late, and one on the new head clos
   await github('review', { state: 'CHANGES_REQUESTED' });
   const head = 'd'.repeat(40);
   await github('push', { sha: head });
+  await ok(current(), '/poll');
+  expect(await stalledReviews()).toEqual([]);
+  await later(16);
+  expect(await stalledReviews()).toEqual([
+    expect.stringContaining(`${task}: our review on ${sha.slice(0, 7)} (changes requested, `),
+  ]);
   const counts = { p1: 1, p2: 0, p3: 2 };
   const report = (input: object) =>
     as<object>('review.report', { turn: turn?.id, ...input }, randomUUID());
@@ -4197,6 +4236,8 @@ it('review-round: a report on a moved head is late, and one on the new head clos
     head,
     task: { column: 'agent-review' },
   });
+  await ok(current(), '/poll');
+  expect(await stalledReviews()).toEqual([]);
   await github('review', { state: 'APPROVED' });
   const second = { sha: head, verdict: 'approve', reviewId: 'PRR_2_1', p1: 0, p2: 0, p3: 1 };
   expect(await report({ ...second, note: 'one nit' })).toMatchObject({
@@ -4241,6 +4282,10 @@ it('review-round: a report on a moved head is late, and one on the new head clos
     `Review report ${id} on ${sha.slice(0, 7)}: request_changes, P1 1, P2 0, P3 2, late`,
     `Review report ${id} on ddddddd: approve, P1 0, P2 0, P3 1, accepted — one nit`,
   ]);
+  expect(
+    await posted(`late report of ${id} on ${sha.slice(0, 7)}: request_changes, P1 1, P2 0, P3 2`),
+  ).toBe(1);
+  expect(await posted(`${id} on ddddddd: approve, P1 0, P2 0, P3 1`)).toBe(1);
   // With no round running, a review no report names is the operator's own verdict.
   await github('review', { state: 'CHANGES_REQUESTED' });
   await ok(current(), '/poll');
@@ -4254,6 +4299,14 @@ it('review-round: a report on a moved head is late, and one on the new head clos
       at: expect.any(String) as unknown,
       url: expect.stringMatching(/#pullrequestreview-2$/) as unknown,
     },
+  ]);
+  // A report that names a review GitHub does not show raises an item on the next poll.
+  expect(await report({ ...second, reviewId: '999' })).toMatchObject({ late: true });
+  await ok(current(), '/poll');
+  expect(await stalledReviews()).toEqual([
+    expect.stringContaining(
+      `${task}: ${id} reported review 999 on ddddddd, which GitHub does not show there`,
+    ),
   ]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
@@ -4509,11 +4562,15 @@ it('review-round: a take-over rings the holder once, its confirmation hands the 
       .map(({ session }) => session);
   await expect.poll(stops, { timeout: 20_000 }).toEqual([orchestrator]);
   expect((await inbox()).cancellations).toEqual([{ turn: id, task, pr: task, head: sha }]);
+  await later(6);
+  expect(await stalledReviews()).toEqual([expect.stringContaining(`${task}: ${id} was cancelled`)]);
 
   expect(await as('review.cancelled', { turn: id }, randomUUID())).toMatchObject({
     task: { column: 'yours', reviewOwner: 'operator' },
   });
   expect(await inbox()).not.toHaveProperty('cancellations');
+  await ok(current(), '/poll');
+  expect(await stalledReviews()).toEqual([]);
   const late = { sha, verdict: 'skipped', p1: 0, p2: 0, p3: 0 };
   expect(await as('review.report', { turn: id, ...late }, randomUUID())).toMatchObject({
     late: true,

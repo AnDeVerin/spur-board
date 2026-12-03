@@ -59,15 +59,18 @@ export async function taskTurns(trx: Trx, task: { id: number; flow: FlowId }, de
   return { turn, turns, ...reviews };
 }
 
-/** The summary of a turn open, take or close: the turn, its executor, taker or outcome. */
+/**
+ * The summary of a turn open, take or close: the turn, its executor, taker or outcome, and what
+ * started the review round it opens.
+ */
 export function turnSummary(kind: EventKind, payloadText: string): string | null {
   try {
     if (kind === 'turn_opened') {
       const payload = eventPayloadSchemas[kind].safeParse(JSON.parse(payloadText));
       if (!payload.success) return null;
-      const { turn, column, addressee } = payload.data;
+      const { turn, column, addressee, startedBy } = payload.data;
       const reason = payload.data.reason.replace(/\s+/g, ' ').trim();
-      return `Turn ${turn} opened in ${column} for ${addressee}${reason === '' ? '' : `: ${reason}`}`;
+      return `Turn ${turn} opened in ${column} for ${addressee}${reason === '' ? '' : `: ${reason}`}${startedBy === undefined ? '' : ` (${startedBy})`}`;
     }
     if (kind === 'turn_taken') {
       const payload = eventPayloadSchemas[kind].safeParse(JSON.parse(payloadText));

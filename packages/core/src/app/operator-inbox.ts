@@ -18,6 +18,7 @@ import {
   NO_SESSION_KEY,
   OPERATOR_BLOCK_KEY,
   SOURCE_KEY,
+  stalledReviewAction,
   type ItemKind,
 } from '../domain/fromYou.ts';
 import type { Row } from '../store/schema.ts';
@@ -120,7 +121,7 @@ function observationAction(item: Item): string {
       ? WORKER_ENDED
       : `check session ${session} in Spur`;
   }
-  return OBSERVATION_FALLBACK;
+  return stalledReviewAction(key) ?? OBSERVATION_FALLBACK;
 }
 
 /**

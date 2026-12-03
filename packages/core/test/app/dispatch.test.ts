@@ -42,6 +42,7 @@ import { archiveTask } from '../../src/app/archive.ts';
 import { returnCounts } from '../../src/app/course-check.ts';
 import { dispatchTasks, moveLeft } from '../../src/app/dispatch.ts';
 import { mayCount } from '../../src/app/external-rounds.ts';
+import { outboxBodySchema } from '../../src/app/outbox.ts';
 import { reviewGaps } from '../../src/app/review-reports.ts';
 import { editInboundComment, openBlock, recordInboundBlockMessage } from '../../src/app/blocks.ts';
 import { taskSubject } from '../../src/app/subject.ts';
@@ -139,8 +140,9 @@ type Options = {
   reviewsOrchestrator?: string;
   /** The `flows.reviews.roundOnNewHeadAfterApprove` of `proj`; the default when unset. */
   reviewsRoundOnNewHead?: boolean;
-  /** The `flows.reviews.waitAfterMs` of `proj`; the default, 900000, when unset. */
+  /** The `flows.reviews.waitAfterMs` and `cancelAfterMs` of `proj`; the defaults when unset. */
   reviewsWaitAfterMs?: number;
+  reviewsCancelAfterMs?: number;
   /** Gives the `sharedRepo` project `web` a `flows.reviews` block in shadow. */
   sharedReviews?: boolean;
 };
@@ -222,6 +224,9 @@ function boardConfig(options: Options = {}) {
                   ...(options.reviewsWaitAfterMs === undefined
                     ? {}
                     : { waitAfterMs: options.reviewsWaitAfterMs }),
+                  ...(options.reviewsCancelAfterMs === undefined
+                    ? {}
+                    : { cancelAfterMs: options.reviewsCancelAfterMs }),
                 },
               },
             }),
@@ -645,7 +650,13 @@ function board(options: Options = {}) {
     },
     tick: () => {
       step();
-      return tickBoard({ store, config, clock, completeSince: core.completeSince });
+      return tickBoard({
+        store,
+        config,
+        clock,
+        completeSince: core.completeSince,
+        healthySince: core.healthySince,
+      });
     },
     /** The daemon's doorbell reconcile, which the tick does not run. */
     ring: () => {
@@ -10057,6 +10068,742 @@ describe('mode switch', () => {
               expect(enteredAt).toBe(ctx.at());
               expect((await rowOf(ctx)).columnEnteredAt).toBe(enteredAt);
             });
+          });
+        });
+
+        describe('stalled review items', () => {
+          const MIN = 60_000;
+          const PR = 'o/r#12';
+          const OFF: Partial<PrFacts> = { ownReviews: undefined, requestEvents: undefined };
+          /** A condition that stands since `since`, the PR facts that keep it, and its turn. */
+          interface Run {
+            ctx: Board;
+            facts: Partial<PrFacts>;
+            since: string;
+            id: string;
+          }
+          const rows = (ctx: Board) =>
+            ctx.store.db
+              .selectFrom('operator_item')
+              .selectAll()
+              .where('item_key', 'like', 'review-%')
+              .orderBy('id')
+              .execute();
+          const open = async (ctx: Board) =>
+            (await rows(ctx)).filter((row) => row.cleared_at === null);
+          const names = async (ctx: Board) =>
+            (await open(ctx)).map((row) => row.item_key.split(':')[0]);
+          const closeAll = async (ctx: Board) => {
+            for (const row of await open(ctx)) await ctx.closeItem(`I${String(row.id)}`);
+          };
+          const github = ({ ctx, facts }: Run, patch: Partial<PrFacts> = {}) =>
+            ctx.reviewPr({ ...facts, updatedAt: ctx.at(), ...patch });
+          /** Complete reads of GitHub, then of Spur, a minute each. */
+          const both = async (run: Run, patch: Partial<PrFacts> = {}) => {
+            await github(run, patch);
+            await run.ctx.spur();
+          };
+          const turnId = async (ctx: Board) => `T${String((await ctx.turns()).at(-1)?.id)}`;
+          const review = (ctx: Board, id: string) =>
+            ({
+              id,
+              state: 'changes_requested',
+              commitSha: A,
+              submittedAt: ctx.at(),
+            }) satisfies NonNullable<PrFacts['ownReviews']>[number];
+          /** A new request to us, so a round is due again. */
+          const askAgain = (run: Run) => {
+            run.ctx.wait(MIN);
+            run.facts = {
+              ...run.facts,
+              ...asked,
+              requestEvents: [...(run.facts.requestEvents ?? []), requested(run.ctx.at())],
+            };
+          };
+          const due1 = async (options: Options): Promise<Run> => {
+            const ctx = await started(options);
+            await ctx.reviewPr(due);
+            return { ctx, facts: due, since: ctx.at(), id: await turnId(ctx) };
+          };
+          const postReview = async (run: Run, id: string) => {
+            run.since = run.ctx.at();
+            const ownReviews = [...(run.facts.ownReviews ?? []), review(run.ctx, id)];
+            run.facts = { ...run.facts, reviewRequests: [], ownReviews };
+            await github(run);
+          };
+          const takeOver = async (run: Run) => {
+            await run.ctx.keyed(PR).take('I know this module.');
+            run.since = run.ctx.at();
+          };
+          const running = async (options?: Options): Promise<Run> => {
+            const { ctx, id } = await taken(options);
+            return { ctx, facts: due, since: ctx.at(), id };
+          };
+
+          /**
+           * Each item: `begin` its condition, `change` what it shows within the episode, `end` the
+           * condition, start the next episode (`again`). `needs`: the sources its timer waits for.
+           */
+          const ITEMS: {
+            name: string;
+            item: string;
+            wait: number;
+            needs: 'github' | 'both';
+            begin: (options?: Options) => Promise<Run>;
+            change: (run: Run) => Promise<unknown>;
+            end: (run: Run) => Promise<unknown>;
+            again: (run: Run) => Promise<unknown>;
+          }[] = [
+            {
+              name: 'review-wait with an untaken turn',
+              item: 'review-wait',
+              wait: 15 * MIN,
+              needs: 'both',
+              begin: (options) => due1({ ...ON, ...options }),
+              change: (run) => {
+                run.facts = { ...run.facts, headSha: B };
+                return github(run);
+              },
+              end: (run) => github(run, { draft: true }),
+              again: async (run) => {
+                await github(run, { draft: true });
+                await github(run);
+              },
+            },
+            {
+              name: 'review-wait with no orchestrator and no turn',
+              item: 'review-wait',
+              wait: 15 * MIN,
+              needs: 'both',
+              begin: (options) => due1({ reviewsMode: 'on', ...options }),
+              change: (run) => {
+                run.facts = { ...run.facts, headSha: B };
+                return github(run);
+              },
+              end: (run) => github(run, { draft: true }),
+              again: (run) => {
+                askAgain(run);
+                return github(run);
+              },
+            },
+            {
+              name: 'review-unreported',
+              item: 'review-unreported',
+              wait: 15 * MIN,
+              needs: 'github',
+              begin: async (options) => {
+                const run = await running({ ...ON, ...options });
+                await postReview(run, 'review-9');
+                return run;
+              },
+              change: (run) => {
+                const [first] = run.facts.ownReviews ?? [];
+                if (first === undefined) throw new Error('no review');
+                run.facts = { ...run.facts, ownReviews: [{ ...first, state: 'dismissed' }] };
+                return github(run);
+              },
+              end: (run) => run.ctx.report(REV, { turn: run.id, ...said('request_changes') }),
+              again: async (run) => {
+                await run.ctx.report(REV, { turn: run.id, ...said('request_changes') });
+                askAgain(run);
+                await github(run);
+                run.id = await turnId(run.ctx);
+                await run.ctx.ack(REV, run.id);
+                await postReview(run, 'review-10');
+              },
+            },
+            {
+              name: 'review-missing',
+              item: 'review-missing',
+              wait: 0,
+              needs: 'github',
+              begin: async (options) => {
+                const run = await running({ ...ON, ...options });
+                await run.ctx.report(REV, { turn: run.id, ...said('request_changes') });
+                return run;
+              },
+              // Another report of the same review and commit is a new row, not a new episode.
+              change: (run) =>
+                run.ctx.report(REV, { turn: run.id, ...said('request_changes'), p1: 2 }),
+              end: (run) => postReview(run, 'review-9'),
+              again: (run) =>
+                run.ctx.report(REV, {
+                  turn: run.id,
+                  ...said('request_changes'),
+                  reviewId: 'review-10',
+                }),
+            },
+            {
+              name: 'review-cancel',
+              item: 'review-cancel',
+              wait: 5 * MIN,
+              needs: 'both',
+              begin: async (options) => {
+                const run = await running({ ...ON, ...options });
+                await takeOver(run);
+                return run;
+              },
+              change: (run) => {
+                run.facts = { ...run.facts, headSha: B };
+                return github(run);
+              },
+              end: (run) => run.ctx.cancelled(REV, run.id),
+              again: async (run) => {
+                await run.ctx.cancelled(REV, run.id);
+                run.id = (await run.ctx.keyed(PR).round()).turn;
+                await run.ctx.ack(REV, run.id);
+                await takeOver(run);
+              },
+            },
+          ];
+          const TIMED = ITEMS.filter((item) => item.wait > 0);
+          /** The condition stood past its wait, with fresh complete reads. */
+          const raised = async (item: (typeof ITEMS)[number], options?: Options) => {
+            const run = await item.begin(options);
+            run.ctx.wait(item.wait);
+            await both(run);
+            expect(await names(run.ctx)).toEqual([item.item]);
+            return run;
+          };
+
+          it.each([
+            ...TIMED,
+            ...TIMED.filter((item) => item.item === 'review-cancel').map((item) => ({
+              ...item,
+              name: 'review-cancel with its own cancelAfterMs',
+              wait: 10 * MIN,
+            })),
+          ])(
+            'raises $name only once every source it needs read completely at the deadline',
+            async ({ begin, wait, needs, item }) => {
+              const run = await begin({ reviewsCancelAfterMs: wait });
+              const { ctx } = run;
+              ctx.wait(Date.parse(run.since) + wait - Date.parse(ctx.at()) - 2 * MIN);
+              // GitHub a minute early, Spur at the deadline.
+              await both(run);
+              await ctx.tick();
+              expect(await names(ctx)).toEqual([]);
+              // GitHub past it too; by now Spur's read is stale, so an item that needs Spur waits.
+              await github(run);
+              expect(await names(ctx)).toEqual(needs === 'github' ? [item] : []);
+              await ctx.spur();
+              expect(await names(ctx)).toEqual([item]);
+            },
+          );
+
+          it.each(ITEMS)('clears $name when its condition ends', async (item) => {
+            const run = await raised(item);
+            await item.end(run);
+            await run.ctx.tick();
+            expect(await names(run.ctx)).toEqual([]);
+          });
+
+          it.each(ITEMS)(
+            'keeps a closed $name closed for its episode and raises the next',
+            async (item) => {
+              const run = await raised(item);
+              const [first] = await open(run.ctx);
+              await closeAll(run.ctx);
+              await item.change(run);
+              run.ctx.wait(item.wait);
+              await both(run);
+              await run.ctx.tick();
+              expect(await rows(run.ctx)).toEqual([expect.objectContaining({ id: first?.id })]);
+              expect(await names(run.ctx)).toEqual([]);
+              await item.again(run);
+              run.ctx.wait(item.wait);
+              await both(run);
+              const [next, ...more] = await open(run.ctx);
+              expect(more).toEqual([]);
+              expect(next?.item_key).toMatch(new RegExp(`^${item.item}:`));
+              expect(next?.item_key).not.toBe(first?.item_key);
+            },
+          );
+
+          it.each(ITEMS)(
+            'holds $name while GitHub is blind and while its facts are missing',
+            async (item) => {
+              const run = await raised(item);
+              const before = await rows(run.ctx);
+              await run.ctx.blind(GITHUB, true);
+              run.ctx.wait(60 * MIN);
+              await run.ctx.tick();
+              expect(await rows(run.ctx)).toEqual(before);
+              await run.ctx.blind(GITHUB, false);
+              for (let read = 0; read < 2; read++) {
+                await both(run, OFF);
+                await run.ctx.tick();
+                expect((await open(run.ctx)).map((row) => row.id)).toEqual([before[0]?.id]);
+                run.ctx.wait(item.wait);
+              }
+            },
+          );
+
+          const GAPS = [
+            [
+              'a blind spell',
+              (ctx: Board) => ctx.blind(GITHUB, true),
+              (ctx: Board) => ctx.blind(GITHUB, false),
+            ],
+            [
+              'a daemon restart',
+              () => Promise.resolve(),
+              (ctx: Board) => {
+                ctx.restart();
+                return Promise.resolve();
+              },
+            ],
+          ] as const;
+          it.each(
+            TIMED.flatMap((item) => GAPS.map((gap) => [item.name, gap[0], item, gap] as const)),
+          )('counts %s anew after %s', async (_item, _gap, item, [, start, stop]) => {
+            const run = await item.begin();
+            const { ctx } = run;
+            await start(ctx);
+            ctx.wait(60 * MIN);
+            await stop(ctx);
+            await ctx.tick();
+            expect(await rows(ctx)).toEqual([]);
+            await both(run);
+            await ctx.tick();
+            expect(await rows(ctx)).toEqual([]);
+            ctx.wait(item.wait - 4 * MIN);
+            await both(run);
+            expect(await rows(ctx)).toEqual([]);
+            ctx.wait(2 * MIN);
+            await both(run);
+            expect(await names(ctx)).toEqual([item.item]);
+          });
+
+          it.each(TIMED)(
+            'raises no $name that the first read after a blind spell ends',
+            async (item) => {
+              const run = await item.begin();
+              await run.ctx.blind(GITHUB, true);
+              run.ctx.wait(60 * MIN);
+              await run.ctx.blind(GITHUB, false);
+              await item.end(run);
+              await both(run, item.item === 'review-wait' ? { draft: true } : {});
+              await run.ctx.tick();
+              expect(await rows(run.ctx)).toEqual([]);
+            },
+          );
+
+          it.each(TIMED)(
+            'after an age-stale spell raises $name on the next reads',
+            async (item) => {
+              const run = await item.begin();
+              run.ctx.wait(60 * MIN);
+              await run.ctx.tick();
+              expect(await rows(run.ctx)).toEqual([]);
+              await github(run);
+              expect(await names(run.ctx)).toEqual(item.needs === 'github' ? [item.item] : []);
+              await run.ctx.spur();
+              expect(await names(run.ctx)).toEqual([item.item]);
+            },
+          );
+
+          it.each(ITEMS)('raises no $name in shadow and clears an open one', async (item) => {
+            const run = await raised(item);
+            run.ctx.restart({ ...ON, reviewsMode: 'shadow' });
+            await run.ctx.tick();
+            expect(await names(run.ctx)).toEqual([]);
+            run.ctx.wait(60 * MIN);
+            await both(run);
+            run.ctx.wait(item.wait);
+            await both(run);
+            expect(await rows(run.ctx)).toHaveLength(1);
+          });
+
+          it('keeps the review-wait item over a push, shows the new turn and clears on its take', async () => {
+            const [wait] = ITEMS;
+            if (wait === undefined) throw new Error('no item');
+            const run = await raised(wait);
+            const [item] = await open(run.ctx);
+            expect(item?.item_key).toBe(`review-wait:${String(item?.task_id)}:${run.since}`);
+            expect(item?.text).toBe(
+              `o/r#12: a review round is due and nobody has taken ${run.id} for 17 min, since ${run.since}`,
+            );
+            await wait.change(run);
+            await run.ctx.spur();
+            const next = await turnId(run.ctx);
+            expect(next).not.toBe(run.id);
+            const [kept] = await open(run.ctx);
+            expect(kept?.id).toBe(item?.id);
+            expect(kept?.text).toContain(`nobody has taken ${next} for 19 min, since ${run.since}`);
+            // What the Board itself knows clears the item even while GitHub is blind.
+            await run.ctx.blind(GITHUB, true);
+            await run.ctx.ack(REV, next);
+            await run.ctx.tick();
+            expect(await names(run.ctx)).toEqual([]);
+          });
+
+          it('turns review-wait and review-unreported off with waitAfterMs 0', async () => {
+            for (const item of TIMED.filter((entry) => entry.item !== 'review-cancel')) {
+              const run = await item.begin({ reviewsWaitAfterMs: 0 });
+              run.ctx.wait(60 * MIN);
+              await both(run);
+              expect(await rows(run.ctx)).toEqual([]);
+            }
+          });
+
+          it('raises review-wait from the end of a round submitted without a review', async () => {
+            const run = await running();
+            run.ctx.pollAnswers(
+              ok({ status: 'ok', facts: reviewFacts(due), observedAt: run.ctx.at() }),
+            );
+            await run.ctx.submit(REV, run.id, A);
+            const closed = run.ctx.at();
+            run.ctx.wait(15 * MIN);
+            await both(run);
+            expect((await open(run.ctx)).map((row) => row.text)).toEqual([
+              `o/r#12: a review round is due and none has started for 17 min, since ${closed}`,
+            ]);
+          });
+
+          it('raises review-wait for a round the operator queued that nobody can open', async () => {
+            const run = await running();
+            // A comment of ours answered the request: by the rules alone no round is due.
+            run.facts = withReview({ state: 'commented' });
+            await github(run);
+            await expect(run.ctx.keyed(PR).round()).resolves.toMatchObject({ queued: true });
+            // A draft keeps it queued past the running round; then the orchestrator is unbound.
+            await github(run, { draft: true });
+            const draft = reviewFacts({ ...run.facts, draft: true });
+            run.ctx.pollAnswers(ok({ status: 'ok', facts: draft, observedAt: run.ctx.at() }));
+            await run.ctx.submit(REV, run.id, A);
+            run.ctx.restart({ reviewsMode: 'on' });
+            await both(run, { draft: true });
+            expect(await rows(run.ctx)).toEqual([]);
+            await both(run);
+            const task = await reviewTask(run.ctx);
+            expect(task).toMatchObject({ column: 'agent-review', round_queued: 1 });
+            expect(await openReviewTurn(run.ctx, task.id)).toBeNull();
+            run.ctx.wait(15 * MIN);
+            await both(run);
+            expect(await names(run.ctx)).toEqual(['review-wait']);
+            await both(run, { draft: true });
+            expect(await names(run.ctx)).toEqual([]);
+          });
+
+          it('clears review-unreported on a late report that names the review', async () => {
+            const item = ITEMS.find((entry) => entry.item === 'review-unreported');
+            if (item === undefined) throw new Error('no item');
+            const run = await raised(item);
+            run.facts = { ...run.facts, headSha: B };
+            await github(run);
+            expect(await names(run.ctx)).toEqual([item.item]);
+            await expect(
+              run.ctx.report(REV, { turn: run.id, ...said('request_changes') }),
+            ).resolves.toMatchObject({ late: true, closed: false });
+            await run.ctx.tick();
+            expect(await names(run.ctx)).toEqual([]);
+          });
+
+          it('raises review-missing only on a complete poll after the report', async () => {
+            const run = await running();
+            await github(run);
+            await run.ctx.report(REV, { turn: run.id, ...said('request_changes') });
+            await run.ctx.tick();
+            await run.ctx.spur();
+            expect(await names(run.ctx)).toEqual([]);
+            await github(run);
+            expect(
+              (await open(run.ctx)).map((row) => [row.item_key.split(':').slice(2), row.text]),
+            ).toEqual([
+              [
+                [A, 'review-9'],
+                `o/r#12: ${run.id} reported review review-9 on aaaaaaa, which GitHub does not show there`,
+              ],
+            ]);
+          });
+        });
+
+        describe('feed lines', () => {
+          const sent = (ctx: Board) =>
+            ctx.store.db
+              .selectFrom('outbox')
+              .select(['payload', 'dedupe_key'])
+              .where('kind', '=', 'feed.line')
+              .orderBy('id')
+              .execute();
+          /** The texts of the flow's event lines, each a payload the sender accepts. */
+          const lines = async (ctx: Board) => {
+            const events = (await sent(ctx)).filter((row) =>
+              row.dedupe_key.startsWith('feed.line:reviews:'),
+            );
+            return events.map((row) => {
+              const payload: unknown = JSON.parse(row.payload);
+              const body = outboxBodySchema.parse({ kind: 'feed.line', payload });
+              if (body.kind !== 'feed.line') throw new Error('not a feed line');
+              const { key, title, text, url } = body.payload;
+              expect({ key, title, url }).toEqual({
+                key: 'o/r#12',
+                title: `o/r#12 ${text}`,
+                url: 'https://github.com/o/r/pull/12',
+              });
+              return text;
+            });
+          };
+          const approved = withReview({});
+
+          it('writes one line per report, late or accepted, and per new commit after approval', async () => {
+            const { ctx, id } = await taken();
+            const old = { turn: id, ...said('request_changes', B) };
+            const input = { turn: id, ...said('approve'), note: 'two nits' };
+            const expected = [
+              `late report of ${id} on bbbbbbb: request_changes, P1 1, P2 0, P3 0`,
+              `${id} on aaaaaaa: approve, P1 0, P2 0, P3 2`,
+            ];
+            for (const key of ['late-1', 'late-1', 'late-2']) await ctx.report(REV, old, key);
+            for (const key of ['ok-1', 'ok-1', 'ok-2']) await ctx.report(REV, input, key);
+            expect(await lines(ctx)).toEqual(expected);
+            await ctx.reviewPr(approved);
+            expect(await lines(ctx)).toEqual(expected);
+            for (let read = 0; read < 2; read++) {
+              await ctx.reviewPr({ ...approved, headSha: C, updatedAt: LATEST });
+              await ctx.tick();
+            }
+            expect((await reviewTask(ctx)).column).toBe('agent-review');
+            expect(await lines(ctx)).toEqual([...expected, 'new commit ccccccc after approval']);
+          });
+
+          it.each<[string, Partial<PrFacts>[], string]>([
+            ['merged', [approved, { ...approved, state: 'merged' }], 'ended: merged'],
+            ['merged before review', [merged], 'merged before review'],
+            ['closed', [{ ...due, state: 'closed' }], 'ended: closed'],
+            ['withdrawn', [withdrawn], 'ended: request withdrawn'],
+          ])('writes one line for a task that ended: %s', async (_case, reads, line) => {
+            const ctx = await started(ON);
+            await ctx.reviewPr(due);
+            for (const facts of [...reads, ...reads.slice(-1)]) {
+              await ctx.reviewPr({ ...facts, updatedAt: ctx.at() });
+              await ctx.tick();
+            }
+            expect((await reviewTask(ctx)).column).toBe('done');
+            expect(await lines(ctx)).toEqual([line]);
+          });
+
+          it('writes the verdict and the end of a skipped round', async () => {
+            const { ctx, id } = await taken();
+            await ctx.report(REV, { turn: id, ...said('skipped') });
+            expect(await lines(ctx)).toEqual([
+              `${id} on aaaaaaa: skipped, P1 0, P2 0, P3 0`,
+              'ended: skipped: trivial change',
+            ]);
+          });
+
+          const askedAgain: Partial<PrFacts> = {
+            ...approved,
+            ...asked,
+            requestEvents: [requested(T0), requested(LATEST)],
+            updatedAt: LATEST,
+          };
+          it.each<[string, Options, (ctx: Board) => Promise<unknown>, string]>([
+            [
+              'a new request on the approved head',
+              ON,
+              (ctx) => ctx.reviewPr(askedAgain),
+              're_request',
+            ],
+            [
+              'a new head and a new request in one read',
+              ON,
+              (ctx) => ctx.reviewPr({ ...askedAgain, headSha: B }),
+              're_request',
+            ],
+            [
+              'a new head with roundOnNewHeadAfterApprove false, then a new request on it',
+              { ...ON, reviewsRoundOnNewHead: false },
+              async (ctx) => {
+                await ctx.reviewPr({ ...approved, headSha: B, updatedAt: LATER });
+                expect((await reviewTask(ctx)).column).toBe('approved');
+                await ctx.reviewPr({ ...askedAgain, headSha: B });
+              },
+              're_request',
+            ],
+            [
+              'a round the operator asked for',
+              ON,
+              (ctx) => ctx.keyed('o/r#12').round(),
+              'operator',
+            ],
+            [
+              'a new head with roundOnNewHeadAfterApprove false, then a round asked for',
+              { ...ON, reviewsRoundOnNewHead: false },
+              async (ctx) => {
+                await ctx.reviewPr({ ...approved, headSha: B, updatedAt: LATEST });
+                expect((await reviewTask(ctx)).column).toBe('approved');
+                await ctx.keyed('o/r#12').round();
+              },
+              'operator',
+            ],
+          ])('writes no new-commit line for %s', async (_case, options, act, startedBy) => {
+            const ctx = await started(options);
+            await ctx.reviewPr(due);
+            await ctx.reviewPr(approved);
+            await act(ctx);
+            expect((await reviewTask(ctx)).column).toBe('agent-review');
+            expect((await ctx.turns()).at(-1)?.started_by).toBe(startedBy);
+            expect(await lines(ctx)).toEqual([]);
+          });
+
+          it('writes none in shadow, a late report on an earlier turn included', async () => {
+            const { ctx, id } = await taken();
+            ctx.restart({ ...ON, reviewsMode: 'shadow' });
+            await ctx.tick();
+            await ctx.report(REV, { turn: id, ...said('approve') });
+            expect((await stored(ctx)).map((row) => row.late)).toEqual([1]);
+            await ctx.reviewPr({ ...approved, updatedAt: LATER });
+            await ctx.reviewPr({ ...approved, headSha: B, updatedAt: LATEST });
+            await ctx.reviewPr({ ...approved, headSha: B, state: 'merged', updatedAt: LATEST });
+            expect((await reviewTask(ctx)).shadow_column).toBe('done');
+            expect(await sent(ctx)).toEqual([]);
+            const items = await ctx.store.db
+              .selectFrom('operator_item')
+              .select('item_key')
+              .execute();
+            expect(items.filter((item) => item.item_key.startsWith('review-'))).toEqual([]);
+          });
+        });
+
+        describe('full life', () => {
+          const PR = 'o/r#12';
+          type Posted = NonNullable<PrFacts['ownReviews']>[number];
+          const history = async (ctx: Board, kinds: readonly EventKind[]) =>
+            (await ctx.keyed(PR).history()).events
+              .filter((event) => kinds.includes(event.kind))
+              .map((event) => event.summary);
+          const posted = (
+            ctx: Board,
+            id: string,
+            state: Posted['state'],
+            commitSha = A,
+          ): Posted => ({
+            id,
+            state,
+            commitSha,
+            submittedAt: ctx.at(),
+          });
+          /** The facts with our reviews; the newest also as the latest review of our account. */
+          const shown = (ctx: Board, own: Posted[], patch: Partial<PrFacts> = {}) => {
+            const newest = own.at(-1);
+            return {
+              reviewRequests: [],
+              requestEvents: [requested(T0)],
+              ownReviews: own,
+              reviews:
+                newest === undefined
+                  ? []
+                  : [
+                      {
+                        reviewer: 'Agent-Bot',
+                        state: newest.state,
+                        commitSha: newest.commitSha,
+                        submittedAt: newest.submittedAt,
+                      },
+                    ],
+              updatedAt: ctx.at(),
+              ...patch,
+            } satisfies Partial<PrFacts>;
+          };
+          const opened = async (ctx: Board) =>
+            `T${String((await openReviewTurn(ctx, (await reviewTask(ctx)).id))?.id)}`;
+          const line = (turn: string, sha: string, why: string) =>
+            `Turn ${turn} opened in agent-review for orchestrator:agent-review: ${why} on ${sha}`;
+
+          it('lists a review from the request over three rounds to the merge', async () => {
+            const { ctx, id: first } = await taken();
+            const own = [posted(ctx, 'review-1', 'changes_requested')];
+            await ctx.report(REV, {
+              turn: first,
+              ...said('request_changes'),
+              reviewId: 'review-1',
+            });
+            await ctx.reviewPr(shown(ctx, own));
+            ctx.wait(60_000);
+            const requestEvents = [requested(T0), requested(ctx.at())];
+            await ctx.reviewPr(shown(ctx, own, { ...asked, requestEvents }));
+            const second = await opened(ctx);
+            await ctx.ack(REV, second);
+            own.push(posted(ctx, 'review-2', 'approved'));
+            await ctx.report(REV, { turn: second, ...said('approve'), reviewId: 'review-2' });
+            await ctx.reviewPr(shown(ctx, own, { requestEvents }));
+            await ctx.reviewPr(shown(ctx, own, { requestEvents, headSha: B }));
+            const third = await opened(ctx);
+            await ctx.ack(REV, third);
+            own.push(posted(ctx, 'review-3', 'approved', B));
+            await ctx.report(REV, { turn: third, ...said('approve', B), reviewId: 'review-3' });
+            await ctx.reviewPr(shown(ctx, own, { requestEvents, headSha: B }));
+            await ctx.reviewPr(shown(ctx, own, { requestEvents, headSha: B, state: 'merged' }));
+
+            expect(
+              await history(ctx, [
+                'task_added',
+                'turn_opened',
+                'review_reported',
+                'head_moved',
+                'task_moved',
+              ]),
+            ).toEqual([
+              'Added in agent-review: PR o/r#12 found for review, requested from agent-bot',
+              `${line(first, 'aaaaaaa', 'review due')} (request)`,
+              `Review report ${first} on aaaaaaa: request_changes, P1 1, P2 0, P3 0, accepted`,
+              'Moved agent-review → author: verdict',
+              'Moved author → agent-review: review_due',
+              `${line(second, 'aaaaaaa', 'review due')} (re_request)`,
+              `Review report ${second} on aaaaaaa: approve, P1 0, P2 0, P3 2, accepted`,
+              'Moved agent-review → approved: verdict',
+              'New head bbbbbbb on o/r#12',
+              'Moved approved → agent-review: review_due',
+              `${line(third, 'bbbbbbb', 'review due')} (new_commit)`,
+              `Review report ${third} on bbbbbbb: approve, P1 0, P2 0, P3 2, accepted`,
+              'Moved agent-review → approved: verdict',
+              'Moved approved → done: merged',
+            ]);
+            // Every review was reported, so none is the operator's own.
+            expect(await history(ctx, ['review_submitted'])).toEqual([
+              'Review by Agent-Bot on o/r#12: changes_requested',
+              'Review by Agent-Bot on o/r#12: approved',
+              'Review by Agent-Bot on o/r#12: approved',
+            ]);
+          });
+
+          it("tells the operator's actions and own review from the agent's review read while cancelling", async () => {
+            const { ctx, id } = await taken();
+            await ctx.keyed(PR).take('I know this module.');
+            // The agent posted it before the stop reached it; its late report comes after the read.
+            const own = [posted(ctx, 'review-9', 'changes_requested')];
+            await ctx.reviewPr(shown(ctx, own));
+            await ctx.report(REV, { turn: id, ...said('request_changes') });
+            await ctx.cancelled(REV, id);
+            ctx.wait(60_000);
+            own.push(posted(ctx, 'review-10', 'approved'));
+            await ctx.reviewPr(shown(ctx, own));
+            const { turn } = await ctx.keyed(PR).round();
+            await ctx.reviewPr(shown(ctx, own, { state: 'closed' }));
+            expect(
+              await history(ctx, [
+                'review_submitted',
+                'review_taken_over',
+                'review_reported',
+                'review_cancel_confirmed',
+                'review_round_requested',
+                'turn_opened',
+              ]),
+            ).toEqual([
+              `${line(id, 'aaaaaaa', 'review due')} (request)`,
+              `Review taken over by the operator, ${id} cancelled: I know this module.`,
+              'Review by Agent-Bot on o/r#12: changes_requested',
+              `Review report ${id} on aaaaaaa: request_changes, P1 1, P2 0, P3 0, late`,
+              `Reviewer of cancelled turn ${id} confirmed stopped`,
+              "Review by Agent-Bot on o/r#12: approved, the operator's own review",
+              'Review round asked for by the operator',
+              `${line(turn, 'aaaaaaa', 'new round asked by the operator')} (operator)`,
+            ]);
+            expect((await history(ctx, ['task_moved'])).at(-1)).toBe(
+              'Moved agent-review → done: closed',
+            );
           });
         });
       });

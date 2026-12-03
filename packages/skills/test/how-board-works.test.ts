@@ -363,6 +363,10 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       'no-session:',
       'review-rule:',
       'external-quiet:',
+      'review-wait:',
+      'review-unreported:',
+      'review-missing:',
+      'review-cancel:',
     ];
     expect([...new Set(rows.map((row) => row.kind))].sort()).toEqual([...ITEM_KINDS].sort());
     for (const kind of ITEM_KINDS) {

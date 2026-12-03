@@ -43,7 +43,7 @@ as its review, shown on GitHub or not.
 ## Modes
 
 In `shadow` mode the column stays and the shadow column follows the rules (`task_shadow_moved`):
-no turn, ring, block or item. In `on` mode the column moves (`task_moved`, a new visit whose
+no turn, ring, block, item or feed line. In `on` mode the column moves (`task_moved`, a new visit whose
 turns close `moved`). A switch of `flows.reviews.mode` to `on` copies each shadow column into the
 column (`mode_changed`); a switch back to `shadow` closes the flow's turns (`mode_changed`) and
 is the emergency stop. Neither switch touches dev tasks, and a dev mode switch leaves reviews
