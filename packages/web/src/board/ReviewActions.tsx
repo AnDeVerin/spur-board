@@ -10,6 +10,7 @@ import styles from './ReviewActions.module.css';
 
 type Form = 'take' | 'round';
 type Intent = ReturnType<BoardData['takeOverIntent']>;
+type RoundAnswer = Parameters<Parameters<BoardData['newRoundIntent']>[1]>[0];
 
 const MAX = 20_000;
 const TOO_LONG = 'Reason must be 20,000 characters or fewer.';
@@ -81,6 +82,8 @@ export function ReviewActions({
   const [done, setDone] = useState('');
   // One intent per form and reason text, so a retry of the same text keeps its key.
   const intent = useRef<{ text: string; value: Intent } | undefined>(undefined);
+  // The answer to New round. A ref, not a variable of one send: a retry reuses the first intent.
+  const started = useRef<RoundAnswer | undefined>(undefined);
   // The button that holds focus; one that turns off loses focus without a blur event of its own.
   const held = useRef<HTMLButtonElement | null>(null);
   // The form whose button takes focus once the form is gone.
@@ -175,18 +178,20 @@ export function ReviewActions({
   const round = newRoundForm(value, row);
   const startRound = () => {
     const { number } = round;
-    let text = '';
     send(
       () =>
-        newRoundIntent(value.task.key, ({ turn, queued }) => {
-          // An answer that names a known untaken turn is that round, not one more.
-          const same = queued ? undefined : value.rounds?.find((entry) => entry.turn === turn);
-          text = queued
-            ? `Round ${String(number)} is queued behind the running one.`
-            : `Round ${String(same?.number ?? number)} waits for the reviewer to take it.`;
+        newRoundIntent(value.task.key, (answer) => {
+          started.current = answer;
         }),
       '',
-      () => text,
+      () => {
+        const answer = started.current;
+        if (answer?.queued === true)
+          return `Round ${String(number)} is queued behind the running one.`;
+        // An answer that names a known untaken turn is that round, not one more.
+        const same = value.rounds?.find((entry) => entry.turn === answer?.turn);
+        return `Round ${String(same?.number ?? number)} waits for the reviewer to take it.`;
+      },
     );
   };
 

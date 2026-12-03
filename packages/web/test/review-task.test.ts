@@ -10,21 +10,37 @@ import {
   problem,
   status,
   taskGet,
-  type Daemon,
 } from './board-fixtures.ts';
-import { container, goOffline, mount, mountEachTest, press, settle } from './board-harness.ts';
+import { container, goOffline, mountEachTest, press, settle } from './board-harness.ts';
 import { emulateFocusFixup } from './ds-layers-helpers.ts';
+import {
+  area,
+  button,
+  buttons,
+  click,
+  describedBy,
+  dialog,
+  escape,
+  form,
+  group,
+  invalidate,
+  KEY,
+  open,
+  said,
+  section,
+  statusLine,
+  tabNames,
+  type,
+} from './review-task-harness.ts';
 import {
   ago,
   LATE,
-  NOW,
   openRound,
   OPERATOR,
   report,
   request,
   requestGet,
   REVIEW_URL,
-  reviewsDaemon,
   round,
   roundTurn,
   verdict,
@@ -40,102 +56,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-const KEY = 'ex/repo#12';
-
-const dialog = () => {
-  const found = document.querySelector<HTMLElement>('[role="dialog"]');
-  if (!found) throw new Error('no task view');
-  return found;
-};
-const said = () => dialog().textContent;
-const buttons = (label: string) =>
-  [...dialog().querySelectorAll('button')].filter((item) => item.textContent === label);
-const button = (label: string) => {
-  const [found] = buttons(label);
-  if (!found) throw new Error(`no ${label} button`);
-  return found;
-};
-const group = () => {
-  const found = dialog().querySelector<HTMLElement>('[role="group"][aria-label="Actions"]');
-  if (!found) throw new Error('no actions');
-  return found;
-};
-const section = (title: string) =>
-  [...dialog().querySelectorAll('section')].find(
-    (item) => item.querySelector('[id$="-title"]')?.textContent === title,
-  );
-const tabNames = () => [...dialog().querySelectorAll('[role="tab"]')].map((t) => t.textContent);
-const describedBy = (element: Element) =>
-  document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent.trim();
-const statusLine = () => group().querySelector('p[role="status"]')?.textContent;
-const form = () => group().querySelector('form');
-const area = () => {
-  const found = group().querySelector('textarea');
-  if (!found) throw new Error('no reason field');
-  return found;
-};
-const type = (text: string) => {
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
-      area(),
-      text,
-    );
-    area().dispatchEvent(new Event('input', { bubbles: true }));
-  });
-};
-const click = async (label: string) => {
-  const target = button(label);
-  act(() => {
-    target.focus();
-  });
-  press(target, 'click');
-  await settle();
-};
-/** Escape on the focused element, as a browser sends it. */
-const escape = async (init: Record<string, unknown> = {}) => {
-  press(document.activeElement ?? document.body, 'keydown', {
-    key: 'Escape',
-    cancelable: true,
-    ...init,
-  });
-  await settle();
-};
-
-/** Opens request #12 by its link; `rows` are the status rows, the request itself by default. */
-async function open(
-  answer: unknown = requestGet('author'),
-  rows: ReturnType<typeof request>[] = [request(12, 'author')],
-  setup: (d: Daemon) => void = () => undefined,
-) {
-  history.replaceState(null, '', `/?flow=reviews&open=${encodeURIComponent(KEY)}`);
-  const d = reviewsDaemon({ rows, figures: [0, 0] });
-  d.routes['task.get'] = () => Promise.resolve(envelope(answer));
-  setup(d);
-  const writes: { op: string; input: unknown; key: unknown }[] = [];
-  const fetcher: typeof fetch = (url, init) => {
-    const op = (url instanceof Request ? url.url : url.toString()).replace('/v1/ops/', '');
-    if (op.startsWith('review.'))
-      writes.push({
-        op,
-        ...(JSON.parse(typeof init?.body === 'string' ? init.body : '') as {
-          input: unknown;
-          key: unknown;
-        }),
-      });
-    return d.fetcher(url, init);
-  };
-  mount({ ...d, fetcher }, {}, () => NOW);
-  await settle();
-  return { d, writes };
-}
-/** The stream names the task; both reads run after the client's 400 ms debounce. */
-async function invalidate(d: Daemon) {
-  d.send(`event: invalidate\ndata: {"projects":["a"],"tasks":["${KEY}"]}\n\n`);
-  await settle();
-  await act(() => vi.advanceTimersByTimeAsync(400));
-  await settle();
-}
 
 describe('the Overview of a request', () => {
   it('has Overview and History before Close, the described column and the time in it', async () => {
@@ -397,6 +317,11 @@ describe('Take over', () => {
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+    d.routes['review.take'] = () =>
+      Promise.resolve(envelope({ task: taskGet().task, cancelled: null }));
+    await click('Take over');
+    expect(writes[3]?.key).toBe(keys[2]);
+    expect(statusLine()).toBe('Taken over.');
   });
 
   it('refuses a reason that is too long without sending it', async () => {
@@ -464,6 +389,38 @@ describe('New round', () => {
     await click('Hand back and start round 1');
     expect(form()?.querySelector('[role="alert"]')?.textContent).toContain('It is a draft.');
     expect(statusLine()).toBe('');
+  });
+
+  it('says what happened when a retry after a refusal succeeds, with the round of that retry', async () => {
+    const { d, writes } = await open(requestGet('author'));
+    d.send(hello);
+    await settle();
+    const starts = d.routes['review.round'];
+    d.routes['review.round'] = () => problem('review_not_allowed', 409, 'It is a draft.');
+    await click('New round…');
+    await click('Start round 1');
+    expect(form()?.querySelector('[role="alert"]')?.textContent).toContain('It is a draft.');
+    d.routes['task.get'] = () =>
+      Promise.resolve(envelope(requestGet('author', {}, { rounds: [round()] })));
+    await invalidate(d);
+    d.routes['review.round'] = starts;
+    await click('Start round 2');
+    expect(form()).toBeNull();
+    expect(statusLine()).toBe('Round 2 waits for the reviewer to take it.');
+    expect(writes).toHaveLength(2);
+    expect(writes[1]?.key).toBe(writes[0]?.key);
+  });
+
+  it('says the round is queued when a retry after a lost reply succeeds', async () => {
+    const { d } = await open();
+    d.routes['review.round'] = failure;
+    await click('New round…');
+    await click('Start round 1');
+    expect(form()?.textContent).toContain('The request failed. Send again to retry.');
+    d.routes['review.round'] = () =>
+      Promise.resolve(envelope({ task: taskGet().task, turn: 'T3', queued: true }));
+    await click('Start round 1');
+    expect(statusLine()).toBe('Round 1 is queued behind the running one.');
   });
 });
 
