@@ -30,8 +30,8 @@ export type ColumnsView =
   /** Skeleton columns: the chosen project's column ids, or unnamed ones before config. */
   | { kind: 'loading'; names: readonly (string | undefined)[] }
   | { kind: 'empty'; project: string }
-  /** The Reviews flow, which has no board yet: its empty state. */
-  | { kind: 'reviews' }
+  /** The Reviews flow, with its board; the Dev state held here survives the switch. */
+  | { kind: 'reviews'; board: ReactNode }
   | { kind: 'columns'; columns: readonly BoardColumn[]; unknown: readonly BoardRow[] };
 
 const classes = (...names: (string | undefined)[]) => names.filter(Boolean).join(' ');
@@ -462,14 +462,7 @@ export function Columns({
         </div>
       );
     case 'reviews':
-      return (
-        <div className={styles.blank}>
-          <p className={styles.blankTitle}>No review requests yet</p>
-          <p className={styles.blankText}>
-            Pull requests that ask for your review will show here once the board reads them.
-          </p>
-        </div>
-      );
+      return view.board;
     case 'columns':
       return (
         <>

@@ -87,3 +87,10 @@
   the clock 16 min; the ack clears it. `review-unreported:` - after the ack and a review, `poll`,
   shift 16 min; its report clears it. `review-missing:` - report a review id the PR lacks.
   `review-cancel:` - after the take of an acked turn, shift 6 min; the confirmation clears it.
+- `reviews-board` has the reviews flow on with `stand-qa` bound and one colleague PR per request
+  state; `scenario.prs` names them (`queued`, `new-commit`, `board-only`, `yours-approved`, ...).
+  The `yours*` ones are taken over with `review.take`. To make the due rounds wait:
+  `pnpm stand clock +20m`, then `pnpm stand poll`; they also wait 15 minutes after the seed. For a
+  blind PR source: `pnpm stand fake github fail auth`, then `pnpm stand poll`.
+- `reviews-board-busy` is the same flow with forty requests; `reviews-board-shadow` has eight in
+  `shadow` mode, placed by their shadow columns with no round. `review-requests` is the empty board.

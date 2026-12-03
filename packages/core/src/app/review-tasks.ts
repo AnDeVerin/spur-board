@@ -70,7 +70,7 @@ function selectedForReview(project: Project, fact: PrFacts): boolean {
 }
 
 /** The round rules' inputs for `task` of `project`, besides its facts. */
-function placementOptions(
+export function placementOptions(
   project: Project,
   task: Row<'task'>,
   state: Omit<ReviewsOptions, 'roundOnNewHeadAfterApprove' | 'owner'>,

@@ -24,6 +24,8 @@
 - A reviews-flow source's discovery listing reads `reviewRequests` and
   `reviews(author:, states:)` of each PR; the fake filters `reviews` by author login in any case
   and by state.
+- `fake github pr <n> draft` and `ready` set whether the PR is a draft, at the PR's new
+  `updatedAt`; its requests and head stay. An ended PR answers 409.
 - `fake github pr <n> merge` changes only the PR: issues in its `closingIssuesReferences` stay
   open. A scenario closes them with `fakes.github('issue-close', ...)`, by hand
   `fake github issue <n> close`.

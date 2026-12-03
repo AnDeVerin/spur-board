@@ -63,6 +63,14 @@ describe('web design assets and policy', () => {
     expect(tokens.match(/--size-search:/g)).toHaveLength(1);
     expect(dark['--size-search']).toBe('36ch');
     original = original.replace('  --size-search: 36ch;\n', '');
+    // Issue 964 authorizes only these additions: prototype review-requests-v1
+    // --proposed-size-column-min (four fifths of --size-column) and
+    // --proposed-lines-request-title: 2.
+    for (const line of ['  --size-column-min: 256px;\n', '  --lines-request: 2;\n']) {
+      expect(original.split(`\n${line}`), line).toHaveLength(2);
+      original = original.replace(`\n${line}`, '\n');
+    }
+    expect(original).not.toMatch(/--size-column-min|--lines-request/);
     // Issue 656 authorizes only these dark-theme substitutions.
     original = original.replace(/:root \{[^}]*\}/, (block) => {
       for (const [token, value, prototypeValue] of [

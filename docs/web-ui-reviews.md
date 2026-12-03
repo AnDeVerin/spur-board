@@ -1,0 +1,63 @@
+# Web UI: Reviews board
+
+The `Reviews` tab of the [Board](web-ui-board.md), for a project with the
+[reviews flow](how-board-works-reviews.md). It only shows: you review on GitHub.
+
+## Figures
+
+- The line under the header reads `N wait for us · M wait for the author`. Us counts Review and
+  Yours, the author counts Author. Drafts, approved and closed requests are in neither figure.
+- The `Reviews` tab carries the same N, on the Dev tab too; none at zero. The filter changes
+  neither figure. In shadow mode both count by the shadow columns.
+
+## Columns
+
+- Review, Yours, Author, Approved and Done come from `columns.describe`, each with its count and a
+  short line on who acts; its tooltip is the whole sentence. Review reads `no orchestrator bound`
+  when nobody runs its rounds.
+- An empty column is a spine; its tooltip has the short line and the whole sentence. With no
+  request at all the Board reads `Nobody is waiting for your review`.
+- Longest in the column first, drafts last in Review, Done newest first. There is no sort, manual
+  order or column help.
+- Columns narrow from 320px to 256px before the Board scrolls sideways. At 760px or narrower they
+  stay 248px.
+
+## Request card
+
+Number and title (two lines, the whole title on hover), author (shortened when long, whole on
+hover), round once one was taken, head and time in the column. A click or Enter opens the task view.
+Marks, as they apply:
+
+- `round running`: a reviewer took the round. `re-requested`: the author asked again.
+- `queued`: an agent round is due, or you asked for one, and it has not started. Left out in shadow
+  mode, on a draft, and beside `new commit after approval`, `re-requested` or `waits`, so its
+  absence does not mean no round is due.
+- `new commit after approval`: a round is due because the head moved after our approval. Never on
+  a draft.
+- `waits <age>`: a due round has not started for `flows.reviews.waitAfterMs` (15 minutes by
+  default) or longer. Never in shadow mode, with 0, or on a draft.
+- The latest verdict: `changes requested · 1 P1 · 1 P2`, `approved` or `approved · 3 P3`. Your own
+  review on GitHub has no counts. `review dismissed`: the review was dismissed on GitHub. On a
+  request the agent reviews, your own review adds `Your review`, a dismissed one too. A
+  [late report](how-board-works-rounds.md#late-reports) GitHub shows no review of never replaces
+  another verdict.
+- A verdict ending in `· board only`: the round reported it, but GitHub shows no such review.
+- `head moved`: new commits since our review; its tooltip says whether a round is running. Beside
+  `approved` in every open column, unless `new commit after approval` shows; beside another verdict
+  only in Author and Approved.
+- `yours`: you own the request ([take over](how-board-works-rounds.md#take-over-and-new-round)), so
+  the agent does not start; left out in the Yours column. After a take-over during a round it stays
+  in Review until the orchestrator confirms the stop.
+- `draft`, with `no round until ready` in Review and Yours unless a round is running.
+
+Only `new commit after approval`, `waits` and a verdict GitHub does not show set the attention
+rail. `yours` is amber too, but sets no rail. Without an attention rail, `round running` sets the
+blue working rail. A Done row shows its reason: `merged`, `closed`, `request withdrawn`,
+`skipped: trivial change` or, in the attention colour, `merged before review`.
+
+## Old data
+
+- A blind pull request source shows the Board's warning and dims the cards of its repository; they
+  stay links and show what was known at the last read. No new `waits` appears meanwhile.
+- After a failed read the columns dim, as on Dev.
+- When the columns cannot be read, a message says so and the Board tries again.

@@ -78,6 +78,7 @@ import { reviewDiscovery } from './review-discovery.ts';
 import { reviewRequestEvents } from './review-request-events.ts';
 import { reviewRequests, reviewRequestsShadow } from './review-requests.ts';
 import { reviewRound } from './review-round.ts';
+import { reviewsBoard, reviewsBoardBusy, reviewsBoardShadow } from './reviews-board.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
 import { walkthrough } from './walkthrough.ts';
@@ -203,7 +204,7 @@ export interface Scenario {
       approvalWatch?: Config['projects'][number]['approvalWatch'];
       /**
        * The review request scenarios give the project the reviews flow, so the web shows tabs;
-       * `review-round` binds its agent-review orchestrator.
+       * `review-round` and the `reviews-board` scenarios bind its agent-review orchestrator.
        */
       flows?: {
         reviews?: {
@@ -253,6 +254,9 @@ export const SCENARIOS: readonly Scenario[] = [
   reviewRequestEvents,
   reviewDiscovery,
   reviewRound,
+  reviewsBoard,
+  reviewsBoardBusy,
+  reviewsBoardShadow,
   dispatchReviewLoop,
   dispatchOrchestratorRole,
   dispatchCiRedAfterSubmit,

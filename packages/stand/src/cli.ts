@@ -135,8 +135,9 @@ const USAGE = `Usage: pnpm stand <command>
   fake github inspect             print the GraphQL requests the fake answered
   fake github pr <n> <verb> [--repo owner/name]
                                   create [--seed '<json>'] [--author login], approve, ci-red,
-                                  ci-green, merge, close, reopen, conflict or push <sha>; reopen
-                                  requires CLOSED; create --author sets the PR author;
+                                  ci-green, merge, close, reopen, draft, ready, conflict or
+                                  push <sha>; reopen requires CLOSED; draft and ready set
+                                  whether the PR is a draft; create --author sets the PR author;
                                   --repo defaults to ${DEFAULT_FAKE_REPO}
   fake github pr <n> request-review|remove-review-request <login|org/team>
                                   add or remove a pending review request with its timeline event
@@ -217,6 +218,8 @@ const FAKE_PR_VERBS = [
   'merge',
   'close',
   'reopen',
+  'draft',
+  'ready',
   'conflict',
   'push',
   'comment',

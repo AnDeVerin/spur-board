@@ -124,6 +124,7 @@ export function Header({
   flows,
   flow,
   onFlow,
+  reviewsWaiting,
   filter,
   onFilter,
   indicator,
@@ -138,6 +139,8 @@ export function Header({
   flows: readonly BoardFlow[] | undefined;
   flow: FlowId;
   onFlow: (flow: FlowId) => void;
+  /** The count of the Reviews tab, whichever flow shows; undefined for none. */
+  reviewsWaiting: number | undefined;
   filter: string;
   onFilter: (value: string) => void;
   indicator: { tone: StatusDotTone; word: string };
@@ -158,7 +161,11 @@ export function Header({
             <Tabs
               id={FLOW_TABS_ID}
               label="Flow"
-              tabs={flows.map(({ id }) => ({ value: id, label: FLOW_LABEL[id] }))}
+              tabs={flows.map(({ id }) => ({
+                value: id,
+                label: FLOW_LABEL[id],
+                count: id === 'reviews' ? reviewsWaiting : undefined,
+              }))}
               value={flow}
               onChange={(value) => {
                 onFlow(value === 'reviews' ? 'reviews' : 'dev');

@@ -23,7 +23,7 @@ import { projectForSource } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { itemSubjects } from './items.ts';
 import { awaitedReviewersOf } from './review-rule.ts';
-import { reviewsView } from './review-tasks.ts';
+import { reviewFields } from './review-card.ts';
 import { latestQaSubmissions, latestSubmissions } from './submissions.ts';
 import { readOutageEnds, services } from './status-services.ts';
 import { readConnections, type ConnectionRecord } from './transport-connection.ts';
@@ -252,7 +252,13 @@ export async function getStatus(
       task.column === 'external-review' && project !== undefined
         ? await awaitedReviewersOf(store.db, project, task.id)
         : [];
-    const reviews = await reviewsView(store.db, task, project);
+    const reviews = await reviewFields(store.db, task, {
+      config,
+      detail,
+      at: new Date(clock.now()),
+      complete: completeSince,
+      enteredAt: columnEntries.get(task.id),
+    });
     tasks.push({
       key: task.key,
       submission: submissions.get(task.id) ?? null,
@@ -262,10 +268,6 @@ export async function getStatus(
       position: task.position,
       columnEnteredAt: columnEntries.get(task.id) ?? task.created_at,
       membership: task.membership,
-      // Only a reviews task has a flow, an operator owner, a done reason and a cancellation: a dev
-      // row is unchanged.
-      ...(task.flow === 'reviews' ? { flow: task.flow } : {}),
-      ...(task.review_owner === 'operator' ? { reviewOwner: task.review_owner } : {}),
       ...reviews,
       ...(project !== undefined && modeOf(project, task.flow) === 'shadow'
         ? {

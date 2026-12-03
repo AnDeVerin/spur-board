@@ -308,6 +308,9 @@ describe('scenarios', () => {
       'review-request-events',
       'review-discovery',
       'review-round',
+      'reviews-board',
+      'reviews-board-busy',
+      'reviews-board-shadow',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -4305,6 +4308,221 @@ it('review-round: a report on a moved head is late, and one on the new head clos
       `${task}: ${id} reported review 999 on ddddddd, which GitHub does not show there`,
     ),
   ]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+/** A detailed `status.get` row of a reviews task, as the Reviews board reads it. */
+interface ReviewRow {
+  key: string;
+  column: string;
+  shadowColumn?: string | null;
+  doneReason?: string;
+  prSummary?: { draft: boolean }[];
+  review?: {
+    owner: string;
+    enteredAt: string;
+    round: number | null;
+    due: string | null;
+    waitsSince: string | null;
+    headMoved: boolean;
+    verdict: { state: string; by: string; findings: object | null; boardOnly: boolean } | null;
+  };
+}
+
+/** The reviews rows of project `stand` by the names the seed gave their pull requests. */
+async function reviewRows(prs: Record<string, string> = {}): Promise<Map<string, ReviewRow>> {
+  const { tasks } = await op<{ tasks: ReviewRow[] }>(current(), 'status.get', {
+    project: 'stand',
+    detail: true,
+  });
+  return new Map(
+    Object.entries(prs).map(([name, key]) => {
+      const row = tasks.find((task) => task.key === key);
+      if (row === undefined) throw new Error(`no row ${name} ${key}`);
+      return [name, row];
+    }),
+  );
+}
+
+/** How many of `rows` are in each column `columnOf` names. */
+function columnCounts(
+  rows: ReadonlyMap<string, ReviewRow>,
+  columnOf: (row: ReviewRow) => string | null | undefined,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const row of rows.values()) {
+    const column = columnOf(row) ?? 'none';
+    counts[column] = (counts[column] ?? 0) + 1;
+  }
+  return counts;
+}
+
+it('reviews-board: each request carries the facts of its mark, a clock shift makes due rounds wait, and a blind source moves nothing', async () => {
+  await up();
+  const { scenario } = await seed('reviews-board');
+  const rows = await reviewRows(scenario.prs);
+  const byAgent = (state: string, [p1, p2, p3]: number[], boardOnly = false) => ({
+    state,
+    by: 'agent',
+    findings: { p1, p2, p3 },
+    boardOnly,
+  });
+  const byOperator = (state: string) => ({
+    state,
+    by: 'operator',
+    findings: null,
+    boardOnly: false,
+  });
+  const agent = { owner: 'agent', due: null, waitsSince: null, headMoved: false };
+  const operator = { ...agent, owner: 'operator' };
+  const expected: Record<string, [column: string, review: object]> = {
+    draft: ['agent-review', { ...agent, round: null, due: 'request', verdict: null }],
+    queued: ['agent-review', { ...agent, round: null, due: 'request', verdict: null }],
+    running: ['agent-review', { ...agent, round: 1, verdict: null }],
+    're-requested': [
+      'agent-review',
+      {
+        ...agent,
+        round: 1,
+        due: 're_request',
+        headMoved: true,
+        verdict: byAgent('changes_requested', [0, 2, 1]),
+      },
+    ],
+    'new-commit': [
+      'agent-review',
+      {
+        ...agent,
+        round: 1,
+        due: 'new_commit',
+        headMoved: true,
+        verdict: byAgent('approved', [0, 0, 0]),
+      },
+    ],
+    yours: [
+      'yours',
+      {
+        ...operator,
+        round: 2,
+        due: 're_request',
+        headMoved: true,
+        verdict: byAgent('changes_requested', [0, 5, 4]),
+      },
+    ],
+    'changes-requested': [
+      'author',
+      { ...agent, round: 2, verdict: byAgent('changes_requested', [1, 1, 0]) },
+    ],
+    'head-moved': [
+      'author',
+      { ...agent, round: 1, headMoved: true, verdict: byAgent('changes_requested', [1, 2, 2]) },
+    ],
+    'draft-after-round': [
+      'author',
+      { ...agent, round: 1, verdict: byAgent('changes_requested', [0, 2, 0]) },
+    ],
+    'own-review': ['author', { ...agent, round: null, verdict: byOperator('changes_requested') }],
+    'board-only': [
+      'author',
+      { ...agent, round: 1, verdict: byAgent('changes_requested', [0, 1, 0], true) },
+    ],
+    'yours-changes-requested': [
+      'author',
+      { ...operator, round: 2, verdict: byOperator('changes_requested') },
+    ],
+    approved: ['approved', { ...agent, round: 1, verdict: byAgent('approved', [0, 0, 0]) }],
+    'approved-p3': ['approved', { ...agent, round: 2, verdict: byAgent('approved', [0, 0, 3]) }],
+    'yours-approved': ['approved', { ...operator, round: 2, verdict: byOperator('approved') }],
+  };
+  const done = {
+    merged: 'merged',
+    closed: 'closed',
+    withdrawn: 'request_withdrawn',
+    skipped: 'skipped',
+    'merged-before-review': 'merged_before_review',
+  };
+  expect([...rows.keys()].sort()).toEqual([...Object.keys(expected), ...Object.keys(done)].sort());
+  for (const [name, [column, review]] of Object.entries(expected))
+    expect(rows.get(name), name).toMatchObject({ column, review });
+  for (const [name, doneReason] of Object.entries(done))
+    expect(rows.get(name), name).toMatchObject({ column: 'done', doneReason });
+  const drafts = [...rows].filter(([, row]) => row.prSummary?.some(({ draft }) => draft));
+  expect(drafts.map(([name]) => name).sort()).toEqual(['draft', 'draft-after-round']);
+  // The draft entered Review first, so only the rule puts it last.
+  const entered = (name: string) => Date.parse(rows.get(name)?.review?.enteredAt ?? '');
+  expect(entered('queued') - entered('draft')).toBeGreaterThan(40 * 60_000);
+  // The take-overs are real operations, so no write goes around the API.
+  expect(stand?.manifest().scenario?.direct).toBeUndefined();
+
+  // Prototype state `waiting-long`: a due round nobody took waits; the running, draft and
+  // operator's ones do not.
+  const waiting = async () =>
+    [...(await reviewRows(scenario.prs))].flatMap(([name, { review }]) =>
+      review?.waitsSince == null ? [] : [name],
+    );
+  await ok(current(), '/clock', { shiftMs: 20 * 60_000 });
+  await ok(current(), '/poll');
+  expect((await waiting()).sort()).toEqual(['new-commit', 'queued', 're-requested']);
+
+  // Prototype state `source-blind`.
+  await ok(current(), '/fake', { system: 'github', verb: 'fail', args: { mode: 'auth' } });
+  await ok(current(), '/poll');
+  const { sources } = await status(current());
+  expect(
+    sources.find(({ source }) => source === prSourceId('stand', 'stand-org/board'))?.blindReason,
+  ).toBe('auth');
+  const frozen = await reviewRows(scenario.prs);
+  expect([...frozen].map(([name, { column }]) => [name, column])).toEqual(
+    [...rows].map(([name, { column }]) => [name, column]),
+  );
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+it('reviews-board-busy: forty requests fill the columns in the prototype mix', async () => {
+  await up();
+  const { scenario } = await seed('reviews-board-busy');
+  const rows = await reviewRows(scenario.prs);
+  expect(rows.size).toBe(40);
+  expect(columnCounts(rows, ({ column }) => column)).toEqual({
+    'agent-review': 8,
+    yours: 3,
+    author: 12,
+    approved: 6,
+    done: 11,
+  });
+  const inReview = [...rows.values()].filter(({ column }) => column === 'agent-review');
+  expect(inReview.filter(({ review }) => review?.due != null)).toHaveLength(5);
+  // The busy board is a calm one.
+  expect([...rows.values()].filter(({ review }) => review?.waitsSince != null)).toEqual([]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+it('reviews-board-shadow: requests follow GitHub in their shadow columns and no round starts', async () => {
+  await up();
+  const { scenario } = await seed('reviews-board-shadow');
+  const rows = await reviewRows(scenario.prs);
+  expect(columnCounts(rows, ({ shadowColumn }) => shadowColumn)).toEqual({
+    'agent-review': 3,
+    author: 2,
+    approved: 1,
+    done: 2,
+  });
+  // Shadow mode writes no real column.
+  expect(columnCounts(rows, ({ column }) => column)).toEqual({ 'agent-review': 8 });
+  for (const [name, { review }] of rows)
+    expect(review, name).toMatchObject({ owner: 'agent', round: null, waitsSince: null });
+  expect(rows.get('approved')?.review?.verdict).toMatchObject({
+    state: 'approved',
+    by: 'operator',
+  });
+  const turns = await withStoreAt(current(), (store) =>
+    store.db
+      .selectFrom('turn')
+      .select('id')
+      .where('column', '=', 'agent-review' as never)
+      .execute(),
+  );
+  expect(turns).toEqual([]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 

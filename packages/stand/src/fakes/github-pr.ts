@@ -230,6 +230,10 @@ export function createGithubPrFake(options: {
         pr.state = 'CLOSED';
         pr.closedAt = at;
         break;
+      case 'draft':
+      case 'ready':
+        pr.isDraft = command.verb === 'draft';
+        break;
       case 'request-review':
       case 'remove-review-request':
         applyRequest(pr, command, at);
