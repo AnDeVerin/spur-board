@@ -24,6 +24,13 @@ Read with `references/github-responses.md`, PR poll chunks and index.
   and an open PR's rollup is `null` or `SUCCESS` with every listed check green, required or not
   (check run `SUCCESS` or `NEUTRAL`, status `SUCCESS`): a failed rollup can hide a check that
   finished, and a skipped check can turn required with no fingerprint change.
+- A requested PR in `PollContext.reviewOnlyPrs` (core: found for review, open, no dev task holds
+  it) skips only that rollup and green-check condition: no dev gate reads its checks, so a
+  skipped, failing or pending check does not force a full read every poll. Every other condition
+  holds, so a review request, review, push, merge or close still reads it in full next poll, and
+  its checks are at most `OPEN_REFRESH_MS` stale. A dev link drops it from the list, and the
+  strict rule applies from the next poll. A discovered PR core does not request keeps the strict
+  rule. Tests: `describe('a PR held only for review')`.
 - Write the cache only from a full read, with the index fingerprint of the same poll, or with a
   `null` fingerprint when that poll had no index entry: such an entry is indexed next poll and
   never reused. Delete the entry on `not_found`, `no_access` and `pollPr`. An old entry would
