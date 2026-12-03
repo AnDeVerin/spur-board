@@ -9,6 +9,7 @@ import {
   Skeleton,
   StatusDot,
 } from '../ds/index.ts';
+import type { ReactNode } from 'react';
 import type { BoardData, BoardTask } from './data.ts';
 import type { BoardRow } from './model.ts';
 import { ReviewActions } from './ReviewActions.tsx';
@@ -84,6 +85,7 @@ export function ReviewOverview({
   unavailable,
   takeOverIntent,
   roundAsks,
+  links,
 }: {
   value: BoardTask;
   row: BoardRow | undefined;
@@ -96,6 +98,8 @@ export function ReviewOverview({
   unavailable: string | undefined;
   takeOverIntent: BoardData['takeOverIntent'];
   roundAsks: BoardData['roundAsks'];
+  /** The task's other link chips, as the task view shows them; none renders nothing. */
+  links: ReactNode;
 }) {
   const pr = row && requestPr(row);
   const link = requestLink(value, row);
@@ -108,7 +112,7 @@ export function ReviewOverview({
     <>
       <div className={`${quiet} ${styles.top ?? ''}`}>
         {pr && <h2 className={styles.title}>{pr.title}</h2>}
-        {(pr !== undefined || link !== null) && (
+        {(pr !== undefined || link !== null || links !== null) && (
           <div className={styles.links}>
             {pr && (
               <span className={styles.author}>
@@ -122,6 +126,7 @@ export function ReviewOverview({
                 Open on GitHub
               </Chip>
             )}
+            {links}
           </div>
         )}
         {cancelling !== null && (

@@ -75,7 +75,7 @@ describe('the Overview of a request', () => {
     expect(section('Why it is here')).toBeDefined();
   });
 
-  it('shows every block in order, and no dev section', async () => {
+  it('shows every block in order', async () => {
     const turn = openRound('T3', {
       wait: { reason: 'a stand', since: ago(5), wakesAt: ago(-20) },
     });
@@ -95,7 +95,9 @@ describe('the Overview of a request', () => {
       section('Facts'),
       section('Rounds'),
       dialog().querySelector('[aria-label^="waiting:"]'),
+      section('Why it is here'),
       section('Turn'),
+      section('Latest submission'),
       section('Blocks'),
       section('Comments'),
     ].map((block, index) => {
@@ -104,8 +106,6 @@ describe('the Overview of a request', () => {
     });
     for (const [index, block] of blocks.slice(1).entries())
       expect(blocks[index]?.compareDocumentPosition(block)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    for (const title of ['Why it is here', 'Approvals', 'Latest submission'])
-      expect(section(title)).toBeUndefined();
   });
 
   it('shows the facts and the rounds with their links', async () => {

@@ -64,7 +64,8 @@ an attention rail, `round running` sets the blue working rail. A Done row shows 
 A request's [task view](web-ui-task-view.md) has the tabs **Overview** and **History**. Its header
 has the column and the time in it; in shadow mode the shadow column, shadow moves counted. Overview,
 top to bottom: title, author, **Open on GitHub**, notice, [actions](#actions), **Facts**, **Rounds**,
-wait strip, **Turn**, **Blocks**, **Comments**; no Why it is here, Approvals or Latest submission.
+wait strip, **Why it is here**, **Turn**, **Approvals**, **Latest submission**, **Blocks**,
+**Comments**. Other links keep their chips beside **Open on GitHub**.
 Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 12:00`.
 
 - **Facts**: State, Draft (`rounds paused`), Round (newest taken), Head, Last verdict (no late

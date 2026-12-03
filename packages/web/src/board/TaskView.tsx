@@ -22,13 +22,14 @@ import { TaskWait } from './TaskWait.tsx';
 import { TaskSection, TaskSectionsProvider, type TaskSections } from './TaskSection.tsx';
 import type { BoardColumns } from './columns-data.ts';
 import { ReviewOverview } from './ReviewOverview.tsx';
-import { isRequest, requestHeader } from './review-task-model.ts';
-import { isReviewRow } from './reviews.ts';
+import { isRequest, requestHeader, requestLink } from './review-task-model.ts';
+import { isReviewRow, requestRef, sameRef } from './reviews.ts';
 import { isDevColumn, mirrorRefusal, shortKey, type BoardColumnConfig } from './model.ts';
 import {
   actorDisplayName,
   age,
   linkChips,
+  type LinkChip,
   submissionSummary,
   timeInColumn,
   whyRows,
@@ -168,8 +169,22 @@ export function TaskView({
       </>
     );
   const failed = task.state === 'failed' || task.retrying;
+  // On a request "Open on GitHub" stands for its own pull request's chip.
+  const own = value !== undefined && request ? requestLink(value, row) : null;
   const chips =
-    value === undefined ? [] : linkChips(value.links, key, spurUiOrigin, ticketBrowseBase, row);
+    value === undefined
+      ? []
+      : linkChips(
+          own === null
+            ? value.links
+            : value.links.filter(
+                ({ kind, ref }) => kind !== 'pr' || !sameRef(ref, requestRef(value.task)),
+              ),
+          key,
+          spurUiOrigin,
+          ticketBrowseBase,
+          row,
+        );
   // Another Backlog part to move an active Backlog task to; Todo-group columns are adjacent.
   // A move into or out of a mirrored part is refused; its button stays, disabled.
   const todo = columns.filter(({ group }) => group === 'todo');
@@ -231,6 +246,7 @@ export function TaskView({
                     unavailable={reviewUnavailable}
                     takeOverIntent={takeOverIntent}
                     roundAsks={roundAsks}
+                    links={chips.length > 0 ? <LinkChips chips={chips} /> : null}
                   />
                 ) : (
                   <div className={`${quiet} ${styles.top ?? ''}`}>
@@ -243,34 +259,7 @@ export function TaskView({
                       ? task.state === 'loading' && <Skeleton />
                       : chips.length > 0 && (
                           <div className={styles.links}>
-                            {chips.map((chip, index) =>
-                              // A link has no id of its own; its position in the list stays put.
-                              chip.href === null ? (
-                                <span
-                                  key={index}
-                                  className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''}`}
-                                  data-kind={chip.kind}
-                                  title={chip.text}
-                                >
-                                  <Icon name={chip.icon} />
-                                  <span className={styles.linkText}>{chip.text}</span>
-                                </span>
-                              ) : (
-                                <a
-                                  key={index}
-                                  className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''} ${focusRing}`}
-                                  data-kind={chip.kind}
-                                  href={chip.href}
-                                  aria-label={chip.label}
-                                  title={chip.text}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  <Icon name={chip.icon} />
-                                  <span className={styles.linkText}>{chip.text}</span>
-                                </a>
-                              ),
-                            )}
+                            <LinkChips chips={chips} />
                           </div>
                         )}
                     {value !== undefined && from !== undefined && moves.length > 0 && (
@@ -295,7 +284,7 @@ export function TaskView({
                     unavailable={unavailable}
                   />
                 )}
-                {value !== undefined && !request && (
+                {value !== undefined && (
                   <TaskSection id="why" title="Why it is here" summary={whySummary(value)}>
                     <KeyValueBox rows={whyRows(value, columns, now, turnStale)} />
                   </TaskSection>
@@ -314,8 +303,8 @@ export function TaskView({
                     onStale={setTurnStale}
                   />
                 )}
-                {value !== undefined && !request && <TaskApprovals links={value.links} />}
-                {value?.submission !== undefined && !request && (
+                {value !== undefined && <TaskApprovals links={value.links} />}
+                {value?.submission !== undefined && (
                   <TaskSection
                     id="submission"
                     defaultOpen={false}
@@ -387,6 +376,37 @@ export function TaskView({
         </TabPanel>
       </Modal>
     </TaskSectionsProvider>
+  );
+}
+
+/** The task's link chips: a link has no id of its own, so its position in the list keys it. */
+function LinkChips({ chips }: { chips: readonly LinkChip[] }) {
+  return chips.map((chip, index) =>
+    chip.href === null ? (
+      <span
+        key={index}
+        className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''}`}
+        data-kind={chip.kind}
+        title={chip.text}
+      >
+        <Icon name={chip.icon} />
+        <span className={styles.linkText}>{chip.text}</span>
+      </span>
+    ) : (
+      <a
+        key={index}
+        className={`${cardStyles.cell ?? ''} ${cardStyles.standalone ?? ''} ${styles.link ?? ''} ${focusRing}`}
+        data-kind={chip.kind}
+        href={chip.href}
+        aria-label={chip.label}
+        title={chip.text}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <Icon name={chip.icon} />
+        <span className={styles.linkText}>{chip.text}</span>
+      </a>
+    ),
   );
 }
 
