@@ -311,6 +311,7 @@ describe('scenarios', () => {
       'reviews-board',
       'reviews-board-busy',
       'reviews-board-shadow',
+      'review-task',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -4523,6 +4524,98 @@ it('reviews-board-shadow: requests follow GitHub in their shadow columns and no 
       .execute(),
   );
   expect(turns).toEqual([]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+it('review-task: each request reaches the state its task view shows, and the inbox lists the four stalled reviews', async () => {
+  await up();
+  const { scenario } = await seed('review-task');
+  const { prs = {} } = scenario;
+  const rows = await reviewRows(prs);
+  expect(Object.fromEntries([...rows].map(([name, { column }]) => [name, column]))).toEqual({
+    'stalled-wait': 'agent-review',
+    'stalled-unreported': 'agent-review',
+    'stalled-missing': 'approved',
+    cancelling: 'agent-review',
+    note: 'author',
+    cancelled: 'yours',
+    'cancelled-late': 'yours',
+  });
+
+  interface Request {
+    task: { reviewOwner: string; cancelling?: string };
+    rounds: { turn: string; outcome: string | null; report: object | null; unreported?: object }[];
+    ownReviews: object[];
+  }
+  const get = (name: string) => op<Request>(current(), 'task.get', { task: prs[name] });
+  const cancelling = await get('cancelling');
+  expect(cancelling.task.reviewOwner).toBe('operator');
+  expect(cancelling.task.cancelling).toMatch(/^T\d+$/);
+  expect(cancelling.rounds).toEqual([
+    expect.objectContaining({
+      turn: cancelling.task.cancelling,
+      outcome: 'cancelled',
+      report: null,
+    }),
+  ]);
+  const cancelled = await get('cancelled');
+  expect(cancelled.task).not.toHaveProperty('cancelling');
+  expect(cancelled).toMatchObject({
+    task: { reviewOwner: 'operator' },
+    rounds: [{ outcome: 'cancelled', report: null }],
+  });
+  const late = await get('cancelled-late');
+  expect(late.task).not.toHaveProperty('cancelling');
+  // The notice needs all of it: still the operator's, the review on GitHub and none of their own.
+  expect(late).toMatchObject({
+    task: { reviewOwner: 'operator' },
+    rounds: [
+      {
+        outcome: 'cancelled',
+        report: {
+          verdict: 'request_changes',
+          p2: 2,
+          late: true,
+          text: 'posted before the stop reached the reviewer',
+          boardOnly: false,
+        },
+      },
+    ],
+  });
+  expect(late.ownReviews).toEqual([]);
+  expect((await get('note')).rounds).toMatchObject([
+    { outcome: 'submitted', report: { p1: 1, p2: 2, p3: 1, note: null } },
+    {
+      outcome: 'submitted',
+      report: {
+        p1: 0,
+        p2: 1,
+        p3: 1,
+        note: 'the author objected to 1 P2; 2 findings from round 1 are still open',
+      },
+    },
+  ]);
+  expect((await get('stalled-unreported')).rounds).toMatchObject([
+    { outcome: null, report: null, unreported: { state: 'changes_requested' } },
+  ]);
+  expect((await get('stalled-missing')).rounds).toMatchObject([
+    { outcome: 'submitted', report: { verdict: 'approve', boardOnly: true } },
+  ]);
+
+  const { items } = await op<{
+    items: { task: string | null; flow?: string; stalledReview?: string }[];
+  }>(current(), 'inbox.operator');
+  expect(
+    items
+      .filter(({ stalledReview }) => stalledReview !== undefined)
+      .map(({ task, flow, stalledReview }) => [stalledReview, flow, task])
+      .sort(),
+  ).toEqual([
+    ['cancel', 'reviews', prs['cancelling']],
+    ['missing', 'reviews', prs['stalled-missing']],
+    ['unreported', 'reviews', prs['stalled-unreported']],
+    ['wait', 'reviews', prs['stalled-wait']],
+  ]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 

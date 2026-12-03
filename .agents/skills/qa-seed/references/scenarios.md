@@ -69,7 +69,7 @@
   them. PRs are #3-#7, after issues #1-#2. Colleague PRs #3-#5 (by name, team, own review) are
   found for review and each becomes a reviews task in `agent-review` linked to its PR, #3 with no
   keys though its branch names task #1; #6 asks someone else and is not found; the operator's #7
-  links to task #2. Open `?open=stand-org%2Fboard%233` in the web for the reviews task view.
+  links to task #2.
 - `review-round` turns `flows.reviews` on for project `stand` (reviewer `stand-reviewer`) with
   `stand-qa` bound as its `orchestrator` and `stand-curator` as the curator; worker, orchestrator
   and curator sessions are `--state waiting`, so rings go out. Issue #1 is a dev task. Colleague
@@ -83,14 +83,15 @@
   `board review take 'stand-org/board#2' --reason <text>` lists the turn under `cancellations` in
   `board inbox` `--as orchestrator`; keyed `board review cancelled T<n>` there sends the task to
   `yours`, and operator keyed `board review round 'stand-org/board#2'` hands it back.
-  Stalled items show in `board inbox operator`; each step ends with `poll`. `review-wait:` - shift
+  Stalled items (`review-task` seeds all four); each step ends with `poll`. `review-wait:` - shift
   the clock 16 min; the ack clears it. `review-unreported:` - after the ack and a review, `poll`,
   shift 16 min; its report clears it. `review-missing:` - report a review id the PR lacks.
   `review-cancel:` - after the take of an acked turn, shift 6 min; the confirmation clears it.
 - `reviews-board` has the reviews flow on with `stand-qa` bound and one colleague PR per request
   state; `scenario.prs` names them (`queued`, `new-commit`, `board-only`, `yours-approved`, ...).
-  The `yours*` ones are taken over with `review.take`. To make the due rounds wait:
-  `pnpm stand clock +20m`, then `pnpm stand poll`; they also wait 15 minutes after the seed. For a
-  blind PR source: `pnpm stand fake github fail auth`, then `pnpm stand poll`.
+  To make the due rounds wait: `pnpm stand clock +20m`, then `pnpm stand poll`. For a blind PR source: `pnpm stand fake github fail auth`, then `pnpm stand poll`.
+- `review-task` is the same flow for the request view and the inbox: `scenario.prs` names `note`,
+  `cancelling`, `cancelled`, `cancelled-late` and `stalled-wait|unreported|missing`; all four
+  stalled items are open.
 - `reviews-board-busy` is the same flow with forty requests; `reviews-board-shadow` has eight in
   `shadow` mode, placed by their shadow columns with no round. `review-requests` is the empty board.
