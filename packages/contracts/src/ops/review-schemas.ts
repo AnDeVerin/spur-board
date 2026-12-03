@@ -211,6 +211,12 @@ export const taskTurnsShape = {
     .describe(
       "The operator's own reviews on GitHub of a reviews task, which no round report names, oldest first; absent on a dev task.",
     ),
+  missingRounds: z
+    .array(z.int().min(1))
+    .optional()
+    .describe(
+      'Numbers of the rounds of a reviews task whose reports name a review GitHub does not show, as the review-missing: items name them, each once, oldest first; absent on a dev task and when the project left the config.',
+    ),
 };
 
 /**

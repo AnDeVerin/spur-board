@@ -9545,6 +9545,96 @@ describe('mode switch', () => {
             },
           );
 
+          // Facts reads `missingRounds`: exactly the rounds of the review-missing: items.
+          describe('missingRounds of task.get', () => {
+            const missingRounds = async (ctx: Board) =>
+              (await ctx.keyed('o/r#12').get()).missingRounds;
+            /** The rounds of the gaps the items read, by the turn of each report. */
+            const gapRounds = async (ctx: Board) => {
+              const { id } = await reviewTask(ctx);
+              const turns = (await reviewTurns(ctx, id)).map((turn) => turn.id);
+              const [project] = ctx.config().projects;
+              if (project === undefined) throw new Error('no project');
+              const found = await ctx.store.transaction((trx) =>
+                reviewGaps(trx, id, { project, at: new Date(ctx.at()), complete: ctx.complete() }),
+              );
+              const numbers = found.missing.map((row) => turns.indexOf(row.turn_id) + 1);
+              return [...new Set(numbers)].sort((a, b) => a - b);
+            };
+            /**
+             * One round per entry of `reports`, each reporting its reviews as `[id, sha]` on head A,
+             * a report on B late; then a read shows the reviews in `shown`.
+             */
+            async function reportedRounds(
+              reports: (readonly [string, string])[][],
+              shown: (readonly [string, string])[],
+            ) {
+              const { ctx, id } = await taken();
+              // The on-demand poll fails: a report decides by the stored head A.
+              ctx.pollAnswers(err({ kind: 'timeout', message: 'No answer' }));
+              let turn = id;
+              for (const [index, round] of reports.entries()) {
+                if (index > 0) {
+                  ({ turn } = await ctx.keyed('o/r#12').round());
+                  await ctx.ack(REV, turn);
+                }
+                for (const [reviewId, sha] of round)
+                  await ctx.report(REV, { turn, ...said('request_changes', sha), reviewId });
+              }
+              const reviews = shown.map(([reviewId, commitSha]) =>
+                posted(ctx, { id: reviewId, commitSha, url: undefined }),
+              );
+              await ctx.reviewPr(read([T0], reviews));
+              return ctx;
+            }
+            const one = (reviewId: string, sha = A) => [[reviewId, sha] as const];
+            it.each<
+              [string, (readonly [string, string])[][], (readonly [string, string])[], number[]]
+            >([
+              [
+                'none',
+                [one('r1'), one('r2')],
+                [
+                  ['r1', A],
+                  ['r2', A],
+                ],
+                [],
+              ],
+              ['newest only', [one('r1'), one('r2')], [['r1', A]], [2]],
+              ['older only, a later round shown', [one('r1'), one('r2')], [['r2', A]], [1]],
+              ['older only, a later round without report', [one('r1'), []], [], [1]],
+              ['both', [one('r1'), one('r2')], [], [1, 2]],
+              ['three', [one('r1'), one('r2'), one('r3')], [], [1, 2, 3]],
+              ['one review reported twice', [one('r1'), one('r1')], [], [2]],
+              ['one review on two commits', [one('r1'), one('r1', B)], [], [1, 2]],
+              [
+                'one turn: a missing late report, then an accepted one shown',
+                [
+                  [
+                    ['r1', B],
+                    ['r2', A],
+                  ],
+                ],
+                [['r2', A]],
+                [1],
+              ],
+            ])('%s', async (_name, reports, shown, expected) => {
+              const ctx = await reportedRounds(reports, shown);
+              expect(await gapRounds(ctx)).toEqual(expected);
+              expect(await missingRounds(ctx)).toEqual(expected);
+            });
+
+            it('is left out when the project left the config', async () => {
+              const ctx = await reportedRounds([one('r1')], []);
+              const { id } = await reviewTask(ctx);
+              const found = await ctx.store.transaction((trx) =>
+                taskReviews(trx, id, undefined, ctx.complete()),
+              );
+              expect(found).not.toHaveProperty('missingRounds');
+              expect(await missingRounds(ctx)).toEqual([1]);
+            });
+          });
+
           it('never gives a skip as missing', async () => {
             const { ctx, id } = await taken();
             await ctx.report(REV, { turn: id, ...said('skipped'), reviewId: '2001' });

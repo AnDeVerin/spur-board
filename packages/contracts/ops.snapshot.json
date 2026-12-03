@@ -1,5 +1,5 @@
 {
-  "version": "53cb00b26f3eb0ab0cca25308de637e945dd3e02b9ab9a49d249f936008dd623",
+  "version": "3a1b34365abc5696dc45a0fb2dc07115c53d36b2d7bd4a9e2833762fb51a131a",
   "grants": [
     "operator",
     "project-agent",
@@ -6034,6 +6034,11 @@
               "additionalProperties": false,
               "description": "The operator's own review of a reviews task, with no counts."
             }
+          },
+          "missingRounds": {
+            "description": "Numbers of the rounds of a reviews task whose reports name a review GitHub does not show, as the review-missing: items name them, each once, oldest first; absent on a dev task and when the project left the config.",
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
           },
           "links": {
             "type": "array",

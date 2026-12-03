@@ -538,6 +538,10 @@ describe('catalog', () => {
     expect(parse({ ...round, report: { ...report, postedAt: at } })).toBe(true);
     expect(parse({ ...round, report: { ...report, postedAt: null } })).toBe(false);
     expect(parse({ ...round, unreported: null })).toBe(false);
+    const missing = browserOperations['task.get'].output.shape.missingRounds;
+    expect(missing.safeParse([1, 3]).success).toBe(true);
+    expect(missing.safeParse(undefined).success).toBe(true);
+    expect(missing.safeParse([0]).success).toBe(false);
     expect(parse({ ...round, unreported: { ...unreported, state: 'commented' } })).toBe(false);
   });
 
@@ -1389,10 +1393,10 @@ describe('snapshot', () => {
     // #964 adds the optional review of a detailed status.get row of a reviews task.
     // #965 sets web on review.take and review.round and adds the optional requestedAt, reviewer and
     // roundRefusals of that review, rounds[].report.boardOnly, rounds[].report.postedAt and
-    // rounds[].unreported of task.get, the optional task reviewPr, and flow and stalledReview of
-    // inbox.operator entries.
+    // rounds[].unreported and missingRounds of task.get, the optional task reviewPr, and flow and
+    // stalledReview of inbox.operator entries.
     expect(await catalogVersion(baseline)).toBe(
-      '47c9b9dce60a86a8dd789da295b9652c5a4fc6bb49a4cf62590dbfabb9d55453',
+      '7cd37984cd211d1e92388817213209b8e71d321bea9e12f31167babafa046daf',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
