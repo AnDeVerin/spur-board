@@ -1,7 +1,7 @@
 # Review rounds
 
-How the review rounds of a reviews task start, run and are reported. The rules that place the
-task: [Reviews flow](how-board-works-reviews.md).
+How the rounds of a reviews task start, run and are reported. The rules that place it:
+[Reviews flow](how-board-works-reviews.md).
 
 ## Orchestrator and turns
 
@@ -116,8 +116,8 @@ The agent and you may share one GitHub account; the round reports tell the revie
 
 - a review any report names, a late one included, is the agent's;
 - a review no report names, submitted at or after the first take of the running round's turn, awaits
-  its report: until the round ends it moves nothing and is not listed. A round runs from that take
-  until the turn closes; another session taking it over changes nothing;
+  its report: until the round ends it moves nothing and is at most the round's `unreported`. A
+  round runs from that take until the turn closes, whichever session holds it;
 - any other is yours and listed, one before the take included, and its verdict places the task.
 
 An unreported agent review reads as yours once no round runs, as after a `board submit` or a
@@ -126,10 +126,9 @@ cancelled round.
 ## Rounds in the task
 
 `board task <task>` of a reviews task lists `rounds`, oldest first: `number`, `turn`, `head`,
-`startedBy` (`request`, `re_request`, `new_commit`, `operator`; null for a round older than this
-field), `startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one,
-with the review `url` when known.
+`startedBy` (`request`, `re_request`, `new_commit`, `operator`; null for an older round),
+`startedAt`, `endedAt`, `outcome` and `report`: the accepted one, else the newest late one, with the
+`url` when known and `boardOnly` (GitHub shows no such review).
 
 Your own reviews are in `ownReviews`, oldest first: `state` (`approved`, `changes_requested` or
-`dismissed`), `head`, `at` and `url` (null when not read). It holds neither the agent's reviews nor
-a comment.
+`dismissed`), `head`, `at` and `url` (null when not read). It holds no agent review or comment.

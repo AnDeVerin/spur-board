@@ -175,8 +175,9 @@ web:
 The daemon binds this separate listener to `127.0.0.1`; `{port}` resolves to the actual port.
 The web UI has no login of its own. Anyone who reaches it can use the web-bound reads and
 `comment.add` / `block.answer` / `block.followup` / `item.close` / `task.move` / `task.order` /
-`inbox.ack` / `task.submit` / `task.return` / `task.wait` as operator without a token. Another
-machine reaches it only through an authenticating reverse proxy or an SSH tunnel; see
+`inbox.ack` / `task.submit` / `task.return` / `task.wait` / `review.take` /
+`review.round` as operator without a token. Another machine reaches it only through an
+authenticating reverse proxy or an SSH tunnel; see
 [Remote access through Caddy with basic auth](#remote-access-through-caddy-with-basic-auth).
 Host/Origin guards protect against foreign browser pages, not network members or local users.
 See [Security](SECURITY.md).

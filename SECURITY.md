@@ -61,9 +61,9 @@ one of the limits below is not a vulnerability; a way around a guarantee below i
 
 Web is off by default. Setting both `web.port` and `web.publicOrigin` starts a separate
 `127.0.0.1` listener. The web UI has no login of its own: everyone who can reach that port can
-act as the operator through web-bound reads and the ten writes, `comment.add`, `block.answer`,
+act as the operator through web-bound reads and the twelve writes, `comment.add`, `block.answer`,
 `block.followup`, `item.close`, `task.move`, `task.order`, `inbox.ack`, `task.submit`,
-`task.return` and `task.wait`, without a token.
+`task.return`, `task.wait`, `review.take` and `review.round`, without a token.
 Another machine reaches the listener only through an authenticating reverse proxy, which must
 preserve the original `Host`, or an SSH tunnel. With the proxy, its authentication is the
 boundary: the only one for a public name, and for a private name a private network limited to

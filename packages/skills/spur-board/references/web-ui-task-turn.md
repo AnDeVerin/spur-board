@@ -3,7 +3,7 @@
 The **Turn** section of the [task view](web-ui-task-view.md) shows the task's open orchestrator
 or operator turn and lets the operator close it: submit the work or return it to Dev. Use it when
 the orchestrator is down, the verdict comes from elsewhere, or no agent takes the turn. Worker
-and curator turns get none; the section sits after **Why it is here**.
+and curator turns get none; it sits after **Why it is here** or Rounds.
 
 ## What it shows
 

@@ -25,7 +25,7 @@ Header, left to right; narrow screens put the tabs and filter on a second row:
   when known, the turns waiting, the oldest one's `T<n>` and age, and its minutes without one, then
   its action and `It clears itself when a session appears.` It closes the inbox and opens that
   column's help on **Who** (choosing its project, its head in view), which links the oldest turn's
-  task; a spine opens the task. Cleared, it moves to handled as
+  task; a spine or `agent-review` opens the task. Cleared, it moves to handled as
   `Had no session to ring for <column>`, in the past tense with the oldest `T<n>` and no action, and
   opens that task. A re-raise for the same column replaces it. An entry without `noSession` keeps
   the plain row and action. Before a first success, the panel says inbox data is
@@ -40,7 +40,7 @@ Header, left to right; narrow screens put the tabs and filter on a second row:
   while sent, then `Closed I<n>, waiting for the board.` until the re-read moves the entry to
   handled; focus then goes to the next row, else the previous one, else panel Close. A failure keeps
   the entry with `Could not close I<n>: <message>`: the daemon's problem message,
-  `the request failed.` for any other failure, or `the board is unavailable.` while the daemon or
+  `the request failed.` otherwise, or `the board is unavailable.` while the daemon or
   live updates are unavailable.
 
 Columns follow configuration order:

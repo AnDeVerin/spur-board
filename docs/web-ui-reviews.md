@@ -1,7 +1,8 @@
 # Web UI: Reviews board
 
-The `Reviews` tab of the [Board](web-ui-board.md), for a project with the
-[reviews flow](how-board-works-reviews.md). It only shows: you review on GitHub.
+The `Reviews` tab of the [Board](web-ui-board.md), for a project with the [reviews
+flow](how-board-works-reviews.md). You review on GitHub; the [actions](#actions) post nothing
+there.
 
 ## Figures
 
@@ -28,6 +29,8 @@ Number and title (two lines, the whole title on hover), author (shortened when l
 hover), round once one was taken, head and time in the column. A click or Enter opens the task view.
 Marks, as they apply:
 
+- `cancelling the round…`: you took over during a round and the reviewer's stop is not confirmed.
+  A Done row shows it too.
 - `round running`: a reviewer took the round. `re-requested`: the author asked again.
 - `queued`: an agent round is due, or you asked for one, and it has not started. Left out in shadow
   mode, on a draft, and beside `new commit after approval`, `re-requested` or `waits`, so its
@@ -48,12 +51,57 @@ Marks, as they apply:
 - `yours`: you own the request ([take over](how-board-works-rounds.md#take-over-and-new-round)), so
   the agent does not start; left out in the Yours column. After a take-over during a round it stays
   in Review until the orchestrator confirms the stop.
-- `draft`, with `no round until ready` in Review and Yours unless a round is running.
+- `draft`, with `no round until ready` in Review and Yours unless a round is running or being
+  cancelled.
 
-Only `new commit after approval`, `waits` and a verdict GitHub does not show set the attention
-rail. `yours` is amber too, but sets no rail. Without an attention rail, `round running` sets the
-blue working rail. A Done row shows its reason: `merged`, `closed`, `request withdrawn`,
-`skipped: trivial change` or, in the attention colour, `merged before review`.
+Only `cancelling the round…`, `new commit after approval`, `waits` and a verdict GitHub does not
+show set the attention rail; a Done row has none. `yours` is amber too, but sets no rail. Without
+an attention rail, `round running` sets the blue working rail. A Done row shows its reason:
+`merged`, `closed`, `request withdrawn`, `skipped: trivial change` or, in the attention colour,
+`merged before review`.
+
+## Request view
+
+A request's [task view](web-ui-task-view.md) has the tabs **Overview** and **History**. Overview, top
+to bottom: title, author, **Open on GitHub**, a notice, the [actions](#actions), **Facts**,
+**Rounds**, then the wait strip, **Turn**, **Blocks** and **Comments** of any task. It has no Why it is
+here, Approvals or Latest submission.
+
+- **Facts**: State, Draft (`rounds paused`), Round, Head, Last verdict, Ball (who acts next) and
+  Requested, with `· re-requested since` while a new request waits. A task of another project has
+  only State and `Waits for`.
+- **Rounds**, newest first: number, head, verdict, findings (`2 blockers: 1 P1, 1 P2 · 3 P3` or
+  `no findings`), note, **Review on GitHub**, times and who started it; with no report, how it ended.
+  `Your review` is your own, with no number or findings.
+- `not submitted to the board`: GitHub shows our review and the running round has not reported it.
+  It shows at the first read, before the inbox item.
+- `no review found on GitHub`, in Facts too for the newest report: GitHub does not show the reported
+  review.
+- `reported late` or, on a cancelled round, `posted before the stop reached the reviewer`: a
+  [late report](how-board-works-rounds.md#late-reports).
+- Notices: `Cancelling the round…` until the confirmation arrives; `The verdict went out before the
+stop` when that review is on GitHub and the request is still yours.
+
+## Actions
+
+Each opens a form and sends nothing before its button. Escape closes the form first, then the view.
+A refusal shows in the form and keeps the reason. There is no approve action.
+
+- **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
+  cancelled. On a request already yours it reads `Yours` and is off.
+- **New round…** starts a round on the head, or queues one more behind a running one. A request you
+  own goes back to the agent, and the form says so.
+
+Every reason an action is off is listed. Both: a round is being cancelled, the task is archived, the
+pull request is merged or closed. New round only: shadow mode, an unreadable source, a pull request
+not read yet, a draft, no orchestrator bound, a dev task holds the pull request. In Done with the
+pull request open both bring the request back. While the daemon or live updates are unavailable the
+forms do not send.
+
+## Inbox
+
+A [stalled review](how-board-works-blocks.md#stalled-reviews) has a title, its details, what to do and
+`Open #<n>`. A row of a request opens it on its project's Reviews tab.
 
 ## Old data
 

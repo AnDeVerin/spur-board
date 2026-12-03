@@ -82,7 +82,8 @@ carry the same optional `url`; blocks and turns have no synthetic target.
 
 [Operator inbox items](how-board-works-inbox.md) lists each item kind, its action, severity, when it clears and its URL.
 
-A `review-…:` item is about a [stalled review](#stalled-reviews).
+A `review-…:` item is about a [stalled review](#stalled-reviews) and carries `stalledReview`:
+`wait`, `unreported`, `missing` or `cancel`. An entry on a reviews task carries `flow: reviews`.
 
 ## Red default branch
 
