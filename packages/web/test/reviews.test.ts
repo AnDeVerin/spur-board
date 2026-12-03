@@ -349,7 +349,7 @@ describe('cardMarks', () => {
   it('tells whose verdict it is in the tooltip, and repeats the board-only cause', () => {
     const chip = (latest: unknown) =>
       marks(request(1, 'author', { review: { verdict: latest } })).chips[0];
-    expect(chip(verdict('approved'))?.title).toBe('Our last verdict on GitHub');
+    expect(chip(verdict('approved'))?.title).toBe('Our last verdict');
     expect(chip(own('approved'))?.title).toBe('Your review on GitHub');
     expect(chip(verdict('dismissed'))?.title).toBe('Our last review was dismissed on GitHub');
     expect(chip(own('dismissed'))?.title).toBe('Your review was dismissed on GitHub');

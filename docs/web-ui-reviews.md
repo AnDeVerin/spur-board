@@ -14,7 +14,7 @@ there.
 ## Columns
 
 - Review, Yours, Author, Approved and Done come from `columns.describe`, each with its count and a
-  short line on who acts; tooltip: the whole sentence. Review reads `no orchestrator bound`
+  short line on who acts, whole in its tooltip. Review reads `no orchestrator bound`
   when nobody runs its rounds.
 - An empty column is a spine; its tooltip has both texts. With no
   request the Board reads `Nobody is waiting for your review`.
@@ -25,7 +25,7 @@ there.
 
 ## Request card
 
-Number and title (two lines), author (shortened when long), both whole on hover, round once one was taken, head and time in the column. A click or Enter opens the task view.
+Number, title and author (whole on hover), round once one was taken, head, time in the column. A click or Enter opens the task view.
 Marks that apply:
 
 - `cancelling the round…`: you took over during a round; the stop is not confirmed. A Done row
@@ -77,15 +77,17 @@ Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 1
 - `not submitted to the board`: the running round has not reported our review on GitHub. Shown
   before the inbox item.
 - `no review found on GitHub`, in Facts too for the newest report: GitHub lacks the reported review.
-- `reported late` or, on a cancelled round, `posted before the stop reached the reviewer`: a
-  [late report](how-board-works-rounds.md#late-reports).
+  `not seen on GitHub yet`: no poll looked since.
+- `reported late` or, on a cancelled round with its review on GitHub, `posted before the stop reached
+the reviewer`: a [late report](how-board-works-rounds.md#late-reports).
 - Notices: `Cancelling the round…` until the confirmation arrives; `The verdict went out before the
 stop` when that review is on GitHub and the request is still yours.
 
 ## Actions
 
 Each opens a form; only its button sends. Escape closes the form first, then the view.
-A refusal shows in the form and keeps the reason. No approve action.
+A refusal, or why the action turned off meanwhile, shows in the form and keeps the reason. After a
+lost reply a retry repeats the same request. No approve action.
 
 - **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
   cancelled. On a request already yours it reads `Yours` and is off.

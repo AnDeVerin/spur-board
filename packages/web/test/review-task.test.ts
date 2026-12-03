@@ -368,12 +368,17 @@ describe('Take over', () => {
 
 describe('New round', () => {
   it('is a confirmation; the status line says what was asked', async () => {
-    const { writes } = await open(requestGet('author', {}, { rounds: [round()] }));
+    const { d, writes } = await open(requestGet('author', {}, { rounds: [round()] }));
     await click('New round…');
     expect(writes).toEqual([]);
     expect(describedBy(button('Start round 2'))).toBe(
       'Starts round 2 on head aaaaa12 now, without a re-request. The reviewer posts its verdict to GitHub as rev-login.',
     );
+    // The re-read after the write has the round the answer names.
+    d.routes['task.get'] = () =>
+      Promise.resolve(
+        envelope(requestGet('author', {}, { rounds: [round(), round({ number: 2, turn: 'T9' })] })),
+      );
     await click('Start round 2');
     expect(writes.map(({ op, input }) => ({ op, input }))).toEqual([
       { op: 'review.round', input: { task: KEY } },
@@ -425,23 +430,16 @@ describe('New round', () => {
       Promise.resolve(envelope(requestGet('author', {}, { rounds: [round()] })));
     await invalidate(d);
     d.routes['review.round'] = starts;
+    // The re-read after the write has the round the answer names.
+    d.routes['task.get'] = () =>
+      Promise.resolve(
+        envelope(requestGet('author', {}, { rounds: [round(), round({ number: 2, turn: 'T9' })] })),
+      );
     await click('Start round 2');
     expect(form()).toBeNull();
     expect(statusLine()).toBe('Round 2 was requested.');
     expect(writes).toHaveLength(2);
     expect(writes[1]?.key).toBe(writes[0]?.key);
-  });
-
-  it('says the round is queued when a retry after a lost reply succeeds', async () => {
-    const { d } = await open();
-    d.routes['review.round'] = failure;
-    await click('New round…');
-    await click('Start round 1');
-    expect(form()?.textContent).toContain('The request failed. Send again to retry.');
-    d.routes['review.round'] = () =>
-      Promise.resolve(envelope({ task: taskGet().task, turn: 'T3', queued: true }));
-    await click('Start round 1');
-    expect(statusLine()).toBe('Round 1 was queued.');
   });
 
   it('that finds a round already waiting says so', async () => {
@@ -459,7 +457,7 @@ describe('New round', () => {
     d.routes['review.round'] = () =>
       Promise.resolve(envelope({ task: taskGet().task, turn: 'T9', queued: false }));
     await click('New round…');
-    await click('Start round 1');
+    await click('Round 1 already waits');
     expect(statusLine()).toBe('Round 1 was already requested.');
   });
 });

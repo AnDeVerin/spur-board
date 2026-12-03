@@ -7,7 +7,15 @@ import type { BoardColumns } from './columns-data.ts';
 import type { BoardTask } from './data.ts';
 import { age } from './card.ts';
 import { clockTime, isDevColumn, isReviewsTask, shortKey, type BoardRow } from './model.ts';
-import { doneWords, enteredAt, requestPr, verdictWords, workedColumn } from './reviews.ts';
+import {
+  doneWords,
+  enteredAt,
+  requestPr,
+  requestRef,
+  sameRef,
+  verdictWords,
+  workedColumn,
+} from './reviews.ts';
 import { whyRows, type WhyRow } from './task-model.ts';
 
 type Round = NonNullable<BoardTask['rounds']>[number];
@@ -79,8 +87,9 @@ export function requestLink(
   row: BoardRow | undefined,
 ): { href: string; label: string } | null {
   const pr = row && requestPr(row);
-  const links = value.links.filter(({ kind }) => kind === 'pr');
-  const link = links.find(({ ref }) => ref === value.task.key) ?? links[0];
+  const link = value.links.find(
+    ({ kind, ref }) => kind === 'pr' && sameRef(ref, requestRef(value.task)),
+  );
   const href = pr ? safeExternalUrl(pr.url) : link ? taskLinkHref(link) : null;
   if (href === null) return null;
   const ref = pr ? `${pr.repo}#${String(pr.number)}` : (link?.ref ?? '');
@@ -310,11 +319,18 @@ function liveText(round: Round, value: BoardTask): RoundLine['live'] {
     : null;
 }
 
-function reportWords({ verdict, late, text, ...counts }: Report, outcome: Round['outcome']) {
-  const stored = outcome === 'cancelled' ? text : late ? 'reported late' : undefined;
+/** `text` says the verdict was posted, so it needs the review on GitHub, as the link does. */
+function reportWords(
+  { verdict, late, text, postedAt, boardOnly, ...counts }: Report,
+  outcome: Round['outcome'],
+) {
+  const shown = postedAt !== undefined;
+  const stored = outcome === 'cancelled' && shown ? text : late ? 'reported late' : undefined;
+  const skipped = verdict === 'skipped';
   return [
-    ...(verdict === 'skipped' ? [] : [findingsText(counts)]),
+    ...(skipped ? [] : [findingsText(counts)]),
     ...(stored === undefined ? [] : [stored]),
+    ...(skipped || shown || boardOnly === true ? [] : ['not seen on GitHub yet']),
   ];
 }
 
@@ -340,7 +356,7 @@ function roundLine(round: Round, value: BoardTask, now: number): RoundLine {
     words,
     links: [
       ...safe(unreported?.url),
-      ...(report === null || report.verdict === 'skipped' || missing !== null
+      ...(report === null || report.verdict === 'skipped' || report.postedAt === undefined
         ? []
         : safe(report.url)),
     ],
@@ -393,8 +409,8 @@ export function cancellingNotice(value: BoardTask, now: number): string | null {
 
 /**
  * The detail under "The verdict went out before the stop", and the review it names; null unless
- * the request is still yours, the newest round is cancelled and confirmed stopped, its late
- * verdict is not known to be missing on GitHub, and no review of your own is later.
+ * the request is still yours, the newest round is cancelled and confirmed stopped, GitHub shows the
+ * review of its late verdict, and no review of your own is later than that review.
  */
 export function lateNotice(
   value: BoardTask,
@@ -409,13 +425,14 @@ export function lateNotice(
     round?.outcome !== 'cancelled' ||
     report?.text === undefined ||
     report.verdict === 'skipped' ||
-    report.boardOnly === true ||
-    (value.ownReviews ?? []).some(({ at }) => Date.parse(at) > Date.parse(report.at))
+    report.postedAt === undefined
   )
     return null;
+  const posted = report.postedAt;
+  if ((value.ownReviews ?? []).some(({ at }) => Date.parse(at) > Date.parse(posted))) return null;
   const login = row?.review?.reviewer ?? null;
   return {
-    text: `Round ${String(round.number)} posted "${VERDICT_CHIPS[report.verdict].text}" to GitHub${login === null ? '' : ` as ${login}`} at ${clock(report.at, now)}, before the stop reached the reviewer. The pull request is still yours.`,
+    text: `Round ${String(round.number)} posted "${VERDICT_CHIPS[report.verdict].text}" to GitHub${login === null ? '' : ` as ${login}`} at ${clock(posted, now)}, before the stop reached the reviewer. The pull request is still yours.`,
     href: safe(report.url)[0] ?? null,
   };
 }
@@ -486,11 +503,13 @@ export function actionHints(
 /** A piece of a form text: plain words, or a commit or login that stands out. */
 export type TextPart = string | { kind: 'sha' | 'login'; text: string };
 
-/** Why a take-over leaves the request in Done; null when nothing does. */
-export const heldInDone = (row: BoardRow | undefined): string | null =>
-  row?.review?.roundRefusals?.includes('dev_task') === true
+/** Why a take-over leaves an open request in Done; null when nothing does, or the PR ended. */
+export function heldInDone(row: BoardRow | undefined): string | null {
+  const refusals = row?.review?.roundRefusals ?? [];
+  return refusals.includes('dev_task') && !refusals.includes('pr_ended')
     ? 'A dev task holds this pull request, so the request stays in Done until it is unlinked there.'
     : null;
+}
 
 /** A text with the sentence that follows it, when there is one. */
 export const sentences = (...parts: (string | null)[]) => present(parts).join(' ');
@@ -506,22 +525,44 @@ export const takeOverForm = (value: BoardTask, row: BoardRow | undefined) => ({
   go: 'Take over',
 });
 
+/** A confirmed `review.round`: its answer, and whether its turn was open before the request. */
+export interface RoundAnswer {
+  turn: string;
+  queued: boolean;
+  already: boolean;
+}
+
 /**
- * The New round form: what it does, its button, and the number of the round it asks for. On a
- * request the operator owns, in Done too, the round hands it back to the agent.
+ * What a confirmed New round says, from the turn of the answer alone: a replayed answer is about
+ * its own round, whatever the form would ask for now. A queued round comes after that turn. Past
+ * tense: the line stays while the live facts move on.
+ */
+export function roundAnswerText(value: BoardTask, { turn, queued, already }: RoundAnswer): string {
+  const number = rounds(value).find((round) => round.turn === turn)?.number;
+  const name = number === undefined ? 'The round' : `Round ${String(number + (queued ? 1 : 0))}`;
+  return `${name} was ${queued ? 'queued' : already ? 'already requested' : 'requested'}.`;
+}
+
+/**
+ * The New round form: what it does and its button. On a request the operator owns, in Done too, the
+ * round hands it back to the agent.
  */
 export function newRoundForm(
   value: BoardTask,
   row: BoardRow | undefined,
-): { number: number; note: TextPart[]; go: string } {
+): { note: TextPart[]; go: string } {
   const open = openTurn(value);
   const untaken =
     open?.taken === null ? rounds(value).find(({ turn }) => turn === open.id) : undefined;
   const number = untaken?.number ?? rounds(value).length + 1;
   const round = `round ${String(number)}`;
   const pr = row && requestPr(row);
-  const head = (lead: string): TextPart[] =>
-    pr ? [lead, { kind: 'sha', text: sha(pr.headSha) }] : ['the current head'];
+  const follow = (row ?? value.task).reviewPr;
+  const head = (lead: string): TextPart[] => [
+    ...(pr ? [lead, { kind: 'sha' as const, text: sha(pr.headSha) }] : ['the current head']),
+    // The view is named after the key, so another pull request is named with its head.
+    ...(follow === undefined ? [] : [` of ${follow}`]),
+  ];
   const login = row?.review?.reviewer ?? null;
   const verdict: TextPart[] = [
     ' The reviewer posts its verdict to GitHub',
@@ -530,7 +571,6 @@ export function newRoundForm(
   ];
   if (value.task.reviewOwner === 'operator')
     return {
-      number,
       note: [
         'Hands this pull request back to the agent and starts a round on ',
         ...head(''),
@@ -541,20 +581,17 @@ export function newRoundForm(
     };
   if (untaken !== undefined)
     return {
-      number,
       note: [
         `Round ${String(number)} already waits for the reviewer; asking again changes nothing.`,
       ],
-      go: `Start ${round}`,
+      go: `Round ${String(number)} already waits`,
     };
   if (isRunning(value))
     return {
-      number,
       note: [`Queues ${round} behind the running one.`, ...verdict],
       go: `Queue ${round}`,
     };
   return {
-    number,
     note: [`Starts ${round} on `, ...head('head '), ' now, without a re-request.', ...verdict],
     go: `Start ${round}`,
   };

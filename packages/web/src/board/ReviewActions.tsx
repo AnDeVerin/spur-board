@@ -9,19 +9,21 @@ import {
   actionHints,
   heldInDone,
   newRoundForm,
+  roundAnswerText,
   sentences,
   takeOverForm,
+  type RoundAnswer,
   type TextPart,
 } from './review-task-model.ts';
 import styles from './ReviewActions.module.css';
 
 type Form = 'take' | 'round';
 type Intent = ReturnType<BoardData['takeOverIntent']>;
-type RoundAnswer = Parameters<Parameters<BoardData['newRoundIntent']>[1]>[0];
 
 const MAX = 20_000;
 const TOO_LONG = 'Reason must be 20,000 characters or fewer.';
 const TAKEN = 'Taken over.';
+const AGAIN = 'Sends the same request again, not one for another round.';
 const FAILED = 'The request failed. Send again to retry.';
 
 /** Only the daemon's hint and the refusal to send have operator-facing text. */
@@ -87,12 +89,17 @@ export function ReviewActions({
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [done, setDone] = useState('');
+  // The last send has no readable answer: it may have been written, so a retry repeats it.
+  const [unanswered, setUnanswered] = useState(false);
+  const [done, setDone] = useState<'taken' | RoundAnswer | null>(null);
   // One intent per form and reason text, so a retry of the same text keeps its key.
   const intent = useRef<{ text: string; value: Intent } | undefined>(undefined);
   // The answer to New round. A ref, not a variable of one send: a retry reuses the first intent.
-  const started = useRef<RoundAnswer | undefined>(undefined);
-  // The button that holds focus; one that turns off loses focus without a blur event of its own.
+  const answer = useRef<Omit<RoundAnswer, 'already'> | undefined>(undefined);
+  // The rounds known when that request was first sent: an answer naming one of them opened none.
+  const known = useRef<ReadonlySet<string>>(new Set());
+  // The button here that holds focus; one that turns off loses focus without a blur event of its
+  // own.
   const held = useRef<HTMLButtonElement | null>(null);
   // The form whose button takes focus once the form is gone.
   const back = useRef<Form | null>(null);
@@ -107,6 +114,7 @@ export function ReviewActions({
     setForm(null);
     setReason('');
     setError(undefined);
+    setUnanswered(false);
   };
   useLayoutEffect(() => {
     if (form === 'take') root.current?.querySelector('textarea')?.focus();
@@ -125,7 +133,7 @@ export function ReviewActions({
     held.current = null;
     const active = document.activeElement;
     if (active === null || active === document.body || active === button) root.current?.focus();
-  }, [off.take, off.round]);
+  }, [off.take, off.round, unavailable]);
   useEffect(() => {
     if (form === null || !shown) return;
     // Runs before the layer's own listener on the window, which leaves a handled event alone.
@@ -147,11 +155,11 @@ export function ReviewActions({
       return;
     }
     close(false);
-    setDone('');
+    setDone(null);
     setForm(name);
   };
-  const send = (create: () => Intent, text: string, success: () => string) => {
-    if (sending || unavailable !== undefined) return;
+  const send = (name: Form, create: () => Intent, text: string, success: () => typeof done) => {
+    if (sending || unavailable !== undefined || off[name]) return;
     if (intent.current?.text !== text) intent.current = { text, value: create() };
     setSending(true);
     setError(undefined);
@@ -167,6 +175,10 @@ export function ReviewActions({
       },
       (cause: unknown) => {
         setSending(false);
+        // The daemon's own refusal wrote nothing; its `unexpected` (HTTP 500) leaves that open. A
+        // send the board never made changes nothing.
+        if (cause instanceof ProblemError) setUnanswered(cause.code === 'unexpected');
+        else if (!(cause instanceof BoardUnavailableError)) setUnanswered(true);
         setError(failureText(cause));
       },
     );
@@ -178,43 +190,42 @@ export function ReviewActions({
       return;
     }
     send(
+      'take',
       () => takeOverIntent(value.task.key, reason),
       reason,
-      () => TAKEN,
+      () => 'taken',
     );
   };
   const round = newRoundForm(value, row);
   const startRound = () => {
-    const { number } = round;
+    if (!unanswered && !sending)
+      known.current = new Set(value.rounds?.map(({ turn }) => turn) ?? []);
     send(
+      'round',
       () =>
-        newRoundIntent(value.task.key, (answer) => {
-          started.current = answer;
+        newRoundIntent(value.task.key, ({ turn, queued }) => {
+          answer.current = { turn, queued };
         }),
       '',
-      () => {
-        const answer = started.current;
-        // Past tense: the line stays while the live facts above and below it move on.
-        if (answer?.queued === true) return `Round ${String(number)} was queued.`;
-        // An answer that names a known untaken turn is that round, not one more.
-        const same = value.rounds?.find((entry) => entry.turn === answer?.turn);
-        return same === undefined
-          ? `Round ${String(number)} was requested.`
-          : `Round ${String(same.number)} was already requested.`;
-      },
+      () =>
+        answer.current === undefined
+          ? null
+          : { ...answer.current, already: known.current.has(answer.current.turn) },
     );
   };
 
+  // Why the open form cannot be sent any more; its typed reason stays.
+  const ended = form === null || sending ? [] : hints[form];
+  const endedId = `${id}-ended`;
+  const said =
+    done === null
+      ? ''
+      : done === 'taken'
+        ? sentences(TAKEN, heldInDone(row))
+        : roundAnswerText(value, done);
+
   const action = (name: Form, label: string) => (
-    <span
-      data-action={name}
-      onFocus={(event) => {
-        if (event.target instanceof HTMLButtonElement) held.current = event.target;
-      }}
-      onBlur={() => {
-        if (held.current?.disabled !== true) held.current = null;
-      }}
-    >
+    <span data-action={name}>
       <Button
         disabled={off[name]}
         expanded={form === name}
@@ -251,6 +262,12 @@ export function ReviewActions({
       role="group"
       aria-label="Actions"
       tabIndex={-1}
+      onFocus={(event) => {
+        if (event.target instanceof HTMLButtonElement) held.current = event.target;
+      }}
+      onBlur={() => {
+        if (held.current?.disabled !== true) held.current = null;
+      }}
     >
       <Hint id={`${id}-round`} title="New round is off:" reasons={hints.round} />
       <Hint id={`${id}-take`} title="Take over is off:" reasons={hints.take} />
@@ -260,7 +277,7 @@ export function ReviewActions({
           {action('round', 'New round…')}
         </div>
         <p role="status" className={styles.status}>
-          {done === TAKEN ? sentences(done, heldInDone(row)) : done}
+          {said}
         </p>
       </div>
       {form !== null && (
@@ -279,7 +296,7 @@ export function ReviewActions({
               <FormRow
                 label={takeOver.label}
                 hint={`Required. It goes to the history.${suffix}`}
-                error={error === undefined ? undefined : `${error}${suffix}`}
+                error={error === undefined || ended.length > 0 ? undefined : `${error}${suffix}`}
               >
                 <TextArea
                   value={reason}
@@ -293,13 +310,17 @@ export function ReviewActions({
               <p id={noteId} className={styles.note}>
                 {takeOver.note}
               </p>
+              <Hint id={endedId} title="Take over is off:" reasons={ended} />
               {buttons(
                 <Button
                   type="submit"
                   variant="primary"
                   busy={sending}
-                  disabled={!sending && (reason.trim() === '' || unavailable !== undefined)}
-                  describedBy={noteId}
+                  disabled={
+                    !sending &&
+                    (reason.trim() === '' || unavailable !== undefined || ended.length > 0)
+                  }
+                  describedBy={ended.length > 0 ? endedId : noteId}
                 >
                   {sending ? 'Taking over' : takeOver.go}
                 </Button>,
@@ -307,24 +328,26 @@ export function ReviewActions({
             </>
           ) : (
             <>
-              {error !== undefined && (
+              {error !== undefined && ended.length === 0 && (
                 <Banner variant="error" icon="x" detail={error}>
-                  The round was not started
+                  {/* Without an answer the round may have been asked for. */}
+                  {unanswered ? 'No answer from the board' : 'The round was not started'}
                 </Banner>
               )}
               <p id={noteId} className={styles.note}>
-                <NoteText parts={round.note} />
+                <NoteText parts={unanswered ? [AGAIN] : round.note} />
                 {suffix}
               </p>
+              <Hint id={endedId} title="New round is off:" reasons={ended} />
               {buttons(
                 <Button
                   type="submit"
                   variant="primary"
                   busy={sending}
-                  disabled={!sending && unavailable !== undefined}
-                  describedBy={noteId}
+                  disabled={!sending && (unavailable !== undefined || ended.length > 0)}
+                  describedBy={ended.length > 0 ? endedId : noteId}
                 >
-                  {sending ? 'Starting' : round.go}
+                  {sending ? 'Starting' : unanswered ? 'Send again' : round.go}
                 </Button>,
               )}
             </>

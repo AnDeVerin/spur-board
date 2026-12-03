@@ -456,6 +456,17 @@ describe('roundLines', () => {
       links: [],
       missing: 'no review found on GitHub',
     });
+    // No poll has looked for it yet: neither posted nor missing.
+    const unread = { postedAt: undefined };
+    expect(line({ report: report(unread) })).toMatchObject({
+      links: [],
+      missing: null,
+      words: [FINDINGS, 'not seen on GitHub yet'],
+    });
+    const stopped = { outcome: 'cancelled', report: report({ ...LATE, ...unread }) };
+    expect(line(stopped).words).toEqual([FINDINGS, 'reported late', 'not seen on GitHub yet']);
+    const gone = { outcome: 'cancelled', report: report({ ...LATE, boardOnly: true }) };
+    expect(line(gone).words).toEqual([FINDINGS, 'reported late']);
   });
 
   it('never links a URL that is not http(s)', () => {

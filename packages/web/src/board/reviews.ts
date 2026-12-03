@@ -19,10 +19,17 @@ export const isReviewRow = (row: BoardRow): boolean =>
 /** The column the task is worked in: the shadow one in shadow mode. */
 export const workedColumn = (row: BoardRow) => row.shadowColumn ?? row.column;
 
-/** The facts of the pull request the task is for; undefined before they are read. */
-export const requestPr = ({ key, prs = [] }: BoardRow) =>
-  prs.find(({ repo, number }) => `${repo}#${String(number)}`.toLowerCase() === key.toLowerCase()) ??
-  prs[0];
+/**
+ * The pull request the task is worked on and a round runs on, as `<owner>/<repo>#<number>`: the one
+ * of its key unless the daemon names another, such as a linked follow-up.
+ */
+export const requestRef = ({ key, reviewPr }: Pick<BoardRow, 'key' | 'reviewPr'>) =>
+  reviewPr ?? key;
+export const sameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The facts of that pull request, never of another linked one; undefined before they are read. */
+export const requestPr = (row: BoardRow) =>
+  row.prs?.find(({ repo, number }) => sameRef(`${repo}#${String(number)}`, requestRef(row)));
 
 const isDraft = (row: BoardRow) => requestPr(row)?.draft === true;
 
@@ -112,7 +119,7 @@ export function reviewColumns(
 
 /** Whether the pull request source of the row's repo is blind, so its card shows older facts. */
 export function isFrozen(row: BoardRow, sources: readonly BoardSource[]): boolean {
-  const repo = requestPr(row)?.repo ?? row.key.split('#')[0] ?? '';
+  const repo = requestPr(row)?.repo ?? requestRef(row).split('#')[0] ?? '';
   const id = prSourceId(row.project, repo);
   return sources.some((source) => source.source === id && isBlind(source));
 }
@@ -171,7 +178,7 @@ function verdictMark(verdict: Verdict, owner: 'agent' | 'operator'): RequestMark
       text: own ? `${words} · Your review` : words,
       title: 'Your review on GitHub',
     };
-  if (!boardOnly) return { tone, text: words, title: 'Our last verdict on GitHub' };
+  if (!boardOnly) return { tone, text: words, title: 'Our last verdict' };
   const note = 'GitHub shows no such review';
   return { tone: 'warn', text: `${words} · board only`, title: note, note };
 }

@@ -1,18 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
   actionHints,
+  heldInDone,
   lateNotice,
   newRoundForm,
   reviewFacts,
+  roundAnswerText,
   takeOverForm,
+  requestLink,
   type TextPart,
 } from '../src/board/review-task-model.ts';
+import { requestPr } from '../src/board/reviews.ts';
 import {
   ago,
   LATE,
   NOW,
   openRound,
+  parsedRows,
   report,
+  request,
   REVIEW_URL,
   round,
   verdict,
@@ -118,16 +124,16 @@ describe('actionHints', () => {
   );
 });
 
+const note = (value: ReturnType<typeof get>, task?: ReturnType<typeof row>) => {
+  const form = newRoundForm(value, task);
+  return { go: form.go, note: text(form.note) };
+};
+
 describe('the forms', () => {
-  const note = (value: ReturnType<typeof get>, task?: ReturnType<typeof row>) => {
-    const form = newRoundForm(value, task);
-    return { number: form.number, go: form.go, note: text(form.note) };
-  };
   const POSTS = 'The reviewer posts its verdict to GitHub as rev-login.';
 
   it('New round starts the next round on the head', () => {
     expect(note(get('author', {}, { rounds: [round()] }), row('author'))).toEqual({
-      number: 2,
       go: 'Start round 2',
       note: `Starts round 2 on head aaaaa12 now, without a re-request. ${POSTS}`,
     });
@@ -145,13 +151,11 @@ describe('the forms', () => {
         { rounds: [open], turn: openRound('T1', taken === null ? { taken } : {}) },
       );
     expect(note(value(), row('agent-review'))).toEqual({
-      number: 2,
       go: 'Queue round 2',
       note: `Queues round 2 behind the running one. ${POSTS}`,
     });
     expect(note(value(null), row('agent-review'))).toEqual({
-      number: 1,
-      go: 'Start round 1',
+      go: 'Round 1 already waits',
       note: 'Round 1 already waits for the reviewer; asking again changes nothing.',
     });
   });
@@ -159,7 +163,6 @@ describe('the forms', () => {
   it.each(['yours', 'done'])('hands back a request the operator owns in %s', (column) => {
     const value = get(column, OPERATOR, { rounds: [round()] });
     expect(note(value, row(column))).toEqual({
-      number: 2,
       go: 'Hand back and start round 2',
       note: `Hands this pull request back to the agent and starts a round on aaaaa12. ${POSTS}`,
     });
@@ -176,6 +179,72 @@ describe('the forms', () => {
   });
 });
 
+describe('the pull request a round runs on', () => {
+  // The request was linked to a follow-up: #12 is closed, and the daemon works #13.
+  const linked = (reviewPr?: string) => {
+    const [first] = parsedRows([request(12, 'author')]);
+    const [second] = parsedRows([request(13, 'author')]);
+    if (!first?.prs || !second?.prs) throw new Error('no facts');
+    const [old] = first.prs;
+    if (!old) throw new Error('no facts');
+    return {
+      ...first,
+      ...(reviewPr === undefined ? {} : { reviewPr }),
+      prs: [{ ...old, state: 'closed' as const }, ...second.prs],
+    };
+  };
+  const links = [
+    { kind: 'pr', ref: 'ex/repo#12', role: null, state: 'closed' },
+    { kind: 'pr', ref: 'ex/repo#13', role: null, state: 'open' },
+  ];
+  const fields = { reviewPr: 'ex/repo#13' };
+
+  it('gives the confirmation, the facts, the link and the hints', () => {
+    const value = get('author', fields, { links });
+    const task = linked('EX/repo#13');
+    expect(note(value, task).note).toContain('on head aaaaa13 of EX/repo#13 now');
+    expect(note(value).note).toContain('on the current head of ex/repo#13 now');
+    expect(facts(value, task)['Head']).toBe('aaaaa13');
+    expect(requestPr(task)?.title).toBe('Request 13');
+    expect(requestLink(value, task)?.href).toBe('https://github.com/ex/repo/pull/13');
+    expect(requestLink(value, undefined)?.href).toBe('https://github.com/ex/repo/pull/13');
+    expect(actionHints(value, task).take).toEqual([]);
+  });
+
+  it('is the one of the key without reviewPr, and none while its facts are not read', () => {
+    expect(requestPr(linked())?.number).toBe(12);
+    expect(requestPr(linked('ex/repo#14'))).toBeUndefined();
+  });
+});
+
+describe('what a confirmed New round says', () => {
+  const at = { startedAt: ago(5) };
+  it.each([
+    ['not read yet', [], false, 'The round was requested.'],
+    ['still waiting', [{ outcome: null, endedAt: null }], false, 'Round 1 was requested.'],
+    ['finished', [{}], false, 'Round 1 was requested.'],
+    [
+      'finished, a later one open',
+      [{}, { number: 2, turn: 'T2' }],
+      false,
+      'Round 1 was requested.',
+    ],
+    ['behind a round not read yet', [], true, 'The round was queued.'],
+    ['behind the running one', [{ outcome: null, endedAt: null }], true, 'Round 2 was queued.'],
+    ['started since', [{}, { number: 2, turn: 'T2' }], true, 'Round 2 was queued.'],
+  ] as [string, Record<string, unknown>[], boolean, string][])(
+    'the round of the answer is %s (%j, queued %s)',
+    (_name, entries, queued, said) => {
+      const value = get(
+        'author',
+        {},
+        { rounds: entries.map((entry) => round({ ...at, ...entry })) },
+      );
+      expect(roundAnswerText(value, { turn: 'T1', queued, already: false })).toBe(said);
+    },
+  );
+});
+
 describe('a Done request whose pull request a dev task holds', () => {
   const HELD =
     'A dev task holds this pull request, so the request stays in Done until it is unlinked there.';
@@ -184,6 +253,10 @@ describe('a Done request whose pull request a dev task holds', () => {
     const task = row('done', { review: { roundRefusals: ['dev_task'] } });
     expect(takeOverForm(value, task).note).toBe(`${takeOverForm(value, row('done')).note} ${HELD}`);
     expect(takeOverForm(value, undefined).note).not.toContain('dev task');
+    // Unlinking brings no merged or closed request back.
+    expect(
+      heldInDone(row('done', { review: { roundRefusals: ['pr_ended', 'dev_task'] } })),
+    ).toBeNull();
     expect(actionHints(value, task).take).toEqual([]);
   });
 });
@@ -206,7 +279,7 @@ describe('the late verdict notice', () => {
 
   it('says the verdict was posted and the request is still yours', () => {
     expect(notice()).toEqual({
-      text: 'Round 1 posted "changes requested" to GitHub as rev-login at 10:50, before the stop reached the reviewer. The pull request is still yours.',
+      text: 'Round 1 posted "changes requested" to GitHub as rev-login at 10:48, before the stop reached the reviewer. The pull request is still yours.',
       href: REVIEW_URL,
     });
     expect(notice({}, {}, ownAt(75))).not.toBeNull();
@@ -222,7 +295,12 @@ describe('the late verdict notice', () => {
     ['a report with no late text', notice({ report: report() })],
     ['a skip', notice({ report: report({ ...LATE, verdict: 'skipped' }) })],
     ['a review GitHub does not show', notice({ report: report({ ...LATE, boardOnly: true }) })],
+    [
+      'a review no poll has looked for yet',
+      notice({ report: report({ ...LATE, postedAt: undefined }) }),
+    ],
     ['a later own review', notice({}, {}, ownAt(60))],
+    ['an own review between the posting and its report', notice({}, {}, ownAt(71))],
   ])('is gone with: %s', (_name, shown) => {
     expect(shown).toBeNull();
   });

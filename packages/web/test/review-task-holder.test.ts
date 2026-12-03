@@ -38,8 +38,9 @@ describe('who has a request, by owner, column, draft, cancellation and source', 
     Object.entries(columns).flatMap(([column, ball]) =>
       [false, true].flatMap((draft) =>
         [false, true].flatMap((cancelling) =>
-          // Only a take-over cancels a round, and the task stays in Review unless it ended.
-          cancelling && (owner === 'agent' || !['agent-review', 'done'].includes(column))
+          // Only a take-over cancels a round. The task stays in Review until the stop is confirmed,
+          // unless the pull request ended; closed and reopened meanwhile, it is in Yours or Author.
+          cancelling && (owner === 'agent' || column === 'approved')
             ? []
             : [false, true].map((blind) => ({ owner, column, draft, cancelling, blind, ball })),
         ),
@@ -71,6 +72,7 @@ describe('who has a request, by owner, column, draft, cancellation and source', 
       expect(Ball).toBe(paused ? 'the author, anna: not ready for review' : ball);
       expect(State === 'waiting for the author to mark it ready').toBe(paused);
       expect(State.includes('taken over')).toBe(yours);
+      expect(State.includes('cancelling')).toBe(cancelling && column !== 'done');
       expect(State.includes('no round is due')).toBe(false);
       expect(actionHints(value, task).yours).toBe(yours);
       if (column === 'done') return;

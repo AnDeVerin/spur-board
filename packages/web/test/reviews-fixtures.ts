@@ -115,6 +115,8 @@ export const report = (extra: Record<string, unknown> = {}) => ({
   late: false,
   at: ago(70),
   boardOnly: false,
+  // GitHub shows the review; one it does not show has no time there.
+  ...(extra['boardOnly'] === true ? {} : { postedAt: ago(72) }),
   ...extra,
 });
 /** What a late report of a cancelled round carries. */
