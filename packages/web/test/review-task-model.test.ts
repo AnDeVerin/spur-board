@@ -284,46 +284,21 @@ describe('reviewFacts', () => {
     expect(next).not.toHaveProperty('Draft');
   });
 
-  // As the stalled-review item: every report GitHub does not show, one per review and commit.
-  const later = { number: 2, turn: 'T2', startedAt: ago(60) };
-  const third = { number: 3, turn: 'T3', startedAt: ago(30) };
-  const gone = (id = '1', sha = 'a'.repeat(40)) => report({ boardOnly: true, reviewId: id, sha });
-  it.each<[string, unknown[], string | undefined]>([
-    ['none', [round({ report: report() }), round({ ...later, report: report() })], undefined],
-    ['newest only', [round({ report: report() }), round({ ...later, report: gone('2') })], ' 2'],
-    [
-      'older only, a later round shown',
-      [round({ report: gone() }), round({ ...later, report: report({ reviewId: '2' }) })],
-      ' 1',
-    ],
-    ['older only, a later round without report', [round({ report: gone() }), round(later)], ' 1'],
-    ['both', [round({ report: gone() }), round({ ...later, report: gone('2') })], 's 1 and 2'],
-    [
-      'three',
-      [
-        round({ report: gone() }),
-        round({ ...later, report: gone('2') }),
-        round({ ...third, report: gone('3') }),
-      ],
-      's 1, 2 and 3',
-    ],
-    [
-      'one review reported twice',
-      [round({ report: gone() }), round({ ...later, report: gone() })],
-      ' 2',
-    ],
-    [
-      'one review on two commits',
-      [round({ report: gone() }), round({ ...later, report: gone('1', 'b'.repeat(40)) })],
-      's 1 and 2',
-    ],
-  ])('names every round whose review GitHub does not show: %s', (_name, rounds, which) => {
-    const shown = facts(get('author', {}, { rounds }), row('author'))['Review'];
-    expect(shown).toBe(
-      which === undefined ? undefined : `no review found on GitHub: round${which}`,
-    );
-    expect(reviewFacts(get('author', {}, { rounds }), undefined, NOW).at(-1)?.value).toBe(
-      shown ?? 'what the task waits for',
+  // Facts reads only `missingRounds`, the rounds of the stalled-review items, never `boardOnly`.
+  const gone = round({ report: report({ boardOnly: true }) });
+  const shown = round({ number: 2, turn: 'T2', startedAt: ago(60), report: report() });
+  it.each<[string, Record<string, unknown>, string | undefined]>([
+    ['absent, from an older daemon', { rounds: [gone, shown] }, undefined],
+    ['none', { rounds: [gone, shown], missingRounds: [] }, undefined],
+    ['one, whatever the rounds say', { rounds: [gone, shown], missingRounds: [2] }, 'round 2'],
+    ['two', { missingRounds: [1, 2] }, 'rounds 1 and 2'],
+    ['three', { missingRounds: [1, 2, 3] }, 'rounds 1, 2 and 3'],
+  ])('names the rounds the item names: %s', (_name, extra, which) => {
+    const value = get('author', {}, extra);
+    const text = which === undefined ? undefined : `no review found on GitHub: ${which}`;
+    expect(facts(value, row('author'))['Review']).toBe(text);
+    expect(reviewFacts(value, undefined, NOW).at(-1)?.value).toBe(
+      text ?? 'what the task waits for',
     );
   });
 
@@ -335,7 +310,7 @@ describe('reviewFacts', () => {
   });
 
   it('without a row falls back to the state and what the task waits for', () => {
-    const gone = { rounds: [round({ report: report({ boardOnly: true }) })] };
+    const gone = { rounds: [round({ report: report({ boardOnly: true }) })], missingRounds: [1] };
     for (const task of [undefined, row('author', { row: { review: undefined } })])
       expect(reviewFacts(get('author', {}, gone), task, NOW)).toEqual([
         { key: 'State', value: 'waiting for the author' },

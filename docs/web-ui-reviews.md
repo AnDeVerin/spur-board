@@ -78,7 +78,8 @@ Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 1
   `Your review` is your own, with no number or findings.
 - `not submitted to the board`: the running round has not reported our review on GitHub. Shown
   before the inbox item.
-- `no review found on GitHub`: GitHub lacks the reported review. Facts names every such round.
+- `no review found on GitHub`: GitHub lacks the reported review. Facts names the rounds of its
+  `review-missing:` items.
   `not seen on GitHub yet`: no poll looked since. Without `yet` the PR ended, so polls may
   never look.
 - `reported late` or, on a cancelled round with its review on GitHub, `posted before the stop reached

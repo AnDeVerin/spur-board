@@ -227,23 +227,9 @@ function verdictText(value: BoardTask, verdict: NonNullable<BoardRow['review']>[
     : `none that counts: round ${String(late.number)} reported late`;
 }
 
-/**
- * The rounds whose review GitHub does not show, as the stalled-review item names them: of several
- * reports of one review on one commit the last.
- */
+/** The rounds whose review GitHub does not show, as the `review-missing:` items name them. */
 function missingRow(value: BoardTask): WhyRow[] {
-  const gone = rounds(value).filter(({ report }) => report?.boardOnly === true);
-  const numbers = gone
-    .filter(
-      ({ report }, index) =>
-        !gone
-          .slice(index + 1)
-          .some(
-            (later) =>
-              later.report?.sha === report?.sha && later.report?.reviewId === report?.reviewId,
-          ),
-    )
-    .map(({ number }) => String(number));
+  const numbers = (value.missingRounds ?? []).map(String);
   const last = numbers.pop();
   if (last === undefined) return [];
   const which = numbers.length === 0 ? `round ${last}` : `rounds ${numbers.join(', ')} and ${last}`;
