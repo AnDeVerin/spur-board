@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { vi } from 'vitest';
-import { envelope, type Daemon } from './board-fixtures.ts';
-import { mount, press, settle } from './board-harness.ts';
+import { envelope, hello, type Daemon } from './board-fixtures.ts';
+import { mount, mounted, press, remount, settle } from './board-harness.ts';
+import type { UpdateOptions } from '../src/board/update.ts';
 import { NOW, request, requestGet, reviewsDaemon } from './reviews-fixtures.ts';
 
 // The open task view of request #12, for a happy-dom test file that fakes the timers.
@@ -68,11 +69,15 @@ export const escape = async (init: Record<string, unknown> = {}) => {
   await settle();
 };
 
-/** Opens request #12 by its link; `rows` are the status rows, the request itself by default. */
+/**
+ * Opens request #12 by its link; `rows` are the status rows, the request itself by default.
+ * `reload` is the same page loaded again, with the session storage of `update`.
+ */
 export async function open(
   answer: unknown = requestGet('author'),
   rows: ReturnType<typeof request>[] = [request(12, 'author')],
   setup: (d: Daemon) => void = () => undefined,
+  update?: UpdateOptions,
 ) {
   history.replaceState(null, '', `/?flow=reviews&open=${encodeURIComponent(KEY)}`);
   const d = reviewsDaemon({ rows, figures: [0, 0] });
@@ -91,9 +96,19 @@ export async function open(
       });
     return d.fetcher(url, init);
   };
-  mount({ ...d, fetcher }, {}, () => NOW);
-  await settle();
-  return { d, writes };
+  const load = async () => {
+    mount({ ...d, fetcher }, {}, () => NOW, update);
+    await settle();
+  };
+  await load();
+  const reload = async () => {
+    mounted().stop();
+    remount();
+    await load();
+    d.send(hello);
+    await settle();
+  };
+  return { d, writes, reload };
 }
 /** The stream names the task; both reads run after the client's 400 ms debounce. */
 export async function invalidate(d: Daemon) {

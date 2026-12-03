@@ -1,6 +1,7 @@
 // The writes of the open task view that a turn, a block or a comment does not own.
-import type { Output } from '../lib/api.ts';
 import type { createBoardIntent } from './intents.ts';
+import { createRoundAsks } from './round-asks.ts';
+import type { UpdateOptions } from './update.ts';
 
 /**
  * One idempotent intent per call on `boardIntent`. A confirmed one re-reads the board; a review
@@ -10,6 +11,7 @@ export function createTaskIntents(
   boardIntent: ReturnType<typeof createBoardIntent>,
   refreshStatus: () => void,
   refreshTask: () => void,
+  session: UpdateOptions['session'] | undefined,
 ) {
   const reread = () => {
     refreshStatus();
@@ -21,11 +23,7 @@ export function createTaskIntents(
     /** Take the review of `task` over from the agent. */
     takeOverIntent: (task: string, reason: string) =>
       boardIntent('review.take', { task, reason }, reread),
-    /** Ask for a round on `task`; `onAnswer` gets the answer before the run resolves. */
-    newRoundIntent: (task: string, onAnswer: (answer: Output<'review.round'>) => void) =>
-      boardIntent('review.round', { task }, (answer) => {
-        onAnswer(answer);
-        reread();
-      }),
+    /** The New round requests, one per task while its outcome is open. */
+    roundAsks: createRoundAsks(boardIntent, reread, session),
   };
 }

@@ -511,7 +511,7 @@ export function Board({ data }: { data: BoardData }) {
           returnTurnIntent={data.returnTurnIntent}
           endWaitIntent={data.endWaitIntent}
           takeOverIntent={data.takeOverIntent}
-          newRoundIntent={data.newRoundIntent}
+          roundAsks={data.roundAsks}
           reviewUnavailable={unavailable(snapshot, REVIEWS)}
           described={snapshot.columns?.value}
           drafts={data.drafts}

@@ -103,6 +103,89 @@ describe('actionHints', () => {
     );
   });
 
+  // Take over follows the pull request's current state, as `review.take` takes a Done request; New
+  // round repeats the daemon's refusals. `doneReason` can be older than a reopen.
+  const DEV = 'A dev task holds this pull request. Unlink it there first.';
+  const BLIND = 'The request source is unreadable: rounds are paused.';
+  const links = (state?: string) => ({
+    links: [
+      { kind: 'pr', ref: 'ex/repo#12', role: null, ...(state === undefined ? {} : { state }) },
+    ],
+  });
+  const done = (state: string, roundRefusals?: string[]) =>
+    row('done', { pr: { state }, review: { roundRefusals } });
+  it.each<
+    [
+      string,
+      string,
+      ReturnType<typeof links>,
+      ReturnType<typeof row> | undefined,
+      string[],
+      string[],
+    ]
+  >([
+    ['reopened, held', 'closed', links('open'), done('open', ['dev_task']), [], [DEV]],
+    ['reopened, no row', 'closed', links('open'), undefined, [], []],
+    ['reopened, older row', 'closed', links('open'), done('open'), [], []],
+    [
+      'reopened, unreadable',
+      'closed',
+      links('open'),
+      done('open', ['source_unreadable']),
+      [],
+      [BLIND],
+    ],
+    ['merged, follow-up open', 'merged', links('open'), done('open', []), [], []],
+    [
+      'closed, unreadable',
+      'closed',
+      links('closed'),
+      done('closed', ['source_unreadable', 'pr_ended']),
+      [closed('closed')],
+      [BLIND, closed('closed')],
+    ],
+    [
+      'merged before review',
+      'merged_before_review',
+      links('merged'),
+      done('merged', ['pr_ended']),
+      [closed('merged before review')],
+      [closed('merged before review')],
+    ],
+    [
+      'withdrawn, then closed',
+      'request_withdrawn',
+      links('closed'),
+      undefined,
+      [closed('closed')],
+      [closed('closed')],
+    ],
+    [
+      'withdrawn, older row closed',
+      'request_withdrawn',
+      links('closed'),
+      done('closed'),
+      [closed('closed')],
+      [closed('closed')],
+    ],
+    ['state not read', 'closed', links(), undefined, [closed('closed')], [closed('closed')]],
+  ])('in Done: %s', (_name, doneReason, extra, task, take, next) => {
+    const value = get('done', { doneReason }, extra);
+    expect(actionHints(value, task)).toEqual({ take, round: next, yours: false });
+  });
+
+  it('a closed pull request that is open again is not called closed', () => {
+    const value = get('done', { doneReason: 'closed' }, links('open'));
+    expect(facts(value, done('open', ['dev_task']))).toMatchObject({
+      State: 'in Done: the pull request is open',
+      Ball: 'nobody',
+    });
+    expect(facts(value)['State']).toBe('in Done: the pull request is open');
+    expect(facts(get('done', { doneReason: 'closed' }))['State']).toBe('closed: closed');
+    const archived = { doneReason: 'closed', membership: 'archived' };
+    expect(facts(get('done', archived, links('open')))['State']).toBe('closed: closed');
+  });
+
   it.each([...DONE_REASONS.map((doneReason) => ({ doneReason })), { membership: 'archived' }])(
     'a request that ended as %j is never called yours',
     (ended) => {

@@ -57,12 +57,19 @@ interface Extra {
   review?: Record<string, unknown>;
   row?: Record<string, unknown>;
 }
+/** The state of a pull request whose request ended with `doneReason`. */
+const endState = (doneReason: unknown) =>
+  doneReason === 'closed'
+    ? 'closed'
+    : doneReason === 'merged' || doneReason === 'merged_before_review'
+      ? 'merged'
+      : 'open';
 /** Request `number` in `column`: no round, nothing due, an hour there, unless `extra` says more. */
 export const request = (number: number, column: string, extra: Extra = {}) =>
   row(`${REPO}#${String(number)}`, column, {
     ticket: null,
     flow: 'reviews',
-    prs: [pr(number, extra.pr)],
+    prs: [pr(number, { state: endState(extra.row?.['doneReason']), ...extra.pr })],
     links: { ticket: null, prs: [prLink(number)], sessions: [] },
     review: review(extra.review),
     ...extra.row,
@@ -140,7 +147,7 @@ export const requestGet = (
 ) => ({
   task: { key: `${REPO}#12`, project: 'a', column, membership: 'active', flow: 'reviews', ...task },
   turn: null,
-  links: [{ kind: 'pr', ref: `${REPO}#12`, role: null, state: 'open' }],
+  links: [{ kind: 'pr', ref: `${REPO}#12`, role: null, state: endState(task['doneReason']) }],
   blocks: [],
   comments: [],
   rounds: [],

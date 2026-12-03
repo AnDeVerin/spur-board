@@ -26,12 +26,6 @@ const TAKEN = 'Taken over.';
 const AGAIN = 'Sends the same request again, not one for another round.';
 const FAILED = 'The request failed. Send again to retry.';
 
-/**
- * The codes of the review handlers. They run after the look-up of the key, so their refusal tells
- * that no earlier send of it wrote anything; every other code is given before that or tells nothing.
- */
-const REFUSED: ReadonlySet<string> = new Set(['not_found', 'task_archived', 'review_not_allowed']);
-
 /** Only the daemon's hint and the refusal to send have operator-facing text. */
 const failureText = (cause: unknown) =>
   cause instanceof ProblemError
@@ -70,7 +64,8 @@ const Hint = ({ id, title, reasons }: { id: string; title: string; reasons: stri
  * The operator's two actions. One form is open at a time and nothing is sent without it. Escape
  * closes the form before the view, and focus goes back to its button; a button that is off, or
  * turns off while it has focus, leaves focus on the actions region, never on the page. While a
- * write runs the form stays, so its refusal is always shown.
+ * write runs the form stays, so its refusal is always shown. A New round request is `roundAsks`'s:
+ * a form or view opened again goes on with the one whose outcome is open.
  */
 export function ReviewActions({
   value,
@@ -78,7 +73,7 @@ export function ReviewActions({
   shown,
   unavailable,
   takeOverIntent,
-  newRoundIntent,
+  roundAsks,
 }: {
   value: BoardTask;
   row: BoardRow | undefined;
@@ -87,24 +82,22 @@ export function ReviewActions({
   /** Why the board cannot send an action now; undefined while it can. */
   unavailable: string | undefined;
   takeOverIntent: BoardData['takeOverIntent'];
-  newRoundIntent: BoardData['newRoundIntent'];
+  roundAsks: BoardData['roundAsks'];
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  const [form, setForm] = useState<Form | null>(null);
+  const task = value.task.key;
+  // A view opened again while New round runs shows that send.
+  const [joined] = useState(() => roundAsks.get(task)?.pending);
+  const [form, setForm] = useState<Form | null>(joined === undefined ? null : 'round');
   const [reason, setReason] = useState('');
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState(joined !== undefined);
   const [error, setError] = useState<string | undefined>();
-  // A send of this request has no readable answer and nothing since told what became of it: it may
-  // have been written, so a retry repeats it.
-  const [unanswered, setUnanswered] = useState(false);
+  // An earlier send may have been written, so the form offers that request again.
+  const unanswered = roundAsks.get(task)?.unanswered === true;
   const [done, setDone] = useState<'taken' | RoundAnswer | null>(null);
-  // One intent per form and reason text, so a retry of the same text keeps its key.
+  // One Take over intent per form and reason text, so a retry of the same text keeps its key.
   const intent = useRef<{ text: string; value: Intent } | undefined>(undefined);
-  // The answer to New round. A ref, not a variable of one send: a retry reuses the first intent.
-  const answer = useRef<Omit<RoundAnswer, 'already'> | undefined>(undefined);
-  // The rounds known when that request was first sent: an answer naming one of them opened none.
-  const known = useRef<ReadonlySet<string>>(new Set());
   // The button here that holds focus; one that turns off loses focus without a blur event of its
   // own.
   const held = useRef<HTMLButtonElement | null>(null);
@@ -118,10 +111,10 @@ export function ReviewActions({
   const close = (focus: boolean) => {
     back.current = focus ? form : null;
     intent.current = undefined;
+    roundAsks.close(task);
     setForm(null);
     setReason('');
     setError(undefined);
-    setUnanswered(false);
   };
   useLayoutEffect(() => {
     if (form === 'take') root.current?.querySelector('textarea')?.focus();
@@ -166,32 +159,32 @@ export function ReviewActions({
     setDone(null);
     setForm(name);
   };
-  const send = (name: Form, create: () => Intent, text: string, success: () => typeof done) => {
-    if (sending || unavailable !== undefined || off[name]) return;
-    if (intent.current?.text !== text) intent.current = { text, value: create() };
-    setSending(true);
-    setError(undefined);
-    intent.current.value.run().then(
-      () => {
+  const follow = (sent: Promise<typeof done>) => {
+    sent.then(
+      (result) => {
         const active = document.activeElement;
         setSending(false);
         // Focus the operator moved elsewhere meanwhile stays there.
         close(
           active === null || active === document.body || root.current?.contains(active) === true,
         );
-        setDone(success());
+        setDone(result);
       },
       (cause: unknown) => {
         setSending(false);
-        // `unexpected` (HTTP 500) leaves open what was written. Another refusal, or a send the
-        // board never made, says nothing about an earlier send.
-        if (cause instanceof ProblemError) {
-          if (cause.code === 'unexpected') setUnanswered(true);
-          else if (REFUSED.has(cause.code)) setUnanswered(false);
-        } else if (!(cause instanceof BoardUnavailableError)) setUnanswered(true);
         setError(failureText(cause));
       },
     );
+  };
+  useEffect(() => {
+    if (joined !== undefined) follow(joined);
+    // Only the send the view was opened on.
+  }, [joined]);
+  const send = (name: Form, run: () => Promise<typeof done>) => {
+    if (sending || unavailable !== undefined || off[name]) return;
+    setSending(true);
+    setError(undefined);
+    follow(run());
   };
   const take = () => {
     if (reason.trim() === '') return;
@@ -199,30 +192,19 @@ export function ReviewActions({
       setError(TOO_LONG);
       return;
     }
-    send(
-      'take',
-      () => takeOverIntent(value.task.key, reason),
-      reason,
-      () => 'taken',
-    );
+    send('take', async () => {
+      if (intent.current?.text !== reason)
+        intent.current = { text: reason, value: takeOverIntent(task, reason) };
+      await intent.current.value.run();
+      roundAsks.end(task);
+      return 'taken';
+    });
   };
   const round = newRoundForm(value, row);
   const startRound = () => {
-    if (!unanswered && !sending)
-      known.current = new Set(value.rounds?.map(({ turn }) => turn) ?? []);
-    send(
-      'round',
-      () =>
-        newRoundIntent(value.task.key, ({ turn, queued }) => {
-          answer.current = { turn, queued };
-        }),
-      '',
-      () =>
-        answer.current === undefined
-          ? null
-          : { ...answer.current, already: known.current.has(answer.current.turn) },
-    );
+    send('round', () => roundAsks.send(task, value.rounds?.map(({ turn }) => turn) ?? []));
   };
+  const failed = error ?? (unanswered && !sending ? FAILED : undefined);
 
   // Why the open form cannot be sent any more; its typed reason stays.
   const ended = form === null || sending ? [] : hints[form];
@@ -338,8 +320,8 @@ export function ReviewActions({
             </>
           ) : (
             <>
-              {error !== undefined && ended.length === 0 && (
-                <Banner variant="error" icon="x" detail={error}>
+              {failed !== undefined && ended.length === 0 && (
+                <Banner variant="error" icon="x" detail={failed}>
                   {unanswered ? 'The round may have been started' : 'The round was not started'}
                 </Banner>
               )}

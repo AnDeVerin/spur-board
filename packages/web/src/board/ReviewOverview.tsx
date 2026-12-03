@@ -83,7 +83,7 @@ export function ReviewOverview({
   shown,
   unavailable,
   takeOverIntent,
-  newRoundIntent,
+  roundAsks,
 }: {
   value: BoardTask;
   row: BoardRow | undefined;
@@ -95,7 +95,7 @@ export function ReviewOverview({
   /** Why the board cannot send an action now; undefined while it can. */
   unavailable: string | undefined;
   takeOverIntent: BoardData['takeOverIntent'];
-  newRoundIntent: BoardData['newRoundIntent'];
+  roundAsks: BoardData['roundAsks'];
 }) {
   const pr = row && requestPr(row);
   const link = requestLink(value, row);
@@ -148,7 +148,7 @@ export function ReviewOverview({
           shown={shown}
           unavailable={unavailable}
           takeOverIntent={takeOverIntent}
-          newRoundIntent={newRoundIntent}
+          roundAsks={roundAsks}
         />
       </div>
       <TaskSection id="facts" title="Facts" summary={fallback ? whySummary(value) : undefined}>

@@ -71,8 +71,9 @@ Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 1
   one on a request you own), Ball (who acts next) and Requested, with
   `· re-requested since` while a new request waits. A task of another project has only State and
   `Waits for`.
-- **Rounds**, newest first: number, head, verdict, findings (`2 blockers: 1 P1, 1 P2 · 3 P3` or
-  `no findings`), note, **Review on GitHub**, times and who started it; with no report, how it ended.
+- **Rounds**, newest first: number, commit of the review, verdict, findings
+  (`2 blockers: 1 P1, 1 P2 · 3 P3` or `no findings`), note, **Review on GitHub**, times, who started
+  it and, when the review is on another commit, the one it started on; with no report, how it ended.
   `Your review` is your own, with no number or findings.
 - `not submitted to the board`: the running round has not reported our review on GitHub. Shown
   before the inbox item.
@@ -87,9 +88,10 @@ stop` when that review is on GitHub and the request is still yours.
 ## Actions
 
 Each opens a form; only its button sends. Escape closes the form first, then the view.
-A refusal, or why the action turned off meanwhile, shows in the form and keeps the reason. After a
-lost reply a retry repeats the same request until an answer tells what became of
-it. No approve action.
+A refusal, or why the action turned off meanwhile, shows in the form and keeps the reason. No approve
+action. After a lost reply **New round…** offers the same request (**Send again**) until an answer
+tells what became of it or you take over: also after you close the form or the view, or reload the
+page in the same browser tab.
 
 - **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
   cancelled. On a request already yours it reads `Yours` and is off.
@@ -97,8 +99,8 @@ it. No approve action.
   own goes back to the agent, as the form says.
 
 Every reason an action is off is listed. Both: a round is being cancelled, the task is archived, the
-PR is merged or closed. New round only: shadow mode, an unreadable source, a PR not read yet, a draft,
-no orchestrator bound, a dev task holds the PR. In Done with the PR open both bring the request back,
+PR was merged or closed when last read. New round only: shadow mode, an unreadable source, a PR not
+read yet, a draft, no orchestrator bound, a dev task holds the PR. In Done with the PR open both bring the request back,
 unless a dev task holds the PR: then a take-over leaves it in Done. While the daemon or live updates
 are unavailable the forms do not send.
 

@@ -79,7 +79,7 @@ export function TaskView({
   returnTurnIntent,
   endWaitIntent,
   takeOverIntent,
-  newRoundIntent,
+  roundAsks,
   reviewUnavailable,
   described,
   drafts,
@@ -101,7 +101,7 @@ export function TaskView({
   returnTurnIntent: BoardData['returnTurnIntent'];
   endWaitIntent: BoardData['endWaitIntent'];
   takeOverIntent: BoardData['takeOverIntent'];
-  newRoundIntent: BoardData['newRoundIntent'];
+  roundAsks: BoardData['roundAsks'];
   /** Why the actions of a review request cannot be sent now; undefined while they can. */
   reviewUnavailable: string | undefined;
   /** `columns.describe` of the chosen project, which names the reviews columns. */
@@ -230,7 +230,7 @@ export function TaskView({
                     shown={tab === 'now'}
                     unavailable={reviewUnavailable}
                     takeOverIntent={takeOverIntent}
-                    newRoundIntent={newRoundIntent}
+                    roundAsks={roundAsks}
                   />
                 ) : (
                   <div className={`${quiet} ${styles.top ?? ''}`}>

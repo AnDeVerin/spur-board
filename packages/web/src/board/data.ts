@@ -501,7 +501,7 @@ export function createBoardData(options: BoardDataOptions) {
      */
     orderIntent: orders.with(boardIntent, status.refresh),
     /** The wait strip's and the review request's writes; refused as `closeItemIntent` is. */
-    ...createTaskIntents(boardIntent, status.refresh, refreshTask),
+    ...createTaskIntents(boardIntent, status.refresh, refreshTask, options.update?.session),
     refreshTask: () => refreshWrittenTask(taskKey ?? '', taskEpoch),
     /** The block panel: `openBlock`, `retryBlock`, its writes and `refreshBlock`. */
     ...block.panel,

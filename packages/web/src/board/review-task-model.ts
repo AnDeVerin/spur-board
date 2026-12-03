@@ -85,6 +85,25 @@ export function requestHeader(
 const prLink = ({ links, task }: BoardTask) =>
   links.find(({ kind, ref }) => kind === 'pr' && sameRef(ref, requestRef(task)));
 
+const ENDED: ReadonlySet<string> = new Set(['merged', 'closed', 'merged_before_review']);
+
+/**
+ * How the pull request the task is worked on ended; null while it is open. Its last read state
+ * tells, from the row's facts, else from the task's link. `doneReason` is why the task went to Done:
+ * a reopen can leave it behind, so it decides only with no state read.
+ */
+function endedWords(value: BoardTask, row: BoardRow | undefined): string | null {
+  const { doneReason } = value.task;
+  const words =
+    doneReason !== undefined && ENDED.has(doneReason)
+      ? (doneWords(value.task)?.words ?? null)
+      : null;
+  const state = (row && requestPr(row)?.state) ?? prLink(value)?.state;
+  if (state === undefined) return words;
+  if (state === 'open') return null;
+  return state === 'merged' && doneReason === 'merged_before_review' ? words : state;
+}
+
 /** The pull request page and its name: from the row's facts, else from the task's link. */
 export function requestLink(
   value: BoardTask,
@@ -133,6 +152,14 @@ function stateText(value: BoardTask, row: BoardRow | undefined): string {
   const { doneReason, cancelling, membership } = value.task;
   const column = atColumn(value);
   if (doneReason !== undefined || column === 'done') {
+    // A request can stay in Done past a reopen, as when a dev task holds the pull request.
+    if (
+      membership !== 'archived' &&
+      doneReason !== undefined &&
+      ENDED.has(doneReason) &&
+      endedWords(value, row) === null
+    )
+      return 'in Done: the pull request is open';
     const reason = doneWords(value.task)?.words;
     return reason === undefined ? 'closed' : `closed: ${reason}`;
   }
@@ -248,6 +275,7 @@ export function reviewFacts(value: BoardTask, row: BoardRow | undefined, now: nu
 export interface RoundLine {
   key: string;
   title: string;
+  /** The commit of its review, else the one the round started on. */
   head: string | null;
   /** What happens now, beside a dot. */
   live: { tone: 'working' | 'warn'; hollow: boolean; text: string } | null;
@@ -259,7 +287,7 @@ export interface RoundLine {
   /** GitHub shows no review of the report. */
   missing: string | null;
   note: string | null;
-  /** The times, and who started the round. */
+  /** The times, who started the round, and its commit when the review is on another one. */
   sub: string;
 }
 
@@ -321,10 +349,6 @@ function liveText(round: Round, value: BoardTask): RoundLine['live'] {
     : null;
 }
 
-/** Whether the pull request ended, as `task.get` tells it: no poll may read it again. */
-const isEnded = (value: BoardTask) =>
-  ENDED.has(value.task.doneReason ?? '') || (prLink(value)?.state ?? 'open') !== 'open';
-
 /**
  * `text` says the verdict was posted, so it needs the review on GitHub, as the link does. `yet` is
  * said only while a poll may still find the review.
@@ -351,13 +375,16 @@ function roundLine(round: Round, value: BoardTask, now: number): RoundLine {
   const live = liveText(round, value);
   const words =
     report !== null
-      ? reportWords(report, outcome, isEnded(value))
+      ? reportWords(report, outcome, endedWords(value, undefined) !== null)
       : live !== null
         ? []
         : [outcome === null ? 'not taken yet' : ENDINGS[outcome]];
-  const head = round.head ?? report?.sha ?? null;
+  // The commit of the review the line is about; the one the round started on only until there is one.
+  const head = report?.sha ?? unreported?.head ?? round.head;
+  const from = round.head === null || round.head === head ? '' : ` on ${sha(round.head)}`;
   const missing = report?.boardOnly === true ? MISSING : null;
-  const started = round.startedBy === null ? '' : ` · started by ${STARTERS[round.startedBy]}`;
+  const by = round.startedBy === null ? '' : ` by ${STARTERS[round.startedBy]}`;
+  const started = by + from === '' ? '' : ` · started${by}${from}`;
   const ended = round.endedAt === null ? '…' : clock(round.endedAt, now);
   return {
     key: round.turn,
@@ -451,18 +478,14 @@ export function lateNotice(
 
 // ---- Actions ----------------------------------------------------------------------------------
 
-const ENDED: ReadonlySet<string> = new Set(['merged', 'closed', 'merged_before_review']);
 const ARCHIVED = 'This task is archived.';
 const CANCELLING = 'Wait until the round is cancelled.';
 const closedText = (reason: string) => `Closed: ${reason}. Nothing to do here.`;
 
-/** How the pull request ended, from `task.get`, else from the row's facts; null while it is open. */
-function endedText({ task }: BoardTask, row: BoardRow | undefined): string | null {
-  if (task.doneReason !== undefined && ENDED.has(task.doneReason))
-    return closedText(doneWords(task)?.words ?? task.doneReason);
-  const state = row && requestPr(row)?.state;
-  return state === undefined || state === 'open' ? null : closedText(state);
-}
+const endedText = (value: BoardTask, row: BoardRow | undefined) => {
+  const words = endedWords(value, row);
+  return words === null ? null : closedText(words);
+};
 
 const REFUSALS: Readonly<Record<Exclude<RoundRefusal, 'pr_ended'>, string>> = {
   cancelling: CANCELLING,
@@ -496,7 +519,7 @@ export function actionHints(
     round: present([
       archived,
       ...(refusals === undefined
-        ? [stopping, endedText(value, undefined)]
+        ? [stopping, endedText(value, row)]
         : refusals.map((reason) =>
             reason === 'pr_ended'
               ? (endedText(value, row) ?? closedText('closed'))
