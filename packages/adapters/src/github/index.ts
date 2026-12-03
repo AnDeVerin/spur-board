@@ -1021,7 +1021,8 @@ async function pollRepository({
       entryFor(ctx.feedbackCursors, repo, number) ?? 'none',
       entryFor(ctx.continuations, repo, number) ?? 'none',
     ]);
-  // Requested PRs found for review that no dev task holds: reused whatever their checks.
+  // Requested PRs found for review that no dev task links, archived ones included: reused
+  // whatever their checks.
   const reviewOnly = new Set(
     (ctx.reviewOnlyPrs ?? [])
       .filter((ref) => ref.repo.toLowerCase() === repo.toLowerCase())

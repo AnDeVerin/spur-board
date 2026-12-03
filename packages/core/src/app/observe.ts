@@ -1187,8 +1187,10 @@ async function session(
  * archived, one per ref key. A PR linked only to archived tasks is not polled; restoring the
  * task brings it back on the next poll. `out_of_filter` tasks keep their PRs. A reviews task's PR
  * is read as a PR found for review, only by its own project's source while it runs the flow.
+ * `withArchived` also returns the PRs linked only to archived dev tasks, which `task.add` can
+ * restore without a PR read.
  */
-async function linkedPrs(db: Trx, source: string): Promise<PrEntityRef[]> {
+async function linkedPrs(db: Trx, source: string, withArchived = false): Promise<PrEntityRef[]> {
   if (!source.startsWith('github:')) return [];
   const repo = source.slice(source.lastIndexOf(':') + 1);
   const links = await db
@@ -1198,7 +1200,7 @@ async function linkedPrs(db: Trx, source: string): Promise<PrEntityRef[]> {
     .where('link.entity', '=', 'pr')
     .where(sql<boolean>`lower(link.repo) = ${repo.toLowerCase()}`)
     .where('link.banned', '=', 0)
-    .where('task.membership', '!=', 'archived')
+    .$if(!withArchived, (query) => query.where('task.membership', '!=', 'archived'))
     .where('task.flow', '=', 'dev')
     .execute();
   const prs = links.flatMap((link) =>
@@ -1431,8 +1433,14 @@ export function createObservationCore(deps: {
       }
       const terminal = new Set(terminalPrs.map(({ ref }) => refKey(ref)));
       const requested = [...linked, ...forReview].filter((ref) => !terminal.has(refKey(ref)));
-      // No dev task holds these, so no gate reads their checks: the adapter may reuse their facts.
-      const reviewOnlyPrs = forReview.filter((ref) => !terminal.has(refKey(ref)));
+      // No dev task links these, archived ones included, so no gate reads their checks and a
+      // restored task cannot open a turn on reused facts: the adapter may reuse them.
+      const devLinked = new Set(
+        forReview.length === 0 ? [] : (await linkedPrs(store.db, source, true)).map(refKey),
+      );
+      const reviewOnlyPrs = forReview.filter(
+        (ref) => !terminal.has(refKey(ref)) && !devLinked.has(refKey(ref)),
+      );
       const sessions =
         source === 'spur'
           ? (
