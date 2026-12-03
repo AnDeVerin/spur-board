@@ -42,7 +42,8 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
 
 ## Live and stale states
 
-Screen times are UTC, `hh:mm dd/mm/yy`.
+Screen times are UTC, `hh:mm dd/mm/yy`; Facts, Rounds and notices of a
+[review request](web-ui-reviews.md) use a shorter form.
 
 - **Loading**: skeleton columns, the inbox count `–`, and the switcher disabled until config
   answers.

@@ -16,21 +16,20 @@ there.
 - Review, Yours, Author, Approved and Done come from `columns.describe`, each with its count and a
   short line on who acts; its tooltip is the whole sentence. Review reads `no orchestrator bound`
   when nobody runs its rounds.
-- An empty column is a spine; its tooltip has the short line and the whole sentence. With no
-  request at all the Board reads `Nobody is waiting for your review`.
-- Longest in the column first, drafts last in Review, Done newest first. There is no sort, manual
-  order or column help.
+- An empty column is a spine; its tooltip has both texts. With no
+  request the Board reads `Nobody is waiting for your review`.
+- Longest in the column first, drafts last in Review, Done newest first. No sort, manual order or
+  column help.
 - Columns narrow from 320px to 256px before the Board scrolls sideways. At 760px or narrower they
   stay 248px.
 
 ## Request card
 
-Number and title (two lines, the whole title on hover), author (shortened when long, whole on
-hover), round once one was taken, head and time in the column. A click or Enter opens the task view.
+Number and title (two lines, whole on hover), author (shortened when long, whole on hover), round once one was taken, head and time in the column. A click or Enter opens the task view.
 Marks, as they apply:
 
-- `cancelling the round…`: you took over during a round and the reviewer's stop is not confirmed.
-  A Done row shows it too.
+- `cancelling the round…`: you took over during a round; the stop is not confirmed. A Done row
+  shows it too.
 - `round running`: a reviewer took the round. `re-requested`: the author asked again.
 - `queued`: an agent round is due, or you asked for one, and it has not started. Left out in shadow
   mode, on a draft, and beside `new commit after approval`, `re-requested` or `waits`, so its
@@ -40,17 +39,17 @@ Marks, as they apply:
 - `waits <age>`: a due round has not started for `flows.reviews.waitAfterMs` (15 minutes by
   default) or longer. Never in shadow mode, with 0, or on a draft.
 - The latest verdict: `changes requested · 1 P1 · 1 P2`, `approved` or `approved · 3 P3`. Your own
-  review on GitHub has no counts. `review dismissed`: the review was dismissed on GitHub. On a
+  review on GitHub has no counts. `review dismissed`: dismissed on GitHub. On a
   request the agent reviews, your own review adds `Your review`, a dismissed one too. A
   [late report](how-board-works-rounds.md#late-reports) GitHub shows no review of never replaces
   another verdict.
-- A verdict ending in `· board only`: the round reported it, but GitHub shows no such review.
+- A verdict with `· board only`: the round reported it, GitHub shows no such review.
 - `head moved`: new commits since our review; its tooltip says whether a round is running. Beside
   `approved` in every open column, unless `new commit after approval` shows; beside another verdict
   only in Author and Approved.
 - `yours`: you own the request ([take over](how-board-works-rounds.md#take-over-and-new-round)), so
   the agent does not start; left out in the Yours column. After a take-over during a round it stays
-  in Review until the orchestrator confirms the stop.
+  in Review until the stop is confirmed.
 - `draft`, with `no round until ready` in Review and Yours unless a round is running or being
   cancelled.
 
@@ -62,10 +61,11 @@ an attention rail, `round running` sets the blue working rail. A Done row shows 
 
 ## Request view
 
-A request's [task view](web-ui-task-view.md) has the tabs **Overview** and **History**. Overview, top
-to bottom: title, author, **Open on GitHub**, a notice, the [actions](#actions), **Facts**,
-**Rounds**, then the wait strip, **Turn**, **Blocks** and **Comments** of any task. It has no Why it is
-here, Approvals or Latest submission.
+A request's [task view](web-ui-task-view.md) has the tabs **Overview** and **History**. Its header
+has the column and the time in it; in shadow mode the shadow column, shadow moves counted. Overview,
+top to bottom: title, author, **Open on GitHub**, notice, [actions](#actions), **Facts**, **Rounds**,
+wait strip, **Turn**, **Blocks**, **Comments**; no Why it is here, Approvals or Latest submission.
+Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 12:00`.
 
 - **Facts**: State, Draft (`rounds paused`), Round, Head, Last verdict, Ball (who acts next) and
   Requested, with `· re-requested since` while a new request waits. A task of another project has
@@ -73,10 +73,9 @@ here, Approvals or Latest submission.
 - **Rounds**, newest first: number, head, verdict, findings (`2 blockers: 1 P1, 1 P2 · 3 P3` or
   `no findings`), note, **Review on GitHub**, times and who started it; with no report, how it ended.
   `Your review` is your own, with no number or findings.
-- `not submitted to the board`: GitHub shows our review and the running round has not reported it.
-  It shows at the first read, before the inbox item.
-- `no review found on GitHub`, in Facts too for the newest report: GitHub does not show the reported
-  review.
+- `not submitted to the board`: the running round has not reported our review on GitHub. Shown
+  from the first read, before the inbox item.
+- `no review found on GitHub`, in Facts too for the newest report: GitHub lacks the reported review.
 - `reported late` or, on a cancelled round, `posted before the stop reached the reviewer`: a
   [late report](how-board-works-rounds.md#late-reports).
 - Notices: `Cancelling the round…` until the confirmation arrives; `The verdict went out before the
@@ -84,19 +83,19 @@ stop` when that review is on GitHub and the request is still yours.
 
 ## Actions
 
-Each opens a form and sends nothing before its button. Escape closes the form first, then the view.
-A refusal shows in the form and keeps the reason. There is no approve action.
+Each opens a form; only its button sends. Escape closes the form first, then the view.
+A refusal shows in the form and keeps the reason. No approve action.
 
 - **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
   cancelled. On a request already yours it reads `Yours` and is off.
 - **New round…** starts a round on the head, or queues one more behind a running one. A request you
-  own goes back to the agent, and the form says so.
+  own goes back to the agent, as the form says.
 
 Every reason an action is off is listed. Both: a round is being cancelled, the task is archived, the
-pull request is merged or closed. New round only: shadow mode, an unreadable source, a pull request
-not read yet, a draft, no orchestrator bound, a dev task holds the pull request. In Done with the
-pull request open both bring the request back. While the daemon or live updates are unavailable the
-forms do not send.
+PR is merged or closed. New round only: shadow mode, an unreadable source, a PR not read yet, a draft,
+no orchestrator bound, a dev task holds the PR. In Done with the PR open both bring the request back,
+unless a dev task holds the PR: then a take-over leaves it in Done. While the daemon or live updates
+are unavailable the forms do not send.
 
 ## Inbox
 
@@ -106,6 +105,6 @@ A [stalled review](how-board-works-blocks.md#stalled-reviews) has a title, its d
 ## Old data
 
 - A blind pull request source shows the Board's warning and dims the cards of its repository; they
-  stay links and show what was known at the last read. No new `waits` appears meanwhile.
+  stay links and show what was known at the last read. No new `waits` appears.
 - After a failed read the columns dim, as on Dev.
 - When the columns cannot be read, a message says so and the Board tries again.
