@@ -88,7 +88,7 @@ stop` when that review is on GitHub and the request is still yours.
 
 Each opens a form; only its button sends. Escape closes the form first, then the view.
 A refusal, or why the action turned off meanwhile, shows in the form and keeps the reason. After a
-lost reply a retry repeats the same request until the board tells what became of
+lost reply a retry repeats the same request until an answer tells what became of
 it. No approve action.
 
 - **Take over…** needs a reason, kept in History. The agent starts no more rounds; a running one is
