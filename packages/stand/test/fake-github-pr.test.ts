@@ -1566,6 +1566,34 @@ describe('commits', () => {
     expect(pr(fakes, 3, 'merge').status).toBe(200);
     expect(pr(fakes, 3, 'base-merge', { sha: C3, carryReviews: true }).status).toBe(409);
   });
+
+  it('refuses a base-merge sha already in the PR and changes nothing', async () => {
+    created(1, seeded);
+    const ref = { kind: 'pr' as const, repo: BOARD, number: 1 };
+    const context = pollContext({ observe: { prs: [ref], tickets: [], sessions: [] } });
+    expect(pr(fakes, 1, 'approve').status).toBe(200);
+    expect(pr(fakes, 1, 'base-merge', { sha: C3 }).status).toBe(200);
+    const commits = await commitsOf();
+    const before = await pollRepo(fakes, BOARD, context);
+    for (const [sha, carryReviews] of [
+      [C3, false],
+      [C3, true],
+      [C1, false],
+    ] as const) {
+      const result = pr(fakes, 1, 'base-merge', { sha, carryReviews });
+      expect(result.status).toBe(409);
+      expect(result.body).toEqual({ error: `${sha} is already a commit of ${BOARD}#1.` });
+    }
+    expect(await commitsOf()).toEqual(commits);
+    const after = await pollRepo(fakes, BOARD, context);
+    expect(factsOf(after, 1)).toEqual(factsOf(before, 1));
+    expect(after.items[0]).toMatchObject({
+      approvalPairs: [
+        { approvedSha: C1, headSha: C3, commitsAfter: 1, changed: ['back/', 'package.json'] },
+        { approvedSha: C2, headSha: C3, commitsAfter: 0, changed: [] },
+      ],
+    });
+  });
 });
 
 describe('state and restore', () => {
