@@ -111,7 +111,9 @@ column name (`manual` or `mirror · Stand roadmap`, the GitHub Project's title, 
 
 ## Limits
 
-- Done tasks archive at the first Saturday 00:00 UTC after the seed: seed again after it.
+- Done tasks archive at the first Saturday 00:00 UTC after the seed: seed again after it. A seed
+  less than 3 hours before that slot first moves the stand clock past it, and a reset that would
+  reach the slot seeds again instead of restoring.
 - `pnpm stand reset` restores the seed's snapshot with its old times, so the ages grow; use
   `pnpm stand seed showcase` instead.
 - The handled turn drops out of the inbox 24 hours after the seed, the handled answer about 6

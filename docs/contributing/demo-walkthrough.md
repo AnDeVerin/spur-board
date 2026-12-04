@@ -192,6 +192,7 @@ Open `<webUrl>/?open=stand-org%2Fboard%23440`: the task in Done, its History lis
   can make the next step fail: `demo next` then exits 1 and refuses until `pnpm stand demo reset`.
 - `pnpm stand demo reset` and `pnpm stand reset` drop the violation log: read and save
   `pnpm stand violations` first.
-- Done tasks archive at the first Saturday 00:00 UTC after the seed: run `demo reset` after it.
+- Done tasks archive at the first Saturday 00:00 UTC after the seed: run `demo reset` after it. A
+  seed less than 3 hours before that slot first moves the stand clock past it.
 - The role sessions stay working, so the Board sends no reminders and nothing moves between
   steps; the [Demo board](demo.md) limits apply to the showcase cards.

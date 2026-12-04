@@ -98,15 +98,18 @@ const USAGE = `Usage: pnpm stand <command>
   reset                           stop the daemon, restore the home and start it again with the
                                   last seeded scenario's database and fake snapshot, seeding it
                                   again when its code or a migration changed or the clock passed
-                                  a pending token request's expiry; restored rows keep their
-                                  seeded times. This drops the violation log: read it first
+                                  a pending token request's expiry or a Done task's weekly
+                                  archive slot; restored rows keep their seeded times. This drops
+                                  the violation log: read it first
   reset --product-version <v>     reset, and report version v from this and later daemons of
                                   the stand, as after a board update
   clock +<n><s|m|h|d>             move the stand clock forward (never back), then tick and pulse
                                   the outbox; timers stay real. stand poll after a shift
                                   restarts the stale window
   seed <scenario>                 reset onto the scenario's config and seed it with fresh times,
-                                  replacing its snapshot; then wait scenario. Scenarios: ${scenarioNames().join(', ')}
+                                  replacing its snapshot; a seed less than 3 hours before the
+                                  weekly archive slot (Saturday 00:00 UTC) first moves the clock
+                                  past it. Then wait scenario. Scenarios: ${scenarioNames().join(', ')}
   fake slack outbox               list the messages posted to the fake Slack and any call to a
                                   Slack method it lacks
   fake slack click <n> <button> [--text <text>]

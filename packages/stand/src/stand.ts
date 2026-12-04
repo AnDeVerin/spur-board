@@ -50,6 +50,7 @@ import {
 } from '@spur-board/gateway-slack/testing';
 import { installNetworkGuard } from '@spur-board/testkit';
 import YAML from 'yaml';
+import { shiftPastSlot, slotFrom } from './archive-slot.ts';
 import type { RouteResult } from './control.ts';
 import { isShift, SHIFT_REFUSAL, startControl, type Control, type DemoVerb } from './control.ts';
 import { createFakeSpur, requestUrl, type FakeSpur, type FakeSpurState } from './fake-spur.ts';
@@ -423,7 +424,8 @@ interface SnapshotRecord {
   shifts: number[];
   /**
    * The earliest stand-clock time, in ms, at which a row the seed left lapses on its own: a
-   * pending token request's expiry. Undefined when nothing does.
+   * pending token request's expiry, or the archive slot that archives a Done task. Undefined
+   * when nothing does.
    */
   lapsesAt: number | undefined;
 }
@@ -669,6 +671,18 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   // Only grows, also across reset and seed, so the stand clock never moves backward.
   let offsetMs = 0;
   const clock = { now: () => base.now() + offsetMs };
+  /** The archive settings of the daemon that runs scenario `name`. */
+  const archiveOf = (name: string) => {
+    const extra = findScenario(name)?.config;
+    return extra === undefined ? parsedConfig : configSchema.parse(mergeConfig(config, extra));
+  };
+  /**
+   * Before a seed of `name`, with no daemon running: moves the stand clock past a weekly archive
+   * slot that is near, so no slot passes over the Done tasks of the seed or of a restore of it.
+   */
+  const clearOfSlot = (name: string): void => {
+    offsetMs += shiftPastSlot(clock.now(), archiveOf(name));
+  };
   // The GraphQL fake answers each issue's Project item from the GitHub Issues fake built with it.
   let issues: ReturnType<typeof createGithubIssuesFake> | undefined;
   // The host every daemon of this stand samples; a reset restores its default readings.
@@ -1265,6 +1279,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       fake = await startFake(port);
       if (hit !== undefined)
         fake.restore({ ...hit.slack, lastMicros: Math.max(lastMicros, hit.slack.lastMicros) });
+      if (name !== undefined && hit === undefined) clearOfSlot(name);
       await writeHome(fake.url, name, hit?.file);
       violationsCleared += fakes.violations().total;
       // Before the new runner starts, so its first poll sees clean state.
@@ -1367,16 +1382,30 @@ export async function startStand(options: StandOptions): Promise<Stand> {
 
   /**
    * When the first row of the running daemon's database lapses on its own: the earliest expiry of
-   * a pending token request. Read before the copy: only a seed requests a token, so the copy holds
-   * no request this misses, and one decided in between makes the bound only earlier.
+   * a pending token request, or the archive slot that archives the first Done task of `name`. Read
+   * before the copy: only a seed requests a token, so the copy holds no request this misses, and
+   * one decided in between makes the bound only earlier.
    */
-  async function lapsesAt(running: NonNullable<typeof current>): Promise<number | undefined> {
-    const row = await running.daemon.store.db
+  async function lapsesAt(
+    name: string,
+    running: NonNullable<typeof current>,
+  ): Promise<number | undefined> {
+    const { db } = running.daemon.store;
+    const token = await db
       .selectFrom('operator_token')
       .select((eb) => eb.fn.min('expires_at').as('first'))
       .where('status', '=', 'pending')
       .executeTakeFirst();
-    return row?.first == null ? undefined : Date.parse(row.first);
+    const done = await db
+      .selectFrom('task')
+      .select((eb) => eb.fn.min('terminal_at').as('first'))
+      .where('membership', '!=', 'archived')
+      .executeTakeFirst();
+    const times = [
+      ...(token?.first == null ? [] : [Date.parse(token.first)]),
+      ...(done?.first == null ? [] : [slotFrom(Date.parse(done.first), archiveOf(name))]),
+    ];
+    return times.length === 0 ? undefined : Math.min(...times);
   }
 
   /**
@@ -1395,7 +1424,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     const previous = snapshots.get(name);
     snapshots.delete(name);
     try {
-      const lapses = await lapsesAt(running);
+      const lapses = await lapsesAt(name, running);
       if (fake === undefined) throw new Error('The fake Slack API is not running.');
       const key = keyOf(definition);
       const file = join(snapshotDir, `${name}-${key}.sqlite`);
@@ -1498,6 +1527,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     if (webPort !== undefined && !(await portFree(webPort))) throw new WebPortTakenError(webPort);
     await options.afterPortCheck?.();
     fake = await startFake();
+    if (options.scenario !== undefined) clearOfSlot(options.scenario);
     await writeHome(fake.url, options.scenario);
     current = await startDaemon();
     await settleStartup(current);

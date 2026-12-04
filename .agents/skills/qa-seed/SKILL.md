@@ -28,6 +28,9 @@ verbs and scenario names; this card keeps the rules and traps.
 - `pnpm stand wait scenario` with nothing seeded exits 1.
 - Follow `pnpm stand poll` with `wait sources-polled` or `wait outbox-drained`.
 - `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift.
+- A seed less than 3 hours before the weekly archive slot (Saturday 00:00 UTC) moves the stand
+  clock just past it first (`packages/stand/src/archive-slot.ts`); a reset whose clock would reach
+  a Done task's slot seeds again rather than restoring.
 
 ## Fakes
 
