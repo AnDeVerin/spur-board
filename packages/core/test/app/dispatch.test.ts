@@ -10351,31 +10351,75 @@ describe('mode switch', () => {
               },
             );
 
-            it('marks the verdict board-only from the report it gives, as task.get marks that round', async () => {
-              const { ctx, id } = await taken();
-              // The on-demand poll fails: each report decides by the stored head.
-              ctx.pollAnswers(err({ kind: 'timeout', message: 'No answer' }));
-              await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER });
-              await expect(
-                ctx.report(REV, { turn: id, ...said('request_changes') }),
-              ).resolves.toMatchObject({ late: true });
-              // A complete poll since misses the late report's review on A.
-              await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATEST });
-              const marks = async () => [
-                (await review(ctx)).verdict?.boardOnly,
-                (await rounds(ctx))?.[0]?.report?.boardOnly,
-              ];
-              expect(await marks()).toEqual([true, true]);
-              // The same review accepted on B: no poll has looked for it since.
-              await expect(
-                ctx.report(REV, { turn: id, ...said('request_changes', B) }),
-              ).resolves.toMatchObject({ late: false });
-              expect(await marks()).toEqual([false, false]);
-              // A complete poll after it, and GitHub still does not show it.
-              ctx.wait(60_000);
-              await ctx.reviewPr({ ...due, headSha: B, updatedAt: ctx.at() });
-              expect(await marks()).toEqual([true, true]);
-            });
+            // A later report of the review the verdict gives, beside the report of that verdict: the
+            // marks of status.get and of task.get for its round, before and after a complete poll
+            // since the later report that does not show the review, agree.
+            it.each<[string, string, (ctx: Board, id: string) => Promise<void>]>([
+              [
+                'a late report a complete poll missed, then the accepted one',
+                B,
+                async (ctx, id) => {
+                  await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATER });
+                  await expect(
+                    ctx.report(REV, { turn: id, ...said('request_changes'), p1: 2 }),
+                  ).resolves.toMatchObject({ late: true });
+                  await ctx.reviewPr({ ...due, headSha: B, updatedAt: LATEST });
+                  await expect(
+                    ctx.report(REV, { turn: id, ...said('request_changes', B) }),
+                  ).resolves.toMatchObject({ late: false });
+                },
+              ],
+              [
+                'the accepted report, then a skip naming the same review',
+                A,
+                async (ctx, id) => {
+                  await expect(
+                    ctx.report(REV, { turn: id, ...said('request_changes') }),
+                  ).resolves.toMatchObject({ late: false });
+                  await ctx.report(REV, { turn: id, ...said('skipped'), reviewId: 'review-9' });
+                  const [, skip] = await stored(ctx);
+                  expect(skip).toMatchObject({
+                    verdict: 'skipped',
+                    review_id: 'review-9',
+                    late: 1,
+                  });
+                },
+              ],
+              [
+                'the accepted report, then an accepted skip of a later round naming the same review',
+                A,
+                async (ctx, id) => {
+                  await expect(
+                    ctx.report(REV, { turn: id, ...said('request_changes') }),
+                  ).resolves.toMatchObject({ late: false });
+                  const { turn } = await ctx.keyed('o/r#12').round();
+                  await ctx.ack(REV, turn);
+                  await expect(
+                    ctx.report(REV, { turn, ...said('skipped'), reviewId: 'review-9' }),
+                  ).resolves.toMatchObject({ late: false });
+                },
+              ],
+            ])(
+              'marks the verdict board-only from the report it gives, as task.get marks its round: %s',
+              async (_case, head, begin) => {
+                const { ctx, id } = await taken();
+                // The on-demand poll fails: each report decides by the stored head.
+                ctx.pollAnswers(err({ kind: 'timeout', message: 'No answer' }));
+                await begin(ctx, id);
+                const marks = async () => {
+                  const { verdict } = await review(ctx);
+                  const [round] = (await rounds(ctx)) ?? [];
+                  expect(verdict?.findings).toEqual(findings);
+                  expect(round?.report).toMatchObject({ verdict: 'request_changes', p1: 1 });
+                  return [verdict?.boardOnly, round?.report?.boardOnly];
+                };
+                // No complete poll since the later report has looked for the review.
+                expect(await marks()).toEqual([false, false]);
+                ctx.wait(60_000);
+                await ctx.reviewPr({ ...due, headSha: head, updatedAt: ctx.at() });
+                expect(await marks()).toEqual([true, true]);
+              },
+            );
 
             it('takes a skip for no verdict', async () => {
               const { ctx, id } = await taken();

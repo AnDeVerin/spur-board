@@ -294,7 +294,8 @@ function unshownReports(
  * on whatever commit GitHub shows them. A late report counts only as the review GitHub shows, and
  * not at all on a task the operator reviews (`namedOnlyLate`); on the agent's, one whose review
  * GitHub does not show is given while there is no other verdict. `boardOnly`: the report the verdict
- * takes its findings from is unshown (`unshownReports`), not another report of the same id.
+ * takes its findings from, never a skip, is unshown (`unshownReports`); another report of the same
+ * id does not count.
  */
 export function reviewSummary(
   stored: StoredRounds,
@@ -330,8 +331,8 @@ export function reviewSummary(
   const { state } = newest;
   const head = read?.pr?.headSha.toLowerCase();
   const headMoved = head !== undefined && newest.commitSha.toLowerCase() !== head;
-  // The accepted report that names it, else the newest late one.
-  const report = rows.findLast((row) => names(row, newest));
+  // The accepted report that names it, else the newest late one; never a skip.
+  const report = verdictRows.findLast((row) => names(row, newest));
   if (report === undefined) {
     const verdict = { state, by: 'operator', findings: null, boardOnly: false } as const;
     return { round, headMoved, verdict };
