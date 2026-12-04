@@ -171,6 +171,11 @@ describe('generated public references', () => {
       expect(flows).toContain(text);
     expect(flows).toContain('does not restore config.yaml');
     expect(flows).not.toMatch(/\bsafe|Then roll back|fails while/i);
+    // Rollback prep closes the turns in shadow before the block goes.
+    expect(section).toMatch(
+      /mode` to `shadow` and restart[\s\S]*only then remove `flows\.reviews`/,
+    );
+    expect(flows).toMatch(/mode to shadow and restart[\s\S]*only then remove the key/);
   });
 
   it('cli.md names waitsFor, every kind and --all', () => {

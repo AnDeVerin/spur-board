@@ -18,7 +18,12 @@ the reviewer agent posts approvals by itself.
    `spurProjects[].columns`. `board columns describe` names it, and doctor's `orchestrator.sessions`
    check lists `agent-review` for it. Its sessions follow the review flow page of the spur-board
    skill (`references/review-flow.md`).
-4. Set `projects[].flows.reviews.mode` to `on` and restart. The first complete poll opens a turn
+4. Make sure the reviewer agent posts on GitHub as the reviewer account
+   (`projects[].flows.reviews.reviewerLogin`, by default `projects[].operatorGithubLogin`): the
+   Board counts only reviews by that account. A review posted under other credentials is accepted
+   as a report, but after a complete poll its round reads `no review found on GitHub` and the
+   operator gets a `review-missing:` item.
+5. Set `projects[].flows.reviews.mode` to `on` and restart. The first complete poll opens a turn
    for every due task. A switch back to `shadow` is the emergency stop
    ([Modes](how-board-works-reviews.md#modes)).
 
@@ -35,10 +40,18 @@ that reads them all. Polls do not remove them, and neither does removing the blo
   ([Failed update or rollback](https://github.com/AnDeVerin/spur-board/blob/main/TROUBLESHOOTING.md#failed-update-or-rollback)).
 - A downgrade by any other means is unsupported: migrations are forward-only.
 
-A rollback does not restore `config.yaml`. Before a rollback to a release without reviews turns,
-remove `projects[].flows.reviews` from every project and `agent-review` from the
-`spurProjects[].columns` of every board-wide orchestrator, drop each such entry that no longer
-fills a column, an empty `columns` included, and restart. Such a release's config refuses
+A rollback does not restore `config.yaml`, and no backup undoes a review already posted on
+GitHub. Before a rollback to a release without reviews turns:
+
+1. Set `projects[].flows.reviews.mode` to `shadow` and restart: the switch closes the flow's turns
+   ([Modes](how-board-works-reviews.md#modes)).
+2. Make sure no reviewer is still running or about to post.
+3. Remove `projects[].flows.reviews` from every project and `agent-review` from the
+   `spurProjects[].columns` of every board-wide orchestrator, drop each such entry that no longer
+   fills a column, an empty `columns` included, and restart.
+4. Roll back.
+
+Such a release's config refuses
 `projects[].flows.reviews.orchestrator`, `agent-review` in `columns` and such entries; one before
 1.4.0 refuses `projects[].flows.reviews` too.
 

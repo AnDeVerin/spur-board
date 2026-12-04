@@ -18,5 +18,6 @@ describe('review flow skill page', () => {
       expect(reviewFlow).toContain(text);
     expect(reviewFlow).toMatch(/[Nn]ever post[\s\S]*cancelled/);
     expect(reviewFlow).toMatch(/--note[\s\S]*earlier\s+findings/);
+    expect(reviewFlow).toMatch(/at most one reviewer per turn/);
   });
 });

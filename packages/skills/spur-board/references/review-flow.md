@@ -13,6 +13,10 @@ your reviewer posts the review there. Rules of the rounds:
 - Leave a turn whose `taken.by` names another session or the operator.
 - Review the turn's `head`. Run the reviewer outside your own session turn, so that a
   cancellation ring reaches you at once.
+- Keep at most one reviewer per turn, and track each running reviewer by its turn ID. A ring for
+  another task sends you back to `board inbox`, where your own open turn is still listed. Before
+  you start a reviewer for a turn you hold, check that none is running for it and that no review
+  of it was posted on that head; if one was, report that review instead.
 
 ## Post and report
 
