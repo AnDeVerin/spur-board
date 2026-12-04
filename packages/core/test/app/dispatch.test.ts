@@ -10353,8 +10353,22 @@ describe('mode switch', () => {
 
             // A later report of the review the verdict gives, beside the report of that verdict: the
             // marks of status.get and of task.get for its round, before and after a complete poll
-            // since the later report that does not show the review, agree.
-            it.each<[string, string, (ctx: Board, id: string) => Promise<void>]>([
+            // since the later report that does not show the review, agree. `want`: what a row
+            // expects instead, for a review GitHub keeps showing.
+            interface Want {
+              findings: object;
+              report: object;
+              poll: Partial<PrFacts>;
+              after: [boolean, boolean];
+            }
+            const shownApproval: Review = {
+              id: 'review-9',
+              state: 'approved',
+              commitSha: A,
+              submittedAt: T1,
+              url,
+            };
+            it.each<[string, string, (ctx: Board, id: string) => Promise<void>, Want?]>([
               [
                 'a late report a complete poll missed, then the accepted one',
                 B,
@@ -10399,9 +10413,25 @@ describe('mode switch', () => {
                   ).resolves.toMatchObject({ late: false });
                 },
               ],
+              [
+                "only a skip names the agent's approval GitHub shows",
+                A,
+                async (ctx, id) => {
+                  await ctx.reviewPr(read([T0], [shownApproval]));
+                  await expect(
+                    ctx.report(REV, { turn: id, ...said('skipped'), reviewId: 'review-9' }),
+                  ).resolves.toMatchObject({ late: false });
+                },
+                {
+                  findings: { p1: 0, p2: 0, p3: 0 },
+                  report: { verdict: 'skipped', p1: 0 },
+                  poll: read([T0], [shownApproval]),
+                  after: [false, false],
+                },
+              ],
             ])(
               'marks the verdict board-only from the report it gives, as task.get marks its round: %s',
-              async (_case, head, begin) => {
+              async (_case, head, begin, want) => {
                 const { ctx, id } = await taken();
                 // The on-demand poll fails: each report decides by the stored head.
                 ctx.pollAnswers(err({ kind: 'timeout', message: 'No answer' }));
@@ -10409,15 +10439,21 @@ describe('mode switch', () => {
                 const marks = async () => {
                   const { verdict } = await review(ctx);
                   const [round] = (await rounds(ctx)) ?? [];
-                  expect(verdict?.findings).toEqual(findings);
-                  expect(round?.report).toMatchObject({ verdict: 'request_changes', p1: 1 });
+                  expect(verdict).toMatchObject({
+                    by: 'agent',
+                    findings: want?.findings ?? findings,
+                  });
+                  expect(round?.report).toMatchObject(
+                    want?.report ?? { verdict: 'request_changes', p1: 1 },
+                  );
+                  expect(await own(ctx)).toEqual([]);
                   return [verdict?.boardOnly, round?.report?.boardOnly];
                 };
                 // No complete poll since the later report has looked for the review.
                 expect(await marks()).toEqual([false, false]);
                 ctx.wait(60_000);
-                await ctx.reviewPr({ ...due, headSha: head, updatedAt: ctx.at() });
-                expect(await marks()).toEqual([true, true]);
+                await ctx.reviewPr({ ...due, headSha: head, ...want?.poll, updatedAt: ctx.at() });
+                expect(await marks()).toEqual(want?.after ?? [true, true]);
               },
             );
 
