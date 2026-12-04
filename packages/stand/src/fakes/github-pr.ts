@@ -162,6 +162,15 @@ export function createGithubPrFake(options: {
     return { status: 200, body: { pr: name, editedAt: comment.lastEditedAt } };
   }
 
+  /** Appends a commit that changes nothing as the new head; its checks restart. */
+  function moveHead(pr: Pr, sha: string, parents: string[], at: string): void {
+    pr.commits = [...pr.commits, { oid: sha, parents, changed: [] }];
+    pr.headRefOid = sha;
+    pr.contexts = pr.contexts.map((context) => pending(context, at));
+    pr.mergeable = 'MERGEABLE';
+    pr.mergeStateStatus = 'BLOCKED';
+  }
+
   function apply(pr: Pr, command: Exclude<Verb, { verb: 'edit' }>): void {
     const at = touch(pr);
     switch (command.verb) {
@@ -209,12 +218,19 @@ export function createGithubPrFake(options: {
         pr.mergeStateStatus = 'DIRTY';
         break;
       case 'push':
-        pr.commits = [...pr.commits, { oid: command.sha, parents: [pr.headRefOid], changed: [] }];
-        pr.headRefOid = command.sha;
-        pr.contexts = pr.contexts.map((context) => pending(context, at));
-        pr.mergeable = 'MERGEABLE';
-        pr.mergeStateStatus = 'BLOCKED';
+        moveHead(pr, command.sha, [pr.headRefOid], at);
         break;
+      case 'base-merge': {
+        const old = pr.headRefOid;
+        // A base-branch commit outside the PR's commits, so it reads as base history.
+        const base = createHash('sha1').update(`stand-base-merge:${command.sha}`).digest('hex');
+        moveHead(pr, command.sha, [old, base], at);
+        if (command.carryReviews)
+          pr.reviews = pr.reviews.map((review) =>
+            review.commit?.oid === old ? { ...review, commit: { oid: command.sha } } : review,
+          );
+        break;
+      }
       case 'merge':
         pr.state = 'MERGED';
         pr.mergedAt = at;

@@ -173,6 +173,14 @@ export const prControlSchema = z.discriminatedUnion('verb', [
   z.strictObject({ ...target, verb: z.literal('ready') }),
   z.strictObject({ ...target, verb: z.literal('conflict') }),
   z.strictObject({ ...target, verb: z.literal('push'), sha: z.string().regex(SHA) }),
+  // Merges the base branch into the PR: a new head `sha` with the old head and a base commit as
+  // parents and the old head's tree; `carryReviews` moves the reviews on the old head to `sha`.
+  z.strictObject({
+    ...target,
+    verb: z.literal('base-merge'),
+    sha: z.string().regex(SHA),
+    carryReviews: z.boolean().default(false),
+  }),
   z.strictObject({ ...target, verb: z.literal('comment'), ...feedbackAuthor, ...commentBody }),
   // Edits the comment at `index` (0 is the oldest) at the stand clock; the PR's updatedAt stays.
   z.strictObject({
