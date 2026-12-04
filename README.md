@@ -53,9 +53,9 @@ brings the verdict and findings back to the Board. **Take over…** makes you th
 the agent's rounds; **New round…** starts one and hands a request you own back to the agent.
 Enable it only for repositories whose pull request authors you trust.
 
-![The Reviews board in the dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card](docs/images/reviews-dark.png)
+![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card](docs/images/reviews-dark.png)
 
-<img src="docs/images/reviews-light.png" width="480" alt="The same Reviews board in the light theme">
+<img src="docs/images/reviews-light.png" width="480" alt="The same Reviews board, light theme">
 
 The number on a card opens the pull request on GitHub; the rest of the card opens the request
 view, with the facts, every round with its verdict and a link to its review on GitHub, why the
@@ -64,7 +64,7 @@ request is where it is, and the two actions.
 ![The request view of a re-requested pull request: Take over and New round buttons, Facts with state, round, head, last verdict and who acts next, two rounds, Why it is here and the open agent-review turn](docs/images/reviews-request.png)
 
 To switch it on, add `projects[].flows.reviews` with an orchestrator for the `agent-review`
-column and restart the daemon. It starts in `shadow`: requests show on the Reviews board and no
+column and restart the daemon. It starts in `shadow`: requests show on the Reviews board, and no
 round runs. Once they land where you expect and the reviewer agent posts as the reviewer account,
 set `mode: on` and restart; a switch back to `shadow` is the emergency stop. Read the
 [reviews flow](docs/how-board-works-reviews.md), its [setup and limits](docs/how-board-works-reviews-setup.md),
