@@ -15,8 +15,9 @@ the reviewer agent posts approvals by itself.
    `flow: reviews` and its `shadowColumn`, and the web shell shows them in Reviews. No turn opens.
 3. Bind an orchestrator: `projects[].flows.reviews.orchestrator` names a `projects[].spurProjects[]`
    entry with role `orchestrator`, or a board-wide orchestrator lists `agent-review` in its
-   `spurProjects[].columns`. `board columns describe` names it, and doctor's `orchestrator.sessions`
-   check lists `agent-review` for it. Its sessions follow the review flow page of the spur-board
+   `spurProjects[].columns`. Restart the daemon while the flow is still in `shadow`: it reads the
+   config at start. Only then check the binding: `board columns describe` names it, and doctor's
+   `orchestrator.sessions` check lists `agent-review` for it. Its sessions follow the review flow page of the spur-board
    skill (`references/review-flow.md`).
 4. Make sure the reviewer agent posts on GitHub as the reviewer account
    (`projects[].flows.reviews.reviewerLogin`, by default `projects[].operatorGithubLogin`): the
