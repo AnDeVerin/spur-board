@@ -139,6 +139,10 @@ const USAGE = `Usage: pnpm stand <command>
                                   push <sha>; reopen requires CLOSED; draft and ready set
                                   whether the PR is a draft; create --author sets the PR author;
                                   --repo defaults to ${DEFAULT_FAKE_REPO}
+  fake github pr <n> base-merge <sha> [--carry-reviews]
+                                  merge the base into the PR: a new head <sha> with the old head
+                                  and a base commit as parents and an unchanged diff;
+                                  --carry-reviews moves the reviews on the old head to <sha>
   fake github pr <n> request-review|remove-review-request <login|org/team>
                                   add or remove a pending review request with its timeline event
                                   at the PR's new updatedAt (the stand clock, or 1 ms after the
@@ -222,6 +226,7 @@ const FAKE_PR_VERBS = [
   'ready',
   'conflict',
   'push',
+  'base-merge',
   'comment',
   'review',
   'resolve',
@@ -784,6 +789,7 @@ function prBody(
     bot?: boolean | undefined;
     threads?: string | undefined;
     thread?: string | undefined;
+    'carry-reviews'?: boolean | undefined;
   },
 ): Record<string, unknown> {
   const [number, verb, value, ...extra] = args;
@@ -793,11 +799,12 @@ function prBody(
   if (!FAKE_PR_VERBS.includes(verb))
     throw new UsageError(`pr verb must be one of ${FAKE_PR_VERBS.join(', ')}`);
   const request = verb === 'request-review' || verb === 'remove-review-request';
-  const takesValue = verb === 'push' || verb === 'review' || verb === 'edit' || request;
+  const sha = verb === 'push' || verb === 'base-merge';
+  const takesValue = sha || verb === 'review' || verb === 'edit' || request;
   if (extra.length > 0 || takesValue !== (value !== undefined))
     throw new UsageError(
-      verb === 'push'
-        ? 'push needs one sha'
+      sha
+        ? `${verb} needs one sha`
         : verb === 'review'
           ? `review needs one state: ${[...REVIEW_STATES.keys()].join(', ')}`
           : verb === 'edit'
@@ -835,13 +842,16 @@ function prBody(
     throw new UsageError(`--threads must be a whole number, got ${values.threads}`);
   if (values.thread !== undefined && verb !== 'resolve')
     throw new UsageError('--thread goes only with resolve');
+  if (values['carry-reviews'] !== undefined && verb !== 'base-merge')
+    throw new UsageError('--carry-reviews goes only with base-merge');
   return {
     system: 'github',
     verb,
     args: {
       repo: values.repo ?? DEFAULT_FAKE_REPO,
       number: Number(number),
-      ...(verb === 'push' ? { sha: value } : {}),
+      ...(sha ? { sha: value } : {}),
+      ...(values['carry-reviews'] === true ? { carryReviews: true } : {}),
       ...(verb === 'edit' ? { index: Number(value) } : {}),
       ...(request ? { reviewer: value } : {}),
       ...(state === undefined ? {} : { state }),
@@ -918,6 +928,7 @@ export function fakeBody(
     threads?: string | undefined;
     thread?: string | undefined;
     times?: string | undefined;
+    'carry-reviews'?: boolean | undefined;
   },
 ): Record<string, unknown> {
   const [first, kind, ...rest] = positionals;
@@ -935,6 +946,8 @@ export function fakeBody(
     throw new UsageError('--author and --bot go only with fake github pr');
   if (!pr && (values.threads !== undefined || values.thread !== undefined))
     throw new UsageError('--threads and --thread go only with fake github pr');
+  if (!pr && values['carry-reviews'] !== undefined)
+    throw new UsageError('--carry-reviews goes only with fake github pr');
   if (!issue && !jiraIssue && values.title !== undefined)
     throw new UsageError('--title goes only with fake github issue or fake jira issue');
   if (!jiraIssue && values.status !== undefined)
@@ -1048,6 +1061,7 @@ async function main(argv: string[]): Promise<number | undefined> {
           threads: { type: 'string' },
           thread: { type: 'string' },
           times: { type: 'string' },
+          'carry-reviews': { type: 'boolean' },
         },
       });
       const body = fakeBody(positionals, values);

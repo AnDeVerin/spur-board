@@ -1504,6 +1504,118 @@ describe('commits', () => {
       ],
     });
   });
+
+  it('base-merge makes a two-parent head with the old tree, which the approval watch skips', async () => {
+    created(1, seeded);
+    const ref = { kind: 'pr' as const, repo: BOARD, number: 1 };
+    const context = pollContext({ observe: { prs: [ref], tickets: [], sessions: [] } });
+    expect(pr(fakes, 1, 'approve').status).toBe(200);
+    expect(pr(fakes, 1, 'base-merge', { sha: C3 }).status).toBe(200);
+    const commits = await commitsOf();
+    expect(commits.totalCount).toBe(3);
+    const merge = commits.nodes.at(-1)?.commit;
+    expect(merge?.oid).toBe(C3);
+    const parents = merge?.parents.nodes.map(({ oid }) => oid) ?? [];
+    expect(parents).toHaveLength(2);
+    expect(parents[0]).toBe(C2);
+    const base = parents[1];
+    expect(base).toMatch(/^[0-9a-f]{40}$/);
+    expect(commits.nodes.map(({ commit }) => commit.oid)).not.toContain(base);
+    const head = commits.nodes.find(({ commit }) => commit.oid === C2)?.commit;
+    expect(differing(merge?.tree.entries ?? [], head?.tree.entries ?? [])).toEqual([]);
+    const batch = await pollRepo(fakes, BOARD, context);
+    expect(batch.items[0]).toMatchObject({
+      approvalPairs: [
+        { approvedSha: C1, headSha: C3, commitsAfter: 1, changed: ['back/', 'package.json'] },
+        { approvedSha: C2, headSha: C3, commitsAfter: 0, changed: [] },
+      ],
+    });
+  });
+
+  it('base-merge --carry-reviews moves only the reviews on the old head', async () => {
+    created(1, seeded);
+    created(2, seeded);
+    created(3, seeded);
+    const ref = (number: number) => ({ kind: 'pr' as const, repo: BOARD, number });
+    const context = pollContext({ observe: { prs: [ref(1), ref(2)], tickets: [], sessions: [] } });
+    for (const number of [1, 2]) expect(pr(fakes, number, 'approve').status).toBe(200);
+    expect(pr(fakes, 1, 'base-merge', { sha: C3, carryReviews: true }).status).toBe(200);
+    expect(pr(fakes, 2, 'base-merge', { sha: C3 }).status).toBe(200);
+    const batch = await pollRepo(fakes, BOARD, context);
+    const carried = factsOf(batch, 1);
+    expect(carried.reviews.map(({ reviewer, commitSha }) => [reviewer, commitSha])).toEqual([
+      ['alice', C1],
+      ['stand-reviewer', C3],
+    ]);
+    const kept = factsOf(batch, 2);
+    expect(kept.reviews.map(({ reviewer, commitSha }) => [reviewer, commitSha])).toEqual([
+      ['alice', C1],
+      ['stand-reviewer', C2],
+    ]);
+    const pairsOf = (number: number) =>
+      (batch.items as { kind: string; facts: PrFacts; approvalPairs?: unknown }[]).find(
+        ({ kind, facts }) => kind === 'pr' && facts.number === number,
+      )?.approvalPairs;
+    expect(pairsOf(1)).toEqual([
+      { approvedSha: C1, headSha: C3, commitsAfter: 1, changed: ['back/', 'package.json'] },
+    ]);
+    expect(pairsOf(2)).toEqual([
+      { approvedSha: C1, headSha: C3, commitsAfter: 1, changed: ['back/', 'package.json'] },
+      { approvedSha: C2, headSha: C3, commitsAfter: 0, changed: [] },
+    ]);
+    expect(pr(fakes, 3, 'merge').status).toBe(200);
+    expect(pr(fakes, 3, 'base-merge', { sha: C3, carryReviews: true }).status).toBe(409);
+  });
+
+  // `merged` is the base parent the earlier base-merge to C3 derived.
+  it.each([
+    { row: 'the current head', sha: () => C3, carryReviews: false },
+    { row: 'the current head, carried', sha: () => C3, carryReviews: true },
+    { row: 'an older listed commit', sha: () => C1, carryReviews: false },
+    { row: 'a seeded unlisted base parent', sha: () => BASE, carryReviews: false },
+    { row: 'a seeded unlisted base parent, carried', sha: () => BASE, carryReviews: true },
+    {
+      row: 'the base parent of a base-merge',
+      sha: (merged: string) => merged,
+      carryReviews: false,
+    },
+    {
+      row: 'the base parent of a base-merge, carried',
+      sha: (merged: string) => merged,
+      carryReviews: true,
+    },
+  ])(
+    'refuses a base-merge sha already in the PR history ($row) and changes nothing',
+    async (row) => {
+      created(1, seeded);
+      const ref = { kind: 'pr' as const, repo: BOARD, number: 1 };
+      const context = pollContext({ observe: { prs: [ref], tickets: [], sessions: [] } });
+      expect(pr(fakes, 1, 'approve').status).toBe(200);
+      expect(pr(fakes, 1, 'base-merge', { sha: C3 }).status).toBe(200);
+      const commits = await commitsOf();
+      const merged = commits.nodes.at(-1)?.commit.parents.nodes[1]?.oid ?? '';
+      expect(merged).toMatch(/^[0-9a-f]{40}$/);
+      const before = await pollRepo(fakes, BOARD, context);
+      const sha = row.sha(merged);
+      const result = pr(fakes, 1, 'base-merge', { sha, carryReviews: row.carryReviews });
+      expect(result).toEqual({
+        status: 409,
+        body: { error: `${sha} is already in the history of ${BOARD}#1.` },
+      });
+      expect(await commitsOf()).toEqual(commits);
+      const after = await pollRepo(fakes, BOARD, context);
+      expect(factsOf(after, 1)).toEqual(factsOf(before, 1));
+      // Exact pairs, so a `notCounted: 'history_rewritten'` would fail.
+      expect(after.items[0]).toEqual(
+        expect.objectContaining({
+          approvalPairs: [
+            { approvedSha: C1, headSha: C3, commitsAfter: 1, changed: ['back/', 'package.json'] },
+            { approvedSha: C2, headSha: C3, commitsAfter: 0, changed: [] },
+          ],
+        }),
+      );
+    },
+  );
 });
 
 describe('state and restore', () => {

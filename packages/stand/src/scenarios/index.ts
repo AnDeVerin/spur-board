@@ -79,6 +79,7 @@ import { reviewRequestEvents } from './review-request-events.ts';
 import { reviewRequests, reviewRequestsShadow } from './review-requests.ts';
 import { reviewRound } from './review-round.ts';
 import { reviewTask } from './review-task.ts';
+import { reviewsBaseMerge } from './reviews-base-merge.ts';
 import { reviewsBoard, reviewsBoardBusy, reviewsBoardShadow } from './reviews-board.ts';
 import { dispatchApprovalWithNotes, dispatchUnresolvedThread } from './review-threads.ts';
 import { showcase } from './showcase.ts';
@@ -259,6 +260,7 @@ export const SCENARIOS: readonly Scenario[] = [
   reviewsBoardBusy,
   reviewsBoardShadow,
   reviewTask,
+  reviewsBaseMerge,
   dispatchReviewLoop,
   dispatchOrchestratorRole,
   dispatchCiRedAfterSubmit,

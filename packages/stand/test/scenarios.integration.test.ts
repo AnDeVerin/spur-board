@@ -312,6 +312,7 @@ describe('scenarios', () => {
       'reviews-board-busy',
       'reviews-board-shadow',
       'review-task',
+      'reviews-base-merge',
       'dispatch-review-loop',
       'dispatch-orchestrator-role',
       'dispatch-ci-red-after-submit',
@@ -4616,6 +4617,113 @@ it('review-task: each request reaches the state its task view shows, and the inb
     ['unreported', 'reviews', prs['stalled-unreported']],
     ['wait', 'reviews', prs['stalled-wait']],
   ]);
+  expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
+}, 60_000);
+
+it('reviews-base-merge: a carried base merge keeps the #997 case approved with no new round, a kept one and a lone carried approval open a new_commit round', async () => {
+  await up();
+  const { scenario } = await seed('reviews-base-merge');
+  const { prs = {} } = scenario;
+  expect(Object.keys(prs).sort()).toEqual(['carried', 'kept', 'lone-carried']);
+  // One more poll after the seed's last one, so nothing moves on a later read.
+  await ok(current(), '/poll');
+  // The heads the scenario gives each PR: A at create, then one per base merge.
+  const head = (name: string, merges: number) =>
+    createHash('sha1')
+      .update(`${prs[name] ?? ''}:${String(merges)}`)
+      .digest('hex');
+  const number = (name: string) => (prs[name] ?? '').split('#')[1] ?? '';
+
+  interface Round {
+    turn: string;
+    head: string | null;
+    startedBy: string | null;
+    outcome: string | null;
+    report: { reviewId: string | null; sha: string; boardOnly?: boolean; postedAt?: string };
+  }
+  interface Request {
+    turn: { id: string; taken: object | null } | null;
+    rounds: Round[];
+    missingRounds: number[];
+  }
+  const get = (name: string) => op<Request>(current(), 'task.get', { task: prs[name] });
+  const { turns, rings } = await withStoreAt(current(), async (store) => ({
+    turns: await store.db
+      .selectFrom('turn')
+      .innerJoin('task', 'task.id', 'turn.task_id')
+      .select(['task.key', 'turn.id', 'turn.column', 'turn.closed_reason'])
+      .orderBy('turn.id')
+      .execute(),
+    rings: await store.db
+      .selectFrom('notification')
+      .innerJoin('task', 'task.id', 'notification.task_id')
+      .select(['task.key', 'notification.kind', 'notification.turn_id'])
+      .orderBy('notification.id')
+      .execute(),
+  }));
+  const turnsOf = (name: string) => turns.filter(({ key }) => key === prs[name]);
+  const ringsOf = (name: string) => rings.filter(({ key }) => key === prs[name]);
+  const approved = { state: 'approved', by: 'agent', findings: { p1: 0, p2: 0, p3: 0 } };
+  const rows = await reviewRows(prs);
+
+  // carried: the round's approval on B moves to C with the merge, so C is reviewed.
+  const carried = await get('carried');
+  expect(carried.rounds).toHaveLength(1);
+  expect(carried.rounds[0]?.report).toMatchObject({
+    reviewId: `PRR_${number('carried')}_1`,
+    sha: head('carried', 1),
+    boardOnly: false,
+  });
+  expect(carried.rounds[0]?.report.postedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+  expect(carried).toMatchObject({ turn: null, missingRounds: [] });
+  expect(rows.get('carried')).toMatchObject({
+    column: 'approved',
+    // Recorded behaviour: the head moved off the reported commit, though GitHub carried it.
+    review: { round: 1, due: null, headMoved: true, verdict: { ...approved, boardOnly: false } },
+  });
+  const carriedTurns = turnsOf('carried');
+  expect(carriedTurns).toMatchObject([{ column: 'agent-review', closed_reason: 'submitted' }]);
+  expect(ringsOf('carried').length).toBeGreaterThan(0);
+  expect(ringsOf('carried').every(({ turn_id }) => turn_id === carriedTurns[0]?.id)).toBe(true);
+
+  // kept and lone-carried: the approval stays behind the new head, so a new_commit round opens.
+  for (const [name, reviewId, last] of [
+    ['kept', `PRR_${number('kept')}_1`, 2],
+    // Recorded current limit: its lone approval moves to B, the report stays pinned to A.
+    ['lone-carried', `PRR_${number('lone-carried')}_0`, 1],
+  ] as const) {
+    const request = await get(name);
+    expect(request.rounds, name).toHaveLength(2);
+    expect(request.rounds[0]?.report, name).toMatchObject({ reviewId, boardOnly: false });
+    expect(request.rounds[1], name).toMatchObject({
+      head: head(name, last),
+      startedBy: 'new_commit',
+      outcome: null,
+    });
+    expect(request, name).toMatchObject({ missingRounds: [] });
+    expect(request.turn, name).toMatchObject({ id: request.rounds[1]?.turn, taken: null });
+    expect(rows.get(name), name).toMatchObject({
+      column: 'agent-review',
+      review: {
+        round: 1,
+        due: 'new_commit',
+        headMoved: true,
+        verdict: { ...approved, boardOnly: false },
+      },
+    });
+    expect(
+      turnsOf(name).map(({ id }) => id),
+      name,
+    ).toEqual(request.rounds.map(({ turn }) => Number(turn.slice(1))));
+    expect(ringsOf(name), name).toContainEqual({
+      key: prs[name],
+      kind: 'turn',
+      turn_id: Number(request.rounds[1]?.turn.slice(1)),
+    });
+    expect(await posted(`new commit ${head(name, last).slice(0, 7)} after approval`), name).toBe(1);
+  }
+  expect(await posted(`new commit ${head('carried', 2).slice(0, 7)} after approval`)).toBe(0);
+  expect(await stalledReviews()).toEqual([]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
