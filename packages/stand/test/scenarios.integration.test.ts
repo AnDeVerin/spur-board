@@ -37,11 +37,13 @@ import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const SEED_WAIT = { condition: 'scenario', timeoutMs: 30_000 };
 /**
- * A stand clock from Wednesday noon UTC on, for a test that counts the clock shifts: a seed less
- * than 3 hours before the weekly archive slot moves the clock past it first.
+ * Wednesday noon UTC, for a test that counts the clock shifts: a seed less than 3 hours before the
+ * weekly archive slot moves the clock past it first.
  */
-const midweek = (): { now: () => number } => {
-  const skew = Date.parse('2026-12-02T12:00:00Z') - Date.now();
+const MIDWEEK = '2026-12-02T12:00:00Z';
+/** A stand clock that runs from `iso` on. */
+const clockFrom = (iso: string): { now: () => number } => {
+  const skew = Date.parse(iso) - Date.now();
   return { now: () => Date.now() + skew };
 };
 
@@ -582,7 +584,7 @@ describe('scenarios', () => {
       },
       settled: () => Promise.resolve({ ok: true }),
     };
-    const manifest = await up({ scenarios: [backwards], clock: midweek() });
+    const manifest = await up({ scenarios: [backwards], clock: clockFrom(MIDWEEK) });
     const failed = await control(manifest, '/seed', { scenario: 'backwards' });
     expect(failed.status).toBe(500);
     expect((failed.body as { error: string }).error).toContain('the clock only moves forward');
@@ -905,7 +907,7 @@ describe('each scenario', () => {
 
   it('spur-source-silent: the #275 shape, one logged restart, then a stale spur source', async () => {
     // A fresh home, so the daemon log holds this seed's lines only.
-    const manifest = await up({ scenario: 'spur-source-silent', clock: midweek() });
+    const manifest = await up({ scenario: 'spur-source-silent', clock: clockFrom(MIDWEEK) });
     await ok(manifest, '/wait', SEED_WAIT);
     const fake = await inspect(manifest);
     expect(fake.instanceId).toBe('stand-spur-2');
@@ -3570,12 +3572,11 @@ describe('snapshots', () => {
   // requests ended before it and the clock a restore replays the seed's shifts onto passed it.
   it.each([
     ['inside', '2026-12-04T22:40:00Z'],
-    ['outside', '2026-12-02T12:00:00Z'],
+    ['outside', MIDWEEK],
   ])(
     'reviews-board-busy keeps its Done requests across a restore-reset with the clock %s the archive window',
     async (_, from) => {
-      const skew = Date.parse(from) - Date.now();
-      await up({ clock: { now: () => Date.now() + skew } });
+      await up({ clock: clockFrom(from) });
       await seed('reviews-board-busy');
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
       expect(reset.snapshot).toBe('restored');
