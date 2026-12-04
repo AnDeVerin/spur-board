@@ -170,12 +170,14 @@ function withoutLateReviews(
 
 /**
  * Our reviews with the one `report` names as reported: it takes the reported verdict and commit and
- * keeps its time; a dismissed one stays dismissed. One the read does not show yet is added at the
- * report's time. A skip changes none.
+ * keeps its time; a dismissed one stays dismissed. Given the lowercase `head`, one GitHub shows on
+ * that head keeps its commit: GitHub carried it there, as a base merge does. One the read does not
+ * show yet is added at the report's time. A skip changes none.
  */
 export function withReport(
   reviews: readonly OwnReview[],
   report: RoundReport | undefined,
+  head?: string,
 ): readonly OwnReview[] {
   if (report === undefined || report.verdict === 'skipped' || report.reviewId === null)
     return reviews;
@@ -185,7 +187,14 @@ export function withReport(
   if (named !== undefined)
     return reviews.map((review) =>
       review === named
-        ? { ...review, commitSha, state: review.state === 'dismissed' ? 'dismissed' : state }
+        ? {
+            ...review,
+            commitSha:
+              head !== undefined && review.commitSha.toLowerCase() === head
+                ? review.commitSha
+                : commitSha,
+            state: review.state === 'dismissed' ? 'dismissed' : state,
+          }
         : review,
     );
   const before = reviews.filter((review) => !after(review.submittedAt, at));
@@ -200,7 +209,7 @@ export function withReport(
  * Reads the round facts of `pr`, or null when the read carries no request events or no own
  * reviews: a snapshot written without the reviews flow tells nothing about rounds. `report` is the
  * task's newest accepted round report: it stands for its own review only (`withReport`), so the
- * newest verdict of ours by time still places the task. `reports`, all the task's reports, is
+ * newest verdict of ours by time still places the task; one GitHub shows on the head reviews it. `reports`, all the task's reports, is
  * given for a task the operator reviews: a review only late ones name is the agent's and does not
  * count there (`withoutLateReviews`).
  */
@@ -225,11 +234,13 @@ export function reviewsFacts(
     headSha: pr.headSha.toLowerCase(),
     requests,
     requestEvents,
-    ownReviews: withReport(ownReviews, report).map(({ state, commitSha, submittedAt }) => ({
-      state,
-      commitSha: commitSha.toLowerCase(),
-      submittedAt,
-    })),
+    ownReviews: withReport(ownReviews, report, pr.headSha.toLowerCase()).map(
+      ({ state, commitSha, submittedAt }) => ({
+        state,
+        commitSha: commitSha.toLowerCase(),
+        submittedAt,
+      }),
+    ),
     ...(report?.verdict === 'skipped'
       ? { skipped: { commitSha: report.commitSha, at: report.at } }
       : {}),
