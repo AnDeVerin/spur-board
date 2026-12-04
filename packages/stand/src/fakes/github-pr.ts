@@ -461,12 +461,18 @@ export function createGithubPrFake(options: {
       return { status: 404, body: { error: `No review thread ${command.thread} on ${name}.` } };
     const refused = requestRefusal(existing, command, name);
     if (refused !== undefined) return refused;
-    // A second commit with the same sha would replace the first in the adapter's index.
+    // A sha already among the commits or their parents would duplicate a commit in the adapter's
+    // index or close a cycle, so an approval could read as current or as rewritten history.
     if (
       command.verb === 'base-merge' &&
-      existing.commits.some((commit) => commit.oid === command.sha)
+      existing.commits.some(
+        (commit) => commit.oid === command.sha || commit.parents.includes(command.sha),
+      )
     )
-      return { status: 409, body: { error: `${command.sha} is already a commit of ${name}.` } };
+      return {
+        status: 409,
+        body: { error: `${command.sha} is already in the history of ${name}.` },
+      };
     apply(existing, command);
     return { status: 200, body: { pr: name, updatedAt: existing.updatedAt } };
   }
