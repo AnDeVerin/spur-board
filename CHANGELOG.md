@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.21.0](https://github.com/AnDeVerin/spur-board/compare/v1.20.1...v1.21.0) (2026-12-04)
+
+### Features
+
+* **web:** [#999](https://github.com/AnDeVerin/spur-board/issues/999) link the PR number on a Reviews card and hide empty request sections ([#1000](https://github.com/AnDeVerin/spur-board/issues/1000)) ([b8795a1](https://github.com/AnDeVerin/spur-board/commit/b8795a1b6ca33e793502bb57d3f036cfa0e40ada))
+
 ## [1.20.1](https://github.com/AnDeVerin/spur-board/compare/v1.20.0...v1.20.1) (2026-12-04)
 
 ### Bug Fixes
