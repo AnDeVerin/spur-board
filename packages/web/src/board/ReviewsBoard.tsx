@@ -76,17 +76,21 @@ function Column({
         </div>
       </div>
       <div className={classes(columnStyles.body, column.id === 'done' ? styles.done : undefined)}>
-        {column.rows.map((row) => (
-          <RequestCard
-            key={row.key}
-            row={row}
-            filter={filter}
-            frozen={!stale && isFrozen(row, sources)}
-            draft={!stale && column.id === 'author' && isDraft(row)}
-            now={now}
-            onOpen={onOpen}
-          />
-        ))}
+        {column.rows.map((row) => {
+          const frozen = !stale && isFrozen(row, sources);
+          return (
+            <RequestCard
+              key={row.key}
+              row={row}
+              filter={filter}
+              frozen={frozen}
+              // A stale column or a frozen card already fades it whole.
+              draft={!stale && !frozen && column.id === 'author' && isDraft(row)}
+              now={now}
+              onOpen={onOpen}
+            />
+          );
+        })}
       </div>
     </section>
   );

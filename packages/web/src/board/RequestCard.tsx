@@ -77,7 +77,7 @@ export function RequestCard({
   filter: string;
   /** The pull request source is blind: the card shows what was known at its last read. */
   frozen: boolean;
-  /** A draft the author works on: the card fades as a frozen one does. */
+  /** A draft the author works on: its surface, meta line and marks fade, never its links. */
   draft: boolean;
   now: number | undefined;
   /** Asks the board to open the task. */

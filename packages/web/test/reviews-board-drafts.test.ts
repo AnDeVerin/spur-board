@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { envelope, failure, hello, status, type Daemon } from './board-fixtures.ts';
+import type { BoardSource } from '../src/board/model.ts';
+import styles from '../src/board/RequestCard.module.css';
+import { envelope, failure, hello, source, status, type Daemon } from './board-fixtures.ts';
 import { all, mount, mountEachTest, one, settle } from './board-harness.ts';
 import { ago, NOW, request, reviewsDaemon, type RequestRow } from './reviews-fixtures.ts';
 
@@ -19,10 +21,10 @@ async function invalidate(d: Daemon) {
   await settle();
 }
 
-/** The Reviews board of `rows`, read at `NOW`. */
-async function reviews(rows: RequestRow[]) {
+/** The Reviews board of `rows` and `sources`, read at `NOW`. */
+async function reviews(rows: RequestRow[], sources: BoardSource[] = []) {
   history.replaceState(null, '', '/?flow=reviews');
-  const d = reviewsDaemon({ rows, figures: [0, 0] });
+  const d = reviewsDaemon({ rows, sources, figures: [0, 0] });
   mount(d, {}, () => NOW);
   await settle();
   return d;
@@ -90,5 +92,27 @@ describe('drafts in Author', () => {
     expect(section('Author').hasAttribute('data-stale')).toBe(true);
     expect(order('Author')).toEqual(['2', '1']);
     expect(faded()).toEqual([]);
+  });
+
+  it('do not fade again on a frozen card', async () => {
+    await reviews(
+      [at(1, 'author', 900, true), at(2, 'author', 5)],
+      [source('github:a:ex/repo', { blindReason: 'auth' })],
+    );
+    expect(all('[data-frozen]')).toHaveLength(2);
+    expect(faded()).toEqual([]);
+  });
+
+  it('fade inside the card link, never the card, its title or the number link', async () => {
+    await reviews([at(1, 'author', 900, true)]);
+    const wrap = card(1).parentElement;
+    const part = (name: string) => wrap?.querySelector(`.${styles[name] ?? 'missing'}`);
+    expect(wrap?.hasAttribute('data-draft')).toBe(true);
+    expect(card(1).className).toContain(styles['card']);
+    // The meta line and marks fade inside the card link; the title and the number's link do not.
+    expect(part('meta')?.parentElement).toBe(card(1));
+    expect(part('marks')?.parentElement).toBe(card(1));
+    expect(part('title')?.parentElement).toBe(card(1));
+    expect(wrap?.querySelector('a[target="_blank"]')?.parentElement).toBe(wrap);
   });
 });

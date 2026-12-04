@@ -186,12 +186,34 @@
 }
 
 /*
- * A blind source: the card shows what was known at its last read; a draft in Author fades the
- * same. A filter miss dims more. The wrapper fades as a whole, number link included: a Dev card
- * fades its children because of its menu, and a request card has none.
+ * A blind source: the card shows what was known at its last read. A filter miss dims more. The
+ * wrapper fades as a whole, number link included: a Dev card fades its children because of its
+ * menu, and a request card has none.
  */
-.wrap[data-frozen],
-.wrap[data-draft] {
+.wrap[data-frozen] {
+  opacity: var(--opacity-stale);
+}
+/*
+ * A draft in Author fades its surface, meta line and marks; its title, both links and the focus
+ * ring keep full contrast. The surface moves to a layer under the card, so fading it fades no text.
+ */
+.wrap[data-draft]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--color-bg-elevated);
+  border: var(--size-hairline) solid var(--color-border-default);
+  opacity: var(--opacity-stale);
+}
+.wrap[data-draft]:hover::before {
+  border-color: var(--color-border-strong);
+}
+.wrap[data-draft] > .card {
+  background: none;
+  border-color: transparent;
+}
+.wrap[data-draft] .meta,
+.wrap[data-draft] .marks {
   opacity: var(--opacity-stale);
 }
 .wrap[data-dimmed] {

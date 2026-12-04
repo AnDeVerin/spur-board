@@ -53,7 +53,8 @@ Marks that apply:
 - `draft`, with `no round until ready` in Review and Yours unless a round is running or being
   cancelled.
 
-In Author a draft card fades as a card of a blind source does, unless the columns already dim.
+In Author a draft card fades its surface, details and marks; its title and number stay at full
+contrast. A card that already dims, in stale columns or for a blind source, fades no further.
 
 Only `cancelling the round…`, `new commit after approval`, `waits` and a verdict GitHub does not
 show set the attention rail; a Done row has none. `yours` is amber too, but sets no rail. Without
