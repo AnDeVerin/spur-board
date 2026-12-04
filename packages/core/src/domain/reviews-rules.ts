@@ -209,9 +209,9 @@ export function withReport(
  * Reads the round facts of `pr`, or null when the read carries no request events or no own
  * reviews: a snapshot written without the reviews flow tells nothing about rounds. `report` is the
  * task's newest accepted round report: it stands for its own review only (`withReport`), so the
- * newest verdict of ours by time still places the task; one GitHub shows on the head reviews it. `reports`, all the task's reports, is
- * given for a task the operator reviews: a review only late ones name is the agent's and does not
- * count there (`withoutLateReviews`).
+ * newest verdict of ours by time still places the task; one GitHub shows on the head reviews it.
+ * `reports`, all the task's reports, is given for a task the operator reviews: a review only late
+ * ones name is the agent's and does not count there (`withoutLateReviews`).
  */
 export function reviewsFacts(
   pr: PrFacts,
