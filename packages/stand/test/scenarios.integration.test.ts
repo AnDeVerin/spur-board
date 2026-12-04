@@ -4620,7 +4620,7 @@ it('review-task: each request reaches the state its task view shows, and the inb
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
-it('reviews-base-merge: a carried base merge keeps the #997 case approved with no new round, a kept one and a lone carried approval open a new_commit round', async () => {
+it('reviews-base-merge: a carried base merge keeps the #997 case and a lone reported approval approved with no new round, a kept one opens a new_commit round', async () => {
   await up();
   const { scenario } = await seed('reviews-base-merge');
   const { prs = {} } = scenario;
@@ -4686,12 +4686,27 @@ it('reviews-base-merge: a carried base merge keeps the #997 case approved with n
   expect(ringsOf('carried').length).toBeGreaterThan(0);
   expect(ringsOf('carried').every(({ turn_id }) => turn_id === carriedTurns[0]?.id)).toBe(true);
 
-  // kept and lone-carried: the approval stays behind the new head, so a new_commit round opens.
-  for (const [name, reviewId, last] of [
-    ['kept', `PRR_${number('kept')}_1`, 2],
-    // Recorded current limit: its lone approval moves to B, the report stays pinned to A.
-    ['lone-carried', `PRR_${number('lone-carried')}_0`, 1],
-  ] as const) {
+  // lone-carried: the round's reported approval on A moves to B with the merge, so B is reviewed.
+  const lone = await get('lone-carried');
+  expect(lone.rounds).toHaveLength(1);
+  expect(lone.rounds[0]?.report).toMatchObject({
+    reviewId: `PRR_${number('lone-carried')}_0`,
+    boardOnly: false,
+  });
+  expect(lone).toMatchObject({ turn: null, missingRounds: [] });
+  expect(rows.get('lone-carried')).toMatchObject({
+    column: 'approved',
+    // As for carried: status.get compares the reported commit A with the head B.
+    review: { round: 1, due: null, headMoved: true, verdict: { ...approved, boardOnly: false } },
+  });
+  const loneTurns = turnsOf('lone-carried');
+  expect(loneTurns).toMatchObject([{ column: 'agent-review', closed_reason: 'submitted' }]);
+  expect(ringsOf('lone-carried').length).toBeGreaterThan(0);
+  expect(ringsOf('lone-carried').every(({ turn_id }) => turn_id === loneTurns[0]?.id)).toBe(true);
+  expect(await posted(`new commit ${head('lone-carried', 1).slice(0, 7)} after approval`)).toBe(0);
+
+  // kept: the approval stays behind the new head, so a new_commit round opens.
+  for (const [name, reviewId, last] of [['kept', `PRR_${number('kept')}_1`, 2]] as const) {
     const request = await get(name);
     expect(request.rounds, name).toHaveLength(2);
     expect(request.rounds[0]?.report, name).toMatchObject({ reviewId, boardOnly: false });

@@ -42,7 +42,9 @@ When no rule matches, the task stays where it is, but one the operator reviews l
 for `yours` (`no_verdict`), and `author` or `approved` too with no verdict of ours in the facts. A
 read without request events and reviews of ours (facts stored before the flow) applies only the
 merge and close rules. An accepted [round report](how-board-works-rounds.md#the-round-report) counts
-as its review, shown on GitHub or not.
+as its review on the reported commit, shown on GitHub or not. When GitHub shows that review on the
+head, as after a base merge carried it over, the head counts as reviewed by it: the moved head alone
+opens no round, and changes requested stay in `author`.
 
 ## Modes
 

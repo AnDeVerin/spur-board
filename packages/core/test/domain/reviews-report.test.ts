@@ -88,7 +88,7 @@ describe('reviewsFacts with a report', () => {
     ],
     [
       'only its own review of several, the reported one not last',
-      [named('commented', T1), review('approved', B, T2)],
+      [named('commented', T1, B), review('approved', B, T2)],
       report({ commitSha: C }),
       [
         { state: 'changes_requested', commitSha: C, submittedAt: T1 },
@@ -103,6 +103,35 @@ describe('reviewsFacts with a report', () => {
     ],
   ])('%s', (_name, ownReviews, accepted, expected) => {
     const facts = read({ ownReviews }, accepted);
+    expect(facts.ownReviews).toEqual(expected);
+    expect(facts.skipped).toEqual(
+      accepted.verdict === 'skipped' ? { commitSha: A, at: T3 } : undefined,
+    );
+  });
+
+  // GitHub carries a review to a new head on a base merge: one it shows on the head keeps that
+  // commit, one on any other commit takes the reported one.
+  it.each<[string, Partial<PrFacts>, RoundReport, ReviewsFacts['ownReviews']]>([
+    [
+      'a review GitHub shows on the head keeps the head',
+      { headSha: B, ownReviews: [named('commented', T2, B)] },
+      report(),
+      [{ ...asReported, commitSha: B }],
+    ],
+    [
+      'a review on neither the head nor the reported commit takes the reported one',
+      { headSha: C, ownReviews: [named('commented', T2, B)] },
+      report(),
+      [asReported],
+    ],
+    [
+      'a skip that names a review on the head keeps the reported commit as the skip',
+      { headSha: B, ownReviews: [named('commented', T2, B)] },
+      report({ verdict: 'skipped' }),
+      [{ ...asReported, state: 'commented', commitSha: B }],
+    ],
+  ])('%s', (_name, patch, accepted, expected) => {
+    const facts = read(patch, accepted);
     expect(facts.ownReviews).toEqual(expected);
     expect(facts.skipped).toEqual(
       accepted.verdict === 'skipped' ? { commitSha: A, at: T3 } : undefined,
@@ -142,6 +171,38 @@ describe('reviewsFacts with a report', () => {
   ])('places by %s', (_name, ownReviews, accepted, expected) => {
     // The request stays pending until GitHub shows the review; a later review answers it.
     const facts = read({ ownReviews, reviewRequests: pending() }, accepted);
+    expect(reviewsPlacement(facts, AGENT)).toEqual(expected);
+  });
+
+  // A report on A; the head is B, by a base merge that carried the review or a push that left it.
+  it.each<[string, Review, RoundReport, ReviewsPlacement]>([
+    [
+      'a carried approval',
+      named('commented', T2, B),
+      report({ verdict: 'approve' }),
+      placed('approved', 'verdict'),
+    ],
+    [
+      'an approval left on the reported commit',
+      named('commented', T2, A),
+      report({ verdict: 'approve' }),
+      placed('agent-review', 'review_due', { roundDue: true, headMoved: true }),
+    ],
+    ['carried changes requested', named('commented', T2, B), report(), placed('author', 'verdict')],
+    [
+      'changes requested left on the reported commit',
+      named('commented', T2, A),
+      report(),
+      placed('author', 'verdict', { headMoved: true }),
+    ],
+    [
+      'a carried dismissed approval',
+      named('dismissed', T2, B),
+      report({ verdict: 'approve' }),
+      placed('author', 'approval_dismissed'),
+    ],
+  ])('places a new head by %s', (_name, own, accepted, expected) => {
+    const facts = read({ headSha: B, ownReviews: [own], reviewRequests: pending() }, accepted);
     expect(reviewsPlacement(facts, AGENT)).toEqual(expected);
   });
 
@@ -345,6 +406,12 @@ describe('roundStarter', () => {
       'a new head after our approval',
       { headSha: B, ownReviews: [review('approved', A, T2)] },
       undefined,
+      'new_commit',
+    ],
+    [
+      'a new head after a reported approval left on its commit',
+      { headSha: B, ownReviews: [named('commented', T2, A)] },
+      report({ verdict: 'approve' }),
       'new_commit',
     ],
     ['a new head after a skip', { headSha: B, reviewRequests: pending() }, skip, 'new_commit'],

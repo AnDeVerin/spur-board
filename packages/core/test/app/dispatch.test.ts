@@ -9578,6 +9578,49 @@ describe('mode switch', () => {
             },
           );
 
+          // A base merge makes B the head: GitHub carries the reported review to B or leaves it on A.
+          it.each(
+            (['approve', 'request_changes'] as const).flatMap((verdict) =>
+              (
+                [
+                  ['carried', B],
+                  ['kept', A],
+                ] as const
+              ).map(([how, sha]) => [verdict, how, sha] as const),
+            ),
+          )('places a reported %s %s on a new head B by GitHub', async (verdict, _how, shownOn) => {
+            const { ctx, task, id } = await taken();
+            const approve = verdict === 'approve';
+            const review = posted(ctx, { state: approve ? 'approved' : 'changes_requested' });
+            await expect(ctx.report(REV, { turn: id, ...said(verdict) })).resolves.toMatchObject({
+              late: false,
+            });
+            await ctx.reviewPr(read([T0], [review]));
+            await ctx.reviewPr(
+              read([T0], [{ ...review, commitSha: shownOn }], {
+                headSha: B,
+                updatedAt: LATEST,
+              }),
+            );
+            await ctx.tick();
+            const opens = approve && shownOn === A;
+            expect(await column(ctx)).toBe(
+              opens ? 'agent-review' : approve ? 'approved' : 'author',
+            );
+            const turns = await reviewTurns(ctx, task.id);
+            expect(turns.map((turn) => turn.started_by)).toEqual(
+              opens ? [turns[0]?.started_by, 'new_commit'] : [turns[0]?.started_by],
+            );
+            const feed = await ctx.store.db
+              .selectFrom('outbox')
+              .select('payload')
+              .where('kind', '=', 'feed.line')
+              .execute();
+            expect(
+              feed.filter((row) => row.payload.includes('new commit bbbbbbb after approval')),
+            ).toHaveLength(opens ? 1 : 0);
+          });
+
           // Facts reads `missingRounds`: exactly the rounds of the review-missing: items.
           describe('missingRounds of task.get', () => {
             const missingRounds = async (ctx: Board) =>
