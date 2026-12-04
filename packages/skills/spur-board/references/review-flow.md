@@ -18,10 +18,12 @@ On start and on each ring, read `board inbox`, then for each `agent-review` turn
    own session. The ack reply alone proves nothing: `acked` lists every ID you sent, a closed
    turn included, and a retry with the same key replays the first reply.
 3. Keep at most one reviewer per turn, tracked by its turn ID. Before you start one, make sure
-   none is running for the turn (an earlier one of yours, or the ended holder's) and that no
-   review of it was posted on that head; if one was, report that review instead.
-4. Start the reviewer on the turn's `head`, outside your own session turn, so that a
-   cancellation ring reaches you at once.
+   none is running for the turn (an earlier one of yours, or the ended holder's). Then look on
+   GitHub for a review of this round already posted, on the turn's `head` and on the pull
+   request's current head (a holder may have moved on after a push); if one was, report that
+   review with the commit it names instead.
+4. Start the reviewer on the pull request's current head (the turn's `head` until a push),
+   outside your own session turn, so that a cancellation ring reaches you at once.
 5. Before the reviewer posts, re-read `board inbox` (the turn still open and yours) and compare
    the pull request's current head on GitHub with the commit it reviewed. A push leaves the turn
    open and yours, and the inbox keeps the head the turn opened on, so a review of an older
