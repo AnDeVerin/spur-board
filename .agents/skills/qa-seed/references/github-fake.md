@@ -35,8 +35,13 @@
   the last `oid` equal to `headRefOid` or `create` answers 400. `changed` names the top-level
   entries a commit changes, `name/` for a directory; a parent not listed is base history. Without
   `commits` the PR has one commit at its head. `push <sha>` appends a commit on the old head that
-  changes nothing. Tree entry modes are git's, as numbers: 16384 (`040000`) for a directory,
-  33188 (`100644`) for a file.
+  changes nothing. `base-merge <sha>` appends a merge of the base: parents the old head and a
+  base commit outside the list, the old head's tree, so the approval watch counts nothing after
+  it; `--carry-reviews` moves the reviews on the old head to `<sha>`, as GitHub may. A `<sha>`
+  already in the PR's history, a commit or a parent, answers 409 and changes nothing. Scenario
+  `reviews-base-merge` plays both.
+  Tree entry modes are git's, as numbers: 16384 (`040000`) for a directory, 33188 (`100644`) for
+  a file.
 - `create --seed` takes `baseRefName`, `main` by default, which `PrCommits` and `PrBases` answer.
 - `create --seed` takes `checkSuites: [{id, status, createdAt, workflowRun: {event, runNumber, runAttempt, workflow: {id}} | null}]`,
   `[]` by default, answered under `statusCheckRollup.commit.checkSuites` of the detail read; no

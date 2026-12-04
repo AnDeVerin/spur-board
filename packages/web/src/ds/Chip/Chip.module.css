@@ -9,6 +9,10 @@
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
+/* Opt-in: the subtle border, for a muted card; tones with a border of their own keep it. */
+.subtle {
+  border-color: var(--color-border-subtle);
+}
 /* Opt-in: long text breaks within the container, anywhere if a word has no break. */
 .wrap {
   max-width: 100%;

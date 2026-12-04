@@ -211,7 +211,7 @@ it('describes the reviews flow columns from the descriptor', async () => {
       true,
     ],
     ['yours', 'Yours', 'operator', null, ['review_submitted', 'request_withdrawn'], false],
-    ['author', 'Author', 'none', null, ['review_requested'], false],
+    ['author', 'Author', 'none', null, ['review_requested'], true],
     [
       'approved',
       'Approved',

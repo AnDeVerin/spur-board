@@ -144,13 +144,13 @@ describe('REVIEWS_FLOW', () => {
       ).toEqual(REVIEWS_COLUMN_CONDITIONS[column.id]);
   });
 
-  it('runs Review through an orchestrator and Yours by the operator, drafts last in Review', () => {
+  it('runs Review through an orchestrator and Yours by the operator, drafts last in Review and Author', () => {
     expect(
       REVIEWS_FLOW.columns.map(({ id, executor, draftsLast }) => ({ id, executor, draftsLast })),
     ).toEqual([
       { id: 'agent-review', executor: { kind: 'orchestrator' }, draftsLast: true },
       { id: 'yours', executor: { kind: 'operator' }, draftsLast: undefined },
-      { id: 'author', executor: null, draftsLast: undefined },
+      { id: 'author', executor: null, draftsLast: true },
       { id: 'approved', executor: null, draftsLast: undefined },
       { id: 'done', executor: null, draftsLast: undefined },
     ]);

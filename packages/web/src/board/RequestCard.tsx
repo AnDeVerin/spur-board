@@ -26,7 +26,7 @@ const Cancelling = () => (
 );
 
 /** What runs now, the chips, and why a draft gets no round. */
-function Marks({ marks, id }: { marks: CardMarks; id: string }) {
+function Marks({ marks, id, subtle }: { marks: CardMarks; id: string; subtle: boolean }) {
   const { running, cancelling, chips, paused } = marks;
   return (
     <span id={id} className={styles.marks}>
@@ -41,7 +41,7 @@ function Marks({ marks, id }: { marks: CardMarks; id: string }) {
         // A space between marks keeps the words apart in the description; flex drops it.
         <Fragment key={chip.text}>
           {' '}
-          <Chip tone={chip.tone} title={chip.title} wrap>
+          <Chip tone={chip.tone} title={chip.title} wrap subtle={subtle}>
             {chip.text}
           </Chip>
           {chip.note !== undefined && <span className={styles.hidden}> {chip.note}</span>}
@@ -60,15 +60,16 @@ function Marks({ marks, id }: { marks: CardMarks; id: string }) {
 /**
  * A review request: a link to `?open=<key>` with the pull request's number and title, author,
  * round, head, time in the column and its marks. In Done it is a row with the reason. Dimmed,
- * never removed, when the filter misses; `frozen` dims it as stale data. Without pull request
- * facts it shows the number alone. The number is that of the request's pull request, the
- * follow-up one when there is one, and a sibling link to it on GitHub, laid over a hidden copy of
- * itself in the card, since a link cannot hold another.
+ * never removed, when the filter misses; `frozen` dims it as stale data; `draft` mutes its colours.
+ * Without pull request facts it shows the number alone. The number is that of the request's pull
+ * request, the follow-up one when there is one, and a sibling link to it on GitHub, laid over a
+ * hidden copy of itself in the card, since a link cannot hold another.
  */
 export function RequestCard({
   row,
   filter,
   frozen,
+  draft,
   now,
   onOpen,
 }: {
@@ -76,6 +77,8 @@ export function RequestCard({
   filter: string;
   /** The pull request source is blind: the card shows what was known at its last read. */
   frozen: boolean;
+  /** A draft the author works on: muted by colour, never by opacity. */
+  draft: boolean;
   now: number | undefined;
   /** Asks the board to open the task. */
   onOpen: (key: string) => void;
@@ -103,6 +106,7 @@ export function RequestCard({
     className: classes(styles.wrap, quiet),
     'data-dimmed': matchesFilter(row, filter) ? undefined : '',
     'data-frozen': frozen ? '' : undefined,
+    'data-draft': draft ? '' : undefined,
   };
   // In the card the number keeps its place, hidden under the link when there is one.
   const shown =
@@ -193,7 +197,7 @@ export function RequestCard({
           )}{' '}
           {time}
         </span>
-        {marked && <Marks marks={marks} id={`${id}-marks`} />}
+        {marked && <Marks marks={marks} id={`${id}-marks`} subtle={draft} />}
       </a>
       {prLink(false)}
     </div>

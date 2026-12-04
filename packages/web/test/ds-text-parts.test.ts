@@ -216,6 +216,20 @@ describe('Chip wrap', () => {
   });
 });
 
+describe('Chip subtle', () => {
+  it('adds one class only when asked, before the tone so a tone border still wins', () => {
+    const classes = (subtle?: boolean) =>
+      /^<span class="([^"]+)">/
+        .exec(
+          renderToStaticMarkup(createElement(Chip, { tone: 'warn', subtle, children: 'x' })),
+        )?.[1]
+        ?.split(' ');
+    expect(classes(false)).toEqual(classes());
+    const [chip, tone] = classes() ?? [];
+    expect(classes(true)).toEqual([chip, expect.any(String), tone]);
+  });
+});
+
 describe('Chip tints', () => {
   it('add one tone class to the default chip', () => {
     for (const tone of ['ready', 'error'] as const) {

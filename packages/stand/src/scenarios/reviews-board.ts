@@ -31,10 +31,13 @@ type Findings = readonly [p1: number, p2: number, p3: number];
  * - `{ round }`: a review on GitHub and its report, with the reviewer's `note` if given;
  *   `{ unposted }`: a report that names a review GitHub does not show; `unreported`: a review on
  *   GitHub the running round does not report;
- * - `{ own }`: the operator's own review on GitHub, with no round running;
+ * - `{ own }`: the operator's own review on GitHub, which no round reports, whether or not one is
+ *   running;
  * - `takeOver`: the operator takes the request over, which cancels a running round; `{ late }`: the
  *   review and its report that went out before the stop; `confirm`: the orchestrator confirms it;
  * - `again`: a new head and a new request to us;
+ * - `{ baseMerge }`: a merge of the base into the PR, a new head with an unchanged diff; `carry`
+ *   moves the reviews on the old head to it, `keep` leaves them;
  * - the rest are the GitHub fake's verbs, `withdraw` the removed request.
  */
 type Step =
@@ -48,6 +51,7 @@ type Step =
   | 'takeOver'
   | 'confirm'
   | 'again'
+  | { baseMerge: 'carry' | 'keep' }
   | 'push'
   | 'draft'
   | 'withdraw'
@@ -151,7 +155,13 @@ async function play(board: Board, fakes: ScenarioFakes, live: Live, step: Step):
   };
   if (typeof step === 'object') {
     if ('own' in step) await review(step.own);
-    else if ('unposted' in step)
+    else if ('baseMerge' in step) {
+      live.pushes += 1;
+      await github('base-merge', {
+        sha: headOf(live),
+        carryReviews: step.baseMerge === 'carry',
+      });
+    } else if ('unposted' in step)
       await report(board, live, step.unposted, {
         reviewId: `PRR_${String(live.number)}_unposted`,
       });

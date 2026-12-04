@@ -1,7 +1,13 @@
 import { Icon, quiet } from '../ds/index.ts';
 import type { BoardSource } from './model.ts';
 import { RequestCard } from './RequestCard.tsx';
-import { executorLine, isFrozen, type ReviewColumn, type reviewFigures } from './reviews.ts';
+import {
+  executorLine,
+  isDraft,
+  isFrozen,
+  type ReviewColumn,
+  type reviewFigures,
+} from './reviews.ts';
 import columnStyles from './Columns.module.css';
 import styles from './ReviewsBoard.module.css';
 
@@ -70,16 +76,21 @@ function Column({
         </div>
       </div>
       <div className={classes(columnStyles.body, column.id === 'done' ? styles.done : undefined)}>
-        {column.rows.map((row) => (
-          <RequestCard
-            key={row.key}
-            row={row}
-            filter={filter}
-            frozen={!stale && isFrozen(row, sources)}
-            now={now}
-            onOpen={onOpen}
-          />
-        ))}
+        {column.rows.map((row) => {
+          const frozen = !stale && isFrozen(row, sources);
+          return (
+            <RequestCard
+              key={row.key}
+              row={row}
+              filter={filter}
+              frozen={frozen}
+              // A stale column or a frozen card already fades it whole.
+              draft={!stale && !frozen && column.id === 'author' && isDraft(row)}
+              now={now}
+              onOpen={onOpen}
+            />
+          );
+        })}
       </div>
     </section>
   );

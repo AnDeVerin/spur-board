@@ -31,7 +31,7 @@ export const sameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCa
 export const requestPr = (row: BoardRow) =>
   row.prs?.find(({ repo, number }) => sameRef(`${repo}#${String(number)}`, requestRef(row)));
 
-const isDraft = (row: BoardRow) => requestPr(row)?.draft === true;
+export const isDraft = (row: BoardRow) => requestPr(row)?.draft === true;
 
 /**
  * How many requests wait for us and for their authors. The line, the tab count and the cards all

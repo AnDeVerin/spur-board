@@ -18,8 +18,8 @@ there.
   when nobody runs its rounds.
 - An empty column is a spine; its tooltip has both texts. With no
   request the Board reads `Nobody is waiting for your review`.
-- Longest in the column first, drafts last in Review, Done newest first. No sort, manual order or
-  column help.
+- Longest in the column first, drafts last in Review and Author, Done newest first. No sort, manual
+  order or column help.
 - Columns narrow from 320px to 256px before the Board scrolls sideways. At 760px or narrower they
   stay 248px.
 
@@ -52,6 +52,10 @@ Marks that apply:
   in Review until the stop is confirmed.
 - `draft`, with `no round until ready` in Review and Yours unless a round is running or being
   cancelled.
+
+In Author a draft card is muted by colour, never faded: a grey surface, subtle borders on the card
+and its chips, and a secondary title. Every text keeps its contrast. A card that already dims, in
+stale columns or for a blind source, does not change further.
 
 Only `cancelling the round…`, `new commit after approval`, `waits` and a verdict GitHub does not
 show set the attention rail; a Done row has none. `yours` is amber too, but sets no rail. Without
