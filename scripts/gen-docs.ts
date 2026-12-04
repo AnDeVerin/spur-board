@@ -40,6 +40,26 @@ export const approvalWatchExample = readFileSync(
   new URL('../packages/contracts/test/fixtures/approval-watch-project.yaml', import.meta.url),
   'utf8',
 );
+/** The example config of `## Example: review pull requests of other authors`. */
+export const reviewsFlowExample = `projects:
+  - id: web
+    tracker:
+      type: github-issues
+      repo: example-org/web
+    repos: [example-org/web]
+    operatorGithubLogin: octocat
+    spurProjects:
+      - name: example-pr-reviewer
+        role: orchestrator
+    flows:
+      reviews:
+        mode: shadow
+        orchestrator: example-pr-reviewer
+operator:
+  slack: U0000000000
+digest:
+  tz: UTC
+`;
 const program = createProgram({ io: { isTTY: false, stdout: () => {}, stderr: () => {} } });
 type CliCommand = ReturnType<typeof createProgram>;
 const operationByCommand = new Map(
@@ -380,6 +400,18 @@ export function renderConfigurationDocs(): string {
     '```yaml',
     contributorRepoExample.trimEnd(),
     '```',
+    '',
+    '## Example: review pull requests of other authors',
+    '',
+    'Enable the reviews flow only for repositories whose pull request authors you trust: the reviewer agent posts its reviews on GitHub by itself, approvals included, under the reviewer account (`reviewerLogin`, by default `operatorGithubLogin`). The Board never writes to GitHub.',
+    '',
+    '`projects[].flows.reviews` makes the board find the open pull requests of other authors in the project repos that request a review from `reviewerLogin` or a team in `teams`, and track each as a reviews task in the columns `agent-review`, `yours`, `author`, `approved` and `done`. Start in `shadow`, the default mode, and bind the `agent-review` column in the same edit: `flows.reviews.orchestrator` names a `spurProjects` entry with `role: orchestrator`; instead, a board-wide orchestrator in top-level `spurProjects` can list `agent-review` in its `columns`. Restart the daemon while the flow is in `shadow`: it reads the config at start. Then check placement and binding: the board records where each task would go, `board status` lists the tasks with `flow: reviews` and their `shadowColumn`, no turn opens, and `board columns describe` shows the binding. Start a session in the bound Spur project and check that the `orchestrator.sessions` check of `board doctor` shows its session ID: it lists `agent-review` even with `no live session`. Shadow mode cannot check the credentials of the reviewer: the board counts only reviews by `reviewerLogin` (by default `operatorGithubLogin`), so before `mode: on` make sure the reviewer agent posts on GitHub as that account; a review under another account is accepted as a report but later reads as missing. Then set `mode: on` and restart: the board hands each due review round to the orchestrator as an `agent-review` turn. See [the reviews flow setup](how-board-works-reviews-setup.md).',
+    '',
+    '```yaml',
+    reviewsFlowExample.trimEnd(),
+    '```',
+    '',
+    'Adding the block is one-way for a downgrade, in `shadow` too: from the first poll the board stores the pull request facts of the flow, review request events and the reviews of `reviewerLogin` (read since 1.7.0) and how each pull request was found. Removing the block and polling are no downgrade cleanup: a pull request found for review keeps that mark on later reads, and 1.8.0 is the first release that reads it. An older release refuses a database with a newer schema. `board rollback` across a schema change restores the backup taken before the update and loses the Board changes recorded since. A downgrade by any other means is unsupported: migrations are forward-only. `board rollback` does not restore `config.yaml`, and no backup undoes a review already posted on GitHub: before a rollback to a release without reviews turns, first set `flows.reviews.mode` to `shadow` and restart, which closes the turns of the flow, and make sure no reviewer is still running or about to post; only then remove `flows.reviews` from every project and `agent-review` from the `columns` of every board-wide orchestrator, drop each such entry that no longer fills a column, and restart.',
     '',
     ...SESSION_LINKS,
     '',

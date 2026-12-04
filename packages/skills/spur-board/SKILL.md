@@ -39,8 +39,7 @@ Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.
   `board ask <task> <text>` first.
 - Column orchestrator: ack, then keyed `board submit <turn> <sha>` for the reviewed head, or
   `board return <turn> <reason>` with changes for Dev. Never push.
-  `agent-review`: keyed `board report <turn> <sha>`. `cancellations`: stop the reviewer,
-  keyed `board review cancelled <turn>`.
+  `agent-review`: [review flow](references/review-flow.md).
 - Done wrap-up: ack, wrap up, keyed `board submit <turn> <sha>` at its `head`
   (null, no PR: `--reason <text>`).
 - Operator (token or project session): keyed `board inbox ack <entries>`

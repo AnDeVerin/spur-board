@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ITEM_KINDS } from '../../contracts/src/index.ts';
+import { ITEM_KINDS, OPERATIONS } from '../../contracts/src/index.ts';
+
+// Field paths of the generated configuration reference, `key (object)` variants as `key`.
+const configRows = new Set(
+  [
+    ...readFileSync(new URL('../../../docs/configuration.md', import.meta.url), 'utf8').matchAll(
+      /^\| `([^`( ]+)(?: \([a-z]+\))?` +\|/gm,
+    ),
+  ].map((match) => match[1] ?? ''),
+);
 
 describe('how the Board works guide', () => {
   it('maps every built-in column to its position source, mover and placement command', () => {
@@ -291,6 +300,49 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       keys: ['projects[].columns[].orchestrator'],
     },
     {
+      section: 'Enable',
+      topic: 'reviews-setup',
+      clauses: [
+        /mode defaults to\s+`shadow`/,
+        /`read:org`/,
+        /Watch it in `shadow`/,
+        /board-wide orchestrator lists `agent-review`/,
+        /`board columns describe`/,
+        /Restart the daemon while the flow is in `shadow`[\s\S]*shows its session ID[\s\S]*`on` and restart/,
+        /emergency stop/,
+      ],
+      keys: [
+        'projects[].flows.reviews',
+        'projects[].flows.reviews.mode',
+        'projects[].flows.reviews.orchestrator',
+        'spurProjects[].columns',
+      ],
+    },
+    {
+      section: 'Downgrade',
+      topic: 'reviews-setup',
+      clauses: [
+        /one-way/,
+        /in `shadow` too/,
+        /1\.8\.0/,
+        /newer schema/,
+        /backup taken before the update/,
+        /forward-only/,
+        /does not restore `config\.yaml`/,
+      ],
+      keys: ['projects[].flows.reviews', 'spurProjects[].columns'],
+    },
+    {
+      section: 'Known limits',
+      topic: 'reviews-setup',
+      clauses: [
+        /meant for one pull request[\s\S]*`no review found on GitHub`/,
+        /New round runs on the head the Board holds when the request arrives/,
+        /repeated New round[\s\S]*one extra round/,
+      ],
+      keys: [],
+    },
+    {
       section: 'Browser access',
       topic: 'web',
       clauses: [
@@ -321,7 +373,28 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     const end = howBoardWorks.indexOf('\n## ', start + heading.length);
     const body = howBoardWorks.slice(start + heading.length, end < 0 ? undefined : end);
     for (const clause of clauses) expect(body).toMatch(clause);
-    for (const key of keys) expect(body).toContain(`\`${key}\``);
+    for (const key of keys) {
+      expect(body).toContain(`\`${key}\``);
+      // A pinned config key or operation id must exist: a configuration.md row or a catalog id.
+      if (!key.includes(' '))
+        expect(
+          configRows.has(key) || OPERATIONS.some((operation) => operation.id === key),
+          key,
+        ).toBe(true);
+    }
+  });
+
+  it('warns before the first section of the reviews page and keeps its downgrade notes one-way', () => {
+    const read = (topic: string) =>
+      readFileSync(new URL(`../../../docs/how-board-works-${topic}.md`, import.meta.url), 'utf8');
+    const reviews = read('reviews');
+    const intro = reviews.slice(0, reviews.indexOf('\n## '));
+    expect(intro).toMatch(/approvals included[\s\S]*whose pull request authors you trust/);
+    const pointer = reviews.split('## Setup, downgrade and limits\n')[1]?.split('\n## ')[0] ?? '';
+    for (const clause of [/one-way/, /in `shadow` too/, /1\.8\.0/]) expect(pointer).toMatch(clause);
+    expect(pointer).toContain('(how-board-works-reviews-setup.md)');
+    const downgrade = read('reviews-setup').split('## Downgrade\n')[1]?.split('\n## ')[0] ?? '';
+    for (const text of [pointer, downgrade]) expect(text).not.toMatch(/\bsafe|fails/i);
   });
 
   it('names checksGate among the config get fields', () => {
