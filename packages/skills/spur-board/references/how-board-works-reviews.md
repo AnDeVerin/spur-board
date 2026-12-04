@@ -43,8 +43,8 @@ for `yours` (`no_verdict`), and `author` or `approved` too with no verdict of ou
 read without request events and reviews of ours (facts stored before the flow) applies only the
 merge and close rules. An accepted [round report](how-board-works-rounds.md#the-round-report) counts
 as its review on the reported commit, shown on GitHub or not. When GitHub shows that review on the
-head, as after a base merge carried it over, the head counts as reviewed by it: no new round opens
-and changes requested stay in `author`.
+head, as after a base merge carried it over, the head counts as reviewed by it: the moved head alone
+opens no round, and changes requested stay in `author`.
 
 ## Modes
 
