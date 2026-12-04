@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { browserOperations } from '@spur-board/contracts/browser';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { matchesFilter } from '../src/board/model.ts';
 import { focusRing, quiet } from '../src/ds/index.ts';
 import {
   envelope,
@@ -345,6 +347,35 @@ describe('the request card', () => {
     // The number's link fades with its card.
     expect(card(13).parentElement?.contains(prLink(13))).toBe(true);
     expect(line().textContent).toContain('3 wait for us');
+  });
+
+  const parsed = (task: RequestRow) =>
+    browserOperations['status.get'].output.parse(status([task])).tasks[0];
+  const plain = parsed(request(12, 'author'));
+  const followUp = parsed(request(5, 'author', { row: { reviewPr: 'ex/repo#9' } }));
+  it.each([
+    ['full key', plain, 'ex/repo#12', true],
+    ['short key', plain, '#12', true],
+    ['miss', plain, '#9', false],
+    ['blank text', plain, '  ', true],
+    ['full key of a follow-up', followUp, 'ex/repo#5', true],
+    ['short key of a follow-up', followUp, '#5', true],
+    ['full follow-up PR', followUp, 'EX/REPO#9', true],
+    ['short follow-up PR', followUp, '#9', true],
+    ['follow-up miss', followUp, '#12', false],
+  ])('the filter on the %s', (_name, task, text, hit) => {
+    if (task === undefined) throw new Error('no row');
+    expect(matchesFilter(task, text)).toBe(hit);
+  });
+
+  it('a follow-up card stays lit for the number it shows', async () => {
+    await reviews(board(request(5, 'author', { row: { reviewPr: 'ex/repo#9' } })));
+    const input = one('input[aria-label="Filter tasks"]');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#9');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(card(5).parentElement?.dataset['dimmed']).toBeUndefined();
   });
 });
 
