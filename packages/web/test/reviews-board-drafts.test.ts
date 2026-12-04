@@ -64,7 +64,7 @@ describe('drafts in Author', () => {
     // The draft keeps its tag and its number's link; the count and the line still hold every card.
     expect(card(1).textContent).toContain('draft');
     expect(card(1).parentElement?.querySelector('a[target="_blank"]')).not.toBeNull();
-    expect(section('Author').textContent).toContain('4');
+    expect(section('Author').querySelector('h2 + span')?.textContent).toBe('4');
     expect(one('p[role="status"]').textContent).toBe('0 wait for us · 2 wait for the author');
   });
 
