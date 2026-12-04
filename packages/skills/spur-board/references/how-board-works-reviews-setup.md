@@ -9,22 +9,25 @@ the reviewer agent posts approvals by itself.
 1. Add `projects[].flows.reviews` to the project; its mode defaults to `shadow`. Set
    `projects[].flows.reviews.reviewerLogin` when the reviewer account is not
    `projects[].operatorGithubLogin`, and `projects[].flows.reviews.teams` for team requests; a team
-   request needs a GitHub token with `read:org`. Restart the daemon.
+   request needs a GitHub token with `read:org`. Bind an orchestrator:
+   `projects[].flows.reviews.orchestrator` names a `projects[].spurProjects[]` entry with role
+   `orchestrator`, or a board-wide orchestrator lists `agent-review` in its
+   `spurProjects[].columns`.
    [Example](https://github.com/AnDeVerin/spur-board/blob/main/docs/configuration.md#example-review-pull-requests-of-other-authors).
-2. Watch it in `shadow`: `board status` lists each pull request found for review as a row with
+2. Restart the daemon while the flow is in `shadow`: it reads the config at start.
+3. Watch it in `shadow`: `board status` lists each pull request found for review as a row with
    `flow: reviews` and its `shadowColumn`, and the web shell shows them in Reviews. No turn opens.
-3. Bind an orchestrator: `projects[].flows.reviews.orchestrator` names a `projects[].spurProjects[]`
-   entry with role `orchestrator`, or a board-wide orchestrator lists `agent-review` in its
-   `spurProjects[].columns`. Restart the daemon while the flow is still in `shadow`: it reads the
-   config at start. Only then check the binding: `board columns describe` names it, and doctor's
-   `orchestrator.sessions` check lists `agent-review` for it. Its sessions follow the review flow page of the spur-board
-   skill (`references/review-flow.md`).
-4. Make sure the reviewer agent posts on GitHub as the reviewer account
+   `board columns describe` names the `agent-review` orchestrator.
+4. Start a session in the bound Spur project and check that doctor's `orchestrator.sessions` check
+   shows its session ID. That check lists `agent-review` even with `no live session`, so the
+   column alone is not enough. Its sessions follow the review flow page of the spur-board skill
+   (`references/review-flow.md`).
+5. Make sure the reviewer agent posts on GitHub as the reviewer account
    (`projects[].flows.reviews.reviewerLogin`, by default `projects[].operatorGithubLogin`): the
    Board counts only reviews by that account. A review posted under other credentials is accepted
    as a report, but after a complete poll its round reads `no review found on GitHub` and the
    operator gets a `review-missing:` item.
-5. Set `projects[].flows.reviews.mode` to `on` and restart. The first complete poll opens a turn
+6. Set `projects[].flows.reviews.mode` to `on` and restart. The first complete poll opens a turn
    for every due task. A switch back to `shadow` is the emergency stop
    ([Modes](how-board-works-reviews.md#modes)).
 

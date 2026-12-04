@@ -308,7 +308,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /Watch it in `shadow`/,
         /board-wide orchestrator lists `agent-review`/,
         /`board columns describe`/,
-        /`on` and restart/,
+        /Restart the daemon while the flow is in `shadow`[\s\S]*shows its session ID[\s\S]*`on` and restart/,
         /emergency stop/,
       ],
       keys: [

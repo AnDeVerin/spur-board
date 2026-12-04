@@ -156,6 +156,10 @@ describe('generated public references', () => {
     expect(section).not.toMatch(/\bsafe/i);
     // Shadow cannot check the reviewer account, so the example asks for it before `on`.
     expect(section).toMatch(/before `mode: on` make sure the reviewer agent posts on GitHub as/);
+    // The first restart comes in shadow, before the session check and the switch to on.
+    expect(section).toMatch(
+      /Restart the daemon while the flow is in `shadow`[\s\S]*session ID[\s\S]*set `mode: on` and restart/,
+    );
     // Every backticked command is registered, flags included; the longest registered path wins.
     const commands = registeredCommands().sort((a, b) => b.path.length - a.path.length);
     const spans = [...(section ?? '').matchAll(/`board ([^`]+)`/g)].map((match) => match[1] ?? '');
