@@ -46,19 +46,20 @@ or the CLI.
 Optionally, the Board also hands the review of other authors' pull requests to an agent. Each open
 pull request in the project repos that asks for a review from the reviewer account (by default
 your GitHub login) or a team you list becomes a task on the project's **Reviews** board, with the
-columns Review, Yours, Author, Approved and Done. A due round goes to a review orchestrator as a turn; the
-reviewer agent posts its review on GitHub by itself, approvals included, and the round report
-brings the verdict and findings back to the Board. **Take over…** makes you the reviewer and stops
-the agent's rounds; **New round…** starts one and hands a request you own back to the agent.
-Enable it only for repositories whose pull request authors you trust.
+columns Review, Yours, Author, Approved and Done; while a dev task holds that pull request, the
+request adds a line to that dev task's History instead. A due round goes to a review orchestrator
+as a turn; the reviewer agent posts its review on GitHub by itself, approvals included, and the
+round report brings the verdict and findings back to the Board. **Take over…** makes you the
+reviewer and stops the agent's rounds; **New round…** starts one and hands a request you own back
+to the agent. Enable it only for repositories whose pull request authors you trust.
 
-![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card, and drafts last in Review and Author](docs/images/reviews-dark.png)
+![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, cards with the pull request number, title and author and, where they apply, the round, head commit, verdict and findings, and drafts last in Review and Author](docs/images/reviews-dark.png)
 
 <img src="docs/images/reviews-light.png" width="480" alt="The same Reviews board, light theme">
 
 The number on a card opens the pull request on GitHub; the rest of the card opens the request
-view, with the facts, every round with its verdict and a link to its review on GitHub, why the
-request is where it is, and the two actions.
+view, with the facts, every round, with its verdict and a link to its review on GitHub once it has
+them, why the request is where it is, and the two actions.
 
 ![The request view of a re-requested pull request: Take over and New round buttons, Facts with state, round, head, last verdict and who acts next, two rounds, Why it is here and the open agent-review turn](docs/images/reviews-request.png)
 

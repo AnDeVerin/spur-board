@@ -10,11 +10,12 @@ Work is tracked in [GitHub Issues](https://github.com/AnDeVerin/spur-board/issue
 
 Optionally, the Board also hands the review of other authors' pull requests to an agent. Each
 open pull request that asks for a review from the reviewer account or a team you list becomes a
-task on the project's **Reviews** board. A review orchestrator runs the rounds, the reviewer agent
-posts its review on GitHub by itself, approvals included, and **Take over…** makes you the
-reviewer. Enable it only for repositories whose pull request authors you trust.
+task on the project's **Reviews** board, unless a dev task already holds that pull request. A
+review orchestrator runs the rounds, the reviewer agent posts its review on GitHub by itself,
+approvals included, and **Take over…** makes you the reviewer. Enable it only for repositories
+whose pull request authors you trust.
 
-![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card, and drafts last in Review and Author](https://raw.githubusercontent.com/AnDeVerin/spur-board/main/docs/images/reviews-dark.png)
+![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, cards with the pull request number, title and author and, where they apply, the round, head commit, verdict and findings, and drafts last in Review and Author](https://raw.githubusercontent.com/AnDeVerin/spur-board/main/docs/images/reviews-dark.png)
 
 <img src="https://raw.githubusercontent.com/AnDeVerin/spur-board/main/docs/images/reviews-light.png" width="480" alt="The same Reviews board, light theme">
 
