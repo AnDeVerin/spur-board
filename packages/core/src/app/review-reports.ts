@@ -253,22 +253,18 @@ export async function isOperatorReview(
   return review !== undefined && originOf(review) === 'operator';
 }
 
-/** The review of `ownReviews` that `row` names, on the reported commit. */
+/** The review of `ownReviews` that `row` names by its id, on whatever commit GitHub shows it. */
 const shownReview = (
-  { review_id: id, reported_sha: sha }: Row<'review_report'>,
+  { review_id: id }: Row<'review_report'>,
   ownReviews: readonly OwnReview[],
 ): OwnReview | undefined =>
-  id === null
-    ? undefined
-    : ownReviews.find(
-        (review) => namesReview(id, review) && review.commitSha.toLowerCase() === sha,
-      );
+  id === null ? undefined : ownReviews.find((review) => namesReview(id, review));
 
 /**
- * The reports, late ones included, that name a review GitHub does not show on the reported commit;
- * `complete` holds each source's last complete poll. Only once a complete poll started at or after
- * the report and the pull request was read since: complete polls skip one already seen merged or
- * closed. None while the stored facts carry no reviews of ours.
+ * The reports, late ones included, that name a review GitHub does not show; `complete` holds each
+ * source's last complete poll. Only once a complete poll started at or after the report and the pull
+ * request was read since: complete polls skip one already seen merged or closed. None while the
+ * stored facts carry no reviews of ours.
  */
 function unshownReports(
   { rows, read }: StoredRounds,
@@ -295,10 +291,11 @@ function unshownReports(
  * The newest taken round of `stored`, numbered as `taskReviews` numbers it, our newest verdict, and
  * whether it is on another commit than the head. A skip, a comment and a review the running round
  * awaits are no verdict. Accepted reports stand for their reviews as in placement (`withReport`),
- * but take nothing from one on another commit. A late report counts only as the review GitHub shows,
- * and not at all on a task the operator reviews (`namedOnlyLate`); on the agent's, one whose review
- * GitHub does not show is given while there is no other verdict. `boardOnly`: the report names a
- * review GitHub does not show (`unshownReports`).
+ * on whatever commit GitHub shows them. A late report counts only as the review GitHub shows, and
+ * not at all on a task the operator reviews (`namedOnlyLate`); on the agent's, one whose review
+ * GitHub does not show is given while there is no other verdict. A verdict any report names is the
+ * agent's. Its findings and `boardOnly` come from the report that names it, a skip only when no
+ * other does; `boardOnly`: that report is unshown (`unshownReports`), which a skip never is.
  */
 export function reviewSummary(
   stored: StoredRounds,
@@ -310,24 +307,19 @@ export function reviewSummary(
   const ownReviews = read?.pr?.ownReviews ?? [];
   const names = (row: Row<'review_report'>, review: OwnReview) =>
     row.review_id !== null && namesReview(row.review_id, review);
-  const onCommit = (row: Row<'review_report'>, review: OwnReview) =>
-    review.commitSha.toLowerCase() === row.reported_sha;
   const verdictRows = rows.filter((row) => row.verdict !== 'skipped');
   const reports = owner === 'operator' ? rows.map(namedReport) : [];
   let reviews: readonly OwnReview[] = ownReviews.filter(
     (review) => !namedOnlyLate(review, reports),
   );
   for (const row of verdictRows.filter(({ late }) => late === 0))
-    reviews = withReport(
-      reviews.filter((review) => !names(row, review) || onCommit(row, review)),
-      roundReport(row),
-    );
+    reviews = withReport(reviews, roundReport(row));
   const unshownLate = verdictRows.findLast(
     (row) =>
       owner === 'agent' &&
       row.late === 1 &&
       shown.get(row.turn_id) === row &&
-      !ownReviews.some((review) => names(row, review) && onCommit(row, review)),
+      !ownReviews.some((review) => names(row, review)),
   );
   const newest =
     reviews.findLast((review) => review.state !== 'commented' && originOf(review) !== 'awaited') ??
@@ -339,16 +331,15 @@ export function reviewSummary(
   const { state } = newest;
   const head = read?.pr?.headSha.toLowerCase();
   const headMoved = head !== undefined && newest.commitSha.toLowerCase() !== head;
-  // The accepted report that names it, else the newest late one.
-  const report = rows.findLast((row) => names(row, newest));
+  // The accepted report that names it, else the newest late one; a skip only when no other names it.
+  const report =
+    verdictRows.findLast((row) => names(row, newest)) ?? rows.findLast((row) => names(row, newest));
   if (report === undefined) {
     const verdict = { state, by: 'operator', findings: null, boardOnly: false } as const;
     return { round, headMoved, verdict };
   }
   const { p1, p2, p3 } = report;
-  const boardOnly = unshownReports(stored, project, complete).some(
-    (row) => names(row, newest) && onCommit(row, newest),
-  );
+  const boardOnly = unshownReports(stored, project, complete).includes(report);
   return {
     round,
     headMoved,
@@ -362,7 +353,7 @@ export function reviewSummary(
  * (`reviewItems`); `status.get` reads the unshown reports through `reviewSummary`.
  * - `unreported`: verdicts of ours the running round still awaits a report of (`awaitedReviews`),
  *   `waitAfterMs` or more after they were submitted; none when it is 0.
- * - `missing`: the unshown reports, one per review and commit (`missingReports`); `task.get` gives
+ * - `missing`: the unshown reports, one per reported id (`missingReports`); `task.get` gives
  *   their rounds as `missingRounds`.
  * Both are empty while the stored facts carry no reviews of ours.
  */
@@ -385,29 +376,17 @@ export async function reviewGaps(
 }
 
 /**
- * The unshown reports (`unshownReports`), one per review and commit: of several reports of one
- * review on one commit the last stays, the accepted one if any. A review no read shows cannot tell
- * that a node id and a number name it alike.
+ * The unshown reports (`unshownReports`), one per reported id: of several reports of one id the
+ * last stays, the accepted one if any. A review no read shows cannot tell that a node id and a
+ * number name it alike.
  */
 function missingReports(
   stored: StoredRounds,
   project: Project,
   complete: ReadonlyMap<string, string>,
 ): Row<'review_report'>[] {
-  const ownReviews = stored.read?.pr?.ownReviews ?? [];
   const unshown = unshownReports(stored, project, complete);
-  const sameReview = (a: string | null, b: string | null) =>
-    a === b ||
-    (a !== null &&
-      b !== null &&
-      ownReviews.some((review) => namesReview(a, review) && namesReview(b, review)));
   return unshown.filter(
-    (row, index) =>
-      !unshown
-        .slice(index + 1)
-        .some(
-          (later) =>
-            later.reported_sha === row.reported_sha && sameReview(later.review_id, row.review_id),
-        ),
+    (row, index) => !unshown.slice(index + 1).some((later) => later.review_id === row.review_id),
   );
 }

@@ -224,7 +224,7 @@ export async function reviewItems(
         put(true, {
           key: `${missing}${sha}:${String(id)}`,
           taskId: task.id,
-          summary: `${task.key}: ${turnRef(report.turn_id)} reported review ${String(id)} on ${sha.slice(0, 7)}, which GitHub does not show there`,
+          summary: `${task.key}: ${turnRef(report.turn_id)} reported review ${String(id)} on ${sha.slice(0, 7)}, which GitHub does not show on the PR`,
           hashedSummary: `${task.key}: reported review ${String(id)} on ${sha} is not on GitHub`,
           factAt,
           source,

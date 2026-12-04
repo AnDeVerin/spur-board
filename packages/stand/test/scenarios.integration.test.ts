@@ -199,7 +199,7 @@ async function stalledReviews(): Promise<string[]> {
   );
   return items
     .filter(({ text }) =>
-      /a review round is due|has no report from|does not show there|not confirmed stopped/.test(
+      /a review round is due|has no report from|does not show on the PR|not confirmed stopped/.test(
         text,
       ),
     )
@@ -4306,7 +4306,7 @@ it('review-round: a report on a moved head is late, and one on the new head clos
   await ok(current(), '/poll');
   expect(await stalledReviews()).toEqual([
     expect.stringContaining(
-      `${task}: ${id} reported review 999 on ddddddd, which GitHub does not show there`,
+      `${task}: ${id} reported review 999 on ddddddd, which GitHub does not show on the PR`,
     ),
   ]);
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });

@@ -121,8 +121,9 @@ Four items watch the reviews tasks of a project with `flows.reviews.mode: on`; `
   `waitAfterMs`; `waitAfterMs: 0` turns both off. One per round. A verdict is approved, changes
   requested or dismissed: a comment-only review, thread replies included, never raises it. The
   quiet-turn reminder and `stuck-turn:` cover a holder that stalls.
-- `review-missing:` - a report, late ones too, names a review GitHub does not show on that sha after
-  a complete poll that started at or after the report. `board task` names its rounds in
+- `review-missing:` - a report, late ones too, names a review GitHub does not show on the pull
+  request (looked up by its id, on any commit) after a complete poll that started at or after the
+  report. `board task` names its rounds in
   `missingRounds`.
 - `review-cancel:` - a cancelled turn is not confirmed for `cancelAfterMs` (default 5 min). It ends
   with the task's archive too.

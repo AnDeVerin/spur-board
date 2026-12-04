@@ -181,7 +181,7 @@ const reviewRoundSchema = z
           .datetime()
           .optional()
           .describe(
-            'When the reported review was submitted, ISO 8601 UTC, as GitHub shows it on the reported commit; present only once it does.',
+            'When the reported review was submitted, ISO 8601 UTC, as GitHub shows it; present only once GitHub shows the review.',
           ),
       })
       .nullable()
