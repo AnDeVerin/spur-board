@@ -9484,13 +9484,22 @@ describe('mode switch', () => {
               [['PRR_1', A]],
             ],
             [
-              'one review by node id and by number, shown on another commit',
+              'one review by node id and by number, found by its id on another commit',
               [
                 ['PRR_1', A, 'request_changes'],
                 ['2001', A, 'request_changes'],
               ],
               [{ id: 'PRR_1', commitSha: B, url }],
-              [['PRR_1', A]],
+              [],
+            ],
+            [
+              'an id GitHub does not show, beside a review shown on another commit',
+              [
+                ['PRR_1', B, 'request_changes'],
+                ['PRR_2', A, 'approve'],
+              ],
+              [{ id: 'PRR_2', commitSha: C }],
+              [['PRR_1', B]],
             ],
           ])(
             'checks every report of a turn for its review: %s',
@@ -9537,11 +9546,35 @@ describe('mode switch', () => {
               expect((await gaps(ctx, ctx.at(), new Map())).missing).toEqual([]);
               expect((await gaps(ctx, ctx.at(), started(plus(at, -1)))).missing).toEqual([]);
               expect((await gaps(ctx, ctx.at(), started(at))).missing).toEqual([reviewId]);
-              // Shown on another commit, then on the reported one.
+              // Shown on another commit: found by its id.
               await ctx.reviewPr(read([T0], [{ ...review, commitSha: B }]));
-              expect((await gaps(ctx)).missing).toEqual([reviewId]);
+              expect((await gaps(ctx)).missing).toEqual([]);
               await ctx.reviewPr(read([T0], [review]));
               expect((await gaps(ctx)).missing).toEqual([]);
+            },
+          );
+
+          it.each([
+            [A, true],
+            [B, false],
+          ])(
+            'finds a review posted on A and moved to B by its id when reported on %s, late %s',
+            async (sha, late) => {
+              const { ctx, id } = await taken();
+              const review = posted(ctx, { state: 'approved' });
+              await ctx.reviewPr(read([T0], [{ ...review, commitSha: B }], { headSha: B }));
+              await expect(
+                ctx.report(REV, { turn: id, ...said('approve', sha) }),
+              ).resolves.toMatchObject({ late });
+              await ctx.reviewPr(
+                read([T0], [{ ...review, commitSha: B }], { headSha: B, updatedAt: LATEST }),
+              );
+              expect((await rounds(ctx))?.[0]?.report).toMatchObject({
+                boardOnly: false,
+                postedAt: review.submittedAt,
+              });
+              expect((await gaps(ctx)).missing).toEqual([]);
+              expect((await ctx.keyed('o/r#12').get()).missingRounds).toEqual([]);
             },
           );
 
@@ -9606,7 +9639,7 @@ describe('mode switch', () => {
               ['both', [one('r1'), one('r2')], [], [1, 2]],
               ['three', [one('r1'), one('r2'), one('r3')], [], [1, 2, 3]],
               ['one review reported twice', [one('r1'), one('r1')], [], [2]],
-              ['one review on two commits', [one('r1'), one('r1', B)], [], [1, 2]],
+              ['one review on two commits', [one('r1'), one('r1', B)], [], [1]],
               [
                 'one turn: a missing late report, then an accepted one shown',
                 [
@@ -10117,7 +10150,7 @@ describe('mode switch', () => {
               },
             );
 
-            it('gives the time of the reported review only once GitHub shows it on the reported commit', async () => {
+            it('gives the time of the reported review once GitHub shows it, on any commit', async () => {
               const { ctx, id } = await taken();
               await ctx.keyed('o/r#12').take('I know this module.');
               await ctx.report(REV, { turn: id, ...said('request_changes') });
@@ -10130,7 +10163,7 @@ describe('mode switch', () => {
               expect(await at()).toMatchObject({ boardOnly: true });
               expect(await at()).not.toHaveProperty('postedAt');
               await ctx.reviewPr(read([T0], [posted(ctx, { commitSha: B, submittedAt: T1 })]));
-              expect(await at()).not.toHaveProperty('postedAt');
+              expect(await at()).toMatchObject({ boardOnly: false, postedAt: T1 });
               await ctx.reviewPr(read([T0], [posted(ctx, { submittedAt: T1 })]));
               expect(await at()).toMatchObject({ boardOnly: false, postedAt: T1 });
             });
@@ -10299,21 +10332,22 @@ describe('mode switch', () => {
             );
 
             it.each([
-              ['state', false],
-              ['time', true],
+              ['state', false, { ...kept.agent, state: 'dismissed' }],
+              [
+                'time',
+                true,
+                { state: 'changes_requested', by: 'operator', findings: null, boardOnly: false },
+              ],
             ])(
-              'takes no %s from the review a report names when it is on another commit',
-              async (_what, withOperators) => {
+              'takes the %s of the review a report names on another commit, as placement does',
+              async (_what, withOperators, verdict) => {
                 const { ctx, id } = await taken();
                 await ctx.report(REV, { turn: id, ...said('approve') });
                 const other = posted(ctx, { state: 'dismissed', commitSha: B, submittedAt: T1 });
                 // The operator's verdict, between that review and the report.
                 const between = posted(ctx, { id: 'review-7', submittedAt: T2, url: undefined });
                 await ctx.reviewPr(read([T0], withOperators ? [other, between] : [other]));
-                expect(await review(ctx)).toMatchObject({
-                  headMoved: false,
-                  verdict: { ...kept.agent, boardOnly: true },
-                });
+                expect(await review(ctx)).toMatchObject({ headMoved: false, verdict });
               },
             );
 
@@ -10830,9 +10864,53 @@ describe('mode switch', () => {
             ).toEqual([
               [
                 [A, 'review-9'],
-                `o/r#12: ${run.id} reported review review-9 on aaaaaaa, which GitHub does not show there`,
+                `o/r#12: ${run.id} reported review review-9 on aaaaaaa, which GitHub does not show on the PR`,
               ],
             ]);
+          });
+
+          it('keeps a reported review found by its id after base merges move it to new heads', async () => {
+            const run = await running();
+            const { ctx } = run;
+            const approval = (id: string, commitSha: string) => ({
+              ...review(ctx, id),
+              state: 'approved' as const,
+              commitSha,
+            });
+            // The round approves on A; a base merge makes B the head and GitHub shows it on B.
+            const r1 = approval('PRR_R1', A);
+            await github(run, { reviewRequests: [], ownReviews: [r1] });
+            ctx.wait(MIN);
+            await github(run, {
+              reviewRequests: [],
+              headSha: B,
+              ownReviews: [{ ...r1, commitSha: B }],
+            });
+            const { id: taskId } = await reviewTask(ctx);
+            expect(await reviewTurns(ctx, taskId)).toHaveLength(1);
+            // A second approval on B, reported with its node id.
+            ctx.wait(MIN);
+            const r2 = approval('PRR_R2', B);
+            await expect(
+              ctx.report(REV, { turn: run.id, ...said('approve', B), reviewId: 'PRR_R2' }),
+            ).resolves.toMatchObject({ late: false });
+            // Another base merge: GitHub shows both on C.
+            ctx.wait(MIN);
+            const onC = [r1, r2].map((entry) => ({ ...entry, commitSha: C }));
+            await github(run, { reviewRequests: [], headSha: C, ownReviews: onC });
+            await ctx.tick();
+            const got = await ctx.keyed(PR).get();
+            expect(got.missingRounds).toEqual([]);
+            expect(got.rounds?.[0]?.report).toMatchObject({
+              boardOnly: false,
+              postedAt: r2.submittedAt,
+            });
+            expect(await names(ctx)).not.toContain('review-missing');
+            expect((await reviewTask(ctx)).column).toBe('approved');
+            expect(await reviewTurns(ctx, taskId)).toHaveLength(1);
+            expect(await openReviewTurn(ctx, taskId)).toBeNull();
+            const [row] = (await ctx.statusRows(true)).filter((task) => task.key === PR);
+            expect(row?.review?.verdict?.boardOnly).toBe(false);
           });
         });
 
