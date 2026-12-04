@@ -88,7 +88,7 @@ const REVIEWS_EXECUTORS: Partial<Record<AnyColumnId, FlowColumn['executor']>> = 
 /**
  * The reviews flow, derived from the round rules' column conditions: the agent reviews in Review
  * through an orchestrator, the operator in Yours, nobody in Author, Approved and Done. Its columns
- * keep their own order, drafts last in Review.
+ * keep their own order, drafts last in Review and Author.
  */
 export const REVIEWS_FLOW: FlowSpec = {
   id: 'reviews',
@@ -96,7 +96,7 @@ export const REVIEWS_FLOW: FlowSpec = {
     id,
     conditions: (REVIEWS_COLUMN_CONDITIONS[id] ?? []).map((name) => ({ name })),
     executor: REVIEWS_EXECUTORS[id] ?? null,
-    ...(id === 'agent-review' ? { draftsLast: true as const } : {}),
+    ...(id === 'agent-review' || id === 'author' ? { draftsLast: true as const } : {}),
   })),
   factsReader: 'reviews-pr',
   operatorOrder: false,

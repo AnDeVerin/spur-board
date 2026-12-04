@@ -396,8 +396,8 @@ describe('reviewColumns', () => {
     help: undefined,
     ...extra,
   });
-  const order = (rows: RequestRow[], id: string) => {
-    const columns = reviewColumns(state(), 'a', parsedRows(rows));
+  const order = (rows: RequestRow[], id: string, value = parsedColumns()) => {
+    const columns = reviewColumns(state({ value }), 'a', parsedRows(rows));
     if (typeof columns === 'string') throw new Error(columns);
     return columns.find((column) => column.id === id)?.rows.map(({ key }) => key.split('#')[1]);
   };
@@ -415,12 +415,14 @@ describe('reviewColumns', () => {
     ]);
   });
 
-  it('sorts drafts last in Author, keeping the order inside each group', () => {
+  it('sorts drafts last in Author by its descriptor, keeping the order inside each group', () => {
     const at = (number: number, minutes: number, draft = false) =>
       request(number, 'author', { pr: { draft }, review: { enteredAt: ago(minutes) } });
-    expect(
-      order([at(1, 5, true), at(2, 900), at(3, 60, true), at(4, 10), at(5, 600, true)], 'author'),
-    ).toEqual(['2', '4', '5', '3', '1']);
+    const rows = [at(1, 5, true), at(2, 900), at(3, 60, true), at(4, 10), at(5, 600, true)];
+    expect(order(rows, 'author')).toEqual(['2', '4', '5', '3', '1']);
+    // A descriptor without the flag keeps the drafts in time order.
+    const off = reviewsColumns().map((column) => ({ ...column, draftsLast: false }));
+    expect(order(rows, 'author', parsedColumns(off))).toEqual(['2', '5', '3', '4', '1']);
   });
 
   it('sorts Done newest first, a row with no time last', () => {
