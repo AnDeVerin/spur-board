@@ -50,7 +50,7 @@ import {
 } from '@spur-board/gateway-slack/testing';
 import { installNetworkGuard } from '@spur-board/testkit';
 import YAML from 'yaml';
-import { shiftPastSlot, slotFrom } from './archive-slot.ts';
+import { slotFrom } from './archive-slot.ts';
 import type { RouteResult } from './control.ts';
 import { isShift, SHIFT_REFUSAL, startControl, type Control, type DemoVerb } from './control.ts';
 import { createFakeSpur, requestUrl, type FakeSpur, type FakeSpurState } from './fake-spur.ts';
@@ -676,13 +676,6 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     const extra = findScenario(name)?.config;
     return extra === undefined ? parsedConfig : configSchema.parse(mergeConfig(config, extra));
   };
-  /**
-   * Before a seed of `name`, with no daemon running: moves the stand clock past a weekly archive
-   * slot that is near, so no slot passes over the Done tasks of the seed or of a restore of it.
-   */
-  const clearOfSlot = (name: string): void => {
-    offsetMs += shiftPastSlot(clock.now(), archiveOf(name));
-  };
   // The GraphQL fake answers each issue's Project item from the GitHub Issues fake built with it.
   let issues: ReturnType<typeof createGithubIssuesFake> | undefined;
   // The host every daemon of this stand samples; a reset restores its default readings.
@@ -1279,7 +1272,6 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       fake = await startFake(port);
       if (hit !== undefined)
         fake.restore({ ...hit.slack, lastMicros: Math.max(lastMicros, hit.slack.lastMicros) });
-      if (name !== undefined && hit === undefined) clearOfSlot(name);
       await writeHome(fake.url, name, hit?.file);
       violationsCleared += fakes.violations().total;
       // Before the new runner starts, so its first poll sees clean state.
@@ -1527,7 +1519,6 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     if (webPort !== undefined && !(await portFree(webPort))) throw new WebPortTakenError(webPort);
     await options.afterPortCheck?.();
     fake = await startFake();
-    if (options.scenario !== undefined) clearOfSlot(options.scenario);
     await writeHome(fake.url, options.scenario);
     current = await startDaemon();
     await settleStartup(current);

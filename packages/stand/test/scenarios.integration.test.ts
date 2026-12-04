@@ -36,11 +36,10 @@ import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const SEED_WAIT = { condition: 'scenario', timeoutMs: 30_000 };
-/**
- * Wednesday noon UTC, for a test that counts the clock shifts: a seed less than 3 hours before the
- * weekly archive slot moves the clock past it first.
- */
+/** Wednesday noon UTC: no reset of a seed started then reaches the weekly archive slot. */
 const MIDWEEK = '2026-12-02T12:00:00Z';
+/** How long before the end of its seed a scenario's first Done task may end. */
+const DONE_SETTLE_MS = 30_000;
 /** A stand clock that runs from `iso` on. */
 const clockFrom = (iso: string): { now: () => number } => {
   const skew = Date.parse(iso) - Date.now();
@@ -584,7 +583,7 @@ describe('scenarios', () => {
       },
       settled: () => Promise.resolve({ ok: true }),
     };
-    const manifest = await up({ scenarios: [backwards], clock: clockFrom(MIDWEEK) });
+    const manifest = await up({ scenarios: [backwards] });
     const failed = await control(manifest, '/seed', { scenario: 'backwards' });
     expect(failed.status).toBe(500);
     expect((failed.body as { error: string }).error).toContain('the clock only moves forward');
@@ -907,7 +906,7 @@ describe('each scenario', () => {
 
   it('spur-source-silent: the #275 shape, one logged restart, then a stale spur source', async () => {
     // A fresh home, so the daemon log holds this seed's lines only.
-    const manifest = await up({ scenario: 'spur-source-silent', clock: clockFrom(MIDWEEK) });
+    const manifest = await up({ scenario: 'spur-source-silent' });
     await ok(manifest, '/wait', SEED_WAIT);
     const fake = await inspect(manifest);
     expect(fake.instanceId).toBe('stand-spur-2');
@@ -3559,8 +3558,23 @@ describe('snapshots', () => {
   it.each(scenarioNames())(
     '%s reaches wait scenario after a restore-reset',
     async (name) => {
-      await up();
+      await up({ clock: clockFrom(MIDWEEK) });
       await seed(name);
+      // Its Done tasks end after its last clock shift, so no archive slot can pass over them
+      // during the seed but in its last seconds.
+      const { now } = (await ok(current(), '/clock', { shiftMs: 1 })) as { now: string };
+      const store = openStore(join(current().home, 'board.sqlite'));
+      try {
+        const done = await store.db
+          .selectFrom('task')
+          .select((eb) => eb.fn.min('terminal_at').as('first'))
+          .where('membership', '!=', 'archived')
+          .executeTakeFirst();
+        if (done?.first != null)
+          expect(Date.parse(now) - Date.parse(done.first)).toBeLessThan(DONE_SETTLE_MS);
+      } finally {
+        await store.close();
+      }
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
       expect(reset.snapshot).toBe('restored');
       await ok(current(), '/wait', SEED_WAIT);
@@ -3568,38 +3582,27 @@ describe('snapshots', () => {
     90_000,
   );
 
-  // Saturday 00:00 UTC is the stand's weekly archive slot. From Friday 22:20 the seed's Done
-  // requests ended before it and the clock a restore replays the seed's shifts onto passed it.
+  // Saturday 00:00 UTC is the stand's weekly archive slot. Seeded from Friday 22:40, the Done
+  // requests end at 23:30, and a restore that replays the seed's 50 minutes of shifts would pass
+  // the slot: the reset seeds again, from 23:30, and ends them after it.
   it.each([
-    ['inside', '2026-12-04T22:40:00Z'],
-    ['outside', MIDWEEK],
+    ['inside', '2026-12-04T22:40:00Z', 'taken', 2],
+    ['outside', MIDWEEK, 'restored', 1],
   ])(
-    'reviews-board-busy keeps its Done requests across a restore-reset with the clock %s the archive window',
-    async (_, from) => {
-      await up({ clock: clockFrom(from) });
+    'reviews-board-busy keeps its Done requests across a reset with the clock %s the archive window',
+    async (_, from, snapshot, seeded) => {
+      const { scenario, seeds } = counted(
+        SCENARIOS.find(({ name }) => name === 'reviews-board-busy') as Scenario,
+      );
+      await up({ scenarios: [scenario], clock: clockFrom(from) });
       await seed('reviews-board-busy');
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
-      expect(reset.snapshot).toBe('restored');
+      expect(reset.snapshot).toBe(snapshot);
+      expect(seeds()).toBe(seeded);
       await ok(current(), '/wait', SEED_WAIT);
     },
-    90_000,
+    120_000,
   );
-
-  it('a reset seeds again when the restored clock would reach the archive slot', async () => {
-    // Clear of the slot at the seed. The base clock then jumps, so the stand clock, 50 minutes of
-    // seed shifts ahead of it, reads about 23:30, and replaying the shifts would pass the slot.
-    let skew = Date.parse('2026-12-04T20:00:00Z') - Date.now();
-    const { scenario, seeds } = counted(
-      SCENARIOS.find(({ name }) => name === 'reviews-board') as Scenario,
-    );
-    await up({ scenarios: [scenario], clock: { now: () => Date.now() + skew } });
-    await seed('reviews-board');
-    skew = Date.parse('2026-12-04T22:40:00Z') - Date.now();
-    const reset = (await ok(current(), '/reset')) as ResetAnswer;
-    expect(reset.snapshot).toBe('taken');
-    expect(seeds()).toBe(2);
-    await ok(current(), '/wait', SEED_WAIT);
-  }, 120_000);
 
   it('a restore never reissues a Slack ts the retiring fake already issued', async () => {
     // A clock that moves only when the test steps it: the sender takes one send per space per
