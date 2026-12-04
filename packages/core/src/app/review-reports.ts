@@ -293,8 +293,8 @@ function unshownReports(
  * awaits are no verdict. Accepted reports stand for their reviews as in placement (`withReport`),
  * on whatever commit GitHub shows them. A late report counts only as the review GitHub shows, and
  * not at all on a task the operator reviews (`namedOnlyLate`); on the agent's, one whose review
- * GitHub does not show is given while there is no other verdict. `boardOnly`: the report names a
- * review GitHub does not show (`unshownReports`).
+ * GitHub does not show is given while there is no other verdict. `boardOnly`: the report the verdict
+ * takes its findings from is unshown (`unshownReports`), not another report of the same id.
  */
 export function reviewSummary(
   stored: StoredRounds,
@@ -337,7 +337,7 @@ export function reviewSummary(
     return { round, headMoved, verdict };
   }
   const { p1, p2, p3 } = report;
-  const boardOnly = unshownReports(stored, project, complete).some((row) => names(row, newest));
+  const boardOnly = unshownReports(stored, project, complete).includes(report);
   return {
     round,
     headMoved,
