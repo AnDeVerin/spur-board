@@ -1,5 +1,12 @@
 // The Reviews board on fixture data: one builder plays each request through the real flow, and the
 // three scenarios differ in their requests and the flow's mode.
+// `reviews-board` also feeds the README pictures `docs/images/reviews-dark.png`, `reviews-light.png`
+// and `reviews-request.png`. Recipe: `pnpm stand seed reviews-board`, then `pnpm stand wait
+// scenario`; open the stand webUrl with `?flow=reviews` in gstack browse, set localStorage
+// `board-theme` to dark then light and `screenshot --viewport` each at 1680x620; for the request
+// view open `?flow=reviews&open=stand-org%2Fboard%2314` (the `re-requested` request) in the dark
+// theme at 960x860. Shrink each to a 256-colour palette with ffmpeg (`palettegen`,
+// `paletteuse=dither=none`, `-pred mixed`).
 import { createHash } from 'node:crypto';
 import type { ReviewsDoneReason } from '@spur-board/contracts';
 import { issueKey, openIssues, settledUnless } from './helpers.ts';

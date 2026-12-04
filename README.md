@@ -41,6 +41,36 @@ of the daemon, the host, Slack when configured, GitHub, Spur and Jira. Pick a li
 questions and follow up from the browser, a Slack thread or the CLI; add comments from the browser
 or the CLI.
 
+## Reviews flow
+
+Optionally, the Board also hands the review of other authors' pull requests to an agent. Each open
+pull request
+in the project repos that asks for a review from the reviewer account (by default your GitHub
+login) or a team you list becomes a task on the project's **Reviews** board, with the columns
+Review, Yours, Author, Approved and Done. A due round goes to a review orchestrator as a turn; the
+reviewer agent posts its review on GitHub by itself, approvals included, and the round report
+brings the verdict and findings back to the Board. **Take over…** makes you the reviewer and stops
+the agent's rounds; **New round…** starts one and hands a request you own back to the agent.
+Enable it only for repositories whose pull request authors you trust.
+
+![The Reviews board in the dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card](docs/images/reviews-dark.png)
+
+<img src="docs/images/reviews-light.png" width="480" alt="The same Reviews board in the light theme">
+
+The number on a card opens the pull request on GitHub; the rest of the card opens the request
+view, with the facts, every round with its verdict and a link to its review on GitHub, why the
+request is where it is, and the two actions.
+
+![The request view of a re-requested pull request: Take over and New round buttons, Facts with state, round, head, last verdict and who acts next, two rounds, Why it is here and the open agent-review turn](docs/images/reviews-request.png)
+
+To switch it on, add `projects[].flows.reviews` with an orchestrator for the `agent-review`
+column and restart the daemon. It starts in `shadow`: requests show on the Reviews board and no
+round runs. Once they land where you expect and the reviewer agent posts as the reviewer account,
+set `mode: on` and restart; a switch back to `shadow` is the emergency stop. Read the
+[reviews flow](docs/how-board-works-reviews.md), its [setup and limits](docs/how-board-works-reviews-setup.md),
+[review rounds](docs/how-board-works-rounds.md), the [Reviews board](docs/web-ui-reviews.md) and
+the [configuration example](docs/configuration.md#example-review-pull-requests-of-other-authors).
+
 ## What it needs
 
 Linux with systemd user services and `flock` (util-linux), Node 24.12+ (24.x) or 26.x, a running
