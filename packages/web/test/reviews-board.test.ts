@@ -277,21 +277,27 @@ describe('the request card', () => {
       ),
     );
     const href = (number: number) => `https://github.com/ex/repo/pull/${String(number)}`;
-    for (const [number, pull] of [
+    // Task `ex/repo#5` is worked through pull request #9: the link names the one it opens.
+    for (const [key, pull] of [
       [12, 12],
       [13, 13],
       [2, 2],
       [5, 9],
     ] as const) {
-      const link = prLink(number);
+      const link = prLink(key);
       expect(link.getAttribute('href')).toBe(href(pull));
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
       expect(link.closest('a[href^="?open="]')).toBeNull();
-      expect(link.parentElement).toBe(card(number).parentElement);
-      expect(link.textContent).toBe(`#${String(number)}`);
+      expect(link.parentElement).toBe(card(key).parentElement);
+      expect(link.textContent).toBe(`#${String(pull)}`);
+      expect(card(key).textContent).toContain(`#${String(pull)}`);
     }
     expect(prLink(5).title).toBe('Open ex/repo#9 on GitHub');
+    expect(prLink(5).getAttribute('aria-label')).toBe(
+      '#9, pull request on GitHub, opens in a new tab',
+    );
+    expect(card(5).getAttribute('aria-label')).toBe('#9');
     const link = prLink(12);
     expect(link.getAttribute('aria-label')).toBe('#12, pull request on GitHub, opens in a new tab');
     expect([...(card(12).parentElement?.querySelectorAll('a') ?? [])]).toEqual([card(12), link]);

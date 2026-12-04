@@ -61,8 +61,9 @@ function Marks({ marks, id }: { marks: CardMarks; id: string }) {
  * A review request: a link to `?open=<key>` with the pull request's number and title, author,
  * round, head, time in the column and its marks. In Done it is a row with the reason. Dimmed,
  * never removed, when the filter misses; `frozen` dims it as stale data. Without pull request
- * facts it shows the short key. The number is a sibling link to the pull request on GitHub, laid
- * over a hidden copy of itself in the card, since a link cannot hold another.
+ * facts it shows the number alone. The number is that of the request's pull request, the
+ * follow-up one when there is one, and a sibling link to it on GitHub, laid over a hidden copy of
+ * itself in the card, since a link cannot hold another.
  */
 export function RequestCard({
   row,
@@ -88,13 +89,15 @@ export function RequestCard({
       ? row.cancelling !== undefined
       : marks.running || marks.cancelling || marks.chips.length > 0;
   const since = enteredAt(row);
-  const number = shortKey(row.key);
+  const ref = requestRef(row);
+  // The number of the pull request the card links to, which a follow-up one can make differ
+  // from the key's; the key still names and opens the task.
+  const number = shortKey(ref);
   const time = since !== null && (
     <span className={styles.age} title="Time in this column">
       {age(since, now)}
     </span>
   );
-  const ref = requestRef(row);
   const github = taskLinkHref({ kind: 'pr', ref });
   const wrap = {
     className: classes(styles.wrap, quiet),
