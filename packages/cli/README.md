@@ -14,7 +14,7 @@ task on the project's **Reviews** board. A review orchestrator runs the rounds, 
 posts its review on GitHub by itself, approvals included, and **Take over…** makes you the
 reviewer. Enable it only for repositories whose pull request authors you trust.
 
-![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card](https://raw.githubusercontent.com/AnDeVerin/spur-board/main/docs/images/reviews-dark.png)
+![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card, and drafts last in Review and Author](https://raw.githubusercontent.com/AnDeVerin/spur-board/main/docs/images/reviews-dark.png)
 
 <img src="https://raw.githubusercontent.com/AnDeVerin/spur-board/main/docs/images/reviews-light.png" width="480" alt="The same Reviews board, light theme">
 

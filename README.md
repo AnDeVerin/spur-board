@@ -53,7 +53,7 @@ brings the verdict and findings back to the Board. **Take over…** makes you th
 the agent's rounds; **New round…** starts one and hands a request you own back to the agent.
 Enable it only for repositories whose pull request authors you trust.
 
-![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card](docs/images/reviews-dark.png)
+![The Reviews board, dark theme: requests in Review, Yours, Author, Approved and Done, with the pull request number, author, round, head commit, verdict and findings on each card, and drafts last in Review and Author](docs/images/reviews-dark.png)
 
 <img src="docs/images/reviews-light.png" width="480" alt="The same Reviews board, light theme">
 
