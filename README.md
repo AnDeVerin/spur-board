@@ -61,8 +61,8 @@ among other cases. Enable it only for repositories whose pull request authors yo
 <img src="docs/images/reviews-light.png" width="480" alt="The same Reviews board, light theme">
 
 The number on a card opens the pull request on GitHub; the rest of the card opens the request
-view, with the facts, every round, with its verdict and a link to its review on GitHub once it has
-them, why the request is where it is, and the two actions.
+view, with the facts, every round with its verdict and a link to its review on GitHub, each shown
+when there is one, why the request is where it is, and the two actions.
 
 ![The request view of a re-requested pull request: Take over and New round buttons, Facts with state, round, head, last verdict and who acts next, two rounds, Why it is here and the open agent-review turn](docs/images/reviews-request.png)
 
