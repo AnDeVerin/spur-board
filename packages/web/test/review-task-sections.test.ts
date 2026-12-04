@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { block } from './board-fixtures.ts';
 import { mountEachTest } from './board-harness.ts';
 import { dialog, open, section } from './review-task-harness.ts';
-import { openRound, request, requestGet, round } from './reviews-fixtures.ts';
+import { openRound, request, requestGet, round, SUBMISSION } from './reviews-fixtures.ts';
 
 // What the task view showed of a review request before its Overview, and still shows after Rounds.
 
@@ -23,17 +24,6 @@ const APPROVAL = {
   changedAfter: ['back/'],
   watchedAfter: ['back/'],
 };
-const SUBMISSION = {
-  column: 'agent-review',
-  at: '2026-11-29T11:00:00.000Z',
-  sha: 'b'.repeat(40),
-  basis: 'tested',
-  from: null,
-  testedOrigin: null,
-  reason: null,
-  pending: false,
-  voided: false,
-};
 const SESSION = { kind: 'session', ref: 'sess-9', role: 'worker' };
 
 const titles = () =>
@@ -52,12 +42,7 @@ describe('the sections a review request keeps from the task view', () => {
       ['Facts', 'Rounds', 'Why it is here', 'Turn', 'Approvals', 'Latest submission'],
       ['session sess-9'],
     ],
-    [
-      'no submission yet',
-      { submission: null },
-      ['Facts', 'Rounds', 'Why it is here', 'Turn', 'Latest submission'],
-      [],
-    ],
+    ['no submission yet', { submission: null }, ['Facts', 'Rounds', 'Why it is here', 'Turn'], []],
     ['without data', {}, ['Facts', 'Rounds', 'Why it is here', 'Turn'], []],
   ])('%s', async (_name, extra, shown, links) => {
     const turn = openRound('T1');
@@ -70,11 +55,32 @@ describe('the sections a review request keeps from the task view', () => {
     expect(all.filter((title) => title !== 'Blocks' && title !== 'Comments')).toEqual(shown);
     expect(all.indexOf('Rounds')).toBeLessThan(all.indexOf('Turn'));
     expect(section('Approvals')?.textContent ?? '').toContain(links.length > 0 ? 'dana' : '');
-    expect(section('Latest submission')?.textContent ?? '').toContain(
-      'submission' in extra && extra['submission'] === null ? 'No submissions yet' : '',
-    );
+    // A request shows no empty submission section, unlike a Dev task.
+    if (extra['submission'] === null) expect(section('Latest submission')).toBeUndefined();
     // The request's own pull request is "Open on GitHub"; other links keep their chips.
     expect(chips()).toEqual(links);
     expect(dialog().querySelector('a[aria-label="Open on GitHub, ex/repo #12"]')).not.toBeNull();
+  });
+
+  it.each<[string, unknown[], boolean]>([
+    ['no block', [], false],
+    ['an open block', [block({ task: 'ex/repo#12' })], true],
+    [
+      'only a closed block',
+      [
+        block({
+          id: 'B10',
+          task: 'ex/repo#12',
+          state: 'unblocked',
+          outcome: 'done',
+          answeredVia: 'slack',
+        }),
+      ],
+      true,
+    ],
+  ])('Blocks with %s', async (_name, blocks, shown) => {
+    await open(requestGet('agent-review', {}, { blocks }), [request(12, 'agent-review')]);
+    expect(section('Blocks') !== undefined).toBe(shown);
+    expect(section('Comments')).toBeDefined();
   });
 });

@@ -304,7 +304,8 @@ export function TaskView({
                   />
                 )}
                 {value !== undefined && <TaskApprovals links={value.links} />}
-                {value?.submission !== undefined && (
+                {/* A request shows no submission section until one is accepted. */}
+                {value?.submission !== undefined && !(request && value.submission === null) && (
                   <TaskSection
                     id="submission"
                     defaultOpen={false}
@@ -346,6 +347,7 @@ export function TaskView({
                 {value !== undefined && (
                   <TaskDiscussion
                     value={value}
+                    hideEmptyBlocks={request}
                     taskKey={task.key}
                     config={config}
                     now={now}
@@ -412,6 +414,7 @@ function LinkChips({ chips }: { chips: readonly LinkChip[] }) {
 
 function TaskDiscussion({
   value,
+  hideEmptyBlocks,
   taskKey,
   config,
   now,
@@ -423,6 +426,8 @@ function TaskDiscussion({
   refreshTask,
 }: {
   value: BoardTask;
+  /** A request shows Blocks only once it has one, open or closed. */
+  hideEmptyBlocks: boolean;
   taskKey: string;
   config: BoardConfig | undefined;
   now: number;
@@ -443,40 +448,42 @@ function TaskDiscussion({
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
   return (
     <>
-      <TaskSection
-        id="blocks"
-        title="Blocks"
-        count={blocks.length}
-        summary={`${String(blocks.filter((block) => block.state === 'open').length)} open`}
-      >
-        {blocks.length === 0 ? (
-          <div className={styles.items}>
-            <p className={styles.empty}>No blocks on this task.</p>
-          </div>
-        ) : (
-          <div className={styles.blocks}>
-            {blocks.map((block) => (
-              <TaskBlock
-                key={block.id}
-                block={block}
-                replies={value.comments.filter((comment) => comment.block === block.id)}
-                name={name}
-                now={now}
-                unavailable={unavailable}
-                taskKey={taskKey}
-                superseded={followed.has(block.id)}
-                onFollowOpen={() => {
-                  setFollowed((ids) => new Set(ids).add(block.id));
-                }}
-                answerIntent={answerIntent}
-                followUpIntent={followUpIntent}
-                drafts={drafts}
-                refreshTask={refreshTask}
-              />
-            ))}
-          </div>
-        )}
-      </TaskSection>
+      {!(hideEmptyBlocks && blocks.length === 0) && (
+        <TaskSection
+          id="blocks"
+          title="Blocks"
+          count={blocks.length}
+          summary={`${String(blocks.filter((block) => block.state === 'open').length)} open`}
+        >
+          {blocks.length === 0 ? (
+            <div className={styles.items}>
+              <p className={styles.empty}>No blocks on this task.</p>
+            </div>
+          ) : (
+            <div className={styles.blocks}>
+              {blocks.map((block) => (
+                <TaskBlock
+                  key={block.id}
+                  block={block}
+                  replies={value.comments.filter((comment) => comment.block === block.id)}
+                  name={name}
+                  now={now}
+                  unavailable={unavailable}
+                  taskKey={taskKey}
+                  superseded={followed.has(block.id)}
+                  onFollowOpen={() => {
+                    setFollowed((ids) => new Set(ids).add(block.id));
+                  }}
+                  answerIntent={answerIntent}
+                  followUpIntent={followUpIntent}
+                  drafts={drafts}
+                  refreshTask={refreshTask}
+                />
+              ))}
+            </div>
+          )}
+        </TaskSection>
+      )}
       <TaskSection id="comments" title="Comments" count={comments.length}>
         <div className={styles.items}>
           {comments.length === 0 && <p className={styles.empty}>No comments on this task.</p>}

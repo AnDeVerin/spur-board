@@ -25,7 +25,7 @@ there.
 
 ## Request card
 
-Number, title and author (whole on hover), round once one was taken, head, time in the column. A click or Enter opens the task view.
+Number, title and author (whole on hover), round once one was taken, head, time in the column. The number opens the pull request on GitHub in a new tab, on a Done row and a dimmed card too; a click or Enter elsewhere opens the task view.
 Marks that apply:
 
 - `cancelling the round…`: you took over during a round; the stop is not confirmed. A Done row
@@ -64,8 +64,8 @@ an attention rail, `round running` sets the blue working rail. A Done row shows 
 A request's [task view](web-ui-task-view.md) has the tabs **Overview** and **History**. Its header
 has the column and the time in it; in shadow mode the shadow column, shadow moves counted. Overview,
 top to bottom: title, author, **Open on GitHub**, notice, [actions](#actions), **Facts**, **Rounds**,
-wait strip, **Why it is here**, **Turn**, **Approvals**, **Latest submission**, **Blocks**,
-**Comments**. Other links keep their chips beside **Open on GitHub**.
+wait strip, **Why it is here**, **Turn**, **Approvals**, **Latest submission**, **Blocks** (both
+only when not empty), **Comments**. Other links keep their chips beside **Open on GitHub**.
 Times in Facts, Rounds and notices are UTC `hh:mm`, on another UTC day `Nov 28 12:00`.
 
 - **Facts**: State, Draft (`rounds paused`), Round (newest taken), Head, Last verdict (no late

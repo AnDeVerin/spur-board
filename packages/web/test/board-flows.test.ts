@@ -133,7 +133,8 @@ describe('flow tabs', () => {
     expect(container().textContent).not.toContain('unknown columns');
     press(tab('Reviews'), 'click');
     expect(panels()[0]?.textContent).not.toContain(TITLE);
-    expect(links().map((link) => link.title)).toEqual(['o/r#12']);
+    // The card and, beside it, its number's link to the pull request.
+    expect(links().map((link) => link.title)).toEqual(['o/r#12', 'Open o/r#12 on GitHub']);
   });
 
   it('only reviews tasks: the Dev tab shows its empty state', async () => {

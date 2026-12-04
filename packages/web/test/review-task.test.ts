@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  block,
   deferred,
   envelope,
   failure,
@@ -43,6 +44,7 @@ import {
   REVIEW_URL,
   round,
   roundTurn,
+  SUBMISSION,
   verdict,
 } from './reviews-fixtures.ts';
 
@@ -81,7 +83,16 @@ describe('the Overview of a request', () => {
     });
     const entry = round({ turn: 'T3', outcome: null, endedAt: null });
     await open(
-      requestGet('agent-review', { cancelling: 'T2' }, { turn, rounds: [entry], submission: null }),
+      requestGet(
+        'agent-review',
+        { cancelling: 'T2' },
+        {
+          turn,
+          rounds: [entry],
+          submission: SUBMISSION,
+          blocks: [block({ task: KEY })],
+        },
+      ),
       [request(12, 'agent-review', { row: { turn: roundTurn(KEY) } })],
     );
     const banner = [...dialog().querySelectorAll('[role="status"]')].find((item) =>
@@ -100,12 +111,12 @@ describe('the Overview of a request', () => {
       section('Latest submission'),
       section('Blocks'),
       section('Comments'),
-    ].map((block, index) => {
-      if (!block) throw new Error(`no block ${String(index)}`);
-      return block;
+    ].map((part, index) => {
+      if (!part) throw new Error(`no block ${String(index)}`);
+      return part;
     });
-    for (const [index, block] of blocks.slice(1).entries())
-      expect(blocks[index]?.compareDocumentPosition(block)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const [index, part] of blocks.slice(1).entries())
+      expect(blocks[index]?.compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('shows the facts and the rounds with their links', async () => {

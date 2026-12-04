@@ -2,12 +2,14 @@ import { Fragment, useId } from 'react';
 import { Chip, focusRing, Icon, quiet, StatusDot } from '../ds/index.ts';
 import { age } from './card.ts';
 import { open } from './Card.tsx';
+import { taskLinkHref } from '../lib/links.ts';
 import { matchesFilter, openHref, shortKey, type BoardRow } from './model.ts';
 import {
   cardMarks,
   doneWords,
   enteredAt,
   requestPr,
+  requestRef,
   workedColumn,
   type CardMarks,
 } from './reviews.ts';
@@ -59,7 +61,8 @@ function Marks({ marks, id }: { marks: CardMarks; id: string }) {
  * A review request: a link to `?open=<key>` with the pull request's number and title, author,
  * round, head, time in the column and its marks. In Done it is a row with the reason. Dimmed,
  * never removed, when the filter misses; `frozen` dims it as stale data. Without pull request
- * facts it shows the short key.
+ * facts it shows the short key. The number is a sibling link to the pull request on GitHub, laid
+ * over a hidden copy of itself in the card, since a link cannot hold another.
  */
 export function RequestCard({
   row,
@@ -91,13 +94,40 @@ export function RequestCard({
       {age(since, now)}
     </span>
   );
+  const ref = requestRef(row);
+  const github = taskLinkHref({ kind: 'pr', ref });
+  const wrap = {
+    className: classes(styles.wrap, quiet),
+    'data-dimmed': matchesFilter(row, filter) ? undefined : '',
+    'data-frozen': frozen ? '' : undefined,
+  };
+  // In the card the number keeps its place, hidden under the link when there is one.
+  const shown =
+    github === null ? (
+      <b className={styles.number}>{number}</b>
+    ) : (
+      <b className={classes(styles.number, styles.slot)} aria-hidden="true">
+        {number}
+      </b>
+    );
+  const prLink = (done: boolean) =>
+    github !== null && (
+      <a
+        className={classes(styles.prLink, done ? styles.prDone : undefined, focusRing)}
+        href={github}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`${number}, pull request on GitHub, opens in a new tab`}
+        title={`Open ${ref} on GitHub`}
+      >
+        <b className={styles.number}>{number}</b>
+      </a>
+    );
   const link = {
     href: openHref(row.key),
     title: pr?.title ?? row.key,
     'aria-label': pr === undefined ? number : `${number} ${pr.title}`,
     'aria-describedby': marked ? `${id}-meta ${id}-marks` : `${id}-meta`,
-    'data-dimmed': matchesFilter(row, filter) ? undefined : '',
-    'data-frozen': frozen ? '' : undefined,
     onClick: (event: Parameters<typeof open>[0]) => {
       open(event, row.key, onOpen);
     },
@@ -105,58 +135,64 @@ export function RequestCard({
   if (marks === undefined) {
     const reason = doneWords(row);
     return (
-      <a className={classes(styles.done, quiet, focusRing)} {...link}>
-        <span className={styles.doneLine}>
-          <span className={styles.doneIcon} data-loud={reason?.loud === true ? '' : undefined}>
-            <Icon name={reason?.icon ?? 'check'} />
+      <div {...wrap}>
+        <a className={classes(styles.done, focusRing)} {...link}>
+          <span className={styles.doneLine}>
+            <span className={styles.doneIcon} data-loud={reason?.loud === true ? '' : undefined}>
+              <Icon name={reason?.icon ?? 'check'} />
+            </span>
+            {shown}
+            <span className={styles.doneTitle}>{pr?.title}</span>
+            {time}
           </span>
-          <b className={styles.number}>{number}</b>
-          <span className={styles.doneTitle}>{pr?.title}</span>
-          {time}
-        </span>
-        <span id={`${id}-meta`} className={styles.meta}>
-          {reason?.loud === true ? (
-            <Chip tone="warn">{reason.words}</Chip>
-          ) : (
-            reason && <span className={styles.whole}>{reason.words}</span>
-          )}
-          {pr && (
-            <span className={styles.author} title={pr.author}>
-              {reason && ' · '}
-              {pr.author}
+          <span id={`${id}-meta`} className={styles.meta}>
+            {reason?.loud === true ? (
+              <Chip tone="warn">{reason.words}</Chip>
+            ) : (
+              reason && <span className={styles.whole}>{reason.words}</span>
+            )}
+            {pr && (
+              <span className={styles.author} title={pr.author}>
+                {reason && ' · '}
+                {pr.author}
+              </span>
+            )}
+          </span>
+          {marked && (
+            <span id={`${id}-marks`} className={styles.marks}>
+              <Cancelling />
             </span>
           )}
-        </span>
-        {marked && (
-          <span id={`${id}-marks`} className={styles.marks}>
-            <Cancelling />
-          </span>
-        )}
-      </a>
+        </a>
+        {prLink(true)}
+      </div>
     );
   }
   const round = row.review?.round ?? null;
   return (
-    <a className={classes(styles.card, quiet, focusRing)} data-rail={marks.rail} {...link}>
-      <span className={styles.title}>
-        <b className={styles.number}>{number}</b>
-        {pr?.title}
-      </span>
-      <span id={`${id}-meta`} className={styles.meta}>
-        {pr && (
-          <span className={styles.who}>
-            <span className={styles.author} title={pr.author}>
-              {pr.author}
+    <div {...wrap}>
+      <a className={classes(styles.card, focusRing)} data-rail={marks.rail} {...link}>
+        <span className={styles.title}>
+          {shown}
+          {pr?.title}
+        </span>
+        <span id={`${id}-meta`} className={styles.meta}>
+          {pr && (
+            <span className={styles.who}>
+              <span className={styles.author} title={pr.author}>
+                {pr.author}
+              </span>
+              <span className={styles.whole}>
+                {round !== null && ` · round ${String(round)}`}
+                {` · ${pr.headSha.slice(0, 7)}`}
+              </span>
             </span>
-            <span className={styles.whole}>
-              {round !== null && ` · round ${String(round)}`}
-              {` · ${pr.headSha.slice(0, 7)}`}
-            </span>
-          </span>
-        )}{' '}
-        {time}
-      </span>
-      {marked && <Marks marks={marks} id={`${id}-marks`} />}
-    </a>
+          )}{' '}
+          {time}
+        </span>
+        {marked && <Marks marks={marks} id={`${id}-marks`} />}
+      </a>
+      {prLink(false)}
+    </div>
   );
 }
