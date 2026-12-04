@@ -38,7 +38,8 @@
   changes nothing. `base-merge <sha>` appends a merge of the base: parents the old head and a
   base commit outside the list, the old head's tree, so the approval watch counts nothing after
   it; `--carry-reviews` moves the reviews on the old head to `<sha>`, as GitHub may. A `<sha>`
-  already in the PR answers 409 and changes nothing. Scenario `reviews-base-merge` plays both.
+  already in the PR's history, a commit or a parent, answers 409 and changes nothing. Scenario
+  `reviews-base-merge` plays both.
   Tree entry modes are git's, as numbers: 16384 (`040000`) for a directory, 33188 (`100644`) for
   a file.
 - `create --seed` takes `baseRefName`, `main` by default, which `PrCommits` and `PrBases` answer.
