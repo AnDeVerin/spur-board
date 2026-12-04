@@ -409,10 +409,18 @@ describe('reviewColumns', () => {
       ['3', '1', '2', '4'],
     );
     // Only where the descriptor says so.
-    expect(order([at(1, 5, false, 'author'), at(2, 900, true, 'author')], 'author')).toEqual([
+    expect(order([at(1, 5, false, 'yours'), at(2, 900, true, 'yours')], 'yours')).toEqual([
       '2',
       '1',
     ]);
+  });
+
+  it('sorts drafts last in Author, keeping the order inside each group', () => {
+    const at = (number: number, minutes: number, draft = false) =>
+      request(number, 'author', { pr: { draft }, review: { enteredAt: ago(minutes) } });
+    expect(
+      order([at(1, 5, true), at(2, 900), at(3, 60, true), at(4, 10), at(5, 600, true)], 'author'),
+    ).toEqual(['2', '4', '5', '3', '1']);
   });
 
   it('sorts Done newest first, a row with no time last', () => {

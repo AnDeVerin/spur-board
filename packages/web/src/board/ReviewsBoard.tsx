@@ -1,7 +1,13 @@
 import { Icon, quiet } from '../ds/index.ts';
 import type { BoardSource } from './model.ts';
 import { RequestCard } from './RequestCard.tsx';
-import { executorLine, isFrozen, type ReviewColumn, type reviewFigures } from './reviews.ts';
+import {
+  executorLine,
+  isDraft,
+  isFrozen,
+  type ReviewColumn,
+  type reviewFigures,
+} from './reviews.ts';
 import columnStyles from './Columns.module.css';
 import styles from './ReviewsBoard.module.css';
 
@@ -76,6 +82,7 @@ function Column({
             row={row}
             filter={filter}
             frozen={!stale && isFrozen(row, sources)}
+            draft={!stale && column.id === 'author' && isDraft(row)}
             now={now}
             onOpen={onOpen}
           />

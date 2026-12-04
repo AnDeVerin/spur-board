@@ -186,11 +186,12 @@
 }
 
 /*
- * A blind source: the card shows what was known at its last read. A filter miss dims more. The
- * wrapper fades as a whole, number link included: a Dev card fades its children because of its
- * menu, and a request card has none.
+ * A blind source: the card shows what was known at its last read; a draft in Author fades the
+ * same. A filter miss dims more. The wrapper fades as a whole, number link included: a Dev card
+ * fades its children because of its menu, and a request card has none.
  */
-.wrap[data-frozen] {
+.wrap[data-frozen],
+.wrap[data-draft] {
   opacity: var(--opacity-stale);
 }
 .wrap[data-dimmed] {

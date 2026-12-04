@@ -31,7 +31,7 @@ export const sameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCa
 export const requestPr = (row: BoardRow) =>
   row.prs?.find(({ repo, number }) => sameRef(`${repo}#${String(number)}`, requestRef(row)));
 
-const isDraft = (row: BoardRow) => requestPr(row)?.draft === true;
+export const isDraft = (row: BoardRow) => requestPr(row)?.draft === true;
 
 /**
  * How many requests wait for us and for their authors. The line, the tab count and the cards all
@@ -48,10 +48,14 @@ export function reviewFigures(rows: readonly BoardRow[]): { us: number; author: 
 /** When the task entered the column it is worked in; null when neither field tells. */
 export const enteredAt = (row: BoardRow) => row.review?.enteredAt ?? row.columnEnteredAt;
 
-/** Longest in the column first, drafts last where the column says so; Done newest first. */
+/**
+ * Longest in the column first, drafts last where the column says so and in Author; Done newest
+ * first.
+ */
 function sorted(rows: readonly BoardRow[], column: DescribedColumn): BoardRow[] {
   const sign = column.id === 'done' ? -1 : 1;
-  const last = (row: BoardRow) => Number(column.draftsLast && isDraft(row));
+  const draftsLast = column.draftsLast || column.id === 'author';
+  const last = (row: BoardRow) => Number(draftsLast && isDraft(row));
   const at = (row: BoardRow) => Date.parse(enteredAt(row) ?? '');
   return [...rows].sort((a, b) => {
     const drafts = last(a) - last(b);
