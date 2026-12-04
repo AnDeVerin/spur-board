@@ -108,6 +108,18 @@ export const round = (extra: Record<string, unknown> = {}) => ({
   report: null,
   ...extra,
 });
+/** An accepted submission of `task.get`. */
+export const SUBMISSION = {
+  column: 'agent-review',
+  at: '2026-11-29T11:00:00.000Z',
+  sha: 'b'.repeat(40),
+  basis: 'tested',
+  from: null,
+  testedOrigin: null,
+  reason: null,
+  pending: false,
+  voided: false,
+};
 export const REVIEW_URL = 'https://github.com/ex/repo/pull/12#pullrequestreview-1';
 /** The report of a round: changes requested with one P1, one P2 and three P3. */
 export const report = (extra: Record<string, unknown> = {}) => ({

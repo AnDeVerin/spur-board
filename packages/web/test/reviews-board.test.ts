@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { browserOperations } from '@spur-board/contracts/browser';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { matchesFilter } from '../src/board/model.ts';
 import { focusRing, quiet } from '../src/ds/index.ts';
 import {
   envelope,
@@ -53,7 +55,15 @@ const section = (name: string) => {
   if (!found) throw new Error(`no column ${name}`);
   return found;
 };
-const cards = (name: string) => [...section(name).querySelectorAll<HTMLElement>('a[href]')];
+const cards = (name: string) => [
+  ...section(name).querySelectorAll<HTMLElement>('a[href^="?open="]'),
+];
+/** The number's link of a card to its pull request on GitHub. */
+const prLink = (number: number) => {
+  const found = card(number).parentElement?.querySelector<HTMLElement>('a[target="_blank"]');
+  if (!found) throw new Error(`no pull request link of #${String(number)}`);
+  return found;
+};
 const card = (number: number) => one(`main a[href="?open=ex%2Frepo%23${String(number)}"]`);
 const described = (element: Element) =>
   (element.getAttribute('aria-describedby') ?? '')
@@ -98,7 +108,10 @@ describe('the listed states', () => {
             (item) => ![...item.querySelectorAll('span')].some((s) => s.textContent === 'draft'),
           ).length;
         expect([live('Review') + live('Yours'), live('Author')]).toEqual([us, author]);
-        expect(all('main a[href]')).toHaveLength(state.rows.length);
+        expect(all('main a[href^="?open="]')).toHaveLength(state.rows.length);
+        expect(all('main a[target="_blank"]')).toHaveLength(state.rows.length);
+        // No link or button inside another: the number's link sits beside the card's.
+        expect(all('main a a, main a button, main button a')).toEqual([]);
       }
       if (state.shows) expect(card(state.shows[0]).textContent).toContain(state.shows[1]);
       // No round runs in shadow mode.
@@ -203,7 +216,8 @@ describe('the request card', () => {
     expect(link.title).toBe(TITLE);
     expect(link.getAttribute('aria-label')).toBe(`#12 ${TITLE}`);
     expect(link.dataset['rail']).toBe('attention');
-    for (const name of [quiet, focusRing]) expect(link.classList).toContain(name);
+    expect(link.parentElement?.classList).toContain(quiet);
+    expect(link.classList).toContain(focusRing);
     expect(described(link)).toBe(
       'boris · round 2 · abc1234 2h 5m changes requested · 1 P2 · board only GitHub shows no such review',
     );
@@ -252,7 +266,60 @@ describe('the request card', () => {
       'merged before review · anna',
     ]);
     expect(all('main [data-loud]').map((icon) => icon.closest('a'))).toEqual([card(84)]);
-    for (const item of cards('Done')) expect(item.classList).toContain(quiet);
+    for (const item of cards('Done')) expect(item.parentElement?.classList).toContain(quiet);
+  });
+
+  it('the number links to the pull request on GitHub and does not open the task', async () => {
+    await reviews(
+      board(
+        full,
+        request(13, 'done', { row: { doneReason: 'merged' } }),
+        request(2, 'author', { row: { prs: [] } }),
+        request(5, 'author', { row: { reviewPr: 'ex/repo#9' } }),
+      ),
+    );
+    const href = (number: number) => `https://github.com/ex/repo/pull/${String(number)}`;
+    // Task `ex/repo#5` is worked through pull request #9: the link names the one it opens.
+    for (const [key, pull] of [
+      [12, 12],
+      [13, 13],
+      [2, 2],
+      [5, 9],
+    ] as const) {
+      const link = prLink(key);
+      expect(link.getAttribute('href')).toBe(href(pull));
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(link.closest('a[href^="?open="]')).toBeNull();
+      expect(link.parentElement).toBe(card(key).parentElement);
+      expect(link.textContent).toBe(`#${String(pull)}`);
+      expect(card(key).textContent).toContain(`#${String(pull)}`);
+    }
+    expect(prLink(5).title).toBe('Open ex/repo#9 on GitHub');
+    expect(prLink(5).getAttribute('aria-label')).toBe(
+      '#9, pull request on GitHub, opens in a new tab',
+    );
+    expect(card(5).getAttribute('aria-label')).toBe('#9');
+    const link = prLink(12);
+    expect(link.getAttribute('aria-label')).toBe('#12, pull request on GitHub, opens in a new tab');
+    expect([...(card(12).parentElement?.querySelectorAll('a') ?? [])]).toEqual([card(12), link]);
+    act(() => {
+      link.focus();
+    });
+    expect(document.activeElement).toBe(link);
+    // happy-dom follows a `_blank` link in the same window; a real browser opens a tab.
+    const stay = (event: Event) => {
+      event.preventDefault();
+    };
+    document.addEventListener('click', stay);
+    try {
+      press(link, 'click');
+      await settle();
+    } finally {
+      document.removeEventListener('click', stay);
+    }
+    expect(location.search).toBe('?flow=reviews');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('opens the task panel; close keeps Reviews and focuses the card', async () => {
@@ -275,9 +342,40 @@ describe('the request card', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#12');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(card(12).dataset['dimmed']).toBeUndefined();
-    expect(card(13).dataset['dimmed']).toBe('');
+    expect(card(12).parentElement?.dataset['dimmed']).toBeUndefined();
+    expect(card(13).parentElement?.dataset['dimmed']).toBe('');
+    // The number's link fades with its card.
+    expect(card(13).parentElement?.contains(prLink(13))).toBe(true);
     expect(line().textContent).toContain('3 wait for us');
+  });
+
+  const parsed = (task: RequestRow) =>
+    browserOperations['status.get'].output.parse(status([task])).tasks[0];
+  const plain = parsed(request(12, 'author'));
+  const followUp = parsed(request(5, 'author', { row: { reviewPr: 'ex/repo#9' } }));
+  it.each([
+    ['full key', plain, 'ex/repo#12', true],
+    ['short key', plain, '#12', true],
+    ['miss', plain, '#9', false],
+    ['blank text', plain, '  ', true],
+    ['full key of a follow-up', followUp, 'ex/repo#5', true],
+    ['short key of a follow-up', followUp, '#5', true],
+    ['full follow-up PR', followUp, 'EX/REPO#9', true],
+    ['short follow-up PR', followUp, '#9', true],
+    ['follow-up miss', followUp, '#12', false],
+  ])('the filter on the %s', (_name, task, text, hit) => {
+    if (task === undefined) throw new Error('no row');
+    expect(matchesFilter(task, text)).toBe(hit);
+  });
+
+  it('a follow-up card stays lit for the number it shows', async () => {
+    await reviews(board(request(5, 'author', { row: { reviewPr: 'ex/repo#9' } })));
+    const input = one('input[aria-label="Filter tasks"]');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#9');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(card(5).parentElement?.dataset['dimmed']).toBeUndefined();
   });
 });
 
@@ -367,7 +465,9 @@ describe('old data', () => {
   it('a blind pull request source freezes the cards, not the heads and spines', async () => {
     await reviews({ ...board(request(1, 'author')), sources: [BLIND] });
     expect(container().textContent).toContain('github:a:ex/repo has never completed a poll.');
-    expect(all('[data-frozen]')).toEqual([card(1)]);
+    expect(all('[data-frozen]')).toEqual([card(1).parentElement]);
+    // A blind source keeps the number's link.
+    expect(card(1).parentElement?.querySelector('a[target="_blank"]')).not.toBeNull();
     expect(all('[data-stale]')).toEqual([]);
   });
 

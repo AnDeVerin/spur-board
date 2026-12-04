@@ -1,7 +1,12 @@
+/* Holds the card link and, beside it, the number's link to GitHub laid over the card. */
+.wrap {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
 /* The card is a link: it keeps the text colour and drops the underline. `--c` is the rail. */
 .card {
   position: relative;
-  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -13,7 +18,7 @@
   text-decoration: none;
   --c: transparent;
 }
-.card:hover {
+.wrap:hover > .card {
   border-color: var(--color-border-strong);
 }
 .card[data-rail='working'] {
@@ -48,6 +53,27 @@
 }
 .title .number {
   margin-right: var(--space-2);
+}
+/* The number in the card, kept for its width and the line clamp under the link. */
+.slot {
+  visibility: hidden;
+}
+/*
+ * The number's link, over the hidden one. It sets no font size or line height, so it builds the
+ * card's line box; padding makes a 24px target and the offsets take it back, so glyphs stay put.
+ */
+.prLink {
+  position: absolute;
+  top: calc(var(--size-hairline) + var(--space-2) - var(--space-1-5));
+  left: calc(var(--size-hairline) + var(--space-3) - var(--space-1-5));
+  padding: var(--space-1-5) var(--space-1-5) var(--space-0-25);
+  color: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+.prLink:hover .number {
+  color: var(--color-text-primary);
+  text-decoration: underline;
 }
 .meta {
   display: flex;
@@ -104,7 +130,6 @@
 
 /* A closed request: a row, not a card. The reason is its second line, a cancellation in flight its third. */
 .done {
-  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -140,6 +165,17 @@
 .doneIcon[data-loud] {
   color: var(--color-status-attention);
 }
+/* On a Done row the number sits after the icon, centred on its line; after .prLink to win. */
+.prDone {
+  top: 0;
+  left: calc(var(--space-0-25) + var(--size-icon) + var(--space-2) - var(--space-1-5));
+  display: flex;
+  align-items: center;
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1);
+}
+.prDone .number {
+  color: var(--color-text-primary);
+}
 .done .meta,
 .done .marks {
   padding-left: calc(var(--size-icon) + var(--space-2));
@@ -149,13 +185,15 @@
   color: var(--color-text-secondary);
 }
 
-/* A blind source: the card shows what was known at its last read. A filter miss dims more. */
-.card[data-frozen],
-.done[data-frozen] {
+/*
+ * A blind source: the card shows what was known at its last read. A filter miss dims more. The
+ * wrapper fades as a whole, number link included: a Dev card fades its children because of its
+ * menu, and a request card has none.
+ */
+.wrap[data-frozen] {
   opacity: var(--opacity-stale);
 }
-.card[data-dimmed],
-.done[data-dimmed] {
+.wrap[data-dimmed] {
   opacity: var(--opacity-dimmed);
 }
 

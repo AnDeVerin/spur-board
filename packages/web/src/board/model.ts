@@ -234,13 +234,17 @@ export function shortKey(key: string): string {
   return /#\d+$/.exec(key)?.[0] ?? key;
 }
 
-/** Filter text matches the full key, the short key, a session id or a block id; none matches all. */
+/**
+ * Filter text matches the full or short key, the full or short follow-up pull request a reviews
+ * card shows instead of its key, a session id or a block id; none matches all.
+ */
 export function matchesFilter(row: BoardRow, text: string): boolean {
   const needle = text.trim().toLowerCase();
   if (needle === '') return true;
   return [
     row.key,
     shortKey(row.key),
+    ...(row.reviewPr === undefined ? [] : [row.reviewPr, shortKey(row.reviewPr)]),
     ...row.links.sessions.map((session) => session.id),
     ...row.blocks.map((block) => block.id),
   ].some((value) => value.toLowerCase().includes(needle));
