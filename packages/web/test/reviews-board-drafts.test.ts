@@ -5,7 +5,7 @@ import type { BoardSource } from '../src/board/model.ts';
 import styles from '../src/board/RequestCard.module.css';
 import { envelope, failure, hello, source, status, type Daemon } from './board-fixtures.ts';
 import { all, mount, mountEachTest, one, settle } from './board-harness.ts';
-import { ago, NOW, request, reviewsDaemon, type RequestRow } from './reviews-fixtures.ts';
+import { ago, NOW, request, reviewsDaemon, verdict, type RequestRow } from './reviews-fixtures.ts';
 
 mountEachTest();
 beforeEach(() => {
@@ -42,14 +42,17 @@ const order = (name: string) =>
     (item) => item.getAttribute('href')?.split('%23')[1],
   );
 const card = (number: number) => one(`main a[href="?open=ex%2Frepo%23${String(number)}"]`);
-const faded = () =>
+/** The chip of card `number` that reads `text`. */
+const chip = (number: number, text: string) =>
+  [...card(number).querySelectorAll('span')].find((item) => item.textContent === text);
+const muted = () =>
   all('[data-draft]').map((wrap) => wrap.querySelector('a')?.getAttribute('href')?.split('%23')[1]);
 /** Request `number` in `column`, `minutes` there, a draft when `draft`. */
 const at = (number: number, column: string, minutes: number, draft = false) =>
   request(number, column, { pr: { draft }, review: { enteredAt: ago(minutes) } });
 
 describe('drafts in Author', () => {
-  it('go below the ready requests and fade, and only there', async () => {
+  it('go below the ready requests and are muted, and only there', async () => {
     await reviews([
       at(1, 'author', 900, true),
       at(2, 'author', 5),
@@ -60,7 +63,7 @@ describe('drafts in Author', () => {
       at(7, 'approved', 30, true),
     ]);
     expect(order('Author')).toEqual(['3', '2', '1', '4']);
-    expect(faded()).toEqual(['1', '4']);
+    expect(muted()).toEqual(['1', '4']);
     expect(card(1).parentElement?.hasAttribute('data-draft')).toBe(true);
     expect(card(1).parentElement?.hasAttribute('data-frozen')).toBe(false);
     // The draft keeps its tag and its number's link; the count and the line still hold every card.
@@ -70,20 +73,20 @@ describe('drafts in Author', () => {
     expect(one('p[role="status"]').textContent).toBe('0 wait for us · 2 wait for the author');
   });
 
-  it('move and fade on the next update when a request turns draft or ready', async () => {
+  it('move and change look on the next update when a request turns draft or ready', async () => {
     const d = await reviews([at(1, 'author', 900), at(2, 'author', 5, true)]);
     d.send(hello);
     await settle();
     expect(order('Author')).toEqual(['1', '2']);
-    expect(faded()).toEqual(['2']);
+    expect(muted()).toEqual(['2']);
     d.routes['status.get'] = () =>
       Promise.resolve(envelope(status([at(1, 'author', 900, true), at(2, 'author', 5)])));
     await invalidate(d);
     expect(order('Author')).toEqual(['2', '1']);
-    expect(faded()).toEqual(['1']);
+    expect(muted()).toEqual(['1']);
   });
 
-  it('do not fade again inside a stale column', async () => {
+  it('are not muted again inside a stale column', async () => {
     const d = await reviews([at(1, 'author', 900, true), at(2, 'author', 5)]);
     d.send(hello);
     await settle();
@@ -91,28 +94,45 @@ describe('drafts in Author', () => {
     await invalidate(d);
     expect(section('Author').hasAttribute('data-stale')).toBe(true);
     expect(order('Author')).toEqual(['2', '1']);
-    expect(faded()).toEqual([]);
+    expect(muted()).toEqual([]);
   });
 
-  it('do not fade again on a frozen card', async () => {
+  it('are not muted again on a frozen card', async () => {
     await reviews(
       [at(1, 'author', 900, true), at(2, 'author', 5)],
       [source('github:a:ex/repo', { blindReason: 'auth' })],
     );
     expect(all('[data-frozen]')).toHaveLength(2);
-    expect(faded()).toEqual([]);
+    expect(muted()).toEqual([]);
   });
 
-  it('fade inside the card link, never the card, its title or the number link', async () => {
-    await reviews([at(1, 'author', 900, true)]);
-    const wrap = card(1).parentElement;
-    const part = (name: string) => wrap?.querySelector(`.${styles[name] ?? 'missing'}`);
-    expect(wrap?.hasAttribute('data-draft')).toBe(true);
-    expect(card(1).className).toContain(styles['card']);
-    // The meta line and marks fade inside the card link; the title and the number's link do not.
-    expect(part('meta')?.parentElement).toBe(card(1));
-    expect(part('marks')?.parentElement).toBe(card(1));
-    expect(part('title')?.parentElement).toBe(card(1));
-    expect(wrap?.querySelector('a[target="_blank"]')?.parentElement).toBe(wrap);
+  // Only `data-frozen` and `data-dimmed` on the wrapper carry an opacity (RequestCard.module.css).
+  // The DOM cannot show colours or computed opacity, so this proves no text of a draft sits
+  // under a fading attribute; the colours themselves are checked in the browser.
+  it.each([
+    ['title', () => card(1).querySelector(`.${styles['title'] ?? 'missing'}`)],
+    ['number link', () => card(1).parentElement?.querySelector('a[target="_blank"]')],
+    ['details line', () => card(1).querySelector(`.${styles['meta'] ?? 'missing'}`)],
+    ['age', () => card(1).querySelector(`.${styles['age'] ?? 'missing'}`)],
+    ['draft chip', () => chip(1, 'draft')],
+    ['verdict chip', () => chip(1, 'changes requested')],
+  ])('keep the %s of a draft card unfaded', async (_name, part) => {
+    await reviews([
+      request(1, 'author', {
+        pr: { draft: true },
+        review: { verdict: verdict('changes_requested') },
+      }),
+      request(2, 'author', { review: { verdict: verdict('changes_requested') } }),
+    ]);
+    const element = part();
+    expect(element).toBeInstanceOf(HTMLElement);
+    expect(element?.closest('[data-draft]')).toBe(card(1).parentElement);
+    expect(element?.closest('[data-frozen], [data-dimmed]')).toBeNull();
+    expect(element?.closest('[style*="opacity"]')).toBeNull();
+    // A draft's chips take the subtle border, one class more than on a ready card.
+    if (element?.matches('span[class]') && element.textContent === 'changes requested')
+      expect(element.classList).toHaveLength(
+        (chip(2, 'changes requested')?.classList.length ?? 0) + 1,
+      );
   });
 });

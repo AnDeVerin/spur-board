@@ -429,6 +429,7 @@ describe('Chip', () => {
       'WarnOnAttentionRow',
       'You',
       'Ghost',
+      'Subtle',
       'Titled',
       'Wrapping',
       'Link',

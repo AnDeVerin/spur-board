@@ -21,6 +21,20 @@
 .wrap:hover > .card {
   border-color: var(--color-border-strong);
 }
+/*
+ * A draft in Author is muted by colour, never by opacity, so every text keeps its contrast: a grey
+ * surface, subtle borders (its chips' too, through Chip `subtle`) and a secondary title.
+ */
+.wrap[data-draft] > .card {
+  background: var(--color-bg-surface);
+  border-color: var(--color-border-subtle);
+}
+.wrap[data-draft]:hover > .card {
+  border-color: var(--color-border-strong);
+}
+.wrap[data-draft] .title {
+  color: var(--color-text-secondary);
+}
 .card[data-rail='working'] {
   --c: var(--color-status-working);
 }
@@ -191,29 +205,6 @@
  * menu, and a request card has none.
  */
 .wrap[data-frozen] {
-  opacity: var(--opacity-stale);
-}
-/*
- * A draft in Author fades its surface, meta line and marks; its title, both links and the focus
- * ring keep full contrast. The surface moves to a layer under the card, so fading it fades no text.
- */
-.wrap[data-draft]::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--color-bg-elevated);
-  border: var(--size-hairline) solid var(--color-border-default);
-  opacity: var(--opacity-stale);
-}
-.wrap[data-draft]:hover::before {
-  border-color: var(--color-border-strong);
-}
-.wrap[data-draft] > .card {
-  background: none;
-  border-color: transparent;
-}
-.wrap[data-draft] .meta,
-.wrap[data-draft] .marks {
   opacity: var(--opacity-stale);
 }
 .wrap[data-dimmed] {
