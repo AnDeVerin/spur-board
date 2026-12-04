@@ -35,6 +35,30 @@ named scenarios only.
   `working`, so nothing moves on its own; how to run and show it: [Demo board](demo.md).
 - `walkthrough` adds issue 440 in Todo to `showcase`; each `pnpm stand demo next` moves it one
   step towards Done: [Demo walkthrough](demo-walkthrough.md).
+- `reviews-base-merge` merges the base into approved review requests with
+  `fake github pr <n> base-merge <sha>`: a new head whose parents are the old head and a base
+  commit, with an unchanged diff. `carried` replays an operator's approval during a round, then
+  base merges with `--carry-reviews` (GitHub moves the reviews on the old head to the merge), and
+  stays Approved; `kept` does the same without `--carry-reviews` and gets a `new_commit` round;
+  `lone-carried` carries a lone reported approval and also gets one, which the Board does today.
+
+### A base merge by hand
+
+On `pnpm stand up --scenario reviews-board`, take the `running` request's key and number from
+`pnpm stand status --json`, its open turn from `pnpm stand board --as orchestrator inbox`, and
+its head A from `task.get`:
+
+1. `pnpm stand fake github pr <n> review approved`, the operator's approval on A.
+2. `pnpm stand fake github pr <n> base-merge <B> --carry-reviews`, then `pnpm stand poll`.
+3. `pnpm stand fake github pr <n> review approved`, then
+   `pnpm stand board --as orchestrator report <T> <B> --verdict approve --review-id PRR_<n>_1 --p1 0 --p2 0 --p3 0 --key m1`.
+4. `pnpm stand fake github pr <n> base-merge <C> --carry-reviews`, `pnpm stand poll`, then
+   `pnpm stand wait sources-polled`.
+
+The Reviews tab shows the card in Approved with the `approved` and `head moved` chips and no
+`board only`, and `?open=<key>` shows no `no review found on GitHub`. After `pnpm stand reset`,
+the same steps without `--carry-reviews` in step 4 put the card in Review with the
+`new commit after approval` chip. `pnpm stand violations` stays empty.
 
 ## Driving pnpm stand mcp from a shell
 
