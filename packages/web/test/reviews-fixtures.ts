@@ -303,7 +303,7 @@ const described = (
   name,
   executor: { kind, project: null, text: `${name}: the whole sentence.`, ...extra },
   conditions: [],
-  draftsLast: id === 'agent-review',
+  draftsLast: id === 'agent-review' || id === 'author',
 });
 /** The reviews columns in flow order; `orchestrator` is the Spur project bound to Review. */
 export const reviewsColumns = (orchestrator: string | null = 'stand-qa') => [

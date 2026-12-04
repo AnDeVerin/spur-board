@@ -26,6 +26,16 @@ export function You() {
 export function Ghost() {
   return <Chip tone="ghost">no owner</Chip>;
 }
+export function Subtle() {
+  return (
+    <>
+      <Chip tone="ghost" subtle>
+        draft
+      </Chip>{' '}
+      <Chip subtle>changes requested</Chip>
+    </>
+  );
+}
 export function Titled() {
   return <Chip title="Other open blocks: B7, B9">+2</Chip>;
 }

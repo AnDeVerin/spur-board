@@ -15,7 +15,8 @@ export type ChipTone = 'default' | 'warn' | 'you' | 'ghost' | 'ready' | 'error';
  * `label` is its accessible name: start it with the visible text, e.g. `PR #12, acme/app`.
  * Without `href` the chip is a plain `span` and `label` is ignored. `wrap` lets long text, such
  * as a path name, break onto more lines within its container instead of running past it; by
- * default a chip stays on one line.
+ * default a chip stays on one line. `subtle` takes the subtle border, for a chip on a muted card;
+ * `warn` and `you` keep their own.
  */
 export function Chip({
   tone = 'default',
@@ -23,6 +24,7 @@ export function Chip({
   href,
   label,
   wrap = false,
+  subtle = false,
   children,
 }: {
   tone?: ChipTone;
@@ -30,10 +32,12 @@ export function Chip({
   href?: string | undefined;
   label?: string | undefined;
   wrap?: boolean | undefined;
+  subtle?: boolean | undefined;
   children: ReactNode;
 }) {
   const className = [
     styles.chip,
+    subtle ? styles.subtle : undefined,
     tone === 'default' ? undefined : styles[tone],
     wrap ? styles.wrap : undefined,
   ]
