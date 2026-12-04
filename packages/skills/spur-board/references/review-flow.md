@@ -5,27 +5,28 @@ turn is one review round of another author's pull request. The Board writes noth
 your reviewer posts the review there. Rules of the rounds:
 [Review rounds](how-board-works-rounds.md).
 
-## Take the turn
+## Run a turn
 
-- On start and on each ring, read `board inbox`. Take each `agent-review` turn whose `taken` is
-  null with keyed `board inbox ack <entries>`. Your own (`taken.by` is
-  `agent:<project>/$SPUR_SESSION`) needs no ack.
-- Leave a turn held by a live session or by the operator: your ack would take it from them.
-- A turn whose holder session has ended stays taken, and the operator gets an item for it. A
-  session of your Spur project started as the replacement retakes it with keyed
-  `board inbox ack <entries>`. Before resuming, make sure the earlier reviewer has stopped and
-  check whether it already posted a review on that head; if it did, report that review instead of
-  reviewing again.
-- Start a reviewer only for a turn the ack lists under `acked`, or that `board inbox` shows as
-  yours. A turn under `alreadyHandled` that you did not hold has closed: re-read `board inbox`.
-- Before the reviewer posts, re-read `board inbox` and let it post only while the turn is still
-  listed as yours; otherwise stop it.
-- Review the turn's `head`. Run the reviewer outside your own session turn, so that a
-  cancellation ring reaches you at once.
-- Keep at most one reviewer per turn, and track each running reviewer by its turn ID. A ring for
-  another task sends you back to `board inbox`, where your own open turn is still listed. Before
-  you start a reviewer for a turn you hold, check that none is running for it and that no review
-  of it was posted on that head; if one was, report that review instead.
+On start and on each ring, read `board inbox`, then for each `agent-review` turn, in this order:
+
+1. Take it. A turn whose `taken` is null: keyed `board inbox ack <entries>`. Your own (`taken.by`
+   is `agent:<project>/$SPUR_SESSION`) needs no ack. Leave a turn held by a live session: your
+   ack would take it from them. A turn whose holder session has ended stays taken, and the
+   operator gets an item for it; a session of your Spur project started as the replacement
+   retakes it with the same keyed ack.
+2. Re-read `board inbox`. Go on only while the turn is listed there, open, with `taken.by` your
+   own session. The ack reply alone proves nothing: `acked` lists every ID you sent, a closed
+   turn included, and a retry with the same key replays the first reply.
+3. Keep at most one reviewer per turn, tracked by its turn ID. Before you start one, make sure
+   none is running for the turn (an earlier one of yours, or the ended holder's) and that no
+   review of it was posted on that head; if one was, report that review instead.
+4. Start the reviewer on the turn's `head`, outside your own session turn, so that a
+   cancellation ring reaches you at once.
+5. Before the reviewer posts, re-read `board inbox` (the turn still open and yours) and compare
+   the pull request's current head on GitHub with the commit it reviewed. A push leaves the turn
+   open and yours, and the inbox keeps the head the turn opened on, so a review of an older
+   commit would only be stored as late. If the head moved, post nothing and review the new head.
+6. Once it posts, report it (below).
 
 ## Post and report
 
@@ -47,12 +48,15 @@ your reviewer posts the review there. Rules of the rounds:
 
 - A ring that reads `turn T<n> was cancelled`, or the turn under `cancellations` in
   `board inbox`, means the operator took the review over. Stop the reviewer at once.
-- If the reviewer already posted a review, report it on the turn first: an unreported review
-  counts as the operator's. Then confirm with keyed `board review cancelled <turn>`. Reading the
-  ring confirms nothing; until you confirm, the task waits.
+- The holder of the turn reports a review its reviewer already posted, then confirms with keyed
+  `board review cancelled <turn>`: an unreported review counts as the operator's.
+- A session that is not the holder, as when the holder ended (its report would get
+  `not_turn_taker`), makes sure the reviewer has stopped and confirms anyway; a posted review left
+  unreported then counts as the operator's.
+- Reading the ring confirms nothing; until a session confirms, the task waits.
 - Never post a review after the turn was cancelled, not even one finished before the ring.
-- `turn_closed` or `not_turn_taker`: stop that round, re-read `board inbox` and act only on a
-  listed turn that is untaken or yours.
+- `turn_closed` or `not_turn_taker` on a report: stop that round and re-read `board inbox`. Act
+  only on a listed turn that is untaken or yours, and confirm any turn under `cancellations` once its reviewer stopped.
 
 ```sh
 board inbox

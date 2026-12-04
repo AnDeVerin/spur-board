@@ -32,7 +32,8 @@ the reviewer agent posts approvals by itself.
 Adding `projects[].flows.reviews` is one-way, in `shadow` too. From the first poll, the pull
 request snapshots of the project repos carry review request events and the reviewer's own reviews
 (read since 1.7.0) and how each pull request was found (since 1.8.0); 1.8.0 is the first release
-that reads them all. Polls do not remove them, and neither does removing the block.
+that reads them all. Removing the block and polling are no downgrade cleanup: a pull request found
+for review keeps that mark on later reads.
 
 - An older release refuses a database with a newer schema.
 - A rollback across a schema change restores the backup taken before the update and loses the

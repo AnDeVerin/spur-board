@@ -112,7 +112,7 @@ Who gets its questions and comments: [addressees](how-board-works-blocks.md#addr
 
 ## Setup, downgrade and limits
 
-Adding `flows.reviews` is one-way for a downgrade, in `shadow` too: removing it does not remove
+Adding `flows.reviews` is one-way for a downgrade, in `shadow` too: removing it is no cleanup of
 the pull request facts it stores, and 1.8.0 is the first release that reads them. How to enable
 the flow, what a downgrade needs and the known limits:
 [Reviews flow: setup and limits](how-board-works-reviews-setup.md).
