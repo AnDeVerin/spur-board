@@ -10,7 +10,16 @@ your reviewer posts the review there. Rules of the rounds:
 - On start and on each ring, read `board inbox`. Take each `agent-review` turn whose `taken` is
   null with keyed `board inbox ack <entries>`. Your own (`taken.by` is
   `agent:<project>/$SPUR_SESSION`) needs no ack.
-- Leave a turn whose `taken.by` names another session or the operator.
+- Leave a turn held by a live session or by the operator: your ack would take it from them.
+- A turn whose holder session has ended stays taken, and the operator gets an item for it. A
+  session of your Spur project started as the replacement retakes it with keyed
+  `board inbox ack <entries>`. Before resuming, make sure the earlier reviewer has stopped and
+  check whether it already posted a review on that head; if it did, report that review instead of
+  reviewing again.
+- Start a reviewer only for a turn the ack lists under `acked`, or that `board inbox` shows as
+  yours. A turn under `alreadyHandled` that you did not hold has closed: re-read `board inbox`.
+- Before the reviewer posts, re-read `board inbox` and let it post only while the turn is still
+  listed as yours; otherwise stop it.
 - Review the turn's `head`. Run the reviewer outside your own session turn, so that a
   cancellation ring reaches you at once.
 - Keep at most one reviewer per turn, and track each running reviewer by its turn ID. A ring for

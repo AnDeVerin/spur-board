@@ -19,5 +19,8 @@ describe('review flow skill page', () => {
     expect(reviewFlow).toMatch(/[Nn]ever post[\s\S]*cancelled/);
     expect(reviewFlow).toMatch(/--note[\s\S]*earlier\s+findings/);
     expect(reviewFlow).toMatch(/at most one reviewer per turn/);
+    expect(reviewFlow).toMatch(/holder session has ended[\s\S]*replacement retakes it/);
+    expect(reviewFlow).toMatch(/under `acked`[\s\S]*`alreadyHandled`[\s\S]*has closed/);
+    expect(reviewFlow).toMatch(/Before the reviewer posts, re-read `board inbox`/);
   });
 });
