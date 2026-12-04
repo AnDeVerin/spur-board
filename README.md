@@ -44,10 +44,9 @@ or the CLI.
 ## Reviews flow
 
 Optionally, the Board also hands the review of other authors' pull requests to an agent. Each open
-pull request
-in the project repos that asks for a review from the reviewer account (by default your GitHub
-login) or a team you list becomes a task on the project's **Reviews** board, with the columns
-Review, Yours, Author, Approved and Done. A due round goes to a review orchestrator as a turn; the
+pull request in the project repos that asks for a review from the reviewer account (by default
+your GitHub login) or a team you list becomes a task on the project's **Reviews** board, with the
+columns Review, Yours, Author, Approved and Done. A due round goes to a review orchestrator as a turn; the
 reviewer agent posts its review on GitHub by itself, approvals included, and the round report
 brings the verdict and findings back to the Board. **Take over…** makes you the reviewer and stops
 the agent's rounds; **New round…** starts one and hands a request you own back to the agent.
@@ -66,7 +65,9 @@ request is where it is, and the two actions.
 To switch it on, add `projects[].flows.reviews` with an orchestrator for the `agent-review`
 column and restart the daemon. It starts in `shadow`: requests show on the Reviews board, and no
 round runs. Once they land where you expect and the reviewer agent posts as the reviewer account,
-set `mode: on` and restart; a switch back to `shadow` is the emergency stop. Read the
+set `mode: on` and restart. A switch back to `shadow` and a restart is the emergency stop: it
+closes the flow's turns but does not stop a reviewer that is already running, so stop that
+reviewer too and make sure it posts nothing more. Read the
 [reviews flow](docs/how-board-works-reviews.md), its [setup and limits](docs/how-board-works-reviews-setup.md),
 [review rounds](docs/how-board-works-rounds.md), the [Reviews board](docs/web-ui-reviews.md) and
 the [configuration example](docs/configuration.md#example-review-pull-requests-of-other-authors).
