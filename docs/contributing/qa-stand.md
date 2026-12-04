@@ -40,7 +40,7 @@ named scenarios only.
   commit, with an unchanged diff. `carried` replays an operator's approval during a round, then
   base merges with `--carry-reviews` (GitHub moves the reviews on the old head to the merge), and
   stays Approved; `kept` does the same without `--carry-reviews` and gets a `new_commit` round;
-  `lone-carried` carries a lone reported approval and also gets one, which the Board does today.
+  `lone-carried` carries a lone reported approval and stays Approved with no new round.
 
 ### A base merge by hand
 

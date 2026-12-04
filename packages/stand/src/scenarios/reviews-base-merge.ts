@@ -16,7 +16,7 @@ const APPROVED_TWICE = (move: 'carry' | 'keep') =>
 const REQUESTS: readonly Request[] = [
   request('carried', 'approved', 'Typed errors in the billing client', APPROVED_TWICE('carry')),
   request('kept', 'agent-review', 'Paginate the audit log export', APPROVED_TWICE('keep')),
-  request('lone-carried', 'agent-review', 'Index for the orders-by-customer query', [
+  request('lone-carried', 'approved', 'Index for the orders-by-customer query', [
     'take',
     { round: [0, 0, 0] },
     { baseMerge: 'carry' },
@@ -25,7 +25,7 @@ const REQUESTS: readonly Request[] = [
 
 export const reviewsBaseMerge = boardOf(
   'reviews-base-merge',
-  'Approved review requests after a merge of the base into the PR: one whose reviews GitHub carries to each merge, one whose reviews stay on the old head, and a lone reported approval carried to the merge. Reviews flow on, stand-qa bound.',
+  'Approved review requests after a merge of the base into the PR: one whose reviews GitHub carries to each merge, one whose reviews stay on the old head, and a lone reported approval carried to the merge that stays Approved. Reviews flow on, stand-qa bound.',
   'on',
   [REQUESTS],
 );
