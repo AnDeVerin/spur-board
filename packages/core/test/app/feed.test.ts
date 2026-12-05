@@ -64,6 +64,7 @@ async function raise(
   kind: ItemKind = 'worker_not_reading',
   itemKey = 'worker:B1',
   text = TEXT,
+  taskId = 1,
 ) {
   return scanTransaction(store, testConfig, (trx) =>
     raiseItem(trx, {
@@ -71,12 +72,21 @@ async function raise(
       kind,
       text,
       url: URL,
-      taskId: 1,
+      taskId,
       blockId: null,
       at: AT,
     }),
   );
 }
+
+/** The resolved line of a cleared item's edit: who closed it and when. */
+const resolvedBy = (
+  who: { kind: 'text'; text: string } | { kind: 'mention'; user: string },
+  time = '10:00',
+) => ({
+  kind: 'paragraph',
+  children: [{ kind: 'text', text: '✓ Resolved by ' }, who, { kind: 'text', text: ` at ${time}` }],
+});
 
 describe('operator item feed', () => {
   it('writes one linked line with actions and edits it to cleared', async () => {
@@ -118,14 +128,9 @@ describe('operator item feed', () => {
     await ctx.sender.tick();
     await scanTransaction(ctx.store, testConfig, (trx) => clearItem(trx, item.id, AT, 'operator'));
     await ctx.sender.tick();
-    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual({
-      kind: 'paragraph',
-      children: [
-        { kind: 'text', text: '✓ Resolved by ' },
-        { kind: 'mention', user: 'operator' },
-        { kind: 'text', text: ` at ${time}` },
-      ],
-    });
+    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual(
+      resolvedBy({ kind: 'mention', user: 'operator' }, time),
+    );
   });
 
   it.each<ItemKind>(['worker_not_reading', 'board_observation'])(
@@ -221,14 +226,9 @@ describe('operator item feed', () => {
       clearItem(trx, item.id, AT, 'agent:proj/worker-1'),
     );
     await ctx.sender.tick();
-    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual({
-      kind: 'paragraph',
-      children: [
-        { kind: 'text', text: '✓ Resolved by ' },
-        { kind: 'text', text: 'proj/worker-1' },
-        { kind: 'text', text: ' at 10:00' },
-      ],
-    });
+    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual(
+      resolvedBy({ kind: 'text', text: 'proj/worker-1' }),
+    );
   });
 
   it('mentions the operator when a session of an operator-role project closes it', async () => {
@@ -246,14 +246,9 @@ describe('operator item feed', () => {
       clearItem(trx, item.id, AT, 'agent:ops/op-1'),
     );
     await ctx.sender.tick();
-    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual({
-      kind: 'paragraph',
-      children: [
-        { kind: 'text', text: '✓ Resolved by ' },
-        { kind: 'mention', user: 'operator' },
-        { kind: 'text', text: ' at 10:00' },
-      ],
-    });
+    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual(
+      resolvedBy({ kind: 'mention', user: 'operator' }),
+    );
   });
 
   /** Board-wide operator ops is the curator of proj and the operator of side. */
@@ -269,10 +264,6 @@ describe('operator item feed', () => {
       spurProjects: [{ name: 'ops', role: 'operator' }],
     });
   };
-  const resolvedBy = (who: { kind: 'text'; text: string } | { kind: 'mention'; user: string }) => ({
-    kind: 'paragraph',
-    children: [{ kind: 'text', text: '✓ Resolved by ' }, who, { kind: 'text', text: ' at 10:00' }],
-  });
 
   it('names the board-wide operator by session where it is curator, else mentions the operator', async () => {
     const config = curatorElsewhere();
@@ -298,17 +289,7 @@ describe('operator item feed', () => {
       resolvedBy({ kind: 'text', text: 'ops/op-1' }),
     );
 
-    const side = await scanTransaction(ctx.store, config, (trx) =>
-      raiseItem(trx, {
-        itemKey: 'worker:B2',
-        kind: 'worker_not_reading',
-        text: TEXT,
-        url: URL,
-        taskId: 2,
-        blockId: null,
-        at: AT,
-      }),
-    );
+    const side = await raise(ctx.store, 'worker_not_reading', 'worker:B2', TEXT, 2);
     await ctx.sender.tick();
     await scanTransaction(ctx.store, config, (trx) =>
       clearItem(trx, side.id, AT, 'agent:ops/op-1'),
@@ -344,14 +325,7 @@ describe('operator item feed', () => {
       },
       slackOffConfig,
     );
-    expect(body.at(-1)).toEqual({
-      kind: 'paragraph',
-      children: [
-        { kind: 'text', text: '✓ Resolved by ' },
-        { kind: 'text', text: 'operator' },
-        { kind: 'text', text: ' at 10:00' },
-      ],
-    });
+    expect(body.at(-1)).toEqual(resolvedBy({ kind: 'text', text: 'operator' }));
   });
 
   it('caps a long summary by code points so an emoji at the cut stays whole', async () => {
