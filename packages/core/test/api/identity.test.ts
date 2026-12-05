@@ -1,5 +1,5 @@
 import { scanTransaction } from '../../src/app/secrets.ts';
-import { configSchema, type Config } from '@spur-board/contracts';
+import { configSchema } from '@spur-board/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authorize,
@@ -484,27 +484,30 @@ describe('API identity', () => {
     expect(verifyToken).not.toHaveBeenCalled();
   });
 
-  it('names the Board projects of a Spur project listed under several', async () => {
+  it('accepts a session of a Spur project listed under several Board projects', async () => {
     const store = await storeWithSession();
     const [board] = config.projects;
     if (board === undefined) throw new Error('Missing project');
-    // configSchema refuses this shape, so the config is built without parsing.
-    const duplicated: Config = { ...config, projects: [board, { ...board, id: 'other' }] };
+    const shared = configSchema.parse({
+      projects: [
+        board,
+        { ...board, id: 'other', spurProjects: [{ name: 'worker', role: 'curator' }] },
+      ],
+      operator: { slack: 'operator' },
+      digest: { tz: 'UTC' },
+    });
     const verifyToken = vi.fn();
     await expect(
       identify(
         {
           store,
-          config: duplicated,
+          config: shared,
           lookupSession: vi.fn().mockResolvedValue({ project: 'worker', status: 'running' }),
           verifyToken,
         },
         { session: 'worker-1', authorization: 'Bearer valid' },
       ),
-    ).rejects.toMatchObject({
-      code: 'forbidden',
-      hint: 'Spur project "worker" is listed under several Board projects: board, other. Ask the operator to keep it under one of them in the Board\'s config.yaml (not Spur\'s spur.yaml) and restart the Board daemon.',
-    });
+    ).resolves.toBe('agent:worker/worker-1');
     expect(verifyToken).not.toHaveBeenCalled();
   });
 
