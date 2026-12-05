@@ -8,7 +8,7 @@ import type { Board, Scenario, ScenarioEntities, ScenarioFakes } from './index.t
 export const REPO = 'stand-org/board';
 export const ISSUE = issueKey(1);
 export const PR = `${REPO}#1`;
-const A = 'a'.repeat(40);
+export const A = 'a'.repeat(40);
 export const STEP_MS = 15_000;
 
 /**

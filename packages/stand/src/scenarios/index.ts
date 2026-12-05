@@ -22,6 +22,7 @@ import {
   approvalUncounted,
 } from './approval-freshness.ts';
 import { cardLong } from './card.ts';
+import { curatorAcrossProjects } from './curator-across-projects.ts';
 import { columnsBasic, columnsBasicJira, columnsUnknown } from './columns-basic.ts';
 import { dispatchCourseCheck, dispatchCourseCheckTo } from './course-check.ts';
 import { defaultBranchRed } from './default-branch.ts';
@@ -189,12 +190,17 @@ export interface Scenario {
   name: string;
   summary: string;
   /**
-   * Merged into the stand's config: `thresholds`, `adapters` and `slack` deep-merge, and `stand`
+   * Merged into the stand's config: `thresholds`, `adapters` and `slack` deep-merge, `stand`
    * replaces the `columns`, `dispatcher`, `spurProjects`, `approvalWatch` and `flows` of the
-   * `stand` project. Nothing else may change.
+   * `stand` project, `standJira` the `spurProjects` of the `stand-jira` project, and
+   * `spurProjects` the top-level board-wide list. Nothing else may change.
    */
   config?: {
     thresholds?: Partial<Config['thresholds']>;
+    /** `curator-across-projects` makes `stand-curator` the board-wide operator. */
+    spurProjects?: Config['spurProjects'];
+    /** `curator-across-projects` gives the stand-jira project a curator of its own. */
+    standJira?: { spurProjects?: Config['projects'][number]['spurProjects'] };
     adapters?: Record<string, object>;
     /** The operator conversation scenario names its default addressee. */
     slack?: { defaultAddressee?: string };
@@ -236,6 +242,7 @@ export const SCENARIOS: readonly Scenario[] = [
   curatorAbsent,
   projectQuestionToOperator,
   operatorConversation,
+  curatorAcrossProjects,
   workerKilledNoPr,
   spurSourceSilent,
   spurLocalArtifactLinks,
@@ -327,23 +334,27 @@ function merge(base: unknown, extra: unknown): unknown {
 }
 
 /**
- * The stand's config with the scenario's `thresholds`, `adapters` and `slack` deep-merged in, and
- * its `stand` keys written over the `stand` project's.
+ * The stand's config with the scenario's `thresholds`, `adapters` and `slack` deep-merged in, its
+ * `stand` and `standJira` keys written over those projects' own, and its `spurProjects` as the
+ * top-level list.
  */
 export function mergeConfig(
   config: Record<string, unknown>,
   extra: NonNullable<Scenario['config']>,
 ): Record<string, unknown> {
-  const { stand } = extra;
+  const { stand, standJira } = extra;
+  const over: Record<string, object | undefined> = { stand, 'stand-jira': standJira };
   return {
     ...config,
-    ...(stand === undefined
+    ...(stand === undefined && standJira === undefined
       ? {}
       : {
-          projects: (config['projects'] as Record<string, unknown>[]).map((project) =>
-            project['id'] === 'stand' ? { ...project, ...stand } : project,
-          ),
+          projects: (config['projects'] as Record<string, unknown>[]).map((project) => ({
+            ...project,
+            ...over[project['id'] as string],
+          })),
         }),
+    ...(extra.spurProjects === undefined ? {} : { spurProjects: extra.spurProjects }),
     ...(extra.thresholds === undefined
       ? {}
       : { thresholds: merge(config['thresholds'], extra.thresholds) }),

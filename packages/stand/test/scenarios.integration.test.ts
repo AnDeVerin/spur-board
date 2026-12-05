@@ -296,6 +296,7 @@ describe('scenarios', () => {
       'curator-absent',
       'project-question-to-operator',
       'operator-conversation',
+      'curator-across-projects',
       'worker-killed-no-pr',
       'spur-source-silent',
       'spur-local-artifact-links',
@@ -1596,6 +1597,94 @@ describe('curator scenarios', () => {
       expect.objectContaining({ block: id }),
     );
   }, 60_000);
+
+  it('curator-across-projects: the board-wide operator acts as curator only in the stand project', async () => {
+    const manifest = await up();
+    const { scenario } = await seed('curator-across-projects');
+    for (const line of [
+      '# Scenario curator-across-projects sets the board-wide Spur projects here.\n',
+      "# Scenario curator-across-projects sets the stand-jira project's Spur projects here.\n",
+    ])
+      expect(configText(current())).toContain(line);
+    const config = YAML.parse(configText(current())) as {
+      spurProjects?: { name: string; role: string }[];
+      projects: { id: string; spurProjects?: { name: string; role: string }[] }[];
+    };
+    expect(config.spurProjects).toEqual([{ name: 'stand-curator', role: 'operator' }]);
+    expect(config.projects.find((project) => project.id === 'stand-jira')?.spurProjects).toEqual([
+      { name: 'stand-jira-curator', role: 'curator' },
+    ]);
+    const asked = scenario.blocks?.['question'];
+    const escalated = scenario.blocks?.['escalated'];
+    if (asked === undefined || escalated === undefined) throw new Error('the seed named no blocks');
+
+    // The worker's question in the stand project goes to the curator and rings its session.
+    expect(await blockOf('stand-org/board#2', asked)).toMatchObject({
+      state: 'open',
+      addressee: 'curator',
+    });
+    expect(await sendsNaming(manifest.roles.curator, asked)).not.toEqual([]);
+
+    // Its inbox lists the curator's block and Product Review turn there, not the operator's block.
+    const inbox = await asCurator(manifest, ['inbox', '--json']);
+    expect(inbox.code, inbox.stderr).toBe(0);
+    const read = JSON.parse(inbox.stdout) as {
+      blocks: { id: string }[];
+      turns: { task: string; reason: string }[];
+    };
+    expect(read.blocks.map((block) => block.id)).toContain(asked);
+    expect(read.blocks.map((block) => block.id)).not.toContain(escalated);
+    expect(read.turns).toContainEqual(
+      expect.objectContaining({
+        task: 'stand-org/board#1',
+        reason: 'product-review: no_review_on_head',
+      }),
+    );
+
+    // The escalated question waits for the operator in one Slack thread with the curator's note.
+    expect(await blockOf('stand-org/board#3', escalated)).toMatchObject({
+      state: 'open',
+      addressee: 'operator',
+    });
+    const orchestrators = (await slack()).filter((message) => channelOf(message) === 'C0STANDORCH');
+    const root = orchestrators.find(
+      (message) => message.root && message.text.includes('May the export drop the legacy column?'),
+    );
+    if (root === undefined) throw new Error('no root message holds the escalated question');
+    expect(orchestrators).toContainEqual(
+      expect.objectContaining({
+        conversation: root.conversation,
+        root: false,
+        text: expect.stringContaining('The operator owns the export format.') as unknown,
+      }),
+    );
+
+    // The curator answers; the feed carries it as a curator's answer, not the operator's.
+    const answered = await asCurator(manifest, ['answer', asked, 'Use en-GB.']);
+    expect(answered.code, answered.stderr).toBe(0);
+    expect(await blockOf('stand-org/board#2', asked)).toMatchObject({
+      state: 'unblocked',
+      outcome: 'done',
+    });
+    await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 10_000 });
+    const feed = (await slack()).filter(
+      (message) => channelOf(message) === 'C0STANDFEED' && message.text.includes('Use en-GB.'),
+    );
+    expect(feed).toEqual([
+      expect.objectContaining({
+        root: true,
+        actions: [],
+        marker: expect.stringMatching(/^feed\.line:curator-answer:/) as unknown,
+      }),
+    ]);
+
+    // No operator right in the stand project; the operator's in stand-jira, which it serves.
+    const refused = await asCurator(manifest, ['task', 'archive', 'stand-org/board#3']);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('forbidden');
+    const archived = await asCurator(manifest, ['task', 'archive', 'STAND-1']);
+    expect(archived.code, archived.stderr).toBe(0);
+  }, 90_000);
 });
 
 describe('dispatcher scenarios', () => {
