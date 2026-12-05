@@ -32,7 +32,8 @@ class GithubIssuesHttpError extends AdapterError {
   }
 }
 
-const validationWire = z.object({ errors: z.array(z.object({ field: z.unknown() })) });
+const validationWire = z.object({ errors: z.array(z.unknown()) });
+const assigneeError = z.object({ field: z.literal('assignee') });
 
 /** True when a 422 body names the `assignee` parameter among its validation errors. */
 function rejectsAssignee(body: string): boolean {
@@ -43,7 +44,10 @@ function rejectsAssignee(body: string): boolean {
     return false;
   }
   const parsed = validationWire.safeParse(value);
-  return parsed.success && parsed.data.errors.some((entry) => entry.field === 'assignee');
+  // Each entry is checked on its own: GitHub can mix strings and objects in one array.
+  return (
+    parsed.success && parsed.data.errors.some((entry) => assigneeError.safeParse(entry).success)
+  );
 }
 
 const MALFORMED = 'Malformed GitHub issue response';

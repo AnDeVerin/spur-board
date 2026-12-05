@@ -638,11 +638,16 @@ describe('GitHub Issues source', () => {
     errors: [{ resource: 'Issue', field: 'assignee', code: 'invalid' }],
   };
   const genericRejected = { message: 'Validation Failed', errors: [{ code: 'custom' }] };
+  const mixedRejected = {
+    message: 'Validation Failed',
+    errors: ['spam detected', { resource: 'Issue', field: 'assignee', code: 'invalid' }],
+  };
   const page2 = 'https://api.github.com/repositories/42/issues?page=2';
 
   it.each([
     ['a first page rejecting the assignee', assigneeTracker, false, assigneeRejected, 'config'],
     ['a first page with another 422', assigneeTracker, false, genericRejected, 'partial'],
+    ['a first page mixing a string error', assigneeTracker, false, mixedRejected, 'config'],
     ['a 422 body that is not JSON', assigneeTracker, false, 'spam', 'partial'],
     ['a later page rejecting the assignee', assigneeTracker, true, assigneeRejected, 'partial'],
     ['no assignee in the config', labelTracker, false, assigneeRejected, 'partial'],
