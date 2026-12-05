@@ -23,11 +23,12 @@ export interface GithubIssuesOptions {
 
 class GithubIssuesHttpError extends AdapterError {
   readonly status: number;
-  readonly body: string;
-  constructor(status: number, failure: AdapterError, body: string) {
+  /** A 422 whose validation errors name `assignee`; the body itself is never kept. */
+  readonly rejectsAssignee: boolean;
+  constructor(status: number, failure: AdapterError, rejectsAssignee: boolean) {
     super(failure.kind, failure.message, { retryAt: failure.retryAt });
     this.status = status;
-    this.body = body;
+    this.rejectsAssignee = rejectsAssignee;
   }
 }
 
@@ -175,7 +176,11 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
           { status: response.status, headers: response.headers, body },
           options.now(),
         );
-        throw new GithubIssuesHttpError(response.status, failure, body);
+        throw new GithubIssuesHttpError(
+          response.status,
+          failure,
+          response.status === 422 && rejectsAssignee(body),
+        );
       }
       let value: unknown;
       try {
@@ -236,8 +241,7 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
           next === url &&
           options.tracker.assignee !== undefined &&
           error instanceof GithubIssuesHttpError &&
-          error.status === 422 &&
-          rejectsAssignee(error.body)
+          error.rejectsAssignee
         )
           throw new AdapterError('config', 'Configured GitHub assignee is unknown');
         if (allowPartial && error instanceof AdapterError && error.kind === 'transient')

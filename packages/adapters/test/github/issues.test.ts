@@ -679,6 +679,33 @@ describe('GitHub Issues source', () => {
     }
   });
 
+  it.each([
+    ['a throttled listing', '/repos/acme/board/issues', 429],
+    ['a rejected detail read', '/repos/acme/board/issues/9', 422],
+  ] as const)('keeps the response body off the error of %s', async (_name, failing, status) => {
+    const secret = { token: 'ghp_secret-value', errors: [{ field: 'assignee' }] };
+    const { fetcher } = routed({
+      '/repos/acme/board/issues': () => Response.json([]),
+      [failing]: () => Response.json(secret, { status }),
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker: { ...labelTracker, assignee: 'ghost-login' },
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    const ref = { kind: 'ticket', trackerId: id, key: 'acme/board#9' } as const;
+    const error: unknown = await adapter.poll(context([ref])).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(AdapterError);
+    expect(JSON.stringify(error)).not.toContain('ghp_secret-value');
+    expect(JSON.stringify(Object.values(error as object))).not.toContain('ghp_secret-value');
+  });
+
   it('passes extra fields and an unknown issue state', async () => {
     const extended = {
       ...issue(1),
