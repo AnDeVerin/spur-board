@@ -30,8 +30,9 @@ verbs and scenario names; this card keeps the rules and traps.
 - `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift.
 - A reset whose restored clock would reach a Done task's weekly archive slot (Saturday 00:00
   UTC) seeds again rather than restoring (`packages/stand/src/archive-slot.ts`). The clock shifts
-  a seed makes while a task is Done must total under 30 s, so its own shifts cannot carry its Done
-  tasks across a slot (restore-reset test, `packages/stand/test/scenarios.integration.test.ts`).
+  a seed makes while a task is Done must total under 30 s (restore-reset test,
+  `packages/stand/test/scenarios.integration.test.ts`). A seed that runs across the slot can still
+  archive its Done tasks: seed again after it.
 
 ## Fakes
 

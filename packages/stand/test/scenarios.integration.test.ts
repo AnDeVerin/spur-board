@@ -38,10 +38,7 @@ const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const SEED_WAIT = { condition: 'scenario', timeoutMs: 30_000 };
 /** Wednesday noon UTC: no reset of a seed started then reaches the weekly archive slot. */
 const MIDWEEK = '2026-12-02T12:00:00Z';
-/**
- * How far a seed may shift the clock once a task is Done: the replayed shifts plus this stay under
- * the 60 s a restore keeps clear of a Done task's archive slot.
- */
+/** How far, in all, a seed may shift the clock while a task is Done. */
 const SHIFT_AFTER_DONE_MS = 30_000;
 /** A stand clock that runs from `iso` on. */
 const clockFrom = (iso: string): { now: () => number } => {
@@ -3602,7 +3599,7 @@ describe('snapshots', () => {
       );
       await up({ scenarios: [scenario], clock: clockFrom(MIDWEEK) });
       await seed(name);
-      // Its shifts while a task is Done stay short, so they carry no Done task across a slot.
+      // Its shifts while a task is Done stay short; a seed across the slot can still archive it.
       expect(shiftedAfterDone()).toBeLessThan(SHIFT_AFTER_DONE_MS);
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
       expect(reset.snapshot).toBe('restored');
