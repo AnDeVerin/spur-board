@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.23.2](https://github.com/AnDeVerin/spur-board/compare/v1.23.1...v1.23.2) (2026-12-05)
+
+### Bug Fixes
+
+* **stand:** [#1009](https://github.com/AnDeVerin/spur-board/issues/1009) keep seeds and restore-resets clear of the weekly archive slot ([#1010](https://github.com/AnDeVerin/spur-board/issues/1010)) ([d524c57](https://github.com/AnDeVerin/spur-board/commit/d524c5751d5656f73062a3fc07b6d4de3675db5d))
+
 ## [1.23.1](https://github.com/AnDeVerin/spur-board/compare/v1.23.0...v1.23.1) (2026-12-04)
 
 ### Bug Fixes
