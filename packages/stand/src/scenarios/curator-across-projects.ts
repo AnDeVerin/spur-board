@@ -1,7 +1,7 @@
 // One Spur project in two board projects with a role in each: `stand-curator` is the board-wide
 // operator, and the `stand` project lists it as its curator, so there it holds only that role and
 // binds Product Review; `stand-jira`, served by it as operator, has a curator of its own.
-import { A, begin, openPr, submit, take } from './dispatcher.ts';
+import { A, begin, openPr, REPO, submit, take } from './dispatcher.ts';
 import {
   issueKey,
   jiraKey,
@@ -12,7 +12,6 @@ import {
 } from './helpers.ts';
 import type { Board, Scenario, ScenarioEntities } from './index.ts';
 
-const REPO = 'stand-org/board';
 const QUESTION = 'Which locale should the export use?';
 const ESCALATED = 'May the export drop the legacy column?';
 const NOTE = 'The operator owns the export format.';
