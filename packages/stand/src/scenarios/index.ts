@@ -192,15 +192,22 @@ export interface Scenario {
   /**
    * Merged into the stand's config: `thresholds`, `adapters` and `slack` deep-merge, `stand`
    * replaces the `columns`, `dispatcher`, `spurProjects`, `approvalWatch` and `flows` of the
-   * `stand` project, `standJira` the `spurProjects` of the `stand-jira` project, and
+   * `stand` project, `standJira` the `dispatcher` and `spurProjects` of the `stand-jira` project,
+   * and
    * `spurProjects` the top-level board-wide list. Nothing else may change.
    */
   config?: {
     thresholds?: Partial<Config['thresholds']>;
     /** `curator-across-projects` makes `stand-curator` the board-wide operator. */
     spurProjects?: Config['spurProjects'];
-    /** `curator-across-projects` gives the stand-jira project a curator of its own. */
-    standJira?: { spurProjects?: Config['projects'][number]['spurProjects'] };
+    /**
+     * `curator-across-projects` gives the stand-jira project a curator of its own and turns its
+     * dispatcher on, so STAND-1 waits in Dev.
+     */
+    standJira?: {
+      dispatcher?: { mode: 'shadow' | 'on' };
+      spurProjects?: Config['projects'][number]['spurProjects'];
+    };
     adapters?: Record<string, object>;
     /** The operator conversation scenario names its default addressee. */
     slack?: { defaultAddressee?: string };

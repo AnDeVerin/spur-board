@@ -1,6 +1,7 @@
 // One Spur project in two board projects with a role in each: `stand-curator` is the board-wide
 // operator, and the `stand` project lists it as its curator, so there it holds only that role and
-// binds Product Review; `stand-jira`, served by it as operator, has a curator of its own.
+// binds Product Review; `stand-jira`, served by it as operator, has a curator of its own and a
+// dispatcher on, with STAND-1 in Dev.
 import { A, begin, openPr, REPO, submit, take } from './dispatcher.ts';
 import {
   issueKey,
@@ -17,6 +18,13 @@ const ESCALATED = 'May the export drop the legacy column?';
 const NOTE = 'The operator owns the export format.';
 const REVIEW = 'product-review: no_review_on_head';
 const STEP_MS = 20_000;
+const JIRA_WORKER = 'stand-jira-worker';
+
+/** The column of STAND-1 in stand-jira, if the board has it yet. */
+async function jiraColumn(board: Board): Promise<string | undefined> {
+  const { tasks } = await board.call('operator', 'status.get', { project: 'stand-jira' });
+  return tasks.find((task) => task.key === jiraKey(1))?.column;
+}
 
 /** The curator's open Product Review turn on issue 1, if any. */
 async function curatorTurn(board: Board): Promise<string | undefined> {
@@ -46,7 +54,7 @@ async function openBlockTo(
 export const curatorAcrossProjects: Scenario = {
   name: 'curator-across-projects',
   summary:
-    'stand-curator is the board-wide operator and the stand curator: Product Review on issue 1, a question on issue 2, an escalated one on issue 3, STAND-1 in stand-jira.',
+    'stand-curator is the board-wide operator and the stand curator: Product Review on issue 1, a question on issue 2, an escalated one on issue 3, STAND-1 in the stand-jira Dev column.',
   config: {
     spurProjects: [{ name: 'stand-curator', role: 'operator' }],
     stand: {
@@ -60,7 +68,10 @@ export const curatorAcrossProjects: Scenario = {
       dispatcher: { mode: 'on' },
       spurProjects: [...STAND_SPUR_PROJECTS, { name: 'stand-curator', role: 'curator' }],
     },
-    standJira: { spurProjects: [{ name: 'stand-jira-curator', role: 'curator' }] },
+    standJira: {
+      dispatcher: { mode: 'on' },
+      spurProjects: [{ name: 'stand-jira-curator', role: 'curator' }],
+    },
   },
   async seed(board, fakes) {
     await fakes.spur('session', { id: board.roles.worker, state: 'waiting' });
@@ -108,8 +119,22 @@ export const curatorAcrossProjects: Scenario = {
       'curator-across-projects-escalate',
     );
 
+    // A worker linked to STAND-1 puts it in Dev, so that column's help names stand-jira's curator.
     await openJiraIssues(fakes, 1);
     await board.poll();
+    await fakes.spur('session', { id: JIRA_WORKER, project: 'stand-worker', state: 'waiting' });
+    await board.call('operator', 'link.add', {
+      mode: 'session',
+      task: jiraKey(1),
+      session: JIRA_WORKER,
+      reason: 'Stand curator across projects',
+    });
+    await board.poll();
+    await board.until(
+      `${jiraKey(1)} in dev`,
+      STEP_MS,
+      async () => (await jiraColumn(board)) === 'dev',
+    );
     await board.wait('outbox-drained');
     return {
       tasks: {
@@ -119,12 +144,16 @@ export const curatorAcrossProjects: Scenario = {
         jira: jiraKey(1),
       },
       blocks: { question: question.id, escalated: escalated.id },
-      sessions: { worker: board.roles.worker, curator: board.roles.curator },
+      sessions: {
+        worker: board.roles.worker,
+        curator: board.roles.curator,
+        jiraWorker: JIRA_WORKER,
+      },
     };
   },
   async settled({ board, fakes, entities }) {
     const { messages } = await fakes.slack.outbox();
-    const { tasks } = await board.call('operator', 'status.get', {});
+    const jira = await jiraColumn(board);
     return settledUnless([
       ...(await openBlockTo(board, entities, 'question', 'curator')),
       ...(await openBlockTo(board, entities, 'escalated', 'operator')),
@@ -134,7 +163,7 @@ export const curatorAcrossProjects: Scenario = {
       ...((await curatorTurn(board)) === undefined
         ? [`the curator inbox lists no ${REVIEW} turn on ${issueKey(1)}`]
         : []),
-      ...(tasks.some((task) => task.key === jiraKey(1)) ? [] : [`no task ${jiraKey(1)} yet`]),
+      ...(jira === 'dev' ? [] : [`${jiraKey(1)} is in ${jira ?? 'no column'}, not dev`]),
     ]);
   },
 };

@@ -1604,15 +1604,40 @@ describe('curator scenarios', () => {
     for (const line of [
       '# Scenario curator-across-projects sets the board-wide Spur projects here.\n',
       "# Scenario curator-across-projects sets the stand-jira project's Spur projects here.\n",
+      "# Scenario curator-across-projects sets the stand-jira project's dispatcher here.\n",
     ])
       expect(configText(current())).toContain(line);
     const config = YAML.parse(configText(current())) as {
       spurProjects?: { name: string; role: string }[];
-      projects: { id: string; spurProjects?: { name: string; role: string }[] }[];
+      projects: {
+        id: string;
+        dispatcher?: { mode: string };
+        spurProjects?: { name: string; role: string }[];
+      }[];
     };
     expect(config.spurProjects).toEqual([{ name: 'stand-curator', role: 'operator' }]);
-    expect(config.projects.find((project) => project.id === 'stand-jira')?.spurProjects).toEqual([
-      { name: 'stand-jira-curator', role: 'curator' },
+    expect(config.projects.find((project) => project.id === 'stand-jira')).toMatchObject({
+      dispatcher: { mode: 'on' },
+      spurProjects: [{ name: 'stand-jira-curator', role: 'curator' }],
+    });
+    // STAND-1 waits in stand-jira's Dev, so the web shows that column's head and its help.
+    const jira = await op<{ tasks: { key: string; column: string }[] }>(current(), 'status.get', {
+      project: 'stand-jira',
+    });
+    expect(jira.tasks).toContainEqual(expect.objectContaining({ key: 'STAND-1', column: 'dev' }));
+    const described = await op<{
+      projects: {
+        columns: {
+          id: string;
+          escalation: { chain: { role: string; project: string | null }[] };
+        }[];
+      }[];
+    }>(current(), 'columns.describe', { project: 'stand-jira' });
+    const dev = described.projects[0]?.columns.find((column) => column.id === 'dev');
+    expect(dev?.escalation.chain.map(({ role, project }) => [role, project])).toEqual([
+      ['worker', null],
+      ['curator', 'stand-jira-curator'],
+      ['operator', null],
     ]);
     const asked = scenario.blocks?.['question'];
     const escalated = scenario.blocks?.['escalated'];
