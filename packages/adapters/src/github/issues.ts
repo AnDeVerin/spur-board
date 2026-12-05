@@ -40,6 +40,7 @@ const issueWire = z.object({
   updated_at: text.refine((value) => !Number.isNaN(Date.parse(value))),
   labels: z.array(z.object({ name: text })),
   assignee: z.object({ login: text }).nullish(),
+  assignees: z.array(z.object({ login: text })).nullish(),
   user: z.object({ login: text }).nullish(),
   milestone: z.object({ title: text }).nullish(),
   pull_request: z.unknown().optional(),
@@ -87,6 +88,11 @@ function matchesFilter(issue: IssueWire, tracker: Tracker): boolean {
     issue.user?.login.toLowerCase() !== tracker.author.toLowerCase()
   )
     return false;
+  if (tracker.assignee !== undefined) {
+    const wanted = tracker.assignee.toLowerCase();
+    const logins = [...(issue.assignees ?? []), ...(issue.assignee ? [issue.assignee] : [])];
+    if (!logins.some((assignee) => assignee.login.toLowerCase() === wanted)) return false;
+  }
   if (tracker.label === undefined && tracker.milestone === undefined) return true;
   if (tracker.label !== undefined)
     return issue.labels.some((label) => label.name === tracker.label);
@@ -118,6 +124,8 @@ function restBudget(headers: Headers): Batch['budget'] {
  * Lists open filter issues, or every open issue when neither label nor milestone is set, and
  * resolves requested tickets missing from that listing. With `tracker.author` the listing sends
  * `creator`, and a requested issue opened by another login, or by no login, is out of filter.
+ * With `tracker.assignee` the listing sends `assignee`, a requested issue is out of filter unless
+ * the login is among its assignees, and a 422 listing rejects the poll as a config error.
  */
 export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter {
   const transport = options.fetch ?? fetch;
@@ -204,6 +212,13 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       try {
         page = await request(next, signal);
       } catch (error) {
+        if (
+          allowPartial &&
+          options.tracker.assignee !== undefined &&
+          error instanceof GithubIssuesHttpError &&
+          error.status === 422
+        )
+          throw new AdapterError('config', 'Configured GitHub assignee is unknown');
         if (allowPartial && error instanceof AdapterError && error.kind === 'transient')
           return { values: results, complete: false };
         throw error;
@@ -258,6 +273,8 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       if (milestone !== undefined) filter.searchParams.set('milestone', String(milestone));
       if (options.tracker.author !== undefined)
         filter.searchParams.set('creator', options.tracker.author);
+      if (options.tracker.assignee !== undefined)
+        filter.searchParams.set('assignee', options.tracker.assignee);
       let listed: unknown[] = [];
       let complete = true;
       try {
