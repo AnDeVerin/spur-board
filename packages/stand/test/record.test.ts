@@ -475,6 +475,12 @@ describe('record:fakes', () => {
         },
       ],
       [
+        'no assignee filter',
+        (config) => {
+          (projects(config)[1]?.['tracker'] as Raw)['assignee'] = 'acme';
+        },
+      ],
+      [
         'exactly one Jira project',
         (config) => {
           projects(config).push({
