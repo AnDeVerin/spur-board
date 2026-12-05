@@ -11096,11 +11096,12 @@ describe('mode switch', () => {
             const old = { turn: id, ...said('request_changes', B) };
             const input = { turn: id, ...said('approve'), note: 'two nits' };
             const expected = [
-              `late report of ${id} on bbbbbbb: request_changes, P1 1, P2 0, P3 0`,
-              `${id} on aaaaaaa: approve, P1 0, P2 0, P3 2`,
+              'Review (1) on bbbbbbb: request_changes (P1 1). Late report.',
+              'Review (1) on aaaaaaa: approve (P3 2).',
             ];
             for (const key of ['late-1', 'late-1', 'late-2']) await ctx.report(REV, old, key);
             for (const key of ['ok-1', 'ok-1', 'ok-2']) await ctx.report(REV, input, key);
+            expect((await stored(ctx)).map((row) => row.late)).toEqual([1, 0]);
             expect(await lines(ctx)).toEqual(expected);
             await ctx.reviewPr(approved);
             expect(await lines(ctx)).toEqual(expected);
@@ -11132,8 +11133,38 @@ describe('mode switch', () => {
             const { ctx, id } = await taken();
             await ctx.report(REV, { turn: id, ...said('skipped') });
             expect(await lines(ctx)).toEqual([
-              `${id} on aaaaaaa: skipped, P1 0, P2 0, P3 0`,
+              'Review (1) on aaaaaaa: skipped.',
               'ended: skipped: trivial change',
+            ]);
+          });
+
+          it('names the round of the reported turn, a late report on an earlier round too', async () => {
+            const { ctx, task, id: first } = await taken({ ...ON, secondRepo: true });
+            const changes = { ...said('request_changes'), p1: 0, p2: 2 };
+            await ctx.report(REV, { turn: first, ...changes, p3: 3 });
+            // A round of another task opens between the two: only this task's rounds count.
+            await ctx.reviewPr(due, 'o/b');
+            const other = (await prTasks(ctx)).find((row) => row.id !== task.id);
+            expect(await reviewTurns(ctx, other?.id ?? 0)).toHaveLength(1);
+            const { turn: second } = await ctx.keyed('o/r#12').round();
+            await ctx.ack(REV, second);
+            await ctx.report(REV, { turn: first, ...changes, p3: 4 });
+            await ctx.report(REV, { turn: second, ...said('approve'), p3: 0 });
+            const [t1, t2] = (await reviewTurns(ctx, task.id)).map((turn) => turn.id);
+            expect((await stored(ctx)).map((row) => [row.turn_id, row.late])).toEqual([
+              [t1, 0],
+              [t1, 1],
+              [t2, 0],
+            ]);
+            expect(await lines(ctx)).toEqual([
+              'Review (1) on aaaaaaa: request_changes (P2 2, P3 3).',
+              'Review (1) on aaaaaaa: request_changes (P2 2, P3 4). Late report.',
+              'Review (2) on aaaaaaa: approve.',
+            ]);
+            const { rounds } = await ctx.keyed('o/r#12').get();
+            expect(rounds?.map((round) => [round.turn, round.number])).toEqual([
+              [first, 1],
+              [second, 2],
             ]);
           });
 

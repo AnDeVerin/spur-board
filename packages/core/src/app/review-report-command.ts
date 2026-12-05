@@ -44,13 +44,55 @@ async function sameReports(trx: Trx, turn: Row<'turn'>, input: Input) {
 }
 
 /**
+ * The number of the round `turn` opened: its place among the task's `agent-review` turns, oldest
+ * first, as `taskReviews` numbers `rounds[]`.
+ */
+async function roundOf(trx: Trx, turn: Row<'turn'>): Promise<number> {
+  const { count } = await trx
+    .selectFrom('turn')
+    .select((eb) => eb.fn.countAll<number>().as('count'))
+    .where('task_id', '=', turn.task_id)
+    .where('column', '=', REVIEW_COLUMN)
+    .where('id', '<=', turn.id)
+    .executeTakeFirstOrThrow();
+  return count;
+}
+
+/**
+ * The feed line of a stored report: `Review (<round>) on <sha7>: <verdict>.`, with the counts
+ * above 0 in brackets before the period and ` Late report.` after it for a late one.
+ */
+function reportLine(line: {
+  round: number;
+  sha: string;
+  verdict: string;
+  p1: number;
+  p2: number;
+  p3: number;
+  late: boolean;
+}): string {
+  const counts = (
+    [
+      ['P1', line.p1],
+      ['P2', line.p2],
+      ['P3', line.p3],
+    ] as const
+  )
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `${name} ${String(count)}`);
+  const found = counts.length > 0 ? ` (${counts.join(', ')})` : '';
+  const head = `Review (${String(line.round)}) on ${line.sha.slice(0, 7)}: ${line.verdict}${found}.`;
+  return line.late ? `${head} Late report.` : head;
+}
+
+/**
  * `review.report`: the session that took an `agent-review` turn reports its round. A consistent
  * report of the holder is always stored, never refused for what changed since: a throw would roll
  * it back. It is accepted only while the turn is open in the current visit, the flow runs, the task
  * is not archived and the sha is the board's head of the pull request; then the turn closes
  * `submitted` and the round rules place the task with it. Any other is late and moves nothing. The
  * same content again adds nothing, unless the stored one is late and this one is accepted. Each
- * stored report writes one feed line, late or not, without its note.
+ * stored report writes one feed line, late or not, without its note or the turn id (`reportLine`).
  */
 export function createReviewReportMutation(deps: {
   config: Config;
@@ -158,9 +200,15 @@ export function createReviewReportMutation(deps: {
       await enqueueReviewsLine(trx, {
         task,
         anchor: `report:${String(report.id)}`,
-        text:
-          `${accepted ? '' : 'late report of '}${id} on ${sha.slice(0, 7)}: ${verdict}, ` +
-          `P1 ${String(p1)}, P2 ${String(p2)}, P3 ${String(p3)}`,
+        text: reportLine({
+          round: await roundOf(trx, turn),
+          sha,
+          verdict,
+          p1,
+          p2,
+          p3,
+          late: !accepted,
+        }),
         config,
         at,
       });
