@@ -3602,7 +3602,7 @@ describe('snapshots', () => {
       );
       await up({ scenarios: [scenario], clock: clockFrom(MIDWEEK) });
       await seed(name);
-      // Its Done tasks end after its clock shifts, so its own shifts carry none across a slot.
+      // Its shifts while a task is Done stay short, so they carry no Done task across a slot.
       expect(shiftedAfterDone()).toBeLessThan(SHIFT_AFTER_DONE_MS);
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
       expect(reset.snapshot).toBe('restored');
