@@ -21,7 +21,8 @@ export const CONVERSATION_AT = '2026-11-03T10:00:00.000Z';
  * Board `proj` (tracker `o/r`) with worker `web`, curator `cur` (`@cur`), column orchestrator
  * `qa` (`@qa`, the default addressee) and operator-role `board-pm`; board `other` (tracker `x/y`)
  * has worker `remote`. `defaultAddressee: null` drops the default, `shortNames: false` every
- * short name, `operator: false` the operator `board-pm`; `spurProjects` sets top-level entries.
+ * short name, `operator: false` the operator `board-pm`; `spurProjects` sets top-level entries and
+ * `otherSpurProjects` adds entries to `other`.
  */
 export function conversationConfig(
   options: {
@@ -29,6 +30,7 @@ export function conversationConfig(
     shortNames?: boolean;
     operator?: boolean;
     spurProjects?: ConfigInput['spurProjects'];
+    otherSpurProjects?: ConfigInput['projects'][number]['spurProjects'];
   } = {},
 ): Config {
   const {
@@ -36,6 +38,7 @@ export function conversationConfig(
     shortNames = true,
     operator = true,
     spurProjects = [],
+    otherSpurProjects = [],
   } = options;
   const short = (name: string) => (shortNames ? { shortName: name } : {});
   return configSchema.parse({
@@ -66,7 +69,7 @@ export function conversationConfig(
         tracker: { type: 'github-issues', repo: 'x/y', milestone: 'M1' },
         repos: ['x/y'],
         operatorGithubLogin: 'operator',
-        spurProjects: [{ name: 'remote', role: 'worker' }],
+        spurProjects: [{ name: 'remote', role: 'worker' }, ...otherSpurProjects],
       },
     ],
     spurProjects,

@@ -3039,6 +3039,19 @@ describe('operator conversation', () => {
     expect(await blocks(store)).toEqual([open('br', 'worker', 'x/y#5 hi', 3)]);
   });
 
+  it('opens a curator block on a task of the project where the board-wide operator is curator', async () => {
+    const used = conversationConfig({
+      operator: false,
+      spurProjects: [{ name: 'hq', role: 'operator', shortName: 'hq' }],
+      otherSpurProjects: [{ name: 'hq', role: 'curator' }],
+    });
+    const { store, inbound } = await board(used);
+    await inbound.sink(topLevel('@hq x/y#5 hi'));
+    expect(await blocks(store)).toEqual([open('hq', 'curator', 'x/y#5 hi', 3)]);
+    await inbound.sink(topLevel('@hq o/r#101 hi', 2));
+    expect((await blocks(store))[1]).toEqual(open('hq', 'worker', 'o/r#101 hi', 1));
+  });
+
   it.each([
     ['no short name configured', conversationConfig({ shortNames: false }), 'orchestrators'],
     ['a message in the feed', conversationConfig(), 'feed'],
