@@ -487,6 +487,7 @@ describe('setup skill sync', () => {
     expect(setupFullText).toContain('--link board-worker=');
     expect(setupFullText).toContain('tracker.repo');
     expect(setupSkill).toContain('tracker.assignee');
+    expect(setupSkill).toContain('keeps only open issues assigned to it');
   });
 
   it('uses only registered board commands and flags', () => {
