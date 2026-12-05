@@ -1,5 +1,5 @@
 {
-  "version": "53fad7c2f461a10c14d6768019e6fe6f3c8b6293dd4dfcf3feb4d276483bf1d8",
+  "version": "53781dfadc6615145a825de63d52d6326444af93e0d47dcf5687b9099ee6cd23",
   "grants": [
     "operator",
     "project-agent",
@@ -8575,7 +8575,7 @@
     {
       "id": "inbox.operator",
       "kind": "query",
-      "description": "List what waits for the operator and what was handled in the last 24 hours; a project's own operator session sees only its operator projects, and _board entries go to the operator token, the board-wide operator, or the operator of a one-project board without a board-wide operator.",
+      "description": "List what waits for the operator and what was handled in the last 24 hours; a project's own operator session sees only its operator projects, and _board entries go to the operator token, the board-wide operator, or, without one, an operator every board project lists.",
       "grants": [{ "grant": "operator" }],
       "preconditions": null,
       "errors": [

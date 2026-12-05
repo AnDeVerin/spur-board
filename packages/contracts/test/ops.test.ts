@@ -1396,9 +1396,10 @@ describe('snapshot', () => {
     // rounds[].unreported and missingRounds of task.get, the optional task reviewPr, and flow and
     // stalledReview of inbox.operator entries.
     // #997 rewords rounds[].report.postedAt of task.get: a review GitHub shows on any commit.
-    // #1020 adds the required bindings.curators of status.get.
+    // #1020 adds the required bindings.curators of status.get and rewords the inbox.operator
+    // description: _board entries also reach an operator every board project lists.
     expect(await catalogVersion(baseline)).toBe(
-      '5bacc940649c846185fe1dcd4b3c4c39cdb243dfbe14963d4fbb7d2f1acb0aaa',
+      '16a8bfa96dba6107b7f30cafb385a0fc2ffb926df8f325fc49973cd17925c79a',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

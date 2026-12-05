@@ -322,8 +322,8 @@ async function itemSubject(
 
 /**
  * An item is its subject's project's (`itemSubjects`); a board item or an unknown ID has no
- * target, so only the token, the board-wide operator or, without one, a one-project board's
- * operator may act on it, and `run` raises the unknown ID.
+ * target, so only the token, the board-wide operator or, without one, an operator every board
+ * project lists may act on it, and `run` raises the unknown ID.
  */
 async function itemTarget(
   trx: Trx,

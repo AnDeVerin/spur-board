@@ -58,8 +58,7 @@ export function projectTarget(project: string): ResolvedTarget {
  * True for the operator token and for a session of an operator Spur project. A session acts as
  * operator on `project` only when that project lists its Spur project as operator; a board-wide
  * operator is listed in every project without its own. On no project (`null`) it acts only as
- * the board-wide operator or, without one, as an operator every board project lists, which only
- * a one-project board has.
+ * the board-wide operator or, without one, as an operator every board project lists.
  */
 export function isOperator(actor: ActorId, config: Config, project: string | null): boolean {
   if (actor === 'operator') return true;
