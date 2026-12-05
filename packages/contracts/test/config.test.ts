@@ -908,6 +908,128 @@ describe('board-wide spur projects', () => {
     expect(configBindings(config, new Set(['web', 'api'])).operators).toEqual(operators);
   });
 
+  describe('a Spur project under several board projects', () => {
+    /** The target setup: pm is the board-wide operator, curator of api with product-review. */
+    const target = () =>
+      boardWide(
+        [{ name: 'pm', role: 'operator' }],
+        { spurProjects: [{ name: 'web-cur', role: 'curator' }] },
+        {
+          spurProjects: [
+            { name: 'api-dev', role: 'worker' },
+            { name: 'pm', role: 'curator' },
+          ],
+          columns: [
+            ...columns('todo', 'dev'),
+            { id: 'product-review', orchestrator: 'pm' },
+            ...columns('done'),
+          ],
+        },
+      );
+
+    it('accepts the board-wide operator as the curator of one board project', () => {
+      const config = configSchema.parse(target());
+      expect(config.projects[0]?.spurProjects).toStrictEqual([
+        { name: 'web-cur', role: 'curator' },
+        { name: 'pm', role: 'operator' },
+      ]);
+      expect(config.projects[1]?.spurProjects).toStrictEqual([
+        { name: 'api-dev', role: 'worker' },
+        { name: 'pm', role: 'curator' },
+      ]);
+      expect(columnOrchestrator(config, 'api', 'product-review')).toBe('pm');
+    });
+
+    it('binds the column of a project-listed name to the project, the operator copy board-wide', () => {
+      const config = configSchema.parse(target());
+      expect(configBindings(config, new Set(['web', 'api']))).toMatchObject({
+        columns: [
+          { project: 'api', column: 'product-review', orchestrator: 'pm', source: 'project' },
+        ],
+        operators: [{ project: 'web', operator: 'pm', source: 'board-wide' }],
+      });
+    });
+
+    it('accepts one Spur project in a different role under two board projects', () => {
+      const config = configSchema.parse(
+        validConfig(
+          {},
+          {
+            projects: [
+              { ...jiraProject(), spurProjects: [{ name: 'shared', role: 'worker' }] },
+              {
+                ...jiraProject(),
+                id: 'api',
+                spurProjects: [{ name: 'shared', role: 'operator' }],
+              },
+            ],
+          },
+        ),
+      );
+      expect(config.projects.map((project) => project.spurProjects)).toStrictEqual([
+        [{ name: 'shared', role: 'worker' }],
+        [{ name: 'shared', role: 'operator' }],
+      ]);
+    });
+
+    const identity = { shortName: 'pm', displayName: 'PM', icon: ':owl:' };
+
+    it('accepts equal identity values and fills them into every entry of the name', () => {
+      const config = configSchema.parse(
+        boardWide(
+          [{ name: 'pm', role: 'operator', ...identity }],
+          {},
+          { spurProjects: [{ name: 'pm', role: 'curator', shortName: 'pm' }] },
+        ),
+      );
+      expect(config.projects[0]?.spurProjects).toStrictEqual([
+        { name: 'pm', role: 'operator', ...identity },
+      ]);
+      expect(config.projects[1]?.spurProjects).toStrictEqual([
+        { name: 'pm', role: 'curator', ...identity },
+      ]);
+      expect(config.spurProjects).toStrictEqual([{ name: 'pm', role: 'operator', ...identity }]);
+    });
+
+    it('fills one-sided identity values from a project entry into the top-level entry', () => {
+      const config = configSchema.parse(
+        boardWide(
+          [{ name: 'pm', role: 'operator' }],
+          {},
+          {
+            spurProjects: [{ name: 'pm', role: 'curator', ...identity }],
+          },
+        ),
+      );
+      expect(config.spurProjects).toStrictEqual([{ name: 'pm', role: 'operator', ...identity }]);
+      expect(config.projects[0]?.spurProjects).toStrictEqual([
+        { name: 'pm', role: 'operator', ...identity },
+      ]);
+    });
+
+    it('fills identity values between board projects without top-level entries', () => {
+      const config = configSchema.parse(
+        validConfig(
+          {},
+          {
+            projects: [
+              { ...jiraProject(), spurProjects: [{ name: 'pm', role: 'operator' }] },
+              {
+                ...jiraProject(),
+                id: 'api',
+                spurProjects: [{ name: 'pm', role: 'curator', displayName: 'PM' }],
+              },
+            ],
+          },
+        ),
+      );
+      expect(config.projects.map((project) => project.spurProjects)).toStrictEqual([
+        [{ name: 'pm', role: 'operator', displayName: 'PM' }],
+        [{ name: 'pm', role: 'curator', displayName: 'PM' }],
+      ]);
+    });
+  });
+
   describe('defaultAddressee', () => {
     const hq = { name: 'hq', role: 'operator' };
     const alphaOps = { spurProjects: [{ name: 'alpha-ops', role: 'operator' }] };
@@ -1768,18 +1890,49 @@ describe('invalid configs', () => {
       'slack.defaultAddressee',
     ],
     [
-      'a Spur project under two board projects',
+      'a short name set two ways for one Spur project under two board projects',
       validConfig(
         {},
         {
           projects: [
-            { ...jiraProject(), spurProjects: [{ name: 'shared', role: 'worker' }] },
-            { ...jiraProject(), id: 'api', spurProjects: [{ name: 'shared', role: 'operator' }] },
+            {
+              ...jiraProject(),
+              spurProjects: [{ name: 'shared', role: 'worker', shortName: 'sh' }],
+            },
+            {
+              ...jiraProject(),
+              id: 'api',
+              spurProjects: [{ name: 'shared', role: 'curator', shortName: 'sh2' }],
+            },
           ],
         },
       ),
-      'Spur project "shared" is listed under board projects "web" and "api": list it under only one',
-      'projects[1].spurProjects[0].name',
+      'Spur project "shared" sets shortName "sh" in projects[web].spurProjects[0] and "sh2" in projects[api].spurProjects[0]: set the same value or leave it out of one',
+      'projects[1].spurProjects[0].shortName',
+    ],
+    [
+      'a short name set two ways for a board-wide operator and its project entry',
+      boardWide([{ name: 'pm', role: 'operator', shortName: 'pm' }], {
+        spurProjects: [{ name: 'pm', role: 'curator', shortName: 'pmx' }],
+      }),
+      'Spur project "pm" sets shortName "pmx" in projects[web].spurProjects[0] and "pm" in spurProjects[0]: set the same value or leave it out of one',
+      'spurProjects[0].shortName',
+    ],
+    [
+      'a display name set two ways for one Spur project',
+      boardWide([{ name: 'pm', role: 'operator', displayName: 'PM' }], {
+        spurProjects: [{ name: 'pm', role: 'curator', displayName: 'Curator' }],
+      }),
+      'Spur project "pm" sets displayName "Curator" in projects[web].spurProjects[0] and "PM" in spurProjects[0]: set the same value or leave it out of one',
+      'spurProjects[0].displayName',
+    ],
+    [
+      'an icon set two ways for one Spur project',
+      boardWide([{ name: 'pm', role: 'operator', icon: ':owl:' }], {
+        spurProjects: [{ name: 'pm', role: 'curator', icon: ':eyes:' }],
+      }),
+      'Spur project "pm" sets icon ":eyes:" in projects[web].spurProjects[0] and ":owl:" in spurProjects[0]: set the same value or leave it out of one',
+      'spurProjects[0].icon',
     ],
     [
       'a duplicate board-wide Spur project name',
@@ -1813,6 +1966,17 @@ describe('invalid configs', () => {
       boardWide([br], { spurProjects: [{ name: 'br', role: 'worker' }] }),
       'Spur project "br" is bound board-wide in spurProjects and listed under projects[web].spurProjects as worker: remove one; a board-wide Spur project serves every board project it binds',
       'projects[0].spurProjects[0].name',
+    ],
+    [
+      'a board-wide operator also listed as operator under a board project',
+      boardWide([{ name: 'hq', role: 'operator' }], {
+        spurProjects: [
+          { name: 'cur', role: 'curator' },
+          { name: 'hq', role: 'operator' },
+        ],
+      }),
+      'Spur project "hq" is bound board-wide in spurProjects and listed under projects[web].spurProjects as operator: remove one; a board-wide Spur project serves every board project it binds',
+      'projects[0].spurProjects[1].name',
     ],
     [
       'a board-wide orchestrator that executes no column',
@@ -1853,7 +2017,17 @@ describe('invalid configs', () => {
         { spurProjects: [{ name: 'web-ops', role: 'operator' }] },
         { spurProjects: [{ name: 'api-ops', role: 'operator' }] },
       ),
-      'Board-wide operator "hq" serves no board project: every board project lists its own operator',
+      'Board-wide operator "hq" serves no board project: every board project lists its own operator or lists "hq" in another role',
+      'spurProjects[0].name',
+    ],
+    [
+      'a board-wide operator whose only project without an operator lists it in another role',
+      boardWide(
+        [{ name: 'hq', role: 'operator' }],
+        { spurProjects: [{ name: 'web-ops', role: 'operator' }] },
+        { spurProjects: [{ name: 'hq', role: 'curator' }] },
+      ),
+      'Board-wide operator "hq" serves no board project: every board project lists its own operator or lists "hq" in another role',
       'spurProjects[0].name',
     ],
     [

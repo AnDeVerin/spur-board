@@ -2,7 +2,7 @@ import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import { ConfigError, loadConfig, resolvePaths } from '../src/config.ts';
-import { makeHome, SHARED_SPUR_PROJECT_CONFIG_YAML, VALID_CONFIG_YAML } from './home.ts';
+import { makeHome, CONFLICTING_SHORT_NAME_CONFIG_YAML, VALID_CONFIG_YAML } from './home.ts';
 
 const SECRET_NAME = 'DAEMON_TEST_API_KEY';
 const SECRETS_TEXT = `${SECRET_NAME}=value-to-hide-123456\nexport OTHER_VALUE="two words"\n`;
@@ -130,10 +130,10 @@ describe('loadConfig', () => {
     expect(message).not.toContain('Expected lowercase');
   });
 
-  it('names both board projects of a Spur project listed under two', () => {
-    const message = configError(makeHome({ config: SHARED_SPUR_PROJECT_CONFIG_YAML }));
+  it('names both entries of a Spur project whose short names differ', () => {
+    const message = configError(makeHome({ config: CONFLICTING_SHORT_NAME_CONFIG_YAML }));
     expect(message).toContain(
-      '  projects.1.spurProjects.0.name: Spur project "shared" is listed under board projects "alpha" and "beta": list it under only one',
+      '  projects.1.spurProjects.0.shortName: Spur project "shared" sets shortName "alpha" in projects[alpha].spurProjects[0] and "beta" in projects[beta].spurProjects[0]: set the same value or leave it out of one',
     );
   });
 
