@@ -98,16 +98,19 @@ export async function openOperatorConversation(
   );
   const first = candidates[0];
   if (first === undefined) return false;
-  const role: AddresseeRole =
-    first.spurProjects.find((spur) => spur.name === address.spur)?.role === 'curator'
-      ? 'curator'
-      : 'worker';
   let task: Awaited<ReturnType<typeof namedTask>>;
   for (const candidate of candidates) {
     task = await namedTask(trx, config, candidate.id, address.text);
     if (task !== undefined) break;
   }
   const subject: BlockSubject = task === undefined ? projectSubject(first.id) : taskSubject(task);
+  // The addressee holds the role the subject's board project gives it.
+  const role: AddresseeRole =
+    candidates
+      .find((candidate) => candidate.id === subject.project)
+      ?.spurProjects.find((spur) => spur.name === address.spur)?.role === 'curator'
+      ? 'curator'
+      : 'worker';
   const ctx: CommandContext = { actor: 'operator', at: input.at };
   const block = await openBlock(
     trx,

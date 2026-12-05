@@ -228,6 +228,7 @@ function WhoHelp({
                 {index > 0 && <span className={styles.arrow}>→</span>}
                 <span className={styles.step}>
                   {step.displayName ?? step.role}
+                  {step.spurRole !== null && ` · ${step.spurRole}`}
                   {step.session !== null && (
                     <SessionLink session={step.session} spurUiOrigin={spurUiOrigin} />
                   )}

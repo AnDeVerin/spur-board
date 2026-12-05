@@ -1251,6 +1251,9 @@ describe('catalog commands', () => {
           - project: web
             operator: hq
             source: board-wide
+        curators:
+          - project: web
+            curator: web-curator
         defaultAddressee:
           spurProject: hq
           source: board-wide

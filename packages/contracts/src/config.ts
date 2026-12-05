@@ -238,7 +238,7 @@ const githubIssuesTracker = z
 
 const spurProject = z.strictObject({
   name: nonEmpty.describe(
-    'The name of the project in Spur. A Spur project can be listed under only one board project.',
+    'The name of the project in Spur. A Spur project can be listed under several board projects with one role in each; in each board project its sessions hold only the role that project gives it.',
   ),
   role: z
     .enum(['worker', 'operator', 'curator', 'orchestrator'])
@@ -253,20 +253,20 @@ const spurProject = z.strictObject({
     )
     .optional()
     .describe(
-      "The name the operator types as @<shortName> at the start of a new message in the orchestrators channel to start a conversation with this Spur project's live session. Unique across the board.",
+      "The name the operator types as @<shortName> at the start of a new message in the orchestrators channel to start a conversation with this Spur project's live session. Unique across the board; every entry of the same Spur project sets the same value or leaves it out.",
     ),
   displayName: nonEmpty
     .max(80)
     .optional()
     .describe(
-      "The name Slack messages this Spur project's sessions write are posted under: block threads and replies, and a curator's answer lines in the feed. Defaults to the Spur project name.",
+      "The name Slack messages this Spur project's sessions write are posted under: block threads and replies, and a curator's answer lines in the feed. Defaults to the Spur project name. Every entry of the same Spur project sets the same value or leaves it out.",
     ),
   icon: z
     .string()
     .regex(/^:[a-z0-9_+'-]+:$/, 'Expected an emoji shortcode such as :owl:')
     .optional()
     .describe(
-      'The emoji shortcode, such as :owl:, shown on those messages instead of the role icon.',
+      'The emoji shortcode, such as :owl:, shown on those messages instead of the role icon. Every entry of the same Spur project sets the same value or leaves it out.',
     ),
 });
 
@@ -795,7 +795,7 @@ const projectSchema = z
       })
       .default([])
       .describe(
-        'Spur projects whose sessions work on this board project, each with a role; at most one curator. An operator listed here replaces the top-level spurProjects operator for this project. Board commands from a session whose Spur project is in no spurProjects list, here or top-level, are refused.',
+        'Spur projects whose sessions work on this board project, each with a role; at most one curator. An operator listed here replaces the top-level spurProjects operator for this project; the top-level operator listed here in another role holds only that role in this project. Board commands from a session whose Spur project is in no spurProjects list, here or top-level, are refused.',
       ),
     columns: z
       .array(columnConfig)
@@ -975,62 +975,15 @@ function isTimeZone(tz: string): boolean {
   }
 }
 
-/**
- * A Spur project can be listed under only one board project (#245). A session's actor is
- * `agent:<spur project>/<session>`, with no board project in it; its roles are looked up by Spur
- * project, and a curator ring picks a session by Spur project. The config is refused here rather
- * than resolving roles per board project, so every session has one owning board project.
- */
-function rejectSharedSpurProjects(
-  items: readonly z.output<typeof projectSchema>[],
-  ctx: z.RefinementCtx,
-): void {
-  const owners = new Map<string, string>();
-  items.forEach((project, i) => {
-    project.spurProjects.forEach(({ name }, j) => {
-      const owner = owners.get(name);
-      if (owner === undefined) owners.set(name, project.id);
-      else if (owner !== project.id) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [i, 'spurProjects', j, 'name'],
-          message: `Spur project ${JSON.stringify(name)} is listed under board projects ${JSON.stringify(owner)} and ${JSON.stringify(project.id)}: list it under only one`,
-        });
-      }
-    });
-  });
-}
-
-/** A `shortName` addresses one Spur project, so it is unique across every board project. */
-function rejectSharedShortNames(
-  items: readonly z.output<typeof projectSchema>[],
-  ctx: z.RefinementCtx,
-): void {
-  const seen = new Set<string>();
-  items.forEach((project, i) => {
-    project.spurProjects.forEach(({ shortName }, j) => {
-      if (shortName === undefined) return;
-      if (seen.has(shortName)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [i, 'spurProjects', j, 'shortName'],
-          message: `Duplicate short name: ${JSON.stringify(shortName)}`,
-        });
-      }
-      seen.add(shortName);
-    });
-  });
-}
-
 /** A Spur project bound for every board project at once, in top-level `spurProjects`. */
 const boardWideEntry = z.strictObject({
   name: spurProject.shape.name.describe(
-    'The name of the project in Spur. It must not also be listed under any projects[].spurProjects, and none and operator are reserved.',
+    'The name of the project in Spur. An orchestrator must not also be listed under any projects[].spurProjects; an operator may be listed there only in another role, which it then holds in that board project instead. none and operator are reserved.',
   ),
   role: z
     .enum(['orchestrator', 'operator'])
     .describe(
-      "orchestrator: sessions execute the listed columns in every board project that enables the column and leaves its orchestrator at none. operator: sessions act as the operator of every board project that lists no operator of its own; a project's own operator acts only in its project. At most one operator.",
+      "orchestrator: sessions execute the listed columns in every board project that enables the column and leaves its orchestrator at none. operator: sessions act as the operator of every board project that lists neither an operator of its own nor this Spur project; a project's own operator acts only in its project. At most one operator.",
     ),
   columns: z
     .array(
@@ -1043,13 +996,13 @@ const boardWideEntry = z.strictObject({
       'Required for role orchestrator, not allowed for operator. The columns it executes board-wide. A project column whose orchestrator is set to anything but none keeps it, and a disabled column is never filled. agent-review fills flows.reviews.orchestrator of every project with a reviews flow that leaves it unset. It must fill at least one column or reviews flow in some board project.',
     ),
   shortName: spurProject.shape.shortName.describe(
-    "The name the operator types as @<shortName> at the start of a new message in the orchestrators channel to start a conversation with this Spur project's live session. Unique across the board, top-level and projects[].spurProjects alike.",
+    "The name the operator types as @<shortName> at the start of a new message in the orchestrators channel to start a conversation with this Spur project's live session. Unique across the board, top-level and projects[].spurProjects alike; an entry of the same Spur project under projects[].spurProjects sets the same value or leaves it out.",
   ),
   displayName: spurProject.shape.displayName.describe(
-    "The name Slack messages this Spur project's sessions write are posted under. Defaults to the Spur project name.",
+    "The name Slack messages this Spur project's sessions write are posted under. Defaults to the Spur project name. An entry of the same Spur project under projects[].spurProjects sets the same value or leaves it out.",
   ),
   icon: spurProject.shape.icon.describe(
-    'The emoji shortcode, such as :owl:, shown on those messages instead of the role icon.',
+    'The emoji shortcode, such as :owl:, shown on those messages instead of the role icon. An entry of the same Spur project under projects[].spurProjects sets the same value or leaves it out.',
   ),
 });
 
@@ -1123,11 +1076,9 @@ const configObject = z.strictObject({
     .min(1)
     .superRefine((items, ctx) => {
       rejectDuplicates(items, 'id', 'project id', ctx);
-      rejectSharedSpurProjects(items, ctx);
-      rejectSharedShortNames(items, ctx);
     })
     .describe(
-      'Board projects, at least one. Each reads tasks from one tracker and PRs from its repos. A Spur project can be listed under only one board project; one that serves several goes in top-level spurProjects.',
+      'Board projects, at least one. Each reads tasks from one tracker and PRs from its repos. A Spur project can be listed under several board projects with one role in each; one that executes the same columns or operates every board project goes in top-level spurProjects.',
     ),
   spurProjects: z
     .array(boardWideEntry)
@@ -1443,17 +1394,19 @@ function fillsReviews(entry: BoardWideEntry, flows: ProjectConfig['flows']): boo
 /**
  * One board project with the top-level entries applied: an orchestrator fills each listed
  * enabled column left at none and an unset reviews flow orchestrator, an operator joins a
- * project without its own. Each entry that binds the project is appended once to its
- * `spurProjects`.
+ * project that lists neither its own operator nor the operator's name in another role. Each
+ * entry that binds the project is appended once to its `spurProjects`.
  */
 function expandProject(project: ProjectConfig, entries: readonly BoardWideEntry[]): ProjectConfig {
-  const ownOperator = project.spurProjects.some((spur) => spur.role === 'operator');
   let columns = project.columns;
   let flows = project.flows;
   const added: SpurProjectConfig[] = [];
   for (const entry of entries) {
     if (entry.role === 'operator') {
-      if (!ownOperator) added.push(boardWideCopy(entry));
+      if (
+        !project.spurProjects.some((spur) => spur.role === 'operator' || spur.name === entry.name)
+      )
+        added.push(boardWideCopy(entry));
       continue;
     }
     const reviews = fillsReviews(entry, flows) ? flows?.reviews : undefined;
@@ -1482,6 +1435,103 @@ function expandBoardWide(config: ConfigObject): ConfigObject {
   };
 }
 
+/** The Slack identity fields every entry of one Spur project shares. */
+const IDENTITY_FIELDS = ['shortName', 'displayName', 'icon'] as const;
+
+/**
+ * Every entry of one Spur project, top-level and under each board project alike, sets the same
+ * shortName, displayName and icon or leaves it out (`checkSpurProjectIdentities`); fill the
+ * values another entry of the name sets into each entry that leaves them out.
+ */
+function fillSpurProjectIdentities(config: ConfigObject): ConfigObject {
+  type Identity = Pick<SpurProjectConfig, 'name' | (typeof IDENTITY_FIELDS)[number]>;
+  const all: Identity[] = [
+    ...config.projects.flatMap((project) => project.spurProjects),
+    ...config.spurProjects,
+  ];
+  const known = new Map<string, Map<(typeof IDENTITY_FIELDS)[number], string>>();
+  for (const spur of all) {
+    const values = known.get(spur.name) ?? new Map<(typeof IDENTITY_FIELDS)[number], string>();
+    for (const field of IDENTITY_FIELDS) {
+      const value = spur[field];
+      if (value !== undefined && !values.has(field)) values.set(field, value);
+    }
+    known.set(spur.name, values);
+  }
+  const fill = <T extends Identity>(spur: T): T => {
+    let filled = spur;
+    for (const [field, value] of known.get(spur.name) ?? []) {
+      if (spur[field] === undefined) filled = { ...filled, [field]: value };
+    }
+    return filled;
+  };
+  return {
+    ...config,
+    projects: config.projects.map((project) => {
+      const spurProjects = project.spurProjects.map(fill);
+      return spurProjects.every((spur, j) => spur === project.spurProjects[j])
+        ? project
+        : { ...project, spurProjects };
+    }),
+    spurProjects: config.spurProjects.map(fill),
+  };
+}
+
+/**
+ * One Spur project has one Slack identity across the board: a shortName names one Spur project,
+ * and entries of the same Spur project set the same shortName, displayName and icon or leave it
+ * out. Walks board projects in config order, then top-level entries; each issue is on the later
+ * entry.
+ */
+function checkSpurProjectIdentities(config: ConfigObject, ctx: z.RefinementCtx): void {
+  const entries = [
+    ...config.projects.flatMap((project, i) =>
+      project.spurProjects.map((spur, j) => ({
+        spur,
+        path: ['projects', i, 'spurProjects', j],
+        label: `projects[${project.id}].spurProjects[${String(j)}]`,
+      })),
+    ),
+    ...config.spurProjects.map((spur, i) => ({
+      spur,
+      path: ['spurProjects', i],
+      label: `spurProjects[${String(i)}]`,
+    })),
+  ];
+  const shortNames = new Map<string, string>();
+  const first = new Map<string, { value: string; label: string }>();
+  for (const { spur, path, label } of entries) {
+    const { shortName } = spur;
+    if (shortName !== undefined) {
+      const owner = shortNames.get(shortName);
+      if (owner !== undefined && owner !== spur.name) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'shortName'],
+          message: `Duplicate short name: ${JSON.stringify(shortName)}`,
+        });
+      }
+      if (owner === undefined) shortNames.set(shortName, spur.name);
+    }
+    for (const field of IDENTITY_FIELDS) {
+      const value = spur[field];
+      if (value === undefined) continue;
+      const key = `${spur.name}\0${field}`;
+      const earlier = first.get(key);
+      if (earlier === undefined) {
+        first.set(key, { value, label });
+        continue;
+      }
+      if (earlier.value === value) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, field],
+        message: `Spur project ${JSON.stringify(spur.name)} sets ${field} ${JSON.stringify(earlier.value)} in ${earlier.label} and ${JSON.stringify(value)} in ${label}: set the same value or leave it out of one`,
+      });
+    }
+  }
+}
+
 /** Checks between top-level `spurProjects` and the board projects: R4, R5, R7 and R9. */
 function checkBoardWideAgainstProjects(config: ConfigObject, ctx: z.RefinementCtx): void {
   const entries = config.spurProjects;
@@ -1489,7 +1539,9 @@ function checkBoardWideAgainstProjects(config: ConfigObject, ctx: z.RefinementCt
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
   config.projects.forEach((project, i) => {
     project.spurProjects.forEach((spur, j) => {
-      if (!byName.has(spur.name)) return;
+      const entry = byName.get(spur.name);
+      // A board-wide operator may hold another role in one project; it then is no operator there.
+      if (entry === undefined || (entry.role === 'operator' && spur.role !== 'operator')) return;
       ctx.addIssue({
         code: 'custom',
         path: ['projects', i, 'spurProjects', j, 'name'],
@@ -1497,10 +1549,6 @@ function checkBoardWideAgainstProjects(config: ConfigObject, ctx: z.RefinementCt
       });
     });
   });
-  const projectShortNames = new Set(
-    config.projects.flatMap((project) => project.spurProjects.map((spur) => spur.shortName)),
-  );
-  const shortNames = new Set<string>();
   entries.forEach((entry, i) => {
     const name = JSON.stringify(entry.name);
     if (entry.role === 'orchestrator') {
@@ -1515,25 +1563,15 @@ function checkBoardWideAgainstProjects(config: ConfigObject, ctx: z.RefinementCt
       }
     } else if (
       config.projects.every((project) =>
-        project.spurProjects.some((spur) => spur.role === 'operator'),
+        project.spurProjects.some((spur) => spur.role === 'operator' || spur.name === entry.name),
       )
     ) {
       ctx.addIssue({
         code: 'custom',
         path: ['spurProjects', i, 'name'],
-        message: `Board-wide operator ${name} serves no board project: every board project lists its own operator`,
+        message: `Board-wide operator ${name} serves no board project: every board project lists its own operator or lists ${name} in another role`,
       });
     }
-    const { shortName } = entry;
-    if (shortName === undefined) return;
-    if (shortNames.has(shortName) || projectShortNames.has(shortName)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['spurProjects', i, 'shortName'],
-        message: `Duplicate short name: ${JSON.stringify(shortName)}`,
-      });
-    }
-    shortNames.add(shortName);
   });
 }
 
@@ -1574,9 +1612,12 @@ function checkTurnTimings(config: ConfigObject, ctx: z.RefinementCtx): void {
 /**
  * The board config file. Every object rejects unknown keys; no key holds a secret. The parsed
  * value has top-level `spurProjects` applied to every board project's columns and
- * `spurProjects` (`expandBoardWide`), so readers of `projects[]` see the effective bindings.
+ * `spurProjects` (`expandBoardWide`), so readers of `projects[]` see the effective bindings, and
+ * each Spur project entry carries the shortName, displayName and icon another entry of the same
+ * name sets (`fillSpurProjectIdentities`).
  */
 export const configSchema = configObject
+  .superRefine(checkSpurProjectIdentities)
   .superRefine(checkBoardWideAgainstProjects)
   .superRefine(checkTurnTimings)
   .superRefine((config, ctx) => {
@@ -1642,7 +1683,7 @@ export const configSchema = configObject
       });
     }
   })
-  .overwrite(expandBoardWide);
+  .overwrite((config) => expandBoardWide(fillSpurProjectIdentities(config)));
 
 export type Config = z.output<typeof configSchema>;
 export type ConfigInput = z.input<typeof configSchema>;
@@ -1765,20 +1806,29 @@ export interface OperatorBinding {
   readonly source: OperatorBindingSource;
 }
 
+export interface CuratorBinding {
+  readonly project: string;
+  readonly curator: string;
+}
+
 export interface ConfigBindings {
   readonly columns: ColumnBinding[];
   readonly operators: OperatorBinding[];
+  readonly curators: CuratorBinding[];
   readonly defaultAddressee: DefaultAddressee | null;
 }
 
 /**
- * The effective column orchestrators and operators of `projects`, in config order, and the
- * default Slack addressee. Columns that are disabled or left at none have no row; a project
+ * The effective column orchestrators, operators and curators of `projects`, in config order, and
+ * the default Slack addressee. Columns that are disabled or left at none have no row; a project
  * operator acts only in the project that lists it (`isOperator`).
  */
 export function configBindings(config: Config, projects: ReadonlySet<string>): ConfigBindings {
-  const source = (name: string) =>
-    boardWideSpurProject(config, name) === undefined ? 'project' : 'board-wide';
+  // A board-wide operator may be listed under a project in another role, so the source of a
+  // binding follows the role it holds there: a column is board-wide only for a board-wide
+  // orchestrator, an operator only for the board-wide operator.
+  const source = (name: string, role: 'orchestrator' | 'operator') =>
+    boardWideSpurProject(config, name)?.role === role ? 'board-wide' : 'project';
   const operatorsOf = (project: Config['projects'][number]) =>
     project.spurProjects.filter((spur) => spur.role === 'operator');
   const served = config.projects.filter((project) => projects.has(project.id));
@@ -1790,15 +1840,20 @@ export function configBindings(config: Config, projects: ReadonlySet<string>): C
           project: project.id,
           column: column.id,
           orchestrator: column.orchestrator,
-          source: source(column.orchestrator),
+          source: source(column.orchestrator, 'orchestrator'),
         })),
     ),
     operators: served.flatMap((project) =>
       operatorsOf(project).map((spur): OperatorBinding => ({
         project: project.id,
         operator: spur.name,
-        source: source(spur.name),
+        source: source(spur.name, 'operator'),
       })),
+    ),
+    curators: served.flatMap((project) =>
+      project.spurProjects
+        .filter((spur) => spur.role === 'curator')
+        .map((spur): CuratorBinding => ({ project: project.id, curator: spur.name })),
     ),
     defaultAddressee: defaultAddressee(config),
   };

@@ -1,5 +1,5 @@
 {
-  "version": "44670eff580e65ac0b24d6b52992a9d86fc48fc1e5dea0b5059d8d392d18b488",
+  "version": "53781dfadc6615145a825de63d52d6326444af93e0d47dcf5687b9099ee6cd23",
   "grants": [
     "operator",
     "project-agent",
@@ -1452,6 +1452,7 @@
                 }
               ],
               "operators": [{ "project": "web", "operator": "hq", "source": "board-wide" }],
+              "curators": [{ "project": "web", "curator": "web-curator" }],
               "defaultAddressee": { "spurProject": "hq", "source": "board-wide" }
             },
             "daemon": {
@@ -1508,7 +1509,12 @@
             "unlinkedSessions": [],
             "hiddenUnlinkedPrs": 0,
             "hiddenUnlinkedSessions": 0,
-            "bindings": { "columns": [], "operators": [], "defaultAddressee": null },
+            "bindings": {
+              "columns": [],
+              "operators": [],
+              "curators": [],
+              "defaultAddressee": null
+            },
             "daemon": {
               "version": "0.4.0",
               "startedAt": "2026-01-05T08:00:00.000Z",
@@ -4635,6 +4641,28 @@
                 },
                 "description": "Operator Spur projects of each requested project."
               },
+              "curators": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "project": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Board project."
+                    },
+                    "curator": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Spur project acting as curator there."
+                    }
+                  },
+                  "required": ["project", "curator"],
+                  "additionalProperties": false,
+                  "description": "One curator binding."
+                },
+                "description": "Curator Spur projects of each requested project that has one. A Spur project holds the role each board project gives it, so the board-wide operator can be the curator of one project."
+              },
               "defaultAddressee": {
                 "anyOf": [
                   {
@@ -4659,9 +4687,9 @@
                 "description": "Who an orchestrators-channel message without a known @shortName goes to; null when it is left unhandled or answered with the prefixes."
               }
             },
-            "required": ["columns", "operators", "defaultAddressee"],
+            "required": ["columns", "operators", "curators", "defaultAddressee"],
             "additionalProperties": false,
-            "description": "Effective column orchestrators, operators and default Slack addressee."
+            "description": "Effective column orchestrators, operators, curators and default Slack addressee."
           },
           "daemon": {
             "type": "object",
@@ -8547,7 +8575,7 @@
     {
       "id": "inbox.operator",
       "kind": "query",
-      "description": "List what waits for the operator and what was handled in the last 24 hours; a project's own operator session sees only its operator projects, and _board entries go to the operator token, the board-wide operator, or the operator of a one-project board without a board-wide operator.",
+      "description": "List what waits for the operator and what was handled in the last 24 hours; a project's own operator session sees only its operator projects, and _board entries go to the operator token, the board-wide operator, or, without one, an operator every board project lists.",
       "grants": [{ "grant": "operator" }],
       "preconditions": null,
       "errors": [
@@ -15418,6 +15446,17 @@
                                     "description": "Configured display name, falling back to project name.",
                                     "type": ["string", "null"]
                                   },
+                                  "spurRole": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": ["worker", "operator", "curator", "orchestrator"],
+                                        "description": "worker: sessions of this Spur project may link to this project's tasks through their PR or branch. operator: sessions act as the operator of this board project only. orchestrator: sessions execute named columns and never become task workers. curator: sessions answer the questions no column orchestrator takes and escalate the rest to the operator; a board project has at most one."
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "Spur role the named project holds in this board project; null for the operator or task worker."
+                                  },
                                   "session": {
                                     "anyOf": [
                                       {
@@ -15462,7 +15501,14 @@
                                     "description": "Routing and no-session behavior."
                                   }
                                 },
-                                "required": ["role", "project", "displayName", "session", "text"],
+                                "required": [
+                                  "role",
+                                  "project",
+                                  "displayName",
+                                  "spurRole",
+                                  "session",
+                                  "text"
+                                ],
                                 "additionalProperties": false,
                                 "description": "Resolved course-check destination; missing live recipient falls back to operator."
                               }
@@ -15585,6 +15631,17 @@
                                   "description": "Configured display name, falling back to project name.",
                                   "type": ["string", "null"]
                                 },
+                                "spurRole": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": ["worker", "operator", "curator", "orchestrator"],
+                                      "description": "worker: sessions of this Spur project may link to this project's tasks through their PR or branch. operator: sessions act as the operator of this board project only. orchestrator: sessions execute named columns and never become task workers. curator: sessions answer the questions no column orchestrator takes and escalate the rest to the operator; a board project has at most one."
+                                    },
+                                    { "type": "null" }
+                                  ],
+                                  "description": "Spur role the named project holds in this board project; null for the operator or task worker."
+                                },
                                 "session": {
                                   "anyOf": [
                                     {
@@ -15629,7 +15686,14 @@
                                   "description": "Routing and no-session behavior."
                                 }
                               },
-                              "required": ["role", "project", "displayName", "session", "text"],
+                              "required": [
+                                "role",
+                                "project",
+                                "displayName",
+                                "spurRole",
+                                "session",
+                                "text"
+                              ],
                               "additionalProperties": false
                             },
                             "description": "Question escalation starting at the first recipient: the executor, or the task's live worker in a column with no executor bound; self-role steps are skipped using runtime routing."

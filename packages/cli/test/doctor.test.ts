@@ -719,11 +719,15 @@ describe('board doctor', () => {
   );
 
   it.each([
-    ['http:\n  port: 4780\nstand:\n  portRange: {}\n', 'stand.portRange'],
-    ['web:\n  port: 7777\n', 'web.publicOrigin'],
-    ['web:\n  extra: true\n', 'web'],
-    ['stand:\n  extra: true\n', 'stand'],
-  ])('rejects invalid offline settings (%j) at %s', async (settings, path) => {
+    [
+      'http:\n  port: 4780\nstand:\n  portRange: {}\n',
+      'stand.portRange',
+      'Stand port range includes http.port 4780',
+    ],
+    ['web:\n  port: 7777\n', 'web.publicOrigin', 'Set web.port and web.publicOrigin together'],
+    ['web:\n  extra: true\n', 'web', 'Unrecognized key: "extra"'],
+    ['stand:\n  extra: true\n', 'stand', 'Unrecognized key: "extra"'],
+  ])('rejects invalid offline settings (%j) at %s', async (settings, path, message) => {
     const value = await run(
       ['doctor', '--offline', '--json'],
       ports({ readText: () => yaml + settings }),
@@ -734,7 +738,7 @@ describe('board doctor', () => {
         id: 'config',
         status: 'fail',
         blocking: true,
-        fix: `Correct ${path} in config.yaml using the configuration schema.`,
+        fix: `Correct ${path} in config.yaml using the configuration schema: ${message}`,
       },
     ]);
   });
@@ -748,7 +752,7 @@ describe('board doctor', () => {
         id: 'config',
         status: 'fail',
         blocking: true,
-        fix: 'Correct projects.0.tracker.author in config.yaml using the configuration schema.',
+        fix: 'Correct projects.0.tracker.author in config.yaml using the configuration schema: Expected a GitHub login',
       },
     ]);
   });
@@ -765,7 +769,7 @@ describe('board doctor', () => {
         id: 'config',
         status: 'fail',
         blocking: true,
-        fix: 'Correct projects.0.tracker.assignee in config.yaml using the configuration schema.',
+        fix: 'Correct projects.0.tracker.assignee in config.yaml using the configuration schema: Expected a GitHub login other than none',
       },
     ]);
   });
@@ -813,7 +817,7 @@ describe('board doctor', () => {
         id: 'config',
         status: 'fail',
         blocking: true,
-        fix: 'Correct projects.0.checksGate in config.yaml using the configuration schema.',
+        fix: 'Correct projects.0.checksGate in config.yaml using the configuration schema: checksGate "qa" is not allowed: use one of dev, review, product-review, external-review',
       },
     ]);
   });
@@ -827,7 +831,81 @@ describe('board doctor', () => {
         id: 'config',
         status: 'fail',
         blocking: true,
-        fix: 'Correct projects in config.yaml using the configuration schema.',
+        fix: 'Correct projects in config.yaml using the configuration schema: Too small: expected array to have >=1 items',
+      },
+    ]);
+  });
+
+  /** Board projects a and b; the board-wide operator pm is the curator of b. */
+  const curatorAcross = (bShortName = '') => `projects:
+${['a', 'b']
+  .map(
+    (id) => `  - id: ${id}
+    tracker:
+      type: github-issues
+      repo: example-org/${id}
+      label: board
+    repos: [example-org/${id}]
+    operatorGithubLogin: operator
+    spurProjects:
+${
+  id === 'a'
+    ? '      - name: a-cur\n        role: curator\n'
+    : `      - name: pm\n        role: curator\n${bShortName}`
+}${id === 'b' ? '    columns:\n      - id: todo\n      - id: dev\n      - id: product-review\n        orchestrator: pm\n      - id: done\n' : ''}`,
+  )
+  .join('')}spurProjects:
+  - name: pm
+    role: operator
+    shortName: pm
+operator:
+  slack: U0000000000
+digest:
+  tz: UTC
+`;
+
+  it('passes config offline for the board-wide operator as the curator of one project', async () => {
+    const value = await run(
+      ['doctor', '--offline', '--json'],
+      ports({ readText: () => curatorAcross() }),
+    );
+    expect(value.checks.find(({ id }) => id === 'config')).toMatchObject({ status: 'pass' });
+  });
+
+  it('names both entries of a Spur project whose short names differ offline', async () => {
+    const value = await run(
+      ['doctor', '--offline', '--json'],
+      ports({ readText: () => curatorAcross('        shortName: pmx\n') }),
+    );
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: 'Correct spurProjects.0.shortName in config.yaml using the configuration schema: Spur project "pm" sets shortName "pmx" in projects[b].spurProjects[0] and "pm" in spurProjects[0]: set the same value or leave it out of one',
+      },
+    ]);
+  });
+
+  it('keeps the path alone when the issue message would overflow the fix', async () => {
+    const long = 'x'.repeat(300);
+    const value = await run(
+      ['doctor', '--offline', '--json'],
+      ports({
+        readText: () =>
+          yaml.replace(
+            '    operatorGithubLogin: operator\n',
+            `    operatorGithubLogin: operator\n    columns:\n      - id: ${long}\n`,
+          ),
+      }),
+    );
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: 'Correct projects.0.columns.0.id in config.yaml using the configuration schema.',
       },
     ]);
   });

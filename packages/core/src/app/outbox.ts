@@ -111,7 +111,14 @@ const tokenCardPayload = z.strictObject({
  */
 const feedEditPayload = feedLineEditPayload.extend({
   url: z.url().optional(),
-  resolved: z.strictObject({ by: actorIdSchema, at: z.iso.datetime() }).optional(),
+  /** `project`: the item's board project, which the resolver's role is read in; absent before #1020. */
+  resolved: z
+    .strictObject({
+      by: actorIdSchema,
+      at: z.iso.datetime(),
+      project: z.string().min(1).optional(),
+    })
+    .optional(),
   tokenCard: tokenCardPayload.optional(),
   actions: z.array(actionPayload).optional(),
 });
@@ -577,6 +584,8 @@ export async function enqueueFeedEdit(
     /** The line's link; empty for a line without one. */
     url: string;
     by: ActorId;
+    /** The item's board project; absent for an item of no project. */
+    project?: string;
     at: Date;
   },
 ): Promise<number | null> {
@@ -590,7 +599,11 @@ export async function enqueueFeedEdit(
       itemKey: input.itemKey,
       taskId: input.taskId ?? undefined,
       ...(input.url === '' ? {} : { url: input.url }),
-      resolved: { by: input.by, at: input.at.toISOString() },
+      resolved: {
+        by: input.by,
+        at: input.at.toISOString(),
+        ...(input.project === undefined ? {} : { project: input.project }),
+      },
     },
     parent: input.lineId,
     at: input.at,

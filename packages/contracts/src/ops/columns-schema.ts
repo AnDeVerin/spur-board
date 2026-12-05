@@ -28,6 +28,11 @@ const destination = z.strictObject({
     .string()
     .nullable()
     .describe('Configured display name, falling back to project name.'),
+  spurRole: configProject.shape.spurProjects.element.shape.role
+    .nullable()
+    .describe(
+      'Spur role the named project holds in this board project; null for the operator or task worker.',
+    ),
   session: session
     .nullable()
     .describe(

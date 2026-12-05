@@ -215,7 +215,7 @@ export const status = (
   unlinkedSessions: [],
   hiddenUnlinkedPrs: 0,
   hiddenUnlinkedSessions: 0,
-  bindings: { columns: [], operators: [], defaultAddressee: null },
+  bindings: { columns: [], operators: [], curators: [], defaultAddressee: null },
   daemon: { version: '0.4.0', startedAt: '2026-01-05T08:00:00.000Z', lastDispatchAt: null },
   ...extra,
 });

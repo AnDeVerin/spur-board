@@ -87,7 +87,7 @@ export function createMembershipMutations(config: Config): {
       id: 'task.add',
       // An existing key is its task's target; a new key is the project its tracker resolves to,
       // where `run` creates it. An unknown or ambiguous key has no project, so only the token,
-      // the board-wide operator or, without one, a one-project board's operator reach `run`,
+      // the board-wide operator or, without one, an operator every board project lists reach `run`,
       // which raises the key's own error. A key a reviews task holds is that task's target, in
       // any project, and `run` refuses it.
       async resolveTargets(trx, input) {

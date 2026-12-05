@@ -786,7 +786,7 @@ describe('CLI against the real HTTP API', () => {
             host: null,
             services: [],
             transport: [],
-            bindings: { columns: [], operators: [], defaultAddressee: null },
+            bindings: { columns: [], operators: [], curators: [], defaultAddressee: null },
             daemon: {
               version: '0.0.0-test',
               startedAt: '2026-11-04T08:00:00.000Z',
@@ -858,7 +858,7 @@ describe('CLI against the real HTTP API', () => {
         host: null,
         services: [],
         transport: [],
-        bindings: { columns: [], operators: [], defaultAddressee: null },
+        bindings: { columns: [], operators: [], curators: [], defaultAddressee: null },
         daemon: {
           version: '0.0.0-test',
           startedAt: '2026-11-04T08:00:00.000Z',

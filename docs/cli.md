@@ -21,7 +21,7 @@ Catalog commands, `board token create` and MCP tool calls reach the daemon at `B
 
 The caller is `SPUR_SESSION` inside a Spur session, otherwise `BOARD_TOKEN`, otherwise the first `.spur-board/token` found walking upward from the working directory. The walk stops at the root of the git worktree (the first folder with a `.git` file or directory, which is still searched); outside git it stops before home. Home itself is never searched, even when it is the worktree root. A token above the worktree root, or in home, is not used: move it into a folder inside the worktree or set `BOARD_TOKEN`.
 
-Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and neither `BOARD_TOKEN` nor `.spur-board/token` is read. A session whose Spur project is in no `projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml`, or is listed under several Board projects, is refused with `forbidden` (exit 1), and the hint names the Spur project and the fix.
+Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and neither `BOARD_TOKEN` nor `.spur-board/token` is read. A session whose Spur project is in no `projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml` is refused with `forbidden` (exit 1), and the hint names the Spur project and the fix. A session whose Spur project is listed under several Board projects acts in each with the role that project gives it.
 
 ## Why a task waits
 
@@ -327,7 +327,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board inbox operator`
 
-List what waits for the operator and what was handled in the last 24 hours; a project's own operator session sees only its operator projects, and _board entries go to the operator token, the board-wide operator, or the operator of a one-project board without a board-wide operator.
+List what waits for the operator and what was handled in the last 24 hours; a project's own operator session sees only its operator projects, and _board entries go to the operator token, the board-wide operator, or, without one, an operator every board project lists.
 
 Arguments: none.
 

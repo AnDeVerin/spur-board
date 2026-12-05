@@ -16,7 +16,7 @@ import { loadConfig, resolvePaths } from '../src/config.ts';
 import { acquireLock } from '../src/lock.ts';
 import { copyDatabaseMain, publishedVersion } from '../src/main.ts';
 import { killDaemons, runDaemonToExit, spawnDaemon, waitForLine } from './daemon-process.ts';
-import { makeHome, SHARED_SPUR_PROJECT_CONFIG_YAML, VALID_CONFIG_YAML } from './home.ts';
+import { makeHome, CONFLICTING_SHORT_NAME_CONFIG_YAML, VALID_CONFIG_YAML } from './home.ts';
 
 afterEach(killDaemons);
 
@@ -157,10 +157,10 @@ describe('daemon process', () => {
       message: 'projects.0.tracker.repo',
     },
     {
-      name: 'a Spur project under two board projects',
-      config: SHARED_SPUR_PROJECT_CONFIG_YAML,
+      name: 'one Spur project with two short names',
+      config: CONFLICTING_SHORT_NAME_CONFIG_YAML,
       message:
-        'projects.1.spurProjects.0.name: Spur project "shared" is listed under board projects "alpha" and "beta": list it under only one',
+        'projects.1.spurProjects.0.shortName: Spur project "shared" sets shortName "alpha" in projects[alpha].spurProjects[0] and "beta" in projects[beta].spurProjects[0]: set the same value or leave it out of one',
     },
   ])(
     'invalid config exits 1 before creating the database: $name',

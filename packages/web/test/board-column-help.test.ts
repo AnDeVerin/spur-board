@@ -99,6 +99,7 @@ const destination = (role: string, displayName: string | null, project: string |
   role,
   project,
   displayName,
+  spurRole: null as 'curator' | null,
   session: null,
   text: `${role} answers questions.`,
 });
@@ -155,7 +156,7 @@ const answer = (qa: { id: string; links: never[] } | null = qaSession) =>
       escalation: {
         chain: [
           destination('orchestrator:review', 'stand-review', 'stand-review'),
-          destination('curator', 'Curator', 'stand-curator'),
+          { ...destination('curator', 'Curator', 'stand-curator'), spurRole: 'curator' },
           destination('operator', null),
         ],
         noRecipient: { operatorItemAfterMs: 900_000, text: 'No recipient.' },
@@ -434,7 +435,8 @@ describe('column help', () => {
     const steps = [...(part('Questions go').querySelector('p')?.children ?? [])]
       .filter((span) => span.textContent !== '→')
       .map((span) => span.textContent);
-    expect(steps.join(' → ')).toBe('stand-review → Curator → operator');
+    // A named step shows the Spur role it holds in the project; without one, its name alone.
+    expect(steps.join(' → ')).toBe('stand-review → Curator · curator → operator');
     expect(part('When the executor is silent').querySelector('p')?.textContent).toBe(
       'A reminder after 30 min of a quiet turn; with no live session, an item in your inbox after 15 min.',
     );

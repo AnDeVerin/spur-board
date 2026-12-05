@@ -3,6 +3,7 @@ import {
   OPERATIONS,
   configSchema,
   type ActorId,
+  type Config,
   sourceCursorSchema,
   type EventKind,
   type PrFacts,
@@ -72,7 +73,7 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 
-async function seeded() {
+async function seeded(used: Config = config) {
   const store = openTempStore('board-queries-').store;
   stores.push(store);
   await store.transaction(async (trx) => {
@@ -114,9 +115,9 @@ async function seeded() {
       })
       .execute();
   });
-  const registry = createOperationRegistry({ config, clock, completeSince: new Map() });
-  const query = createQuery({ store, config, clock });
-  const apply = createApply({ store, config, clock });
+  const registry = createOperationRegistry({ config: used, clock, completeSince: new Map() });
+  const query = createQuery({ store, config: used, clock });
+  const apply = createApply({ store, config: used, clock });
   return { store, registry, query, apply };
 }
 
@@ -661,6 +662,59 @@ describe('production query handlers', () => {
     await expect(
       query(required(registry['inbox.get']), { project: 'board' }, foreign),
     ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('lists the curator blocks of the project hq curates and the operator blocks of the others', async () => {
+    const [board, other] = config.projects;
+    if (board === undefined || other === undefined) throw new Error('Missing project');
+    // hq is the board-wide operator, the curator of board, and the operator of other by its copy.
+    const curated = configSchema.parse({
+      ...config,
+      projects: [
+        { ...board, spurProjects: [...board.spurProjects, { name: 'hq', role: 'curator' }] },
+        other,
+      ],
+      spurProjects: [{ name: 'hq', role: 'operator' }],
+    });
+    const { store, registry, query } = await seeded(curated);
+    await store.transaction(async (trx) => {
+      for (const [task_id, addressee_role] of [
+        [1, 'curator'],
+        [1, 'operator'],
+        [2, 'operator'],
+      ] as const) {
+        await trx
+          .insertInto('block')
+          .values({
+            task_id,
+            type: 'needs_input',
+            reason: `To ${addressee_role}`,
+            author: worker,
+            addressee_role,
+            target_column: null,
+            state: 'open',
+            outcome: null,
+            outcome_reason: null,
+            repeat_of: null,
+            unblocked_by: null,
+            unblocked_at: null,
+            created_at: AT,
+          })
+          .execute();
+      }
+    });
+    const hq: ActorId = 'agent:hq/hq-1';
+    const listed = async (input: { project?: string }) =>
+      (await query(required(registry['inbox.get']), input, hq)).blocks.map(
+        ({ id, task, addressee }) => ({ id, task, addressee }),
+      );
+    expect(await listed({})).toEqual([
+      { id: 'B1', task: KEY, addressee: 'curator' },
+      { id: 'B3', task: OTHER_KEY, addressee: 'operator' },
+    ]);
+    expect(await listed({ project: 'board' })).toEqual([
+      { id: 'B1', task: KEY, addressee: 'curator' },
+    ]);
   });
 
   it("acks a block after an answer as already handled and the asker's answer by the block id", async () => {

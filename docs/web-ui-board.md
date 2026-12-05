@@ -26,7 +26,7 @@ Header, left to right; narrow screens put the tabs and filter on a second row:
   its action and `It clears itself when a session appears.` It closes the inbox and opens that
   column's help on **Who** (choosing its project, its head in view), which links the oldest turn's
   task; a spine or `agent-review` opens the task. Cleared, it moves to handled as
-  `Had no session to ring for <column>`, in the past tense with the oldest `T<n>` and no action, and
+  `Had no session to ring for <column>`, with the oldest `T<n>` and no action, and
   opens that task. A re-raise for the same column replaces it. An entry without `noSession` keeps
   the plain row and action. Before a first success, the panel says inbox data is
   unavailable; later failures keep data. Task rows open the task view and task-less block rows the
@@ -38,7 +38,7 @@ Header, left to right; narrow screens put the tabs and filter on a second row:
   that sends one `item.close`, as Slack's Close does: a ledger item's block closes with it and a
   failed post stays unsent. Blocks, turns and handled entries have none. It reads `Closing I<n>`
   while sent, then `Closed I<n>, waiting for the board.` until the re-read moves the entry to
-  handled; focus then goes to the next row, else the previous one, else panel Close. A failure keeps
+  handled; focus then goes to the next row, else the previous, else panel Close. A failure keeps
   the entry with `Could not close I<n>: <message>`: the daemon's problem message,
   `the request failed.` otherwise, or `the board is unavailable.` while the daemon or
   live updates are unavailable.
@@ -50,14 +50,14 @@ Columns follow configuration order:
 - A column header shows name, task count and executor (kind, then name), then a sort letter
   menu: Time, Key or [Manual](web-ui-board-move.md#manual-order); `↑`/`↓` reverses `T`/`K`.
   `T ↑`, the default, puts the longest in the column first; `K ↑` the lowest key, by number.
-  Rows without a time go last. The browser keeps it per project and column. Spines have none;
-  the filter only dims.
+  Rows without a time go last. The browser keeps it per project and column. Spines have none.
 - The executor line is a button with an icon for who moves a task here. It opens column help,
   **Who** first, then **Rules**, read from `columns.describe` on each open: a skeleton while it
-  reads, an error in the panel if it fails. Escape, Close, an outside or second click, focus
-  leaving head and panel, or a sort menu opening close it; help opening closes a sort menu: one
-  is open at most. A column whose Spur project has no live session turns the line
-  attention-coloured with ` · no live session`. Spines have no help; Backlog parts do.
+  reads, an error in the panel if it fails. Who names each Spur project with its role here
+  (`pm · curator`), not the operator's. Escape, Close, an outside or second click, focus leaving
+  head and panel, or a sort menu opening close it; opening help closes a sort menu. A column
+  whose Spur project has no live session turns the line attention-coloured with
+  ` · no live session`. Spines have no help; Backlog parts do.
 - An empty column collapses to a spine with its name and `0`.
 - Two or three adjacent Todo-group columns sit under one `Backlog` band with their total; `todo`
   alone stays a plain column. Each part's head reads `manual` instead of the executor, or
@@ -67,7 +67,7 @@ Columns follow configuration order:
   ([mirrored part](web-ui-board-move.md#mirrored-part)). The band's caret folds the group to one
   column, a section per part closest to Dev first (`ready-for-dev`, `triage`, `todo`; `empty`
   with no tasks), and unfolds it to columns in configuration order. The browser keeps the fold
-  per project, with no daemon read.
+  per project.
 - A Backlog card moves to another part of its band with a reason
   ([moving between Backlog parts](web-ui-board-move.md)).
 - `done` lists every done task, compact and scrolling, with its time in the column.

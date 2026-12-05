@@ -17,8 +17,11 @@ digest:
   tz: UTC
 `;
 
-/** Board projects alpha and beta both list Spur project shared, which the config refuses. */
-export const SHARED_SPUR_PROJECT_CONFIG_YAML = `projects:
+/**
+ * Board projects alpha and beta both list Spur project shared with different short names, which
+ * the config refuses.
+ */
+export const CONFLICTING_SHORT_NAME_CONFIG_YAML = `projects:
 ${['alpha', 'beta']
   .map(
     (id) => `  - id: ${id}
@@ -31,6 +34,7 @@ ${['alpha', 'beta']
     spurProjects:
       - name: shared
         role: worker
+        shortName: ${id}
 `,
   )
   .join('')}operator:

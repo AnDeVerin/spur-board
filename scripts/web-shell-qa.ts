@@ -78,7 +78,7 @@ export function shellFixture(scenario: Scenario) {
     unlinkedSessions: [],
     hiddenUnlinkedPrs: 0,
     hiddenUnlinkedSessions: 0,
-    bindings: { columns: [], operators: [], defaultAddressee: null },
+    bindings: { columns: [], operators: [], curators: [], defaultAddressee: null },
     daemon: { version: '0.4.0', startedAt: at, lastDispatchAt: null },
   });
 }

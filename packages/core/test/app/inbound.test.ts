@@ -93,7 +93,7 @@ function emptyStatus() {
     host: null,
     services: [],
     transport: [],
-    bindings: { columns: [], operators: [], defaultAddressee: null },
+    bindings: { columns: [], operators: [], curators: [], defaultAddressee: null },
     daemon: { version: '0.0.0-test', startedAt: '2026-11-04T08:00:00.000Z', lastDispatchAt: null },
   };
 }
@@ -3037,6 +3037,19 @@ describe('operator conversation', () => {
     );
     await inbound.sink(topLevel('@br x/y#5 hi'));
     expect(await blocks(store)).toEqual([open('br', 'worker', 'x/y#5 hi', 3)]);
+  });
+
+  it('opens a curator block on a task of the project where the board-wide operator is curator', async () => {
+    const used = conversationConfig({
+      operator: false,
+      spurProjects: [{ name: 'hq', role: 'operator', shortName: 'hq' }],
+      otherSpurProjects: [{ name: 'hq', role: 'curator' }],
+    });
+    const { store, inbound } = await board(used);
+    await inbound.sink(topLevel('@hq x/y#5 hi'));
+    expect(await blocks(store)).toEqual([open('hq', 'curator', 'x/y#5 hi', 3)]);
+    await inbound.sink(topLevel('@hq o/r#101 hi', 2));
+    expect((await blocks(store))[1]).toEqual(open('hq', 'worker', 'o/r#101 hi', 1));
   });
 
   it.each([

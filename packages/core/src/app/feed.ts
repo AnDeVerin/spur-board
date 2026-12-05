@@ -104,9 +104,19 @@ export async function clearItem(
       ? null
       : await trx
           .selectFrom('task')
-          .select('key')
+          .select(['key', 'project'])
           .where('id', '=', item.task_id)
           .executeTakeFirstOrThrow();
+  // The board project the resolver's role is read in: the task's, else the project block's.
+  const block =
+    task !== null || item.block_id === null
+      ? undefined
+      : await trx
+          .selectFrom('block')
+          .select('project')
+          .where('id', '=', item.block_id)
+          .executeTakeFirst();
+  const project = task?.project ?? block?.project ?? null;
   await enqueueFeedEdit(trx, {
     itemKey: item.item_key,
     raise: item.raise_no,
@@ -116,6 +126,7 @@ export async function clearItem(
     summary: capPoints(itemLineText(item), MAX_SUMMARY),
     url: item.url,
     by: actor,
+    ...(project === null ? {} : { project }),
     at,
   });
 }
@@ -169,14 +180,16 @@ function feedTime(at: string, config: Config, date = false): string {
 
 /**
  * Who acted, for a non-system actor: an agent by its session, else the operator's mention, or
- * the word operator when operator.slack is unset.
+ * the word operator when operator.slack is unset. An agent is the operator by its role in
+ * `project`, or anywhere when `project` is null (`isOperator`).
  */
 function actorInline(
   by: ActorId,
   parsed: NonNullable<ReturnType<typeof parseActorId>>,
   config: Config,
+  project: string | null,
 ): RichTextInline {
-  if (parsed.actor === 'agent' && !isOperator(by, config, null)) {
+  if (parsed.actor === 'agent' && !isOperator(by, config, project)) {
     return { kind: 'text', text: `${parsed.actorRef.project}/${parsed.actorRef.session}` };
   }
   const slack = config.operator?.slack;
@@ -185,14 +198,19 @@ function actorInline(
     : { kind: 'mention', user: userIdSchema.parse(slack) };
 }
 
-function resolvedLine(by: ActorId, at: string, config: Config): RichTextInline[] {
+function resolvedLine(
+  by: ActorId,
+  at: string,
+  config: Config,
+  project: string | null,
+): RichTextInline[] {
   const parsed = parseActorId(by);
   if (parsed === null || parsed.actor === 'system') {
     return [{ kind: 'text', text: '✓ Resolved: condition ended' }];
   }
   return [
     { kind: 'text', text: '✓ Resolved by ' },
-    actorInline(by, parsed, config),
+    actorInline(by, parsed, config, project),
     { kind: 'text', text: ` at ${feedTime(at, config)}` },
   ];
 }
@@ -262,7 +280,11 @@ export function resolvedFeedBody(
       ],
     },
     { kind: 'quote', children: [{ kind: 'strike', text }] },
-    { kind: 'paragraph', children: resolvedLine(resolved.by, resolved.at, config) },
+    {
+      kind: 'paragraph',
+      // A row queued before the item's project was stored keeps the project-less rule.
+      children: resolvedLine(resolved.by, resolved.at, config, resolved.project ?? null),
+    },
   ];
 }
 
@@ -297,7 +319,8 @@ export function tokenCardBody(
           ? [{ kind: 'text', text: `Revoked at ${time}` }]
           : [
               { kind: 'text', text: 'Revoked by ' },
-              actorInline(by, parsed, config),
+              // Token ops name no board project.
+              actorInline(by, parsed, config, null),
               { kind: 'text', text: ` at ${time}` },
             ],
     },

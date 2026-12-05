@@ -15,6 +15,7 @@ import {
   apiBaseUrl,
   configSchema,
   DEFAULT_STAND_PORT_RANGE,
+  DOCTOR_FIX_MAX,
   resolveWebOrigin,
   remoteDoctorReportSchema,
   requiredSecretKeys,
@@ -627,9 +628,18 @@ export async function runDoctor(
     if (parsed.errors.length > 0) throw new Error('Invalid YAML');
     const validated = configSchema.safeParse(parsed.toJS());
     if (!validated.success) {
-      const path = validated.error.issues[0]?.path.map(String).join('.') || 'root';
+      const issue = validated.error.issues[0];
+      const path = issue?.path.map(String).join('.') || 'root';
+      const fix = `Correct ${path} in config.yaml using the configuration schema`;
+      // The issue message names what to change, as for two entries of one Spur project that
+      // disagree; a fix over the report's limit keeps the path alone.
+      const detailed = issue === undefined ? '' : `${fix}: ${issue.message}`;
       checks.push(
-        result('config', false, `Correct ${path} in config.yaml using the configuration schema.`),
+        result(
+          'config',
+          false,
+          detailed !== '' && detailed.length <= DOCTOR_FIX_MAX ? detailed : `${fix}.`,
+        ),
       );
       return checks;
     }

@@ -815,7 +815,9 @@ describe('role addressed doorbells', () => {
       .where('kind', '=', 'feed.line.edit')
       .execute();
     expect(edits.map((edit) => JSON.parse(edit.payload) as unknown)).toEqual([
-      expect.objectContaining({ resolved: { by: actor, at: ctx.now().toISOString() } }),
+      expect.objectContaining({
+        resolved: { by: actor, at: ctx.now().toISOString(), project: 'proj' },
+      }),
     ]);
   });
 
@@ -4908,6 +4910,53 @@ describe('operator doorbells without Slack', () => {
       expect(await operatorNotices(own)).toEqual([]);
     },
   );
+
+  it('rings the board-wide operator only in a board project where it is no curator', async () => {
+    const ops = { name: 'ops', role: 'operator' } as const;
+    const config = configSchema.parse({
+      projects: [
+        {
+          id: 'proj',
+          tracker: { type: 'github-issues', repo: 'o/r', milestone: 'M1' },
+          repos: ['o/r'],
+          operatorGithubLogin: 'operator',
+          spurProjects: [
+            { name: 'web', role: 'worker' },
+            { name: 'ops', role: 'curator' },
+          ],
+        },
+        {
+          id: 'side',
+          tracker: { type: 'github-issues', repo: 'x/y', milestone: 'M1' },
+          repos: ['x/y'],
+          operatorGithubLogin: 'operator',
+          spurProjects: [{ name: 'side-dev', role: 'worker' }],
+        },
+      ],
+      spurProjects: [ops],
+      digest: { tz: 'UTC' },
+    });
+    const ctx = await setup({ config });
+    await addSession(ctx, 'ops-1', 'ops');
+    await askProject(ctx, worker);
+    await step(ctx);
+    expect(ctx.sent).toEqual([]);
+
+    const { block } = await ctx.apply(
+      ctx.ops.projectAsk,
+      { project: 'side', to: 'operator', text: 'Restart?' },
+      'agent:side-dev/side-1',
+      'q-side',
+    );
+    await step(ctx);
+    const [notice] = await operatorNotices(ctx);
+    expect(ctx.sent).toEqual([
+      {
+        session: 'ops-1',
+        text: `side (project) block ${block.id}: check board inbox operator (N${String(notice?.id)}-1)`,
+      },
+    ]);
+  });
 
   it('keeps an operator block due and unsent while no operator session lives', async () => {
     const ctx = await setup({ config: offBoard });
