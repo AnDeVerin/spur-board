@@ -7,5 +7,9 @@
   and `dispatch-ci-red-new-head-in-product-review`.
 - `curator` carries a session of `stand-curator`, the stand project's curator only in the curator
   scenarios; elsewhere its calls are refused.
+- In `curator-across-projects`, `stand-curator` is also the board-wide operator: `--as curator`
+  has operator rights in `stand-jira`, whose own curator is `stand-jira-curator` (no role
+  session), and only curator rights in `stand`, so `board task archive` of a `stand` task is
+  refused there.
 - After `dispatch-dead-executor`, `--as worker` answers `forbidden`: its session is killed.
 - After `curator-absent`, the curator session is killed.

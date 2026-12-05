@@ -8,7 +8,7 @@
   waits in Ready to Merge with the matching QA submission. `dispatch-happy-path` has no QA column.
 - `qa-stub-orchestrator` enables all ten columns: Review, Product Review and QA by
   `--as orchestrator`, External Review with no turn, Ready to Merge the operator's. Issues 1-3
-  each wait in QA on an untaken turn; the conductor session is `--state waiting`, so rings go out.
+  each wait in QA on an untaken turn; the conductor session is `--state waiting`.
 - `dispatch-unbound-review` leaves Review and QA unbound, with Ready to Merge the operator's: the
   task waits in Review on an operator turn item; the operator takes it with `board inbox ack T<n>`.
 - `approval-stale`, `approval-stale-quiet`, `approval-multi`, `approval-rewritten`,
@@ -17,10 +17,12 @@
   `approval-stale-no-watch`, whose chip caps six watched entries); each `settled` checks the
   `prSummary[].approvals` facts.
 - `dispatch-ci-pending-after-submit` and `dispatch-ring-closed-turn` set the conductor session
-  `--state waiting` so rings to it go out.
+  `--state waiting`.
 - The curator scenarios (`question-to-curator`, `curator-escalation`, `curator-absent`,
-  `project-question-to-operator`) add `stand-curator` as the stand project's curator; their seeds
-  set the worker and curator sessions `--state waiting` so rings go out.
+  `project-question-to-operator`, `curator-across-projects`) add `stand-curator` as the stand
+  project's curator; their seeds set the worker and curator sessions `--state waiting` so rings
+  go out. `curator-across-projects` also binds it to Product Review and makes it the board-wide
+  operator.
 - `operator-conversation` gives `stand-curator` the short name `cur` and `stand-qa` the short name
   `qa`, the default addressee; read a conversation with `board inbox --as curator` or
   `--as orchestrator`.
@@ -35,8 +37,7 @@
   marker shows. For one, in the default `dispatcher.mode: shadow`, move a task with `--correct`,
   backwards for a stable result:
   `pnpm stand board move 'stand-org/board#5' dev --correct --reason qa` changes only its shadow
-  column, and `status` shows `shadowDiffers: true`. The gates settle a forward move from the new
-  column at once, so its shadow column can move on (`docs/cli.md`).
+  column, and `status` shows `shadowDiffers: true` (`docs/cli.md`).
 - `external-review-quiet` adds External Review with `quietAfterMs: 300000` before Ready to Merge
   on the `dispatch-*` board; the seed shifts the clock six minutes, so the card waits there with
   an `external-quiet:` inbox item. An approval (`fake github review`) and `poll` clear it.
