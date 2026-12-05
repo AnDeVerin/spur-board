@@ -28,8 +28,7 @@ Warnings never block readiness or an update. Blocking failures retain these gate
 Create or correct `config.yaml` using the [configuration reference](docs/configuration.md) and
 [JSON Schema](packages/contracts/config.schema.json). The reported path points to the first
 invalid field, and an offline fix adds that field's issue message when it fits. An offline pass
-checks this file only. A Spur project can be listed under several Board projects, with one role
-in each.
+checks this file only. A Spur project can have one role in each Board project.
 
 ### web
 

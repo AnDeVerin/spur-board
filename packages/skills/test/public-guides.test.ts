@@ -403,13 +403,10 @@ describe('public guide contents', () => {
       'Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and neither `BOARD_TOKEN` nor `.spur-board/token` is read.',
       "A session whose Spur project is in no `projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml` is refused with `forbidden` (exit 1), and the hint names the Spur project and the fix.",
       "List the Spur project under a Board project in the Board's `config.yaml`, not Spur's `spur.yaml`, and restart the Board daemon.",
-      'A Spur project may be listed under several Board projects, with one role in each.',
       'To keep two Board projects apart, give each its own Spur projects.',
     ])
       expect(section).toContain(sentence);
-    expect(troubleshooting).toContain(
-      'A Spur project can be listed under several Board projects, with one role in each.',
-    );
+    expect(troubleshooting).toContain('A Spur project can have one role in each Board project.');
   });
 
   it('documents that a stale session rereads SKILL.md and every references/ file', () => {

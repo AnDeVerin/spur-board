@@ -95,16 +95,11 @@ const DEV_CONDITIONS = [
   ['threads_resolved', 'Threads resolved'],
   ['submit_on_head', 'Submit on the head'],
 ] as const;
-const destination = (
-  role: string,
-  displayName: string | null,
-  project: string | null = null,
-  spurRole: string | null = null,
-) => ({
+const destination = (role: string, displayName: string | null, project: string | null = null) => ({
   role,
   project,
   displayName,
-  spurRole,
+  spurRole: null as 'curator' | null,
   session: null,
   text: `${role} answers questions.`,
 });
@@ -149,7 +144,7 @@ const answer = (qa: { id: string; links: never[] } | null = qaSession) =>
       limits: {
         cycleLimit: 3,
         courseCheck: 2,
-        courseCheckTo: destination('curator', 'Curator', 'stand-curator', 'curator'),
+        courseCheckTo: destination('curator', 'Curator', 'stand-curator'),
       },
       executor: executor('orchestrator', {
         project: 'stand-review',
@@ -160,8 +155,8 @@ const answer = (qa: { id: string; links: never[] } | null = qaSession) =>
       }),
       escalation: {
         chain: [
-          destination('orchestrator:review', 'stand-review', 'stand-review', 'orchestrator'),
-          destination('curator', 'Curator', 'stand-curator', 'curator'),
+          destination('orchestrator:review', 'stand-review', 'stand-review'),
+          { ...destination('curator', 'Curator', 'stand-curator'), spurRole: 'curator' },
           destination('operator', null),
         ],
         noRecipient: { operatorItemAfterMs: 900_000, text: 'No recipient.' },
@@ -440,7 +435,8 @@ describe('column help', () => {
     const steps = [...(part('Questions go').querySelector('p')?.children ?? [])]
       .filter((span) => span.textContent !== '→')
       .map((span) => span.textContent);
-    expect(steps.join(' → ')).toBe('stand-review · orchestrator → Curator · curator → operator');
+    // A named step shows the Spur role it holds in the project; without one, its name alone.
+    expect(steps.join(' → ')).toBe('stand-review → Curator · curator → operator');
     expect(part('When the executor is silent').querySelector('p')?.textContent).toBe(
       'A reminder after 30 min of a quiet turn; with no live session, an item in your inbox after 15 min.',
     );
@@ -454,20 +450,6 @@ describe('column help', () => {
       '3 returns, then the task stops for the operator. After 2 returns Curator checks the course.',
     );
     expect(part('Leaves to external-review when').textContent).toContain('Review on the head');
-  });
-
-  it('Questions go: a named step with no Spur role shows its name alone', async () => {
-    const unroled = answer();
-    const review = unroled.projects[0]?.columns.find(({ id }) => id === 'review');
-    const first = review?.escalation.chain[0];
-    if (!first) throw new Error('no review chain');
-    first.spurRole = null;
-    await board(() => Promise.resolve(envelope(unroled)));
-    await openHelp('review');
-    const steps = [...(part('Questions go').querySelector('p')?.children ?? [])]
-      .filter((span) => span.textContent !== '→')
-      .map((span) => span.textContent);
-    expect(steps).toEqual(['stand-review', 'Curator · curator', 'operator']);
   });
 
   it('External Review: the dispatcher text, no chain, "Approved by an external reviewer"', async () => {
