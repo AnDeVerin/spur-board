@@ -4357,9 +4357,10 @@ it('review-round: a report on a moved head is late, and one on the new head clos
     `Review report ${id} on ddddddd: approve, P1 0, P2 0, P3 1, accepted — one nit`,
   ]);
   expect(
-    await posted(`late report of ${id} on ${sha.slice(0, 7)}: request_changes, P1 1, P2 0, P3 2`),
+    await posted(`Review (1) on ${sha.slice(0, 7)}: request_changes (P1 1, P3 2). Late report.`),
   ).toBe(1);
-  expect(await posted(`${id} on ddddddd: approve, P1 0, P2 0, P3 1`)).toBe(1);
+  expect(await posted('Review (1) on ddddddd: approve (P3 1).')).toBe(1);
+  expect(await posted(`${id} on `)).toBe(0);
   // With no round running, a review no report names is the operator's own verdict.
   await github('review', { state: 'CHANGES_REQUESTED' });
   await ok(current(), '/poll');

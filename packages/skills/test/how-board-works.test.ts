@@ -233,6 +233,8 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /block threads addressed to the operator/,
         /Answer in the existing block thread/,
         /later reply on an answered\s*block is a follow-up, the same as `board followup`/,
+        /`Review \(<round>\) on <sha7>: <verdict>/,
+        /only\s+counts\s+above\s+0[\s\S]*late\s+report\s+ends\s+with\s*`Late report\.`/,
       ],
       keys: ['slack.channels.feed', 'slack.channels.orchestrators'],
     },
