@@ -13,8 +13,8 @@ A submit needs no green checks. Running checks hold the task at the `checksGate`
 (Dev by default); red checks, a cancelled run included, return it to Dev with a new turn. With
 `checksGate` right of Dev, a cancelled run counts as running for about two GitHub poll intervals
 first. Only the latest run of each check counts, so a rerun on the same head replaces a
-cancelled run. A skipped or cancelled required check follows the newest run of its workflow
-for the same event on the PR head. If that run has the check, its result counts. If the check
+cancelled run. A skipped, cancelled, failed or timed-out required check follows the newest run of
+its workflow for the same event on the PR head. If that run has the check, its result counts. If the check
 has yet to appear, it counts as running until that run finishes. If the run finishes without
 the check, the prior result counts again. When the PR has required checks, only those count, and the Board does not watch the
 others. While GitHub computes mergeability, the task waits where it is (at Dev's exit while in Dev); a conflict returns it to
