@@ -36,6 +36,15 @@ import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const SEED_WAIT = { condition: 'scenario', timeoutMs: 30_000 };
+/** Wednesday noon UTC: no reset of a seed started then reaches the weekly archive slot. */
+const MIDWEEK = '2026-12-02T12:00:00Z';
+/** How far, in all, a seed may shift the clock while a task is Done. */
+const SHIFT_AFTER_DONE_MS = 30_000;
+/** A stand clock that runs from `iso` on. */
+const clockFrom = (iso: string): { now: () => number } => {
+  const skew = Date.parse(iso) - Date.now();
+  return { now: () => Date.now() + skew };
+};
 
 let base: string;
 let root: string;
@@ -3307,6 +3316,42 @@ function counted(definition: Scenario): { scenario: Scenario; seeds: () => numbe
   };
 }
 
+/** `definition` with the clock shifts its seed makes while a task is terminal added up. */
+function shiftsAfterDone(definition: Scenario): {
+  scenario: Scenario;
+  shiftedAfterDone: () => number;
+} {
+  let shifted = 0;
+  return {
+    scenario: {
+      ...definition,
+      seed: (board, ...rest) =>
+        definition.seed(
+          {
+            ...board,
+            shiftClock: async (ms) => {
+              const store = openStore(join(current().home, 'board.sqlite'));
+              try {
+                const done = await store.db
+                  .selectFrom('task')
+                  .select('id')
+                  .where('terminal_at', 'is not', null)
+                  .where('membership', '!=', 'archived')
+                  .executeTakeFirst();
+                if (done !== undefined) shifted += ms;
+              } finally {
+                await store.close();
+              }
+              await board.shiftClock(ms);
+            },
+          },
+          ...rest,
+        ),
+    },
+    shiftedAfterDone: () => shifted,
+  };
+}
+
 interface ResetAnswer extends SeedAnswer {
   snapshot?: string;
 }
@@ -3549,13 +3594,40 @@ describe('snapshots', () => {
   it.each(scenarioNames())(
     '%s reaches wait scenario after a restore-reset',
     async (name) => {
-      await up();
+      const { scenario, shiftedAfterDone } = shiftsAfterDone(
+        SCENARIOS.find((candidate) => candidate.name === name) as Scenario,
+      );
+      await up({ scenarios: [scenario], clock: clockFrom(MIDWEEK) });
       await seed(name);
+      // Its shifts while a task is Done stay short; a seed across the slot can still archive it.
+      expect(shiftedAfterDone()).toBeLessThan(SHIFT_AFTER_DONE_MS);
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
       expect(reset.snapshot).toBe('restored');
       await ok(current(), '/wait', SEED_WAIT);
     },
     90_000,
+  );
+
+  // Saturday 00:00 UTC is the stand's weekly archive slot. Seeded from Friday 22:40, the Done
+  // requests end at 23:30, and a restore that replays the seed's 50 minutes of shifts would pass
+  // the slot: the reset seeds again, from 23:30, and ends them after it.
+  it.each([
+    ['inside', '2026-12-04T22:40:00Z', 'taken', 2],
+    ['outside', MIDWEEK, 'restored', 1],
+  ])(
+    'reviews-board-busy keeps its Done requests across a reset with the clock %s the archive window',
+    async (_, from, snapshot, seeded) => {
+      const { scenario, seeds } = counted(
+        SCENARIOS.find(({ name }) => name === 'reviews-board-busy') as Scenario,
+      );
+      await up({ scenarios: [scenario], clock: clockFrom(from) });
+      await seed('reviews-board-busy');
+      const reset = (await ok(current(), '/reset')) as ResetAnswer;
+      expect(reset.snapshot).toBe(snapshot);
+      expect(seeds()).toBe(seeded);
+      await ok(current(), '/wait', SEED_WAIT);
+    },
+    120_000,
   );
 
   it('a restore never reissues a Slack ts the retiring fake already issued', async () => {
@@ -4620,7 +4692,7 @@ it('review-task: each request reaches the state its task view shows, and the inb
   expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
 }, 60_000);
 
-it('reviews-base-merge: a carried base merge keeps the #997 case approved with no new round, a kept one and a lone carried approval open a new_commit round', async () => {
+it('reviews-base-merge: a carried base merge keeps the #997 case and a lone reported approval approved with no new round, a kept one opens a new_commit round', async () => {
   await up();
   const { scenario } = await seed('reviews-base-merge');
   const { prs = {} } = scenario;
@@ -4686,12 +4758,27 @@ it('reviews-base-merge: a carried base merge keeps the #997 case approved with n
   expect(ringsOf('carried').length).toBeGreaterThan(0);
   expect(ringsOf('carried').every(({ turn_id }) => turn_id === carriedTurns[0]?.id)).toBe(true);
 
-  // kept and lone-carried: the approval stays behind the new head, so a new_commit round opens.
-  for (const [name, reviewId, last] of [
-    ['kept', `PRR_${number('kept')}_1`, 2],
-    // Recorded current limit: its lone approval moves to B, the report stays pinned to A.
-    ['lone-carried', `PRR_${number('lone-carried')}_0`, 1],
-  ] as const) {
+  // lone-carried: the round's reported approval on A moves to B with the merge, so B is reviewed.
+  const lone = await get('lone-carried');
+  expect(lone.rounds).toHaveLength(1);
+  expect(lone.rounds[0]?.report).toMatchObject({
+    reviewId: `PRR_${number('lone-carried')}_0`,
+    boardOnly: false,
+  });
+  expect(lone).toMatchObject({ turn: null, missingRounds: [] });
+  expect(rows.get('lone-carried')).toMatchObject({
+    column: 'approved',
+    // As for carried: status.get compares the reported commit A with the head B.
+    review: { round: 1, due: null, headMoved: true, verdict: { ...approved, boardOnly: false } },
+  });
+  const loneTurns = turnsOf('lone-carried');
+  expect(loneTurns).toMatchObject([{ column: 'agent-review', closed_reason: 'submitted' }]);
+  expect(ringsOf('lone-carried').length).toBeGreaterThan(0);
+  expect(ringsOf('lone-carried').every(({ turn_id }) => turn_id === loneTurns[0]?.id)).toBe(true);
+  expect(await posted(`new commit ${head('lone-carried', 1).slice(0, 7)} after approval`)).toBe(0);
+
+  // kept: the approval stays behind the new head, so a new_commit round opens.
+  for (const [name, reviewId, last] of [['kept', `PRR_${number('kept')}_1`, 2]] as const) {
     const request = await get(name);
     expect(request.rounds, name).toHaveLength(2);
     expect(request.rounds[0]?.report, name).toMatchObject({ reviewId, boardOnly: false });

@@ -290,12 +290,14 @@ function unshownReports(
 /**
  * The newest taken round of `stored`, numbered as `taskReviews` numbers it, our newest verdict, and
  * whether it is on another commit than the head. A skip, a comment and a review the running round
- * awaits are no verdict. Accepted reports stand for their reviews as in placement (`withReport`),
- * on whatever commit GitHub shows them. A late report counts only as the review GitHub shows, and
- * not at all on a task the operator reviews (`namedOnlyLate`); on the agent's, one whose review
- * GitHub does not show is given while there is no other verdict. A verdict any report names is the
- * agent's. Its findings and `boardOnly` come from the report that names it, a skip only when no
- * other does; `boardOnly`: that report is unshown (`unshownReports`), which a skip never is.
+ * awaits are no verdict. Accepted reports stand for their reviews (`withReport`, given no head) on
+ * the commit they were reported for, wherever GitHub shows them: unlike placement, which takes
+ * GitHub's commit when it is the head, a review GitHub carried to the head reads `headMoved` here.
+ * A late report counts only as the review GitHub shows, and not at all on a task the operator
+ * reviews (`namedOnlyLate`); on the agent's, one whose review GitHub does not show is given while
+ * there is no other verdict. A verdict any report names is the agent's. Its findings and
+ * `boardOnly` come from the report that names it, a skip only when no other does; `boardOnly`: that
+ * report is unshown (`unshownReports`), which a skip never is.
  */
 export function reviewSummary(
   stored: StoredRounds,
