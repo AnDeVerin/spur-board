@@ -27,8 +27,9 @@ Warnings never block readiness or an update. Blocking failures retain these gate
 
 Create or correct `config.yaml` using the [configuration reference](docs/configuration.md) and
 [JSON Schema](packages/contracts/config.schema.json). The reported path points to the first
-invalid field. An offline pass checks this file only. A Spur project can be listed under only one
-Board project.
+invalid field, and an offline fix adds that field's issue message when it fits. An offline pass
+checks this file only. A Spur project can be listed under several Board projects, with one role
+in each.
 
 ### web
 
@@ -426,27 +427,29 @@ service unit points to an old Node or package path, run `board service install` 
 
 Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and neither
 `BOARD_TOKEN` nor `.spur-board/token` is read. A session whose Spur project is in no
-`projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml`, or is listed
-under several Board projects, is refused with `forbidden` (exit 1), and the hint names the Spur
-project and the fix. Keep the Spur project under exactly one Board project in the Board's
-`config.yaml`, not Spur's `spur.yaml`, and restart the Board daemon. A Spur project that
-orchestrates columns or is the operator across several Board projects goes in top-level
-`spurProjects` instead.
+`projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml` is refused
+with `forbidden` (exit 1), and the hint names the Spur project and the fix. List the Spur project
+under a Board project in the Board's `config.yaml`, not Spur's `spur.yaml`, and restart the Board
+daemon. A Spur project that orchestrates columns or is the operator across several Board projects
+goes in top-level `spurProjects` instead.
 
-The rule exists because a session's identity is its Spur project and session ID, so a Spur project
-under two Board projects would leave its sessions without one owning Board project. The session's
-roles are looked up by its Spur project, and a curator ring picks the newest live session of the
-curator's Spur project. The daemon refuses such a
-`config.yaml` at start and names the Spur project and both Board projects. To run two Board
-projects, give each its own Spur projects.
+A Spur project may be listed under several Board projects, with one role in each. A session's
+identity is its Spur project and session ID, and each Board project reads the role it gives that
+Spur project: the session has that role's rights, questions and rings there and no other role's.
+A curator ring picks the newest live session of the curator's Spur project. Two entries of one
+Spur project that set a different `shortName`, `displayName` or `icon` are refused: the daemon
+refuses such a `config.yaml` at start and names both entries. To keep two Board projects apart,
+give each its own Spur projects.
 
 A Spur project listed with `role: operator` under `projects[].spurProjects` has operator access
 only on the Board project that lists it. A top-level `spurProjects` entry with `role: operator`
-serves every Board project without its own operator. Operator commands that name no project, such
+serves every Board project without its own operator that does not list the same Spur project. A
+Board project that lists it in another role, such as `role: curator`, gets only that role from it.
+Operator commands that name no project, such
 as `board token list`, `board task add` with a key that matches no unique project tracker, and `board item retry`
 or `board item close` on an item of no task, project question or project source, run only for the
-operator token, the board-wide operator, or the operator of a one-project Board without a
-board-wide operator.
+operator token, the board-wide operator, or, without one, a Spur project every Board project
+lists as its operator.
 Before this rule, a project
 operator of a Board with several projects and no board-wide operator acted on every Board
 project; such a Board now refuses it with `forbidden` outside its own project. To keep one

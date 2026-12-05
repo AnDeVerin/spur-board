@@ -16,8 +16,8 @@ Taskless: all roles, operator only:
 Project `needs_input` blocks get Slack threads except operator-agent asks;
 operator: `board inbox`, keyed `board answer`. Answers reach a current curator session; other roles use the asking session.
 Without Slack, a block or turn to `operator` rings the operator Spur project's live session (the
-project's own operator, else the board-wide one), which reads `board inbox operator`; with Slack
-the block's thread or the turn's feed line carries it.
+project's own operator, else the board-wide one unless listed in another role), which reads
+`board inbox operator`; with Slack the block's thread or the turn's feed line carries it.
 On an unblocked block, the operator's keyed `board followup <block> <text>`
 rings the author like an answer and posts to the block's thread; the block
 stays closed, and the column and turn do not change.
@@ -54,8 +54,8 @@ no take. To review the pull request yourself, take the task over with keyed
 `board inbox operator` needs the operator grant: the token, the web screen or
 an operator Spur session. It lists open operator items, blocks to `operator`
 and operator turns of the caller's operator projects; `_board` entries only
-for the token, the board-wide operator, or the operator of a one-project
-Board without a board-wide operator.
+for the token, the board-wide operator, else an operator every project
+lists.
 A project's own operator acts only in the project that lists it. A block or
 turn is listed once, not
 with its items. Each entry is `attention` or `failure`. Every item entry

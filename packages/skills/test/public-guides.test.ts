@@ -395,18 +395,21 @@ describe('public guide contents', () => {
       expect(section).toContain(token);
   });
 
-  it('documents a refused Spur session and the one-project rule', () => {
+  it('documents a refused Spur session and the role per Board project', () => {
     const troubleshooting = publicGuides[2]?.replace(/\s+/g, ' ') ?? '';
     const section = troubleshooting.split('## Refused Spur session')[1]?.split(' ## ')[0];
     expect(section).toBeDefined();
     for (const sentence of [
       'Inside a Spur session the session wins over a token: `SPUR_SESSION` is sent and neither `BOARD_TOKEN` nor `.spur-board/token` is read.',
-      "A session whose Spur project is in no `projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml`, or is listed under several Board projects, is refused with `forbidden` (exit 1), and the hint names the Spur project and the fix.",
-      "Keep the Spur project under exactly one Board project in the Board's `config.yaml`, not Spur's `spur.yaml`, and restart the Board daemon.",
-      'To run two Board projects, give each its own Spur projects.',
+      "A session whose Spur project is in no `projects[].spurProjects` or top-level `spurProjects` of the Board's `config.yaml` is refused with `forbidden` (exit 1), and the hint names the Spur project and the fix.",
+      "List the Spur project under a Board project in the Board's `config.yaml`, not Spur's `spur.yaml`, and restart the Board daemon.",
+      'A Spur project may be listed under several Board projects, with one role in each.',
+      'To keep two Board projects apart, give each its own Spur projects.',
     ])
       expect(section).toContain(sentence);
-    expect(troubleshooting).toContain('A Spur project can be listed under only one Board project.');
+    expect(troubleshooting).toContain(
+      'A Spur project can be listed under several Board projects, with one role in each.',
+    );
   });
 
   it('documents that a stale session rereads SKILL.md and every references/ file', () => {
