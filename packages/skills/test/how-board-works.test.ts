@@ -235,6 +235,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /later reply on an answered\s*block is a follow-up, the same as `board followup`/,
         /`Review \(<round>\) on <sha7>: <verdict>/,
         /only\s+counts\s+above\s+0[\s\S]*late\s+report\s+ends\s+with\s*`Late report\.`/,
+        /no\s+brackets\s+when\s+none\s+is:\s*`Review \(1\) on <sha7>: approve\.`/,
       ],
       keys: ['slack.channels.feed', 'slack.channels.orchestrators'],
     },

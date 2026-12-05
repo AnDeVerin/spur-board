@@ -11139,9 +11139,13 @@ describe('mode switch', () => {
           });
 
           it('names the round of the reported turn, a late report on an earlier round too', async () => {
-            const { ctx, task, id: first } = await taken();
+            const { ctx, task, id: first } = await taken({ ...ON, secondRepo: true });
             const changes = { ...said('request_changes'), p1: 0, p2: 2 };
             await ctx.report(REV, { turn: first, ...changes, p3: 3 });
+            // A round of another task opens between the two: only this task's rounds count.
+            await ctx.reviewPr(due, 'o/b');
+            const other = (await prTasks(ctx)).find((row) => row.id !== task.id);
+            expect(await reviewTurns(ctx, other?.id ?? 0)).toHaveLength(1);
             const { turn: second } = await ctx.keyed('o/r#12').round();
             await ctx.ack(REV, second);
             await ctx.report(REV, { turn: first, ...changes, p3: 4 });
