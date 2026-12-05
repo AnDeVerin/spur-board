@@ -96,6 +96,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
       role,
       project: named?.name ?? null,
       displayName: named?.displayName ?? named?.name ?? null,
+      spurRole: named?.role ?? null,
       session:
         session === undefined
           ? null

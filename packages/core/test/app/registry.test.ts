@@ -435,6 +435,13 @@ it('uses effective bindings, project session selection, routing and configured t
     session: null,
   });
   expect(byId('product-review').executor.text).toContain('turn waits for a session');
+  expect(
+    byId('review').escalation.chain.map(({ project, spurRole }) => ({ project, spurRole })),
+  ).toEqual([
+    { project: 'reviewer', spurRole: 'orchestrator' },
+    { project: 'cur', spurRole: 'curator' },
+    { project: null, spurRole: null },
+  ]);
   expect(byId('external-review').executor.kind).toBe('operator');
   expect(byId('external-review').returns.join(' ')).toContain('executor can return');
   expect(byId('external-review').escalation).toMatchObject({
