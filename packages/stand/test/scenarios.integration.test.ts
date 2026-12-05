@@ -36,6 +36,15 @@ import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const SEED_WAIT = { condition: 'scenario', timeoutMs: 30_000 };
+/** Wednesday noon UTC: no reset of a seed started then reaches the weekly archive slot. */
+const MIDWEEK = '2026-12-02T12:00:00Z';
+/** How far, in all, a seed may shift the clock while a task is Done. */
+const SHIFT_AFTER_DONE_MS = 30_000;
+/** A stand clock that runs from `iso` on. */
+const clockFrom = (iso: string): { now: () => number } => {
+  const skew = Date.parse(iso) - Date.now();
+  return { now: () => Date.now() + skew };
+};
 
 let base: string;
 let root: string;
@@ -3307,6 +3316,42 @@ function counted(definition: Scenario): { scenario: Scenario; seeds: () => numbe
   };
 }
 
+/** `definition` with the clock shifts its seed makes while a task is terminal added up. */
+function shiftsAfterDone(definition: Scenario): {
+  scenario: Scenario;
+  shiftedAfterDone: () => number;
+} {
+  let shifted = 0;
+  return {
+    scenario: {
+      ...definition,
+      seed: (board, ...rest) =>
+        definition.seed(
+          {
+            ...board,
+            shiftClock: async (ms) => {
+              const store = openStore(join(current().home, 'board.sqlite'));
+              try {
+                const done = await store.db
+                  .selectFrom('task')
+                  .select('id')
+                  .where('terminal_at', 'is not', null)
+                  .where('membership', '!=', 'archived')
+                  .executeTakeFirst();
+                if (done !== undefined) shifted += ms;
+              } finally {
+                await store.close();
+              }
+              await board.shiftClock(ms);
+            },
+          },
+          ...rest,
+        ),
+    },
+    shiftedAfterDone: () => shifted,
+  };
+}
+
 interface ResetAnswer extends SeedAnswer {
   snapshot?: string;
 }
@@ -3549,13 +3594,40 @@ describe('snapshots', () => {
   it.each(scenarioNames())(
     '%s reaches wait scenario after a restore-reset',
     async (name) => {
-      await up();
+      const { scenario, shiftedAfterDone } = shiftsAfterDone(
+        SCENARIOS.find((candidate) => candidate.name === name) as Scenario,
+      );
+      await up({ scenarios: [scenario], clock: clockFrom(MIDWEEK) });
       await seed(name);
+      // Its shifts while a task is Done stay short; a seed across the slot can still archive it.
+      expect(shiftedAfterDone()).toBeLessThan(SHIFT_AFTER_DONE_MS);
       const reset = (await ok(current(), '/reset')) as ResetAnswer;
       expect(reset.snapshot).toBe('restored');
       await ok(current(), '/wait', SEED_WAIT);
     },
     90_000,
+  );
+
+  // Saturday 00:00 UTC is the stand's weekly archive slot. Seeded from Friday 22:40, the Done
+  // requests end at 23:30, and a restore that replays the seed's 50 minutes of shifts would pass
+  // the slot: the reset seeds again, from 23:30, and ends them after it.
+  it.each([
+    ['inside', '2026-12-04T22:40:00Z', 'taken', 2],
+    ['outside', MIDWEEK, 'restored', 1],
+  ])(
+    'reviews-board-busy keeps its Done requests across a reset with the clock %s the archive window',
+    async (_, from, snapshot, seeded) => {
+      const { scenario, seeds } = counted(
+        SCENARIOS.find(({ name }) => name === 'reviews-board-busy') as Scenario,
+      );
+      await up({ scenarios: [scenario], clock: clockFrom(from) });
+      await seed('reviews-board-busy');
+      const reset = (await ok(current(), '/reset')) as ResetAnswer;
+      expect(reset.snapshot).toBe(snapshot);
+      expect(seeds()).toBe(seeded);
+      await ok(current(), '/wait', SEED_WAIT);
+    },
+    120_000,
   );
 
   it('a restore never reissues a Slack ts the retiring fake already issued', async () => {
