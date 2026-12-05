@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.26.0](https://github.com/AnDeVerin/spur-board/compare/v1.25.0...v1.26.0) (2026-12-05)
+
+### Features
+
+* **contracts:** [#1020](https://github.com/AnDeVerin/spur-board/issues/1020) give one Spur project a role in each board project ([#1021](https://github.com/AnDeVerin/spur-board/issues/1021)) ([b6d780e](https://github.com/AnDeVerin/spur-board/commit/b6d780ef8e9872e2bf269a709fd9b8ced815eda6))
+
 ## [1.25.0](https://github.com/AnDeVerin/spur-board/compare/v1.24.0...v1.25.0) (2026-12-05)
 
 ### Features
