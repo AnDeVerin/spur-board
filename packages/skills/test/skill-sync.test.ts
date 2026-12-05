@@ -486,6 +486,7 @@ describe('setup skill sync', () => {
     expect(setupSkill).toContain('references/worker-links.md');
     expect(setupFullText).toContain('--link board-worker=');
     expect(setupFullText).toContain('tracker.repo');
+    expect(setupSkill).toContain('tracker.assignee');
   });
 
   it('uses only registered board commands and flags', () => {
