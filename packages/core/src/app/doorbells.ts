@@ -755,14 +755,16 @@ function columnOrchestratorProject(
 }
 
 /**
- * The Spur project acting as operator on a board project: its own, else the board-wide one, else
- * null.
+ * The Spur project acting as operator on a board project, or null. The parsed config already
+ * holds the board-wide operator's copy in each project it serves, and none in a project that
+ * lists that Spur project in another role.
  */
 function operatorSpurProject(config: Config, projectId: string): string | null {
-  const own = config.projects
-    .find((project) => project.id === projectId)
-    ?.spurProjects.find((spur) => spur.role === 'operator');
-  return own?.name ?? config.spurProjects.find((spur) => spur.role === 'operator')?.name ?? null;
+  return (
+    config.projects
+      .find((project) => project.id === projectId)
+      ?.spurProjects.find((spur) => spur.role === 'operator')?.name ?? null
+  );
 }
 
 /** Whether a block or turn to the operator rings a Spur session: no Slack, and an operator project. */
