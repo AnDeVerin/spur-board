@@ -87,7 +87,11 @@ export async function orchestratorSessions(db: Trx, config: Config) {
       entries.push({
         project: project.id,
         orchestrator: spur.name,
-        source: boardWideSpurProject(config, spur.name) === undefined ? 'project' : 'board-wide',
+        // The board-wide operator may be an orchestrator in one project: that binding is its own.
+        source:
+          boardWideSpurProject(config, spur.name)?.role === 'orchestrator'
+            ? 'board-wide'
+            : 'project',
         session: (await bestProjectSession(db, spur.name))?.id ?? null,
         columns: project.columns
           .filter(

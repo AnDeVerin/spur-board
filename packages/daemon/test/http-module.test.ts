@@ -1564,6 +1564,43 @@ describe('daemon doctor board-wide bindings', () => {
     );
   });
 
+  it('names the board-wide operator by the role each project gives it', async () => {
+    const columns = (column: string) => [
+      { id: 'todo' },
+      { id: 'dev' },
+      { id: column, orchestrator: 'pm' },
+      { id: 'done' },
+    ];
+    const ctx = doctorContext({
+      projects: [
+        { id: 'alpha', spurProjects: [{ name: 'cur-alpha', role: 'curator' }] },
+        {
+          id: 'beta',
+          spurProjects: [{ name: 'pm', role: 'curator' }],
+          columns: columns('product-review'),
+        },
+        {
+          id: 'gamma',
+          spurProjects: [{ name: 'pm', role: 'orchestrator' }],
+          columns: columns('review'),
+        },
+      ],
+      boardWide: [{ name: 'pm', role: 'operator' }],
+    });
+    await seedSession(ctx, 'pm-1', 'pm');
+    await seedSession(ctx, 'cur-alpha-1', 'cur-alpha');
+    const report = await runDaemonDoctor(ctx, '1.2.3', doctorFetch());
+    expect(checkOf(report, 'curator.sessions')?.fix).toBe(
+      'alpha: curator cur-alpha, session cur-alpha-1. beta: curator pm, session pm-1. gamma: no curator configured.',
+    );
+    expect(checkOf(report, 'operator.path')?.fix).toBe(
+      'alpha: operator pm (board-wide). Default Slack addressee: pm (board-wide).',
+    );
+    expect(checkOf(report, 'orchestrator.sessions')?.fix).toBe(
+      'gamma: orchestrator pm (project), session pm-1, columns review.',
+    );
+  });
+
   it('names only its own operator for each project while no board-wide operator exists', async () => {
     const ctx = doctorContext({
       projects: [
