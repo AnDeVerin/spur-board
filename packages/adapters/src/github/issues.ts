@@ -23,10 +23,26 @@ export interface GithubIssuesOptions {
 
 class GithubIssuesHttpError extends AdapterError {
   readonly status: number;
-  constructor(status: number, failure: AdapterError) {
+  readonly body: string;
+  constructor(status: number, failure: AdapterError, body: string) {
     super(failure.kind, failure.message, { retryAt: failure.retryAt });
     this.status = status;
+    this.body = body;
   }
+}
+
+const validationWire = z.object({ errors: z.array(z.object({ field: z.unknown() })) });
+
+/** True when a 422 body names the `assignee` parameter among its validation errors. */
+function rejectsAssignee(body: string): boolean {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  const parsed = validationWire.safeParse(value);
+  return parsed.success && parsed.data.errors.some((entry) => entry.field === 'assignee');
 }
 
 const MALFORMED = 'Malformed GitHub issue response';
@@ -125,7 +141,8 @@ function restBudget(headers: Headers): Batch['budget'] {
  * resolves requested tickets missing from that listing. With `tracker.author` the listing sends
  * `creator`, and a requested issue opened by another login, or by no login, is out of filter.
  * With `tracker.assignee` the listing sends `assignee`, a requested issue is out of filter unless
- * the login is among its assignees, and a 422 listing rejects the poll as a config error.
+ * the login is among its assignees, and a first listing page that GitHub rejects with 422 for
+ * the `assignee` field rejects the poll as a config error.
  */
 export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter {
   const transport = options.fetch ?? fetch;
@@ -153,11 +170,12 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       }
       budget = restBudget(response.headers) ?? budget;
       if (!response.ok) {
+        const body = await response.text();
         const failure = classifyHttpFailure(
-          { status: response.status, headers: response.headers, body: await response.text() },
+          { status: response.status, headers: response.headers, body },
           options.now(),
         );
-        throw new GithubIssuesHttpError(response.status, failure);
+        throw new GithubIssuesHttpError(response.status, failure, body);
       }
       let value: unknown;
       try {
@@ -212,11 +230,14 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       try {
         page = await request(next, signal);
       } catch (error) {
+        // Only the first page proves the login unknown: a later page already listed it.
         if (
           allowPartial &&
+          next === url &&
           options.tracker.assignee !== undefined &&
           error instanceof GithubIssuesHttpError &&
-          error.status === 422
+          error.status === 422 &&
+          rejectsAssignee(error.body)
         )
           throw new AdapterError('config', 'Configured GitHub assignee is unknown');
         if (allowPartial && error instanceof AdapterError && error.kind === 'transient')

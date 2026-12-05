@@ -632,26 +632,51 @@ describe('GitHub Issues source', () => {
     ]);
   });
 
+  const assigneeTracker = { ...labelTracker, assignee: 'ghost-login' } as const;
+  const assigneeRejected = {
+    message: 'Validation Failed',
+    errors: [{ resource: 'Issue', field: 'assignee', code: 'invalid' }],
+  };
+  const genericRejected = { message: 'Validation Failed', errors: [{ code: 'custom' }] };
+  const page2 = 'https://api.github.com/repositories/42/issues?page=2';
+
   it.each([
-    ['a config error with an assignee', { ...labelTracker, assignee: 'ghost-login' }],
-    ['an incomplete batch without one', labelTracker],
-  ] as const)('maps a 422 listing to %s', async (_name, tracker) => {
+    ['a first page rejecting the assignee', assigneeTracker, false, assigneeRejected, 'config'],
+    ['a first page with another 422', assigneeTracker, false, genericRejected, 'partial'],
+    ['a 422 body that is not JSON', assigneeTracker, false, 'spam', 'partial'],
+    ['a later page rejecting the assignee', assigneeTracker, true, assigneeRejected, 'partial'],
+    ['no assignee in the config', labelTracker, false, assigneeRejected, 'partial'],
+  ] as const)('maps a 422 listing on %s', async (_name, tracker, later, body, outcome) => {
+    const rejected = () =>
+      typeof body === 'string'
+        ? new Response(body, { status: 422 })
+        : Response.json(body, { status: 422 });
+    const fetcher = vi.fn<typeof fetch>((input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === '/repos/acme/board') return Promise.resolve(Response.json({ id: 42 }));
+      if (url.pathname === '/repositories/42/issues') return Promise.resolve(rejected());
+      return Promise.resolve(later ? linked([issue(1)], page2) : rejected());
+    });
     const adapter = createGithubIssuesAdapter({
       id,
       tracker,
       token: 'test',
       intervalMs: 60_000,
       now,
-      fetch: vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(Response.json({ message: 'Validation Failed' }, { status: 422 })),
+      fetch: fetcher,
     });
-    if ('assignee' in tracker)
+    if (outcome === 'config')
       await expect(adapter.poll(context())).rejects.toMatchObject({
         kind: 'config',
         message: 'Configured GitHub assignee is unknown',
       });
-    else await expect(adapter.poll(context())).resolves.toMatchObject({ complete: false });
+    else {
+      const batch = await adapter.poll(context());
+      expect(batch.complete).toBe(false);
+      // A later page keeps the issues the first page listed.
+      expect(batch.items).toHaveLength(later ? 1 : 0);
+      if (later) expect(batch.items).toMatchObject([{ facts: { key: 'acme/board#1' } }]);
+    }
   });
 
   it('passes extra fields and an unknown issue state', async () => {
