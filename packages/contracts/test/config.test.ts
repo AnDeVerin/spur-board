@@ -1534,6 +1534,24 @@ describe('invalid configs', () => {
       'Unrecognized key: "author"',
       'projects[0].tracker',
     ],
+    [
+      'an empty github-issues assignee',
+      validConfig({ tracker: { ...githubTracker, assignee: '' } }),
+      'Expected a GitHub login other than none',
+      'projects[0].tracker.assignee',
+    ],
+    [
+      'a github-issues assignee of none',
+      validConfig({ tracker: { ...githubTracker, assignee: 'none' } }),
+      'Expected a GitHub login other than none',
+      'projects[0].tracker.assignee',
+    ],
+    [
+      'assignee on a Jira tracker',
+      validConfig({ tracker: { ...jiraTracker, assignee: 'octocat' } }),
+      'Unrecognized key: "assignee"',
+      'projects[0].tracker',
+    ],
     ...[
       ['branchPattern', '('],
       ['branchPattern', 'claude-([0-9]+)'],
@@ -1927,6 +1945,14 @@ describe('invalid configs', () => {
     expect(pathLines(error)).toContain(`→ at ${path}`);
   });
 
+  it.each(['none', 'NONE', 'None', ''])(
+    'rejects a github-issues assignee of %j with one issue',
+    (assignee) => {
+      const error = errorFor(validConfig({ tracker: { ...githubTracker, assignee } }));
+      expect(pathLines(error)).toEqual(['→ at projects[0].tracker.assignee']);
+    },
+  );
+
   it.each<[string, Record<string, unknown>]>([
     ['qa', { checksGate: 'qa' }],
     [
@@ -2043,6 +2069,17 @@ describe('invalid configs', () => {
     [
       'github-issues with an author and a label',
       { tracker: { ...githubTracker, author: 'octocat', label: 'board' } },
+      {},
+    ],
+    ['github-issues with an assignee', { tracker: { ...githubTracker, assignee: 'octocat' } }, {}],
+    [
+      'github-issues with an assignee and a label',
+      { tracker: { ...githubTracker, assignee: 'octocat', label: 'board' } },
+      {},
+    ],
+    [
+      'github-issues with an assignee that starts with none',
+      { tracker: { ...githubTracker, assignee: 'none-bot' } },
       {},
     ],
     [

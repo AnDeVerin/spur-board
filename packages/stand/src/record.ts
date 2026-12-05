@@ -156,6 +156,8 @@ export function narrow(config: Config): Live {
     throw new Refusal('The github-issues tracker must have no label or milestone filter.');
   if (tracker.author !== undefined)
     throw new Refusal('The github-issues tracker must have no author filter.');
+  if (tracker.assignee !== undefined)
+    throw new Refusal('The github-issues tracker must have no assignee filter.');
   const jira = jiraProject.tracker;
   const jiraRepos = repoSlugs(jiraProject);
   const jiraRepo = jiraRepos[0];

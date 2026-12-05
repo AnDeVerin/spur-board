@@ -23,10 +23,31 @@ export interface GithubIssuesOptions {
 
 class GithubIssuesHttpError extends AdapterError {
   readonly status: number;
-  constructor(status: number, failure: AdapterError) {
+  /** A 422 whose validation errors name `assignee`; the body itself is never kept. */
+  readonly rejectsAssignee: boolean;
+  constructor(status: number, failure: AdapterError, rejectsAssignee: boolean) {
     super(failure.kind, failure.message, { retryAt: failure.retryAt });
     this.status = status;
+    this.rejectsAssignee = rejectsAssignee;
   }
+}
+
+const validationWire = z.object({ errors: z.array(z.unknown()) });
+const assigneeError = z.object({ field: z.literal('assignee') });
+
+/** True when a 422 body names the `assignee` parameter among its validation errors. */
+function rejectsAssignee(body: string): boolean {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  const parsed = validationWire.safeParse(value);
+  // Each entry is checked on its own: GitHub can mix strings and objects in one array.
+  return (
+    parsed.success && parsed.data.errors.some((entry) => assigneeError.safeParse(entry).success)
+  );
 }
 
 const MALFORMED = 'Malformed GitHub issue response';
@@ -40,6 +61,7 @@ const issueWire = z.object({
   updated_at: text.refine((value) => !Number.isNaN(Date.parse(value))),
   labels: z.array(z.object({ name: text })),
   assignee: z.object({ login: text }).nullish(),
+  assignees: z.array(z.object({ login: text })).nullish(),
   user: z.object({ login: text }).nullish(),
   milestone: z.object({ title: text }).nullish(),
   pull_request: z.unknown().optional(),
@@ -87,6 +109,11 @@ function matchesFilter(issue: IssueWire, tracker: Tracker): boolean {
     issue.user?.login.toLowerCase() !== tracker.author.toLowerCase()
   )
     return false;
+  if (tracker.assignee !== undefined) {
+    const wanted = tracker.assignee.toLowerCase();
+    const logins = [...(issue.assignees ?? []), ...(issue.assignee ? [issue.assignee] : [])];
+    if (!logins.some((assignee) => assignee.login.toLowerCase() === wanted)) return false;
+  }
   if (tracker.label === undefined && tracker.milestone === undefined) return true;
   if (tracker.label !== undefined)
     return issue.labels.some((label) => label.name === tracker.label);
@@ -118,6 +145,9 @@ function restBudget(headers: Headers): Batch['budget'] {
  * Lists open filter issues, or every open issue when neither label nor milestone is set, and
  * resolves requested tickets missing from that listing. With `tracker.author` the listing sends
  * `creator`, and a requested issue opened by another login, or by no login, is out of filter.
+ * With `tracker.assignee` the listing sends `assignee`, a requested issue is out of filter unless
+ * the login is among its assignees, and a first listing page that GitHub rejects with 422 for
+ * the `assignee` field rejects the poll as a config error.
  */
 export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter {
   const transport = options.fetch ?? fetch;
@@ -145,11 +175,16 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       }
       budget = restBudget(response.headers) ?? budget;
       if (!response.ok) {
+        const body = await response.text();
         const failure = classifyHttpFailure(
-          { status: response.status, headers: response.headers, body: await response.text() },
+          { status: response.status, headers: response.headers, body },
           options.now(),
         );
-        throw new GithubIssuesHttpError(response.status, failure);
+        throw new GithubIssuesHttpError(
+          response.status,
+          failure,
+          response.status === 422 && rejectsAssignee(body),
+        );
       }
       let value: unknown;
       try {
@@ -204,6 +239,15 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       try {
         page = await request(next, signal);
       } catch (error) {
+        // Only the first page proves the login unknown: a later page already listed it.
+        if (
+          allowPartial &&
+          next === url &&
+          options.tracker.assignee !== undefined &&
+          error instanceof GithubIssuesHttpError &&
+          error.rejectsAssignee
+        )
+          throw new AdapterError('config', 'Configured GitHub assignee is unknown');
         if (allowPartial && error instanceof AdapterError && error.kind === 'transient')
           return { values: results, complete: false };
         throw error;
@@ -258,6 +302,8 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       if (milestone !== undefined) filter.searchParams.set('milestone', String(milestone));
       if (options.tracker.author !== undefined)
         filter.searchParams.set('creator', options.tracker.author);
+      if (options.tracker.assignee !== undefined)
+        filter.searchParams.set('assignee', options.tracker.assignee);
       let listed: unknown[] = [];
       let complete = true;
       try {

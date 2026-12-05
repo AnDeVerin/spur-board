@@ -409,6 +409,7 @@ describe('GitHub Issues source', () => {
     expect(listing?.searchParams.get('labels')).toBeNull();
     expect(listing?.searchParams.get('milestone')).toBeNull();
     expect(listing?.searchParams.get('creator')).toBeNull();
+    expect(listing?.searchParams.get('assignee')).toBeNull();
     expect(urls.some((url) => url.pathname.endsWith('/milestones'))).toBe(false);
     expect(first.items.map((entry) => entry.kind === 'ticket' && entry.facts.id)).toEqual([
       'issue-node-1',
@@ -506,6 +507,209 @@ describe('GitHub Issues source', () => {
       ]);
     },
   );
+
+  it("lists only the assignee's issues and judges detail issues by assignees", async () => {
+    const { fetcher, urls } = routed({
+      '/repos/acme/board/issues': () =>
+        Response.json([{ ...issue(1), assignees: [{ login: 'someone' }, { login: 'octocat' }] }]),
+      '/repos/acme/board/issues/9': () =>
+        Response.json({ ...issue(9), assignees: [{ login: 'someone-else' }] }),
+      '/repos/acme/board/issues/10': () =>
+        Response.json({ ...issue(10), assignees: [{ login: 'x' }, { login: 'OCTOCAT' }] }),
+      '/repos/acme/board/issues/11': () =>
+        Response.json({ ...issue(11), assignees: [], assignee: null }),
+      '/repos/acme/board/issues/12': () =>
+        Response.json({ ...issue(12), assignee: { login: 'octocat' } }),
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker: { type: 'github-issues', repo: 'acme/board', assignee: 'OctoCat' },
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    const refs = [9, 10, 11, 12].map(
+      (n) => ({ kind: 'ticket', trackerId: id, key: `acme/board#${String(n)}` }) as const,
+    );
+    const batch = await adapter.poll(context(refs));
+    expect(batchSchema.safeParse(batch).success).toBe(true);
+    const listing = urls.find((url) => url.pathname === '/repos/acme/board/issues');
+    expect(listing?.searchParams.get('assignee')).toBe('OctoCat');
+    expect(listing?.searchParams.get('creator')).toBeNull();
+    expect(listing?.searchParams.get('labels')).toBeNull();
+    const inFilter: Record<string, boolean> = {};
+    for (const entry of batch.items)
+      if (entry.kind === 'ticket') inFilter[entry.facts.key] = entry.facts.inFilter;
+    expect(inFilter).toEqual({
+      'acme/board#1': true,
+      'acme/board#9': false,
+      'acme/board#10': true,
+      'acme/board#11': false,
+      'acme/board#12': true,
+    });
+  });
+
+  it.each([
+    ['a label', { label: 'on-board' }, 'labels', 'on-board', {}],
+    ['a milestone', { milestone: 'M1' }, 'milestone', '3', {}],
+    ['an author', { author: 'author-1' }, 'creator', 'author-1', { user: { login: 'author-1' } }],
+  ] as const)(
+    'sends assignee with %s and needs both on detail',
+    async (_name, filter, key, value, matchingFields) => {
+      const both = (number: number) => ({ ...matching(number), ...matchingFields });
+      const { fetcher, urls } = routed({
+        '/repos/acme/board/milestones': () => Response.json([{ title: 'M1', number: 3 }]),
+        '/repos/acme/board/issues': () => Response.json([]),
+        '/repos/acme/board/issues/9': () =>
+          Response.json({
+            ...issue(9, 'other'),
+            user: { login: 'someone-else' },
+            assignees: [{ login: 'octocat' }],
+          }),
+        '/repos/acme/board/issues/10': () =>
+          Response.json({ ...both(10), assignees: [{ login: 'someone-else' }] }),
+        '/repos/acme/board/issues/11': () =>
+          Response.json({ ...both(11), assignees: [{ login: 'octocat' }] }),
+      });
+      const adapter = createGithubIssuesAdapter({
+        id,
+        tracker: { type: 'github-issues', repo: 'acme/board', assignee: 'octocat', ...filter },
+        token: 'test',
+        intervalMs: 60_000,
+        now,
+        fetch: fetcher,
+      });
+      const refs = [9, 10, 11].map(
+        (n) => ({ kind: 'ticket', trackerId: id, key: `acme/board#${String(n)}` }) as const,
+      );
+      const batch = await adapter.poll(context(refs));
+      expect(batchSchema.safeParse(batch).success).toBe(true);
+      const listing = urls.find((url) => url.pathname === '/repos/acme/board/issues');
+      expect(listing?.searchParams.get('assignee')).toBe('octocat');
+      expect(listing?.searchParams.get(key)).toBe(value);
+      // 9: the assignee without the other value; 10: the other value with another assignee.
+      expect(batch.items).toMatchObject([
+        { kind: 'ticket', facts: { key: 'acme/board#9', inFilter: false } },
+        { kind: 'ticket', facts: { key: 'acme/board#10', inFilter: false } },
+        { kind: 'ticket', facts: { key: 'acme/board#11', inFilter: true } },
+      ]);
+    },
+  );
+
+  it('moves an unassigned issue out of the filter and takes a newly assigned one on the next poll', async () => {
+    let listed: unknown[] = [{ ...issue(1), assignees: [{ login: 'octocat' }] }];
+    const { fetcher } = routed({
+      '/repos/acme/board/issues': () => Response.json(listed),
+      '/repos/acme/board/issues/1': () =>
+        Response.json({ ...issue(1), assignees: [{ login: 'other' }] }),
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker: { type: 'github-issues', repo: 'acme/board', assignee: 'octocat' },
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    const ref = { kind: 'ticket', trackerId: id, key: 'acme/board#1' } as const;
+    const first = await adapter.poll(context());
+    expect(first.items).toMatchObject([
+      { kind: 'ticket', facts: { key: 'acme/board#1', inFilter: true } },
+    ]);
+
+    listed = [];
+    const second = await adapter.poll(context([ref]));
+    expect(second.complete).toBe(true);
+    expect(second.items).toMatchObject([
+      { kind: 'ticket', facts: { key: 'acme/board#1', inFilter: false } },
+    ]);
+
+    listed = [{ ...issue(2), assignees: [{ login: 'octocat' }] }];
+    const third = await adapter.poll(context());
+    expect(third.items).toMatchObject([
+      { kind: 'ticket', facts: { key: 'acme/board#2', inFilter: true } },
+    ]);
+  });
+
+  const assigneeTracker = { ...labelTracker, assignee: 'ghost-login' } as const;
+  const assigneeRejected = {
+    message: 'Validation Failed',
+    errors: [{ resource: 'Issue', field: 'assignee', code: 'invalid' }],
+  };
+  const genericRejected = { message: 'Validation Failed', errors: [{ code: 'custom' }] };
+  const mixedRejected = {
+    message: 'Validation Failed',
+    errors: ['spam detected', { resource: 'Issue', field: 'assignee', code: 'invalid' }],
+  };
+  const page2 = 'https://api.github.com/repositories/42/issues?page=2';
+
+  it.each([
+    ['a first page rejecting the assignee', assigneeTracker, false, assigneeRejected, 'config'],
+    ['a first page with another 422', assigneeTracker, false, genericRejected, 'partial'],
+    ['a first page mixing a string error', assigneeTracker, false, mixedRejected, 'config'],
+    ['a 422 body that is not JSON', assigneeTracker, false, 'spam', 'partial'],
+    ['a later page rejecting the assignee', assigneeTracker, true, assigneeRejected, 'partial'],
+    ['no assignee in the config', labelTracker, false, assigneeRejected, 'partial'],
+  ] as const)('maps a 422 listing on %s', async (_name, tracker, later, body, outcome) => {
+    const rejected = () =>
+      typeof body === 'string'
+        ? new Response(body, { status: 422 })
+        : Response.json(body, { status: 422 });
+    const fetcher = vi.fn<typeof fetch>((input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === '/repos/acme/board') return Promise.resolve(Response.json({ id: 42 }));
+      if (url.pathname === '/repositories/42/issues') return Promise.resolve(rejected());
+      return Promise.resolve(later ? linked([issue(1)], page2) : rejected());
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker,
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    if (outcome === 'config')
+      await expect(adapter.poll(context())).rejects.toMatchObject({
+        kind: 'config',
+        message: 'Configured GitHub assignee is unknown',
+      });
+    else {
+      const batch = await adapter.poll(context());
+      expect(batch.complete).toBe(false);
+      // A later page keeps the issues the first page listed.
+      expect(batch.items).toHaveLength(later ? 1 : 0);
+      if (later) expect(batch.items).toMatchObject([{ facts: { key: 'acme/board#1' } }]);
+    }
+  });
+
+  it.each([
+    ['a throttled listing', '/repos/acme/board/issues', 429],
+    ['a rejected detail read', '/repos/acme/board/issues/9', 422],
+  ] as const)('keeps the response body off the error of %s', async (_name, failing, status) => {
+    const secret = { token: 'ghp_secret-value', errors: [{ field: 'assignee' }] };
+    const { fetcher } = routed({
+      '/repos/acme/board/issues': () => Response.json([]),
+      [failing]: () => Response.json(secret, { status }),
+    });
+    const adapter = createGithubIssuesAdapter({
+      id,
+      tracker: { ...labelTracker, assignee: 'ghost-login' },
+      token: 'test',
+      intervalMs: 60_000,
+      now,
+      fetch: fetcher,
+    });
+    const ref = { kind: 'ticket', trackerId: id, key: 'acme/board#9' } as const;
+    const error: unknown = await adapter.poll(context([ref])).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(AdapterError);
+    expect(JSON.stringify(error)).not.toContain('ghp_secret-value');
+    expect(JSON.stringify(Object.values(error as object))).not.toContain('ghp_secret-value');
+  });
 
   it('passes extra fields and an unknown issue state', async () => {
     const extended = {

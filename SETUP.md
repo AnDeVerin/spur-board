@@ -123,8 +123,8 @@ rules and the actual PR names differ, PRs stay unlinked. `board doctor` compares
 with your recent PRs in the tracker repository and names the PRs they miss.
 
 `tracker.label` and `tracker.milestone` are optional, and at most one may be set. With neither,
-every open issue of `tracker.repo` (by `tracker.author` when set) becomes a task, including after
-a filter is removed from a running config.
+every open issue of `tracker.repo` (by `tracker.author` and `tracker.assignee` when set) becomes a
+task, including after a filter is removed from a running config.
 
 `tracker.author` is optional too: set it to your GitHub login when you contribute to a shared
 repository and only the issues you opened should become tasks. It combines with a label or a
@@ -132,6 +132,14 @@ milestone. Adding it moves issues by other authors out of the filter: their task
 of filter while they have an open PR or a live session and are archived otherwise, once Spur, the
 tracker and every repo have a complete poll since their last change and none of them is blind; a
 task added or removed by hand is left alone.
+
+`tracker.assignee` is optional as well: set it to your GitHub login to take issues of a repository
+you do not own by assigning them to yourself. Only open issues with that login among their
+assignees become tasks. It combines with a label or a milestone and with `tracker.author`: an issue
+must match each key set. Assigning an issue adds its task on the next poll, and unassigning it moves
+the task out of the filter the same way as for `tracker.author`; neither needs a restart. The login
+must be assignable in `tracker.repo`, or no issue matches; a login GitHub does not know makes the
+tracker source fail with a config error.
 
 A Jira project links a PR in any of its repos by a `tracker.projectKeys` key (such as PROJ-12) in
 its title or head branch, and sets `projects[].link` only when its repos name keys another way.

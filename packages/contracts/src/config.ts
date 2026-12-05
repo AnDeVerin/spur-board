@@ -45,6 +45,10 @@ export const WEEKDAYS = [
 
 const nonEmpty = z.string().min(1);
 const githubLogin = z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'Expected a GitHub login');
+/** A GitHub login that is not `none`, which the issues listing reads as "no assignee". */
+const githubAssignee = z
+  .string()
+  .regex(/^(?![Nn][Oo][Nn][Ee]$)[A-Za-z0-9-]{1,39}$/, 'Expected a GitHub login other than none');
 /** A GitHub repository as `owner/name`. */
 export const repoSlugSchema = z
   .string()
@@ -196,24 +200,29 @@ const githubIssuesTracker = z
     type: z
       .literal('github-issues')
       .describe(
-        'github-issues: tasks come from the open issues of tracker.repo, narrowed by label or milestone and by author when set, read with GITHUB_TOKEN.',
+        'github-issues: tasks come from the open issues of tracker.repo, narrowed by label or milestone and by author and assignee when set, read with GITHUB_TOKEN.',
       ),
     repo: repoSlugSchema.describe(
       'Repository as owner/name whose open issues become tasks. PRs link to its issues only in this repository, so list it in repos too.',
     ),
     label: nonEmpty
       .describe(
-        'Only open issues with this label become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo (by tracker.author when set) becomes a task.',
+        'Only open issues with this label become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo (by tracker.author and tracker.assignee when set) becomes a task.',
       )
       .optional(),
     milestone: nonEmpty
       .describe(
-        'Only open issues in the milestone with this title become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo (by tracker.author when set) becomes a task.',
+        'Only open issues in the milestone with this title become tasks. Set at most one of label and milestone; with neither, every open issue of tracker.repo (by tracker.author and tracker.assignee when set) becomes a task.',
       )
       .optional(),
     author: githubLogin
       .describe(
         'Only open issues opened by this GitHub login become tasks, read with the creator filter of the issues listing; the login matches in any letter case. Combines with label or milestone: an issue must match both. Set it when the board reads a shared repository as a contributor and only your own issues should be tasks. An issue opened by another login leaves the filter: its task is flagged out of filter while it has an open PR or a live session, and is archived otherwise, once Spur, the tracker and every repo have a complete poll since its last change and none of them is blind; a task added or removed by hand is left alone. Remove the key before board rollback to a release without it.',
+      )
+      .optional(),
+    assignee: githubAssignee
+      .describe(
+        'Only open issues assigned to this GitHub login become tasks, read with the assignee filter of the issues listing; an issue with several assignees matches when the login is any of them, in any letter case. Combines with label or milestone and with author: an issue must match each key set. Set it to take issues of a repository you do not own by assigning them to yourself; the login must be assignable in tracker.repo, or no issue matches. An issue unassigned from this login leaves the filter: its task is flagged out of filter while it has an open PR or a live session, and is archived otherwise, once Spur, the tracker and every repo have a complete poll since its last change and none of them is blind; a task added or removed by hand is left alone. An issue assigned later becomes a task on the next poll. A login GitHub does not know makes the tracker source fail with a config error. none in any letter case is refused: the issues listing reads it as issues with no assignee. Remove the key before board rollback to a release without it.',
       )
       .optional(),
   })

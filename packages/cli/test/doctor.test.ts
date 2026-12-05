@@ -606,6 +606,10 @@ describe('board doctor', () => {
       'an author filter',
       yaml.replace('\n      label: board', '\n      label: board\n      author: octocat'),
     ],
+    [
+      'an assignee filter',
+      yaml.replace('\n      label: board', '\n      label: board\n      assignee: octocat'),
+    ],
     ['configured UI origin', `${yaml}web:\n  spurUiOrigin: http://ui.example.test\n`],
     [
       'a reviews flow block',
@@ -745,6 +749,23 @@ describe('board doctor', () => {
         status: 'fail',
         blocking: true,
         fix: 'Correct projects.0.tracker.author in config.yaml using the configuration schema.',
+      },
+    ]);
+  });
+
+  it.each(["''", 'none'])('rejects tracker assignee %s offline', async (assignee) => {
+    const config = yaml.replace(
+      '\n      label: board',
+      `\n      label: board\n      assignee: ${assignee}`,
+    );
+    const value = await run(['doctor', '--offline', '--json'], ports({ readText: () => config }));
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: 'Correct projects.0.tracker.assignee in config.yaml using the configuration schema.',
       },
     ]);
   });
