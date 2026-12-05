@@ -1676,6 +1676,12 @@ describe('curator scenarios', () => {
       (message) => message.root && message.text.includes('May the export drop the legacy column?'),
     );
     if (root === undefined) throw new Error('no root message holds the escalated question');
+    // The curator's question opened no operator thread: an operator block posts its text there.
+    expect(
+      orchestrators.filter((message) =>
+        message.text.includes('Which locale should the export use?'),
+      ),
+    ).toEqual([]);
     expect(orchestrators).toContainEqual(
       expect.objectContaining({
         conversation: root.conversation,
