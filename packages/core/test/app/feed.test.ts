@@ -256,6 +256,83 @@ describe('operator item feed', () => {
     });
   });
 
+  /** Board-wide operator ops is the curator of proj and the operator of side. */
+  const curatorElsewhere = () => {
+    const [proj] = testConfig.projects;
+    if (proj === undefined) throw new Error('Missing project');
+    return configSchema.parse({
+      ...testConfig,
+      projects: [
+        { ...proj, spurProjects: [...proj.spurProjects, { name: 'ops', role: 'curator' }] },
+        { ...proj, id: 'side', tracker: { ...proj.tracker, repo: 'x/y' }, repos: ['x/y'] },
+      ],
+      spurProjects: [{ name: 'ops', role: 'operator' }],
+    });
+  };
+  const resolvedBy = (who: { kind: 'text'; text: string } | { kind: 'mention'; user: string }) => ({
+    kind: 'paragraph',
+    children: [{ kind: 'text', text: '✓ Resolved by ' }, who, { kind: 'text', text: ' at 10:00' }],
+  });
+
+  it('names the board-wide operator by session where it is curator, else mentions the operator', async () => {
+    const config = curatorElsewhere();
+    const ctx = await setup(config);
+    await scanTransaction(ctx.store, config, (trx) =>
+      trx
+        .insertInto('task')
+        .values({
+          ...sampleRows.task,
+          id: 2,
+          key: 'x/y#202',
+          project: 'side',
+          membership: 'active',
+          archive_reason: null,
+        })
+        .execute(),
+    );
+    const own = await raise(ctx.store);
+    await ctx.sender.tick();
+    await scanTransaction(ctx.store, config, (trx) => clearItem(trx, own.id, AT, 'agent:ops/op-1'));
+    await ctx.sender.tick();
+    expect(ctx.observed.requests[1]?.body.at(-1)).toEqual(
+      resolvedBy({ kind: 'text', text: 'ops/op-1' }),
+    );
+
+    const side = await scanTransaction(ctx.store, config, (trx) =>
+      raiseItem(trx, {
+        itemKey: 'worker:B2',
+        kind: 'worker_not_reading',
+        text: TEXT,
+        url: URL,
+        taskId: 2,
+        blockId: null,
+        at: AT,
+      }),
+    );
+    await ctx.sender.tick();
+    await scanTransaction(ctx.store, config, (trx) =>
+      clearItem(trx, side.id, AT, 'agent:ops/op-1'),
+    );
+    await ctx.sender.tick();
+    expect(ctx.observed.requests[3]?.body.at(-1)).toEqual(
+      resolvedBy({ kind: 'mention', user: 'operator' }),
+    );
+  });
+
+  it('keeps the project-less operator rule for a resolved row without a project', () => {
+    const body = resolvedFeedBody(
+      {
+        key: KEY,
+        text: 'done',
+        persona: { name: 'web', role: 'worker' },
+        itemKey: 'worker:1',
+        resolved: { by: 'agent:ops/op-1', at: AT.toISOString() },
+      },
+      curatorElsewhere(),
+    );
+    expect(body.at(-1)).toEqual(resolvedBy({ kind: 'mention', user: 'operator' }));
+  });
+
   it('names the operator in plain text when operator.slack is unset', () => {
     const body = resolvedFeedBody(
       {
