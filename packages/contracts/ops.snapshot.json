@@ -1,5 +1,5 @@
 {
-  "version": "44670eff580e65ac0b24d6b52992a9d86fc48fc1e5dea0b5059d8d392d18b488",
+  "version": "24a6e432a46d1d1541b773084dd5c0a7949cd79bcd5c9b5e6d370dc4e61466da",
   "grants": [
     "operator",
     "project-agent",
@@ -1452,6 +1452,7 @@
                 }
               ],
               "operators": [{ "project": "web", "operator": "hq", "source": "board-wide" }],
+              "curators": [{ "project": "web", "curator": "web-curator" }],
               "defaultAddressee": { "spurProject": "hq", "source": "board-wide" }
             },
             "daemon": {
@@ -1508,7 +1509,12 @@
             "unlinkedSessions": [],
             "hiddenUnlinkedPrs": 0,
             "hiddenUnlinkedSessions": 0,
-            "bindings": { "columns": [], "operators": [], "defaultAddressee": null },
+            "bindings": {
+              "columns": [],
+              "operators": [],
+              "curators": [],
+              "defaultAddressee": null
+            },
             "daemon": {
               "version": "0.4.0",
               "startedAt": "2026-01-05T08:00:00.000Z",
@@ -4635,6 +4641,28 @@
                 },
                 "description": "Operator Spur projects of each requested project."
               },
+              "curators": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "project": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Board project."
+                    },
+                    "curator": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Spur project acting as curator there."
+                    }
+                  },
+                  "required": ["project", "curator"],
+                  "additionalProperties": false,
+                  "description": "One curator binding."
+                },
+                "description": "Curator Spur projects of each requested project that has one. A Spur project holds the role each board project gives it, so the board-wide operator can be the curator of one project."
+              },
               "defaultAddressee": {
                 "anyOf": [
                   {
@@ -4659,9 +4687,9 @@
                 "description": "Who an orchestrators-channel message without a known @shortName goes to; null when it is left unhandled or answered with the prefixes."
               }
             },
-            "required": ["columns", "operators", "defaultAddressee"],
+            "required": ["columns", "operators", "curators", "defaultAddressee"],
             "additionalProperties": false,
-            "description": "Effective column orchestrators, operators and default Slack addressee."
+            "description": "Effective column orchestrators, operators, curators and default Slack addressee."
           },
           "daemon": {
             "type": "object",

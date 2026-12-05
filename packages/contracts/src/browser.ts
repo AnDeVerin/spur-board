@@ -59,7 +59,10 @@ const project = z
   .max(256)
   .optional()
   .describe('Project to limit the answer to; absent means every project the caller may see.');
-/** The effective column orchestrators and operators of the requested projects (`configBindings`). */
+/**
+ * The effective column orchestrators, operators and curators of the requested projects
+ * (`configBindings`).
+ */
 const statusBindingsSchema = z
   .strictObject({
     columns: z
@@ -94,6 +97,18 @@ const statusBindingsSchema = z
           .describe('One operator binding.'),
       )
       .describe('Operator Spur projects of each requested project.'),
+    curators: z
+      .array(
+        z
+          .strictObject({
+            project: z.string().min(1).describe('Board project.'),
+            curator: z.string().min(1).describe('Spur project acting as curator there.'),
+          })
+          .describe('One curator binding.'),
+      )
+      .describe(
+        'Curator Spur projects of each requested project that has one. A Spur project holds the role each board project gives it, so the board-wide operator can be the curator of one project.',
+      ),
     defaultAddressee: z
       .strictObject({
         spurProject: z.string().min(1).describe('Spur project the message goes to.'),
@@ -108,7 +123,7 @@ const statusBindingsSchema = z
         'Who an orchestrators-channel message without a known @shortName goes to; null when it is left unhandled or answered with the prefixes.',
       ),
   })
-  .describe('Effective column orchestrators, operators and default Slack addressee.');
+  .describe('Effective column orchestrators, operators, curators and default Slack addressee.');
 
 const hostUsageSchema = (total: string, available: string, used: string) =>
   z.strictObject({

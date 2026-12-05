@@ -19,7 +19,7 @@ const status = (version: string) =>
     unlinkedSessions: [],
     hiddenUnlinkedPrs: 0,
     hiddenUnlinkedSessions: 0,
-    bindings: { columns: [], operators: [], defaultAddressee: null },
+    bindings: { columns: [], operators: [], curators: [], defaultAddressee: null },
     daemon: { version, startedAt: '2026-01-05T08:00:00.000Z', lastDispatchAt: null },
   });
 

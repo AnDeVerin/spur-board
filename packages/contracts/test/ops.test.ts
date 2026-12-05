@@ -1396,8 +1396,9 @@ describe('snapshot', () => {
     // rounds[].unreported and missingRounds of task.get, the optional task reviewPr, and flow and
     // stalledReview of inbox.operator entries.
     // #997 rewords rounds[].report.postedAt of task.get: a review GitHub shows on any commit.
+    // #1020 adds the required bindings.curators of status.get.
     expect(await catalogVersion(baseline)).toBe(
-      'ece4eaeb34cc166fcb2f5332c516289e038d586c8b14d41d790d5ca2df4b9a99',
+      '5bacc940649c846185fe1dcd4b3c4c39cdb243dfbe14963d4fbb7d2f1acb0aaa',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -860,6 +860,7 @@ describe('board-wide spur projects', () => {
         { project: 'web', operator: 'web-ops', source: 'project' },
         { project: 'api', operator: 'hq', source: 'board-wide' },
       ],
+      curators: [],
       defaultAddressee: { spurProject: 'hq', source: 'board-wide' },
     });
     expect(configBindings(config, new Set(['api']))).toMatchObject({
@@ -947,6 +948,10 @@ describe('board-wide spur projects', () => {
           { project: 'api', column: 'product-review', orchestrator: 'pm', source: 'project' },
         ],
         operators: [{ project: 'web', operator: 'pm', source: 'board-wide' }],
+        curators: [
+          { project: 'web', curator: 'web-cur' },
+          { project: 'api', curator: 'pm' },
+        ],
       });
     });
 

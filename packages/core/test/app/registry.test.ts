@@ -2068,6 +2068,7 @@ it('reports the effective bindings of the projects a caller may see', async () =
               ...project.spurProjects,
               { name: 'first-ops', role: 'operator' },
               { name: 'first-rev', role: 'orchestrator' },
+              { name: 'first-cur', role: 'curator' },
             ],
             columns: project.columns.map((column) =>
               column.id === 'review' ? { ...column, orchestrator: 'first-rev' } : column,
@@ -2089,6 +2090,7 @@ it('reports the effective bindings of the projects a caller may see', async () =
   const first = {
     columns: [{ project: 'first', column: 'review', orchestrator: 'first-rev', source: 'project' }],
     operators: [{ project: 'first', operator: 'first-ops', source: 'project' }],
+    curators: [{ project: 'first', curator: 'first-cur' }],
   };
   const defaultAddressee = { spurProject: 'hq', source: 'board-wide' };
   expect((await query(status, {}, 'operator')).bindings).toEqual({
@@ -2097,6 +2099,7 @@ it('reports the effective bindings of the projects a caller may see', async () =
       { project: 'second', column: 'review', orchestrator: 'br', source: 'board-wide' },
     ],
     operators: [...first.operators, { project: 'second', operator: 'hq', source: 'board-wide' }],
+    curators: first.curators,
     defaultAddressee,
   });
   expect((await query(status, {}, 'agent:first-worker/session-1')).bindings).toEqual({
@@ -2125,11 +2128,13 @@ it('lists only each project its own operator while no board-wide operator exists
   expect((await query(status, {}, 'operator')).bindings).toEqual({
     columns: [],
     operators: [first, { project: 'second', operator: 'second-ops', source: 'project' }],
+    curators: [],
     defaultAddressee: null,
   });
   expect((await query(status, {}, 'agent:first-ops/s1')).bindings).toEqual({
     columns: [],
     operators: [first],
+    curators: [],
     defaultAddressee: null,
   });
 });

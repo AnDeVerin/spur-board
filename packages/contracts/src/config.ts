@@ -1806,15 +1806,21 @@ export interface OperatorBinding {
   readonly source: OperatorBindingSource;
 }
 
+export interface CuratorBinding {
+  readonly project: string;
+  readonly curator: string;
+}
+
 export interface ConfigBindings {
   readonly columns: ColumnBinding[];
   readonly operators: OperatorBinding[];
+  readonly curators: CuratorBinding[];
   readonly defaultAddressee: DefaultAddressee | null;
 }
 
 /**
- * The effective column orchestrators and operators of `projects`, in config order, and the
- * default Slack addressee. Columns that are disabled or left at none have no row; a project
+ * The effective column orchestrators, operators and curators of `projects`, in config order, and
+ * the default Slack addressee. Columns that are disabled or left at none have no row; a project
  * operator acts only in the project that lists it (`isOperator`).
  */
 export function configBindings(config: Config, projects: ReadonlySet<string>): ConfigBindings {
@@ -1843,6 +1849,11 @@ export function configBindings(config: Config, projects: ReadonlySet<string>): C
         operator: spur.name,
         source: source(spur.name, 'operator'),
       })),
+    ),
+    curators: served.flatMap((project) =>
+      project.spurProjects
+        .filter((spur) => spur.role === 'curator')
+        .map((spur): CuratorBinding => ({ project: project.id, curator: spur.name })),
     ),
     defaultAddressee: defaultAddressee(config),
   };
