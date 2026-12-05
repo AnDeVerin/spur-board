@@ -9,6 +9,7 @@ import {
 } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { isOperator } from '../../src/app/authorize.ts';
 import { deniedProject } from '../../src/app/denied-event.ts';
 import {
   CommandError,
@@ -240,13 +241,19 @@ describe('authorize catalog grants', () => {
   });
 
   describe('board-wide operator', () => {
+    // gamma lists hq as its curator, so hq is no operator there.
+    const own: Record<string, unknown[]> = {
+      alpha: [{ name: 'alpha-ops', role: 'operator' }],
+      beta: [],
+      gamma: [{ name: 'hq', role: 'curator' }],
+    };
     const wide = configSchema.parse({
-      projects: ['alpha', 'beta'].map((id) => ({
+      projects: ['alpha', 'beta', 'gamma'].map((id) => ({
         id,
         tracker: { type: 'github-issues', repo: `${id}/r`, milestone: 'M1' },
         repos: [`${id}/r`],
         operatorGithubLogin: 'operator',
-        spurProjects: id === 'alpha' ? [{ name: 'alpha-ops', role: 'operator' }] : [],
+        spurProjects: own[id],
       })),
       spurProjects: [{ name: 'hq', role: 'operator' }],
       operator: { slack: 'operator' },
@@ -262,6 +269,7 @@ describe('authorize catalog grants', () => {
     it.each([
       [hq, 'beta', 'allowed'],
       [hq, 'alpha', 'denied'],
+      [hq, 'gamma', 'denied'],
       [alphaOps, 'alpha', 'allowed'],
       [alphaOps, 'beta', 'denied'],
       ['operator', 'alpha', 'allowed'],
@@ -306,6 +314,33 @@ describe('authorize catalog grants', () => {
       expect(authorize(answer.grants, alphaOps, question('beta')).status).toBe('denied');
       expect(authorize(answer.grants, alphaOps, question('alpha')).status).toBe('allowed');
       expect(authorize(answer.grants, hq, question('alpha')).status).toBe('denied');
+      expect(authorize(answer.grants, hq, question('gamma')).status).toBe('denied');
+    });
+
+    it('holds only the curator role where a project lists hq as curator', () => {
+      expect(isOperator(hq, wide, 'gamma')).toBe(false);
+      expect(isOperator(hq, wide, 'beta')).toBe(true);
+      expect(isOperator(hq, wide, null)).toBe(true);
+      const answer = operation('block.answer');
+      const state = on('gamma');
+      const curatorQuestion = {
+        ...state,
+        target: {
+          ...state.target,
+          value: {
+            ...state.target.value,
+            block: {
+              type: 'needs_input' as const,
+              author: 'agent:foreign/f-1' as const,
+              addressee_role: 'curator' as const,
+            },
+          },
+        },
+      };
+      expect(authorize(answer.grants, hq, curatorQuestion).status).toBe('allowed');
+      expect(authorize(operation('block.escalate').grants, hq, curatorQuestion).status).toBe(
+        'allowed',
+      );
     });
   });
 
