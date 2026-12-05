@@ -48,11 +48,11 @@
   verb changes it. A seeded check run's `checkSuite` also takes `id`, a node id string; `id` is
   null and `runNumber` and `runAttempt` are 1 by default. A non-null `workflowRun`, on a seeded
   check run's `checkSuite` or a seeded suite, needs a non-empty `event`; a seed with only
-  `workflow.id` is refused. A skipped or cancelled required check follows the newest suite
-  of its workflow and event, ordered by `createdAt`, then `runNumber` and `runAttempt`. That
-  suite's run of the check (matched by suite `id`) counts. With no matching check, it reads
-  pending while the suite is active and reverts to the prior result when the suite is
-  `COMPLETED`. A null suite in the list disables suite selection.
+  `workflow.id` is refused. A skipped, cancelled, failed or timed-out required check follows
+  the newest suite of its workflow and event, ordered by `createdAt`, then `runNumber` and
+  `runAttempt`. That suite's run of the check (matched by suite `id`) counts. With no matching
+  check, it reads pending while the suite is active and reverts to the prior result when the
+  suite is `COMPLETED`. A null suite in the list disables suite selection.
 - A PR's commits are read only once core requests it: a PR created after its issue is only
   discovered on the first poll, so poll twice before reading its `approvals`.
 - `fake github issue <n> project-status <Backlog|Ready|Done|none|archived|removed>` sets the

@@ -112,8 +112,11 @@ export const dispatchCiPendingAfterSubmit: Scenario = {
 
 const FIRST_RUN_AT = '2026-01-01T00:00:00.000Z';
 const STAND_CI = { event: 'pull_request', workflow: { id: 'W_stand_ci' } };
+type RequiredConclusion = 'SKIPPED' | 'CANCELLED' | 'FAILURE';
+const conclusionLabel = (conclusion: RequiredConclusion): string =>
+  conclusion === 'FAILURE' ? 'failed' : conclusion.toLowerCase();
 /** PR #1's one required check has concluded in the older suite of `W_stand_ci`. */
-const requiredCheckSeed = (conclusion: 'SKIPPED' | 'CANCELLED') => ({
+const requiredCheckSeed = (conclusion: RequiredConclusion) => ({
   contexts: [
     {
       __typename: 'CheckRun',
@@ -148,9 +151,9 @@ async function waitsForCi(board: Board): Promise<string[]> {
   return problems;
 }
 
-const dispatchRequiredNewerRun = (conclusion: 'SKIPPED' | 'CANCELLED'): Scenario => ({
-  name: `dispatch-${conclusion.toLowerCase()}-required-newer-run`,
-  summary: `PR #1 of ${ISSUE} has a required check ${conclusion.toLowerCase()} in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
+const dispatchRequiredNewerRun = (conclusion: RequiredConclusion): Scenario => ({
+  name: `dispatch-${conclusionLabel(conclusion)}-required-newer-run`,
+  summary: `PR #1 of ${ISSUE} has a required check ${conclusionLabel(conclusion)} in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
   // The cancellation regression shifts the clock between explicit polls. Keep the real PR
   // poll timer beyond its test timeout even after interval jitter.
   config:
@@ -176,6 +179,7 @@ const dispatchRequiredNewerRun = (conclusion: 'SKIPPED' | 'CANCELLED'): Scenario
 
 export const dispatchSkippedRequiredNewerRun = dispatchRequiredNewerRun('SKIPPED');
 export const dispatchCancelledRequiredNewerRun = dispatchRequiredNewerRun('CANCELLED');
+export const dispatchFailedRequiredNewerRun = dispatchRequiredNewerRun('FAILURE');
 
 /** Throws unless the worker's submit of A on `turn` was accepted pending. */
 async function submitPending(board: Board, turn: string): Promise<void> {

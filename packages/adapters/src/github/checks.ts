@@ -145,10 +145,11 @@ interface Suite {
   status: string | undefined;
 }
 /**
- * A skipped or cancelled required check from `latestContexts` follows the newest suite on the
- * head for its workflow and trigger event. Join suites and check runs by node ID and order
- * suites by creation time, run number and attempt. The matching job in that suite counts
- * (see `checkKey`). Without one, the check is `pending` while the suite is active and keeps
+ * A skipped, cancelled, failed or timed-out required check from `latestContexts` follows the
+ * newest suite on the head for its workflow and trigger event. Join suites and check runs by
+ * node ID and order suites by creation time, run number and attempt. The matching job in that
+ * suite counts (see `checkKey`), so a failure in the newest suite itself stays red while that
+ * suite runs. Without one, the check is `pending` while the suite is active and keeps
  * its prior state after the suite completes. A job context can supply a suite's missing event.
  * A missing, denied or truncated suite list, a null suite, an invalid time, an unresolved tie
  * or an unknown event on a suite that could be newest keeps the prior state.
@@ -160,7 +161,7 @@ export function replacementSuiteDecision(
 ): ContextWire | 'pending' | undefined {
   if (node.__typename !== 'CheckRun' || node.isRequired !== true) return undefined;
   const state = checkState(node);
-  if (state !== 'skipped' && state !== 'cancelled') return undefined;
+  if (!['skipped', 'cancelled', 'failure', 'timed_out'].includes(state)) return undefined;
   const run = node.checkSuite?.workflowRun;
   const event = run?.event;
   const list = commit?.checkSuites;

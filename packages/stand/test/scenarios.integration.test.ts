@@ -339,6 +339,7 @@ describe('scenarios', () => {
       'dispatch-ci-pending-after-submit',
       'dispatch-skipped-required-newer-run',
       'dispatch-cancelled-required-newer-run',
+      'dispatch-failed-required-newer-run',
       'dispatch-submit-before-pr-linked',
       'dispatch-submit-head-moved',
       'dispatch-submit-no-pr',
@@ -2546,6 +2547,37 @@ describe('dispatcher scenarios', () => {
       expect((await turnsIn('dev')).map(({ closed_reason }) => closed_reason)).toEqual([
         'submitted',
       ]);
+      const waiting = await op<{ why: { waiting?: unknown } }>(current(), 'task.get', {
+        task: ISSUE,
+        why: true,
+      });
+      expect(waiting.why.waiting).toEqual([
+        { reason: 'checks_pending', head: A, text: `waiting for CI on ${A}` },
+      ]);
+      await github('ci-green');
+      await poll();
+      expect(await mustTurn(as('orchestrator'))).toMatchObject({
+        reason: 'review: no_review_on_head',
+        head: A,
+      });
+      expect(await turnsIn('dev')).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'dispatch-failed-required-newer-run: a failed required check waits for the newer run, then the same submit passes Dev',
+    async () => {
+      await up();
+      await seed('dispatch-failed-required-newer-run');
+      expect(await turnOf(as('worker'))).toBeUndefined();
+      expect((await turnsIn('dev')).map(({ closed_reason }) => closed_reason)).toEqual([
+        'submitted',
+      ]);
+      const submissions = await withStore((store) =>
+        store.db.selectFrom('submission').select(['commit_sha', 'voided_at']).execute(),
+      );
+      expect(submissions).toEqual([{ commit_sha: A, voided_at: null }]);
       const waiting = await op<{ why: { waiting?: unknown } }>(current(), 'task.get', {
         task: ISSUE,
         why: true,

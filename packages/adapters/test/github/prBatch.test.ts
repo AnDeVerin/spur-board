@@ -701,7 +701,7 @@ describe('GitHub PR batch', () => {
       expect(facts.requiredChecks, name).toEqual(value['requiredChecks']);
     }
   });
-  it('lets only the newest suite of its workflow and event decide a skipped or cancelled required check', () => {
+  it('lets only the newest suite of its workflow and event decide a skipped, cancelled, failed or timed-out required check', () => {
     const early = '2026-01-03T00:00:00.000Z';
     const late = '2026-01-04T00:00:00.000Z';
     // Suite n has node id `CS_kwDOH${n}` and run number n; null has neither id nor run fields.
@@ -918,6 +918,12 @@ describe('GitHub PR batch', () => {
         check: red,
       },
       {
+        name: 'own suite is the newest and still runs',
+        node: originalRun(),
+        commit: suites([suite('IN_PROGRESS', early, 'W_1', 'pull_request', 1)]),
+        check: red,
+      },
+      {
         name: 'other workflow',
         node: originalRun(),
         commit: suites([suite('IN_PROGRESS', late, 'W_2')]),
@@ -1077,7 +1083,7 @@ describe('GitHub PR batch', () => {
         check: lateResult,
       },
     ];
-    for (const conclusion of ['SKIPPED', 'CANCELLED']) {
+    for (const conclusion of ['SKIPPED', 'CANCELLED', 'FAILURE', 'TIMED_OUT']) {
       for (const { name, node, others = [], commit, check } of cases) {
         const contexts = [{ ...node, conclusion }, ...others];
         const list = commit?.checkSuites;
