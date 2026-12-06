@@ -298,3 +298,14 @@ it('keeps the drop line below the last card inside a scrolled column', () => {
   });
   expect(declarations('board/Columns.module.css', '.groupCards', false).gap).toBe('var(--space-2)');
 });
+
+it('keeps each visually hidden status line inside the scrollport of its column', () => {
+  // An absolute .hidden without top or left sits at its static place; with no positioned
+  // ancestor inside the scrollport it is placed against the page, so a Manual part's line under
+  // the cards of a folded, overflowing stack grows the page (#1025).
+  for (const box of ['.groupSection', '.column', '.groupWarn'])
+    expect(declarations('board/Columns.module.css', box, false).position, box).toBe('relative');
+  const hidden = declarations('board/Columns.module.css', '.hidden', false);
+  expect(hidden).toMatchObject({ position: 'absolute', 'clip-path': 'inset(50%)' });
+  expect(hidden).not.toHaveProperty('display');
+});

@@ -1,4 +1,7 @@
+/* Positioned so its hidden status line stays inside the board scrollport while the column lies
+   off-screen to the side. */
 .column {
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -226,7 +229,9 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
+/* Positioned so the hidden status line stays in the scrolling stack. */
 .groupSection {
+  position: relative;
   flex: none;
 }
 .groupCards {
@@ -344,11 +349,15 @@
   flex: none;
   margin-bottom: var(--space-2);
 }
-/* The band's dot for a frozen mirror; its word is for a screen reader only. */
+/* The band's dot for a frozen mirror; its word is for a screen reader only. Positioned so
+   that word stays inside the board scrollport. */
 .groupWarn {
+  position: relative;
   display: inline-flex;
 }
-/* Visually hidden, as KeyValueBox hides its status word. */
+/* Visually hidden, as KeyValueBox hides its status word. With no top or left it sits at its
+   static place, so every use needs a positioned ancestor inside its scrollport; without one it
+   is placed against the page and makes the page scroll. */
 .hidden {
   position: absolute;
   width: var(--size-hairline);
