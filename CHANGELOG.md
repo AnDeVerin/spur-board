@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.26.1](https://github.com/AnDeVerin/spur-board/compare/v1.26.0...v1.26.1) (2026-12-07)
+
+### Bug Fixes
+
+* **web:** [#1025](https://github.com/AnDeVerin/spur-board/issues/1025) keep hidden status lines inside the column scrollport ([#1026](https://github.com/AnDeVerin/spur-board/issues/1026)) ([d87ae24](https://github.com/AnDeVerin/spur-board/commit/d87ae244fae352e10f6a61755fb9b9d537f71fe0))
+
 ## [1.26.0](https://github.com/AnDeVerin/spur-board/compare/v1.25.0...v1.26.0) (2026-12-05)
 
 ### Features
