@@ -658,6 +658,69 @@ describe('inbound apply', () => {
     ).toEqual({ state: 'unblocked', outcome: 'done' });
   });
 
+  it.each([
+    ['on', config],
+    ['off', { ...config, slack: { ...config.slack, closingLine: false } }],
+  ])(
+    're-closes a thread first seen after its block closed with one line (closing line %s)',
+    async (mode, boardConfig) => {
+      const { store, inbound } = await setup('system', undefined, { config: boardConfig });
+      await scanTransaction(store, boardConfig, async (trx) => {
+        await trx
+          .insertInto('comment')
+          .values({
+            task_id: 1,
+            block_id: 1,
+            author: 'system',
+            text: 'Which way?',
+            conversation_ref: null,
+            message_ref: null,
+            acked_revision: null,
+            created_at: at,
+            delivery_state: null,
+          })
+          .execute();
+        await enqueueConversationOpen(trx, {
+          blockId: 1,
+          commentId: 1,
+          persona: { name: 'board', role: 'board' },
+          at: new Date(now),
+        });
+      });
+      const open = await store.db
+        .selectFrom('outbox')
+        .select('dedupe_key')
+        .where('kind', '=', 'conversation.open')
+        .executeTakeFirstOrThrow();
+      await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
+      const late = message({ conversation: 'thread-2', root: 'root-2', key: 'late-1' });
+      await inbound.sink({ ...late, originKey: open.dedupe_key });
+      await inbound.sink({
+        ...message({ conversation: 'thread-2', root: 'root-2', key: 'late-2', ref: 'reply-3' }),
+        originKey: open.dedupe_key,
+      });
+
+      const closes = await store.db
+        .selectFrom('outbox')
+        .select('payload')
+        .where('kind', '=', 'conversation.close')
+        .orderBy('id')
+        .execute();
+      const line = 'resolved: done (operator)';
+      const closed = mode === 'on' ? line : '';
+      expect(
+        closes.map((row) => {
+          const payload = JSON.parse(row.payload) as { text: string; targetConversation?: string };
+          return [payload.targetConversation ?? 'pending', payload.text];
+        }),
+      ).toEqual([
+        ['thread-1', closed],
+        ['pending', closed],
+        ['thread-2', line],
+      ]);
+    },
+  );
+
   it('records operator edits and journal-only deletion', async () => {
     const { store, inbound } = await setup();
     await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
