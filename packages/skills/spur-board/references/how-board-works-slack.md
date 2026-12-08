@@ -24,8 +24,9 @@ line. `shadow` sends none, and no such line needs an action. A round report read
 counts above 0, with no brackets when none is: `Review (1) on <sha7>: approve.` or
 `Review (1) on <sha7>: skipped.` A late report ends with `Late report.`
 `slack.feedLines` switches off the curator answer, `spur-board is live`, round report,
-ended and new-commit lines; all are sent by default. A line set to `false` is never
-queued and nothing else changes. Item lines with Close are not covered.
+ended (`merged before review` included) and new-commit lines; all are sent by default.
+A line set to `false` is never queued and nothing else changes. Item lines with Close
+are not covered.
 `slack.channels.orchestrators`: block threads addressed to the operator by
 others. Answer in the existing block thread. A later reply on an answered
 block is a follow-up, the same as `board followup`.
