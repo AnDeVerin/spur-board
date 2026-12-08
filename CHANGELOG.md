@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.26.2](https://github.com/AnDeVerin/spur-board/compare/v1.26.1...v1.26.2) (2026-12-08)
+
+### Bug Fixes
+
+* **ci:** [#1022](https://github.com/AnDeVerin/spur-board/issues/1022) give Stryker's initial test run a 20-minute limit ([#1035](https://github.com/AnDeVerin/spur-board/issues/1035)) ([04cb464](https://github.com/AnDeVerin/spur-board/commit/04cb464d52aa875c18c8e1ff6d7f4eb4276d6704))
+
 ## [1.26.1](https://github.com/AnDeVerin/spur-board/compare/v1.26.0...v1.26.1) (2026-12-07)
 
 ### Bug Fixes
