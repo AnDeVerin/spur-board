@@ -92,7 +92,8 @@ The report adds one row per pair, after the coverage line:
 | open-509-390 | light | decision row 3 |
 ```
 
-- `match` - no visible difference.
+- `match` - no visible difference. A part the prototype shows and the task leaves out of scope
+  is a difference too: a decisions row (`ticket over prototype`) or `finding`, never `match`.
 - `decision row <n>` - the difference is row `<n>` of the decisions section.
 - `finding` - an unlisted difference, i.e. one that no row of the decisions section covers. Any
   `finding` fails the round; name the part and both screenshots.

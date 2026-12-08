@@ -41,8 +41,9 @@ The numbers are the canonical gate order.
 12. Design review (UI or `ds/` diff) - `designer` (code) with its inputs in
     `references/runtime.md`, Handoff.
 13. Review - a PR exists: push, and bring its `## Changed checks` section up to date with the
-    developer's output per `gitflow`. Then `reviewer` with the spec, every `developer` output of
-    the run and `PR: <url> | none`.
+    developer's output per `gitflow`; when new commits touch a UI file, edit the body, with
+    `## Acceptance gates` set, before the push. Then `reviewer` with the spec, every `developer`
+    output of the run and `PR: <url> | none`.
 14. Validate - `tester` when a modifier asks for it and step 11 did not run, with its `Head:` line
     (`references/runtime.md`, Handoff), recorded right before each spawn.
 15. PR - follow `gitflow`: push, then open the PR or update its body from the spec, the gate
@@ -51,7 +52,8 @@ The numbers are the canonical gate order.
     directory and each `tester` and `designer` (code) verdict as `<verdict> (x<N>) on <sha>`; a
     prototype or `ds/` API run fills `## Design System decisions` from the `developer` output,
     and `## Acceptance gates` gets each gate's last passed head, or `n/a` for a gate the task
-    does not use (`gitflow`).
+    does not use; on an open PR whose new commits touch a UI file, set them before the push
+    (`gitflow`).
     Skip only without commits or when the issue says no PR.
 16. Close-out - one evidence line per acceptance criterion, taken from a gate output (a reviewer
     Requirements row, a command with its observed result, a tester scenario). Work is committed;

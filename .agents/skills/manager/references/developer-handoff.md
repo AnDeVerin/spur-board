@@ -17,7 +17,10 @@ Detail for the `developer` role; `doc-reviewer` reads `## Doc surfaces`.
   its references; error hints in `packages/contracts/src/errors.ts`; operation descriptions and
   examples in `packages/contracts/src/ops/catalog.ts` (`--help`, MCP tools, `board schema`);
   field `.describe(` texts in `packages/contracts/src/ops/schemas.ts` and `catalog.ts` (CLI
-  flags, MCP inputs); local command help in `packages/cli/src/cli.ts`.
+  flags, MCP inputs) and in `packages/contracts/src/config.ts` (`docs/configuration.md`,
+  `config.schema.json`); local command help in `packages/cli/src/cli.ts`.
+- An agent file the change touches (`.agents/`, `AGENTS.md`), such as a skill that describes it,
+  goes in its own commit (`gitflow`).
 - `docs/how-board-works*.md`, `docs/web-ui*.md` and their copies in
   `packages/skills/spur-board/references/` stay byte-identical.
 - Changed generator source -> `pnpm gen`; commit every file it changes.
