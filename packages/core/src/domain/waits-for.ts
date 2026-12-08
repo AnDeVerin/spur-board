@@ -75,8 +75,6 @@ export type WaitsForFacts =
       waiting: readonly Waiting[];
       pr: PrRef | null;
       work: WorkFacts;
-      /** The time zone of the times in the text: `digest.tz`. */
-      tz: string;
     };
 
 const columnName = (column: ColumnId) =>
@@ -236,8 +234,8 @@ export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
   return wait('merge', `merge or close of ${ref}`, 'human');
 }
 
-/** What the task waits for: the first rung of the ladder that matches. */
-export function waitsFor(facts: WaitsForFacts): WaitsFor {
+/** What the task waits for: the first rung of the ladder that matches, times in the zone `tz`. */
+export function waitsFor(facts: WaitsForFacts, tz: string): WaitsFor {
   if (facts.project === null) return wait('config', 'the project in config.yaml', 'operator');
   if (facts.archived)
     return wait(
@@ -263,7 +261,7 @@ export function waitsFor(facts: WaitsForFacts): WaitsFor {
           first.addressee,
         );
   }
-  if (facts.turn !== null) return turnWait(facts.turn, facts.tz);
+  if (facts.turn !== null) return turnWait(facts.turn, tz);
   if (holds.includes('spur_blind')) return wait('spur', 'Spur to be readable');
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;

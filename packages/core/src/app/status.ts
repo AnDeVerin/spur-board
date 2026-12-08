@@ -463,17 +463,13 @@ export async function getStatus(
         stale ||
         item.text.includes('no_access') ||
         (source !== null && source !== undefined && source.blind_reason !== null);
-      const time =
-        item.fact_at === null
-          ? null
-          : formatInstant(item.fact_at, config.digest.tz, { date: false });
       return {
         id: `I${String(item.id)}`,
         key: item.item_key,
         task: item.task_id === null ? null : (itemTasks.get(item.task_id)?.key ?? null),
         at: item.raised_at,
         summary: unconfirmed
-          ? `${item.text} (not confirmed${time === null ? '' : `, fact from ${time}`})`
+          ? `${item.text} (not confirmed${item.fact_at === null ? '' : `, fact from ${formatInstant(item.fact_at, config.digest.tz, { date: false })}`})`
           : item.text,
         factAt: item.fact_at,
         unconfirmed,

@@ -1,6 +1,10 @@
 import { OPERATIONS } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
-import { commandReply } from '../../src/app/command-replies.ts';
+import { commandReply as replyIn } from '../../src/app/command-replies.ts';
+
+// Times in UTC unless a test names another zone.
+const commandReply = (...args: [Parameters<typeof replyIn>[0], unknown, unknown]) =>
+  replyIn(...args, 'UTC');
 
 describe('commandReply', () => {
   it('quotes the literal reason of a manual move in why', () => {
@@ -29,7 +33,6 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
-      'UTC',
     );
     expect(reply.body).toContainEqual({
       kind: 'quote',
@@ -59,7 +62,6 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why },
-      'UTC',
     );
     expect(reply.body).toContainEqual({
       kind: 'quote',
@@ -84,7 +86,7 @@ describe('commandReply', () => {
       throw new Error('Missing M1 slash operation');
     }
 
-    const status = commandReply('status.get', statusOperation.examples[0].output, {}, 'UTC');
+    const status = commandReply('status.get', statusOperation.examples[0].output, {});
     expect(status.cliHint).toBe('board status');
     expect(status.body[0]).toEqual({
       kind: 'paragraph',
@@ -96,7 +98,6 @@ describe('commandReply', () => {
       'status.get',
       { ...statusOperation.examples[0].output, hiddenUnlinkedPrs: 3, hiddenUnlinkedSessions: 200 },
       {},
-      'UTC',
     );
     expect(hidden.body).toContainEqual(
       unlinked(
@@ -114,7 +115,6 @@ describe('commandReply', () => {
         })),
       },
       { task: 'PROJ-123' },
-      'UTC',
     );
     expect(task.cliHint).toBe('board task PROJ-123');
     expect(task.body.slice(0, 2)).toEqual([
@@ -137,7 +137,6 @@ describe('commandReply', () => {
         'task.get',
         { ...taskOperation.examples[0].output, turn: null },
         { task: 'PROJ-123' },
-        'UTC',
       ).body[1],
     ).toEqual({ kind: 'paragraph', children: [{ kind: 'text', text: 'No open turn.' }] });
     expect(task.body).toContainEqual({
@@ -153,14 +152,9 @@ describe('commandReply', () => {
       children: [{ kind: 'text', text: 'Target v2.' }],
     });
 
-    const history = commandReply(
-      'task.history',
-      historyOperation.examples[0].output,
-      {
-        task: 'acme/web#42',
-      },
-      'UTC',
-    );
+    const history = commandReply('task.history', historyOperation.examples[0].output, {
+      task: 'acme/web#42',
+    });
     expect(history.cliHint).toBe('board task history acme/web#42');
     expect(history.body).toContainEqual({
       kind: 'paragraph',
@@ -170,32 +164,13 @@ describe('commandReply', () => {
   });
 
   it('shows the times of a reply in the given time zone', () => {
-    const taskOperation = OPERATIONS.find((entry) => entry.id === 'task.get');
-    const historyOperation = OPERATIONS.find((entry) => entry.id === 'task.history');
-    if (!taskOperation || !historyOperation) throw new Error('Missing M1 slash operation');
-    const task = commandReply(
-      'task.get',
-      taskOperation.examples[0].output,
-      { task: 'PROJ-123' },
-      'Asia/Kolkata',
-    );
-    expect(task.body[1]).toEqual({
-      kind: 'paragraph',
-      children: [
-        { kind: 'text', text: 'Turn T3 (dev, worker), opened 2026-01-05 15:00: not acked.' },
-      ],
+    const [task, history] = (['task.get', 'task.history'] as const).map((id) => {
+      const output = OPERATIONS.find((entry) => entry.id === id)?.examples[0]?.output;
+      return JSON.stringify(replyIn(id, output, { task: 'PROJ-123' }, 'Asia/Kolkata').body);
     });
-    const history = commandReply(
-      'task.history',
-      historyOperation.examples[0].output,
-      { task: 'acme/web#42' },
-      'Asia/Kolkata',
-    );
-    expect(history.body).toContainEqual({
-      kind: 'paragraph',
-      children: [{ kind: 'text', text: '2026-01-05 15:00: Added to Dev. (task_added)' }],
-    });
-    expect(JSON.stringify([task.body, history.body])).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    expect(task).toContain('Turn T3 (dev, worker), opened 2026-01-05 15:00: not acked.');
+    expect(history).toContain('2026-01-05 15:00: Added to Dev. (task_added)');
+    expect(`${String(task)}${String(history)}`).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 
   it('lists every linked pull request with its state in the task reply', () => {
@@ -213,7 +188,6 @@ describe('commandReply', () => {
         ],
       },
       { task: 'o/r#9' },
-      'UTC',
     );
     const text = (value: string) => ({
       kind: 'paragraph',
@@ -244,7 +218,6 @@ describe('commandReply', () => {
         ],
       },
       {},
-      'UTC',
     );
     const paragraph = (text: string) => ({ kind: 'paragraph', children: [{ kind: 'text', text }] });
     expect(reply.body.slice(1, 4)).toEqual([
@@ -257,7 +230,7 @@ describe('commandReply', () => {
   it('renders the status reply without shadow marks when rows have no shadow fields', () => {
     const operation = OPERATIONS.find((entry) => entry.id === 'status.get');
     if (!operation) throw new Error('Missing status.get');
-    expect(commandReply('status.get', operation.examples[0].output, {}, 'UTC').body)
+    expect(commandReply('status.get', operation.examples[0].output, {}).body)
       .toMatchInlineSnapshot(`
         [
           {
@@ -307,9 +280,7 @@ describe('commandReply', () => {
     const example = operation?.output.parse(explained.output);
     const alsoOn = [{ task: 'o/r#9', text: 'PR o/r#12 is also on the dev task o/r#9' }];
     const value = { ...example, why: { ...example?.why, alsoOn } };
-    expect(
-      commandReply('task.get', value, { task: 'o/r#12', why: true }, 'UTC').body,
-    ).toContainEqual({
+    expect(commandReply('task.get', value, { task: 'o/r#12', why: true }).body).toContainEqual({
       kind: 'paragraph',
       children: [{ kind: 'text', text: 'PR o/r#12 is also on the dev task o/r#9.' }],
     });
@@ -365,7 +336,6 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
-      'UTC',
     );
     expect(reply.cliHint).toBe('board task PROJ-123 --why');
     const text = (value: string) => ({
@@ -422,7 +392,6 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
-      'UTC',
     );
     const text = (value: string) => ({
       kind: 'paragraph',
@@ -487,7 +456,6 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
-      'UTC',
     );
     const text = (value: string) => ({
       kind: 'paragraph',
@@ -530,7 +498,6 @@ describe('commandReply', () => {
         items: [item('I1', 'Worker ended without a PR'), item('I2', 'Inbound gap on C_ORCH')],
       },
       {},
-      'UTC',
     );
     const paragraph = (text: string) => ({ kind: 'paragraph', children: [{ kind: 'text', text }] });
     expect(status.body.slice(1, 3)).toEqual([

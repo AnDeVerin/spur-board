@@ -174,7 +174,7 @@ describe('the ladder follows dispatch()', () => {
   ] as const)('%s', (_name, state, lead, gate) => {
     const movesToDone = dispatch(state).moves.some((move) => move.to === 'done');
     const read = ladder(state);
-    const leadText = waitsFor(read).text.replace(/ \(a human\)$/, '');
+    const leadText = waitsFor(read, 'UTC').text.replace(/ \(a human\)$/, '');
     const doneGate = gateWaitsFor({ column: 'done', enabled: true }, read);
     expect([leadText, doneGate]).toEqual([lead, gate]);
     // Only a pass that really moves the task to Done is promised, by the lead and the Done gate.

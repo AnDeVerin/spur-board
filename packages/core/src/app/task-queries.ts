@@ -155,7 +155,7 @@ export function createTaskQueries(deps: {
     };
     if (project === undefined)
       return {
-        waitsFor: waitsFor({ project: null }),
+        waitsFor: waitsFor({ project: null }, config.digest.tz),
         ...shared,
         dispatcher: null,
         holds: [],
@@ -186,7 +186,7 @@ export function createTaskQueries(deps: {
     );
     if (read === null) {
       return {
-        waitsFor: waitsFor({ project, archived, gate: null }),
+        waitsFor: waitsFor({ project, archived, gate: null }, config.digest.tz),
         ...shared,
         dispatcher: mode,
         holds: ['pr_snapshot_missing' as const],
@@ -248,7 +248,6 @@ export function createTaskQueries(deps: {
       pr: read.prRef,
       flow: task.flow,
       work: read.input,
-      tz: config.digest.tz,
       turn: shared.turn && {
         ...shared.turn,
         byOperator:
@@ -256,7 +255,7 @@ export function createTaskQueries(deps: {
       },
     };
     return {
-      waitsFor: waitsFor(ladder),
+      waitsFor: waitsFor(ladder, config.digest.tz),
       ...shared,
       dispatcher: mode,
       holds,

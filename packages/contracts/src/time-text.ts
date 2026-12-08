@@ -42,11 +42,10 @@ const UNITS = [
 export function formatDuration(ms: number): string {
   const seconds = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
   const index = UNITS.findIndex(([, size]) => seconds >= size);
-  if (index === -1) return '0 s';
-  const [unit, size] = UNITS[index]!;
+  const [unit, size] = UNITS[index] ?? ['s', 1];
   const head = `${String(Math.floor(seconds / size))} ${unit}`;
   const next = UNITS[index + 1];
-  if (next === undefined) return head;
+  if (index === -1 || next === undefined) return head;
   const rest = Math.floor((seconds % size) / next[1]);
   return rest === 0 ? head : `${head} ${String(rest)} ${next[0]}`;
 }

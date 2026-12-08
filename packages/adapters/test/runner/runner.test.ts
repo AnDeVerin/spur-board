@@ -379,7 +379,7 @@ describe('startAdapters', () => {
         expect(spurStates().some((s) => s.state.blind?.reason === 'stale')).toBe(false);
         expect(spurStates().every((s) => s.state.failure === undefined)).toBe(true);
         await advanceTo(60_000);
-        const message = 'sessions/transitions page 1 timed out after 15000 ms (timeout 15000 ms)';
+        const message = 'sessions/transitions page 1 timed out after 15 s (timeout 15 s)';
         const timeout = {
           blind: { reason: 'stale', message },
           failure: { code: 'spur_request_timeout', message },
