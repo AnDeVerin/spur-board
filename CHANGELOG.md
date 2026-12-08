@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.30.0](https://github.com/AnDeVerin/spur-board/compare/v1.29.0...v1.30.0) (2026-12-08)
+
+### Features
+
+* **core:** [#1044](https://github.com/AnDeVerin/spur-board/issues/1044) show operator times in digest.tz and durations in units ([#1049](https://github.com/AnDeVerin/spur-board/issues/1049)) ([543ee4a](https://github.com/AnDeVerin/spur-board/commit/543ee4ac21255febfb95fa95929bfb5809f7cf18))
+
 ## [1.29.0](https://github.com/AnDeVerin/spur-board/compare/v1.28.0...v1.29.0) (2026-12-08)
 
 ### Features
