@@ -24,17 +24,22 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
 
 ## Screens
 
-- [Board](web-ui-board.md): the header, the inbox, the task columns and the Backlog group.
+- [Board](web-ui-board.md): the task columns and the Backlog group.
+- [Board header](web-ui-board-header.md): the header, its filter and the inbox panel.
 - [Reviews board](web-ui-reviews.md): the review requests of a project with the reviews flow, a
   request's facts and rounds, **Take over…** and **New round…**.
-- [Status bar and services](web-ui-status.md): service health and the services panel.
-- [Task view](web-ui-task-view.md): a card or `?open=<task key>` opens links, **Why it is here**,
+- [Review request card](web-ui-reviews-card.md): what each review request card shows.
+- [Status bar and services](web-ui-status.md): service health.
+- [Services panel](web-ui-status-services.md): the services panel and host resources.
+- [Task view](web-ui-task-view.md): a card or `?open=<task key>` opens links,
   **Approvals**, **Blocks**, **Comments** and **History** (journal events with channel, e.g.
   `operator (web)`).
+- [Task view details](web-ui-task-view-details.md): **Why it is here**, latest submission, remembered sections, states and closing.
 - [Task blocks and comments](web-ui-task-blocks.md): answers, follow-ups and comments in the task
   view and the block panel.
 - [Turn](web-ui-task-turn.md): take an orchestrator or operator turn and submit it or return it
   to Dev.
+- [Turn refusals and closes](web-ui-task-turn-closes.md): refusals, a turn closed elsewhere or by you, unavailable tasks and the folded section.
 - [Moving between Backlog parts and the manual order](web-ui-board-move.md): the card menu, drop
   and task-view move with a reason, and the drag, keys and menu of Manual order.
 - [Approvals](web-ui-task-approvals.md): approval freshness in the task view and on the Ready to

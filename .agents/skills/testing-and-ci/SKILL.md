@@ -16,6 +16,10 @@ description: Tests, fakes, clocks, flaky quarantine, checks and CI. Use when you
   as `scripts/web-tokens.test.ts` does: `packages/web/test/` may not import `node:` modules
   (`local/web-import-boundary`, `eslint.config.js`), and Vitest reads CSS there as an empty string,
   `?raw` imports included.
+- A file outside `eslint/max-lines-baseline.ts` holds at most 500 counted lines (`max-lines`,
+  `eslint.config.js`). Put tests that would cross it in a new or per-component file, such as
+  `scripts/web-<name>.test.ts` next to `scripts/web.test.ts` (`scripts/web-popover.test.ts`), and
+  name that file in the change map.
 
 ## Local checks
 

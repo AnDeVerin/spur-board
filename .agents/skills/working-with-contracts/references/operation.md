@@ -70,6 +70,12 @@ here are in `packages/contracts/test/ops.test.ts`.
   `packages/contracts/ops.snapshot.json` is stale. Never edit it by hand.
 - Its `version` is the sha256 of the rest of the file; there is no runtime version constant.
   The `schema.get` example uses a placeholder version.
+- The first test in `describe('snapshot')` (`packages/contracts/test/ops.test.ts`) also pins a
+  literal hash of the catalog without `columns.describe`: `GRANTS`, `EXIT_CODES`, every `ERRORS`
+  entry and every other operation, its `.describe()` texts included (`catalogSnapshotBody`,
+  `packages/contracts/src/ops/snapshot.ts`). `pnpm gen` rewrites the snapshot file, not this pin:
+  after such a change replace the hash in the test by hand, add a line to the comment above it,
+  and list it under Changed checks (`gitflow`).
 
 ## Exports
 
@@ -81,4 +87,11 @@ here are in `packages/contracts/test/ops.test.ts`.
 - User-visible breaks: removing or renaming an operation or a field, a new required input
   field, a tightened input constraint, a removed output field, a changed error code. Follow
   "Breaking changes" in `SKILL.md`; operations need no expand step.
-- A new operation, a new optional input field or a new output field is not breaking.
+- A new operation, a new optional input field or a new optional output field is not breaking.
+- A new output field is `.optional()`, described as absent from an older daemon
+  (`packages/contracts/src/ops/schemas.ts`): the CLI parses each reply with the strict output
+  schema (`decodeResponse` in `packages/cli/src/client.ts`), so a required field fails a CLI
+  newer than its daemon with `outcome_unknown`. A mutation replayed by its idempotency key also
+  returns the result stored before the field existed (`replayOperation` in
+  `packages/core/src/app/commands.ts`), so its absence alone does not prove an older daemon.
+  It is one-way: an older CLI's strict schema rejects the new key from a newer daemon.

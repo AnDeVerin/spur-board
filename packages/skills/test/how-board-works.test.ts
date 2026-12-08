@@ -13,7 +13,7 @@ const configRows = new Set(
 
 describe('how the Board works guide', () => {
   it('maps every built-in column to its position source, mover and placement command', () => {
-    const path = new URL('../../../docs/how-board-works-columns.md', import.meta.url);
+    const path = new URL('../../../docs/how-board-works-executors.md', import.meta.url);
     const rows = (readFileSync(path, 'utf8').match(/^\|.+/gm) ?? []).map((row) =>
       row.replace(/^\|\s*|\s*\|$|`/g, '').replace(/\s*\|\s*/g, '|'),
     );
@@ -33,7 +33,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
   it.each([
     {
       section: 'Columns and executors',
-      topic: 'columns',
+      topic: 'executors',
       clauses: [
         /`todo`, `triage`, `ready-for-dev`, `dev`, `review`, `product-review`,\s*`external-review`, `qa`, `ready-to-merge`, `done`/,
         /Todo group is `todo`, `triage` and `ready-for-dev`/,
@@ -143,7 +143,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     },
     {
       section: 'Doorbells',
-      topic: 'turns',
+      topic: 'doorbells',
       clauses: [
         /A turn opened for you by your own confirmed submit or return is first rung only after `doorbells.firstRetryMs`; a turn opened for you any other way rings at once\./,
         /doorbell expects action: read `board inbox`/,
@@ -168,7 +168,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     },
     {
       section: 'Course checks and cycle limits',
-      topic: 'turns',
+      topic: 'doorbells',
       clauses: [
         /Repeated mechanism: fix its class once, one table test/,
         /Code a finding only if it breaks the task's goal in its target setup or\s+regresses the release, whatever its severity/,
@@ -412,15 +412,21 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     expect(index.slice(start, end < 0 ? undefined : end)).toContain("each project's `checksGate`");
   });
 
-  it('lists every item kind in the operator inbox table', () => {
-    const guide = readFileSync(
-      new URL('../../../docs/how-board-works-inbox.md', import.meta.url),
-      'utf8',
-    );
-    const start = guide.indexOf('## Item kinds\n');
-    expect(start).toBeGreaterThanOrEqual(0);
-    const end = guide.indexOf('\n## ', start + 1);
-    const section = guide.slice(start, end < 0 ? undefined : end);
+  it('lists every item kind in the operator inbox and board observation tables', () => {
+    const itemKinds = (topic: string) => {
+      const guide = readFileSync(
+        new URL(`../../../docs/how-board-works-${topic}.md`, import.meta.url),
+        'utf8',
+      );
+      const start = guide.indexOf('## Item kinds\n');
+      expect(start).toBeGreaterThanOrEqual(0);
+      const end = guide.indexOf('\n## ', start + 1);
+      return guide.slice(start, end < 0 ? undefined : end);
+    };
+    const inbox = itemKinds('inbox');
+    // The prefixed board_observation rows live on the observations page only.
+    expect(inbox).not.toMatch(/^\|\s*`board_observation`\s+`/m);
+    const section = `${inbox}\n${itemKinds('observations')}`;
     const rows = [...section.matchAll(/^\|\s*`([a-z_]+)`(?:\s+`([a-z-]+:)`)?\s*\|(.*)$/gm)].map(
       (match) => ({
         kind: match[1] ?? '',

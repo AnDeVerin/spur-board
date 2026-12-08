@@ -28,6 +28,9 @@ verbs and scenario names; this card keeps the rules and traps.
 - `pnpm stand wait scenario` with nothing seeded exits 1.
 - Follow `pnpm stand poll` with `wait sources-polled` or `wait outbox-drained`.
 - `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift.
+- The web reads ages against the browser clock, not the stand clock, and shows a future time as
+  `0m` (`age` in `packages/web/src/board/card.ts`). A seed that needs visible ages backdates rows
+  with `board.direct`, as `readme-board` does.
 - A reset whose restored clock would reach a Done task's weekly archive slot (Saturday 00:00
   UTC) seeds again rather than restoring (`packages/stand/src/archive-slot.ts`). The clock shifts
   a seed makes while a task is Done must total under 30 s (restore-reset test,

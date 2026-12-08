@@ -30,3 +30,6 @@ Detail for the `developer` role; `doc-reviewer` reads `## Doc surfaces`.
   The list in `.agents/skills/gitflow/references/pr-body.md` names the cases.
 - Before the PR, run `pnpm guardrails <sha>` with the handoff's `origin/main` SHA and read its
   exit code; each file it reports gets its own `Changed checks` line.
+- After merging `main` into the branch, pass the merged-in `main` commit, not the handoff SHA:
+  guardrails diffs HEAD against its merge base with the argument (`resolveRange`,
+  `scripts/guardrails.ts`), so an older base also reports every file the merge brought in.
