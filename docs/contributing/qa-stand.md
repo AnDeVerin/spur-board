@@ -60,6 +60,20 @@ The Reviews tab shows the card in Approved with the `approved` and `head moved` 
 the same steps without `--carry-reviews` in step 4 put the card in Review with the
 `new commit after approval` chip. `pnpm stand violations` stays empty.
 
+### A no-session item by hand
+
+On `pnpm stand up --scenario qa-stub-orchestrator`, take the orchestrator session id from
+`scenario.sessions.orchestrator` in `pnpm stand status --json`:
+
+1. `pnpm stand fake spur session <id> --status killed --state killed`, then `pnpm stand poll`.
+2. `pnpm stand clock +11m`, then `pnpm stand poll`. The wait (`noRecipientAfterMs`, 10 minutes
+   by default) runs from the session loss, so poll after the kill and before the shift, as the
+   stand test does.
+
+`pnpm stand board status --json` (the operator by default) then lists `no-session:stand:qa` in
+`items[].key`. `pnpm stand fake spur session stand-qa-2 --project stand-qa`, a live session
+(`running` and `working` by default), and `pnpm stand poll` clear it.
+
 ## Driving pnpm stand mcp from a shell
 
 `pnpm stand mcp --as <role>` serves MCP over stdio: one JSON-RPC message per line in, one reply

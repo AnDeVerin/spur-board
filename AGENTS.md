@@ -77,7 +77,8 @@ A map of the repo for agents and contributors. The rules live in the files and s
   A missing base for a new ref stops the check with recovery guidance.
 - `pnpm check:full [--only format,lint,types,knip,agents,test,stand]` - the same over the whole repo.
 - `pnpm guardrails [base]` - lists the changed tests and checks a PR must explain; base defaults
-  to `origin/main`, agents pass the handoff's `origin/main` SHA.
+  to `origin/main`, agents pass the handoff's `origin/main` SHA, or after merging `main` the
+  merged-in `main` commit.
 - `pnpm ci:status [PR]` - the latest CI state of a PR's head commit, by job and step.
 - `pnpm format` - prettier over the repo.
 - `pnpm gen` - regenerate the config schema, the operation snapshot, the product skill `SKILL.md`
@@ -116,6 +117,11 @@ A map of the repo for agents and contributors. The rules live in the files and s
   operation catalog snapshot.
 - A check passes only when its exit code, read directly, is 0. Never read it through a pipe:
   `cmd | tail` reports the exit code of `tail`.
+- To stop a `pnpm check` you started, stop the whole process tree you started, not only the
+  `scripts/check.ts` process: the step it runs and its test workers outlive that process
+  (`spawnSync` in `scripts/check.ts`). Never
+  `pkill -f scripts/check.ts`: the pattern also matches the checks and pre-push hooks of other
+  worktrees on the host.
 
 ## Workflow
 
