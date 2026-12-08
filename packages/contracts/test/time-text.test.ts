@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { formatDuration, formatInstant } from '../src/index.ts';
+
+describe('formatDuration', () => {
+  it.each([
+    [605_313, '10 min 5 s'],
+    [600_000, '10 min'],
+    [3_725_000, '1 h 2 min'],
+    [90_061_000, '1 d 1 h'],
+    [86_700_000, '1 d'],
+    [30_012, '30 s'],
+    [999, '0 s'],
+    [0, '0 s'],
+    [-5, '0 s'],
+    [Number.NaN, '0 s'],
+    [Number.POSITIVE_INFINITY, '0 s'],
+  ])('formats %d ms as %s', (ms, text) => {
+    expect(formatDuration(ms)).toBe(text);
+  });
+});
+
+describe('formatInstant', () => {
+  const AT = '2026-12-06T20:18:07.046Z';
+
+  it.each([
+    ['Europe/Berlin', '2026-12-06 21:18'],
+    ['Asia/Kolkata', '2026-12-07 01:48'],
+    ['UTC', '2026-12-06 20:18'],
+  ])('shows the date and minute in %s', (tz, text) => {
+    expect(formatInstant(AT, tz)).toBe(text);
+  });
+
+  it('shows only the clock time with date false', () => {
+    expect(formatInstant(AT, 'Asia/Kolkata', { date: false })).toBe('01:48');
+  });
+
+  it('takes a number or a Date the same as an ISO string', () => {
+    expect(formatInstant(Date.parse(AT), 'Asia/Kolkata')).toBe('2026-12-07 01:48');
+    expect(formatInstant(new Date(AT), 'Asia/Kolkata')).toBe('2026-12-07 01:48');
+  });
+
+  it('returns an unparsable input as it is', () => {
+    expect(formatInstant('not a date', 'UTC')).toBe('not a date');
+    expect(formatInstant(Number.NaN, 'UTC')).toBe('NaN');
+  });
+});
