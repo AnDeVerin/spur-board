@@ -1133,7 +1133,7 @@ const configObject = z.strictObject({
           feed: nonEmpty
             .optional()
             .describe(
-              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off. slack.channels.reviews, when set, takes the lines of reviews-flow tasks. Set it together with orchestrators.',
+              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off, and slack.feedLines.operatorBlock the line of each block addressed to the operator by someone else while its slack.channels.orchestrators thread is out.slack.channels.reviews, when set, takes the lines of reviews-flow tasks. Set it together with orchestrators.',
             ),
           reviews: nonEmpty
             .optional()
@@ -1172,10 +1172,16 @@ const configObject = z.strictObject({
             .describe(
               'Post the `new commit <sha> after approval` feed line when a new commit moves a reviews task out of approved.',
             ),
+          operatorBlock: z
+            .boolean()
+            .default(true)
+            .describe(
+              "Post the line with Close for each block addressed to the operator by someone else. Off, no such line is queued or edited while the block's slack.channels.orchestrators thread is out; the operator item, board inbox operator and the web UI stay the same, and a thread reply of only `close`, `✅` or `:white_check_mark:` closes the block without an answer. When the thread post fails for good, or the thread is dropped, while the block is open, the line still goes out without the thread link. It applies to blocks raised after the next start. Remove the key before board rollback to a release without it.",
+            ),
         })
         .prefault({})
         .describe(
-          'Which informational lines the board posts to slack.channels.feed, or to slack.channels.reviews for reviews-flow tasks when it is set; all are posted by default. A line set to false is not written to the outbox at all, and nothing else about the task, its history or the web UI changes. Operator item lines, the ones with buttons, and token lines are always posted. Remove the key before board rollback to a release without it.',
+          "Which feed lines the board posts to slack.channels.feed, or to slack.channels.reviews for reviews-flow tasks when it is set; all are posted by default. An informational line (curatorAnswer, live, reviewReport, reviewEnded, reviewNewCommit) set to false is not written to the outbox at all, and nothing else about the task, its history or the web UI changes. operatorBlock is the one operator item line that can be switched off; with it false, a close reply in the block's thread also closes the block, and the line still goes out without the thread link when the thread post fails for good. Other operator item lines, the ones with buttons, and token lines are always posted. Remove the key before board rollback to a release without it.",
         ),
       defaultAddressee: z
         .string()
