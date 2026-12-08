@@ -210,6 +210,7 @@ describe('fixtures', () => {
       reviewNewCommit: true,
       operatorBlock: true,
     });
+    expect(config.slack.closingLine).toBe(true);
     expect(adapterKeys(config)).toEqual(adapterDefaults);
     const project = config.projects[0];
     expect(project?.tracker.type === 'jira' && project.tracker.projectKeys).toEqual([]);
@@ -623,6 +624,12 @@ describe('fixtures', () => {
     );
     expect(config.slack.feedLines.operatorBlock).toBe(false);
     expect(config.slack.feedLines.live).toBe(true);
+  });
+
+  it('accepts a switched-off closing line', () => {
+    const config = configSchema.parse(validConfig({}, { slack: { closingLine: false } }));
+    expect(config.slack.closingLine).toBe(false);
+    expect(config.slack.feedLines.operatorBlock).toBe(true);
   });
 
   it.each(['orchestrator', 'curator'] as const)('accepts named %s column executors', (role) => {
@@ -1201,6 +1208,12 @@ describe('invalid configs', () => {
       validConfig({}, { slack: { feedLines: { operatorBlock: 'off' } } }),
       'expected boolean',
       'slack.feedLines.operatorBlock',
+    ],
+    [
+      'non-boolean closing line',
+      validConfig({}, { slack: { closingLine: 'off' } }),
+      'expected boolean',
+      'slack.closingLine',
     ],
     [
       'plain-http Jira URL on a remote host',
