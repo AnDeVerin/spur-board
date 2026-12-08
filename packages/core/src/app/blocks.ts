@@ -727,7 +727,7 @@ export async function answerReturn(
 const CLOSE_COMMANDS: ReadonlySet<string> = new Set(['close', '✅', ':white_check_mark:']);
 
 /** The reason of a block the operator closed with a close command in its thread. */
-export const THREAD_CLOSE_REASON = 'closed by the operator in the thread';
+const THREAD_CLOSE_REASON = 'closed by the operator in the thread';
 
 /**
  * Whether `text` closes `block` without an answer: the close command in the thread of an open

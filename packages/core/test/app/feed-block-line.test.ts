@@ -309,7 +309,7 @@ describe('operator block feed line with the mirror off', () => {
       .select(['id', 'parent_outbox_id'])
       .where('kind', '=', 'feed.line')
       .execute();
-    expect(lines).toEqual(line ? [{ id: expect.any(Number), parent_outbox_id: null }] : []);
+    expect(lines.map((row) => row.parent_outbox_id)).toEqual(line ? [null] : []);
     const item = await ctx.store.db
       .selectFrom('operator_item')
       .select(['item_key', 'cleared_at', 'line_outbox_id'])
