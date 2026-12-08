@@ -25,9 +25,11 @@ One issue, one branch, one PR. Explain why in the PR body.
 - The pre-push hook checks the refs being pushed: changed-file format and lint plus types and unit
   tests for changed packages (all packages for shared root changes). Push only the checked-out
   HEAD. CI runs `check:full`, including startup and process tests.
-- Commits that touch a UI file, on an open PR: before the push, set `## Acceptance gates` to each
-  gate's last passed head (`gh pr edit`). The push run reads the body as it is then; an edit after
-  the push queues behind that run. The edit's own run on the old head may fail; it does not count.
+- Commits that touch a UI file, on an open PR: before the push, set `## Acceptance gates` lines
+  only to a passed head or the placeholder (`gh pr edit`); switch a line to `n/a` only once the
+  new head is on the PR: CI accepts `n/a` unchecked, on whatever head it runs. The push run reads
+  the body as it is then; an edit after the push queues behind that run. The edit's own run on the
+  old head may fail; it does not count.
 
 ## History
 
