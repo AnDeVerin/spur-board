@@ -17,6 +17,11 @@
   in its gates after you resolved every thread, `board task <task> --refresh --why` asks for an
   on-demand read, which may wait behind a running poll and fails while the source is throttled
   (retry later).
+- A review posted while you hold a Dev turn comes back on your next Dev turn unless you replied
+  in each of its threads and resolved them, and a poll read both before your submit. Before
+  submitting, wait until `--why` stops listing `unresolved_threads` (use `--refresh` as above).
+  A Dev turn that hands a review you already answered and resolved: check both on GitHub, then
+  submit the same head.
 - Close a "back" block by hand: keyed `board unblock <block> --done <commit/PR link>` once the
   fix is in, only if `board task <task>` shows it open with `addressee` worker, and that
   submit left it open or you have no Dev turn (an orchestrator or operator runs Dev). Ack it

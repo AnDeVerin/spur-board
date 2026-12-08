@@ -83,10 +83,10 @@ thread replies never count; others' posts do.
 The repo owner's and the human operator's own accounts count too, unless one is
 that login: a PR comment is a change request; talk to agents in Slack
 (`@shortName`) or the Board. A review-thread reply is a new review. An approval
-hides its inline comments; thread resolution and the head a comment was left on
-change nothing for feedback. Bots (GitHub Apps) neither return a task, approve it nor block
-an approval; their threads still count. Handled means handed by ID to a Dev turn, not answered; in shadow
-mode, a later submit in Dev or an executor `none` column handles it.
+hides its inline comments. Bots (GitHub Apps) neither return a task, approve it nor block
+an approval; their threads still count. Handled means handed by ID to a Dev turn; in shadow
+mode, a later submit in Dev or an executor `none` column handles it. A later Dev submit
+handles a review whose threads that login all answered and resolved.
 An edit after the hand makes it unhandled again, returning a task right of Dev.
 A status comment whose last line is a hidden `board-reviewer-progress` or
 `board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count; `projects[].reposWithoutCi` waives absent ones

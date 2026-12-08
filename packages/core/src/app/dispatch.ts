@@ -614,8 +614,11 @@ function externalApproval(pr: PrFacts, agentLogin: string): boolean {
  * by its own state, or, in a snapshot written before entries had one, when it matches the
  * reviewer's latest approval. An entry is handled once a turn handed it over, or an older one,
  * unless a correction or a reroute closed that turn untaken, or once a handling submission
- * (`handlingSubmits`) on this PR was made at or after it and its last edit. An edit after the
- * entry's baseline (`editBaselines`) makes it unhandled again, so it is handed once per edit.
+ * (`handlingSubmits`) on this PR was made at or after it and its last edit. A review whose threads
+ * the worker answered and resolved (`threadsSettled`) is handled by any submission in a handling
+ * column, turned too, made at or after it and its last edit: a Dev turn lists unresolved threads
+ * live, so one posted while the turn is held gets no second turn once answered. An edit after
+ * the entry's baseline (`editBaselines`) makes it unhandled again, so it is handed once per edit.
  * The entries such an untaken turn handed over come from the turn when a later poll dropped them
  * from the snapshot (`recalledFeedback`).
  * A reviewer service's status comment (`statusComment`) never counts, and neither a recall nor a
@@ -643,10 +646,15 @@ async function unhandledFeedback(
           : entry.state === 'approved')
       ),
   );
-  const submitted = (await handlingSubmits(trx, [task.id], [project])).filter((row) =>
+  const submits = (await columnSubmits(trx, [task.id], [project])).filter((row) =>
     submittedOn(row, pr),
   );
-  const newest = Math.max(...submitted.map((row) => Date.parse(row.submitted_at)));
+  const newest = Math.max(
+    ...submits
+      .filter((row) => handlesFeedback(project, row))
+      .map((row) => Date.parse(row.submitted_at)),
+  );
+  const newestAny = Math.max(...submits.map((row) => Date.parse(row.submitted_at)));
   const [cursor] = await turnFeedbackCursors(
     trx,
     [{ kind: 'pr', repo: pr.repo, number: pr.number }],
@@ -659,11 +667,41 @@ async function unhandledFeedback(
   const baseline = await editBaselines(trx, { kind: 'pr', repo: pr.repo, number: pr.number });
   return [...recalled, ...fromSnapshot].filter((entry) => {
     const edited = entry.editedAt === undefined ? -Infinity : Date.parse(entry.editedAt);
+    const cutoff = threadsSettled(entry, pr, project.operatorGithubLogin) ? newestAny : newest;
     return (
-      !(Math.max(Date.parse(entry.postedAt), edited) <= newest) &&
+      !(Math.max(Date.parse(entry.postedAt), edited) <= cutoff) &&
       (cursor === undefined || isNewer(entry, cursor) || edited > baseline(entry))
     );
   });
+}
+
+/**
+ * Whether `entry` is a review whose every inline comment sits in a thread `pr` reads resolved and
+ * that `agentLogin` (the worker's account) answered in a review posted after the entry and its
+ * last edit. A comment without a thread id, or in a thread the snapshot does not list, keeps it
+ * unsettled; so does a later reply or edit by anyone else, which needs its own answer.
+ */
+function threadsSettled(entry: Handed, pr: PrFacts, agentLogin: string): boolean {
+  const comments = entry.kind === 'review' ? (entry.comments ?? []) : [];
+  const last = Math.max(
+    Date.parse(entry.postedAt),
+    entry.editedAt === undefined ? -Infinity : Date.parse(entry.editedAt),
+  );
+  const answers = (pr.feedback ?? []).filter(
+    (own) =>
+      own.kind === 'review' &&
+      own.author?.login.toLowerCase() === agentLogin.toLowerCase() &&
+      Date.parse(own.postedAt) > last,
+  );
+  return (
+    comments.length > 0 &&
+    comments.every(
+      ({ threadId }) =>
+        threadId !== undefined &&
+        pr.reviewThreads.some((thread) => thread.resolved && thread.id === threadId) &&
+        answers.some((own) => own.comments?.some((reply) => reply.threadId === threadId)),
+    )
+  );
 }
 
 /**
@@ -674,6 +712,17 @@ async function unhandledFeedback(
  * turn `submitted` at the same instant in the same column visit, and a shadow submit has no turn.
  */
 async function handlingSubmits(db: Trx, taskIds: readonly number[], projects: readonly Project[]) {
+  return (await columnSubmits(db, taskIds, projects)).filter((row) => {
+    const project = projects.find((entry) => entry.id === row.project);
+    return project !== undefined && handlesFeedback(project, row);
+  });
+}
+
+/**
+ * The submissions of `taskIds` in a handling column (`handlingColumns`), turned or not, each with
+ * whether a turn closed `submitted` with it.
+ */
+async function columnSubmits(db: Trx, taskIds: readonly number[], projects: readonly Project[]) {
   if (taskIds.length === 0 || projects.every((project) => handlingColumns(project).length === 0))
     return [];
   const rows = await db
@@ -695,7 +744,7 @@ async function handlingSubmits(db: Trx, taskIds: readonly number[], projects: re
     .execute();
   return rows.filter((row) => {
     const project = projects.find((entry) => entry.id === row.project);
-    return project !== undefined && handlesFeedback(project, row);
+    return project !== undefined && handlingColumns(project).includes(row.column);
   });
 }
 

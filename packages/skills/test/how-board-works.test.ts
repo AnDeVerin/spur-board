@@ -97,9 +97,10 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /repo owner's and the human operator's own accounts count too, unless one is\s+that login/,
         /a PR comment is a change request; talk to agents in Slack\s+\(`@shortName`\) or the Board/,
         /A review-thread reply is a new review/,
-        /An approval\s+hides its inline comments; thread resolution and the head a comment was left on\s+change nothing/,
+        /An approval\s+hides its inline comments\./,
         /Bots \(GitHub Apps\) neither return a task, approve it nor block\s+an approval; their threads still count/,
-        /Handled means handed by ID to a Dev turn, not answered; in shadow\s+mode, a later submit in Dev or an executor `none` column handles it/,
+        /Handled means handed by ID to a Dev turn; in shadow\s+mode, a later submit in Dev or an executor `none` column handles it/,
+        /A later Dev submit\s+handles a review whose threads that login all answered and resolved/,
         /An edit after the hand makes it unhandled again, returning a task right of Dev/,
       ],
       keys: [
