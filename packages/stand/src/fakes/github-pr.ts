@@ -177,17 +177,37 @@ export function createGithubPrFake(options: {
       case 'approve':
         addReview(pr, { __typename: 'User', login: REVIEWER }, 'APPROVED', at);
         break;
-      case 'review':
+      case 'review': {
         addReview(pr, authorOf(command), command.state, at);
+        const review = command.inline ? pr.reviews.length - 1 : undefined;
         pr.reviewThreads = [
           ...pr.reviewThreads,
           ...Array.from({ length: command.threads }, () => ({
             isResolved: false,
             isOutdated: false,
-            comments: [],
+            comments: review === undefined ? [] : [{ review, lastEditedAt: null }],
           })),
         ];
         break;
+      }
+      case 'reply': {
+        addReview(pr, authorOf(command), 'COMMENTED', at);
+        const reply = { review: pr.reviews.length - 1, lastEditedAt: null };
+        pr.reviewThreads = pr.reviewThreads.map((thread, i) =>
+          threadId(pr, i) === command.thread
+            ? {
+                ...thread,
+                // A thread `review --threads` opened lists its root of no review; it stays first.
+                comments: [
+                  ...(thread.comments.length === 0 ? [{ review: null, lastEditedAt: null }] : []),
+                  ...thread.comments,
+                  reply,
+                ],
+              }
+            : thread,
+        );
+        break;
+      }
       case 'resolve':
         pr.reviewThreads = pr.reviewThreads.map((thread, i) =>
           command.thread === undefined || command.thread === threadId(pr, i)
@@ -454,7 +474,7 @@ export function createGithubPrFake(options: {
       return { status: 409, body: { error: `Pull request ${name} is ${existing.state}.` } };
     if (command.verb === 'edit') return edit(existing, command, name);
     if (
-      command.verb === 'resolve' &&
+      (command.verb === 'resolve' || command.verb === 'reply') &&
       command.thread !== undefined &&
       !existing.reviewThreads.some((_, i) => threadId(existing, i) === command.thread)
     )

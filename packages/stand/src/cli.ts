@@ -150,12 +150,16 @@ const USAGE = `Usage: pnpm stand <command>
                                   PR's last update); 409 if already requested, 404 if not
   fake github pr <n> comment [--author login] [--bot]
   fake github pr <n> review <approved|changes-requested|commented> [--author login] [--bot]
-                                  [--threads n]
+                                  [--threads n] [--inline]
                                   add a comment, or a review on the head, at the stand clock;
                                   the author defaults to stand-reviewer, or stand-bot with --bot;
-                                  --threads opens n unresolved review threads with the review
+                                  --threads opens n unresolved review threads with the review,
+                                  whose first comments belong to the review with --inline
   fake github pr <n> resolve [--thread id]
                                   resolve the review thread id (PRRT_<n>_<i>), or every thread
+  fake github pr <n> reply --thread id [--author login] [--bot]
+                                  reply in the review thread id as a new commented review;
+                                  the author defaults as for review
   fake github pr <n> edit <index>
                                   edit comment <index> (0 is the oldest) at the stand clock;
                                   the pull request's updatedAt stays
@@ -231,6 +235,7 @@ const FAKE_PR_VERBS = [
   'comment',
   'review',
   'resolve',
+  'reply',
   'edit',
   'request-review',
   'remove-review-request',
@@ -790,6 +795,7 @@ function prBody(
     bot?: boolean | undefined;
     threads?: string | undefined;
     thread?: string | undefined;
+    inline?: boolean | undefined;
     'carry-reviews'?: boolean | undefined;
   },
 ): Record<string, unknown> {
@@ -821,11 +827,11 @@ function prBody(
     throw new UsageError(`review state must be one of ${[...REVIEW_STATES.keys()].join(', ')}`);
   if (values.seed !== undefined && verb !== 'create')
     throw new UsageError('--seed goes only with create');
-  const feedback = verb === 'comment' || verb === 'review';
+  const feedback = verb === 'comment' || verb === 'review' || verb === 'reply';
   if (!feedback && values.bot !== undefined)
-    throw new UsageError('--bot goes only with comment or review');
+    throw new UsageError('--bot goes only with comment, review or reply');
   if (!feedback && verb !== 'create' && values.author !== undefined)
-    throw new UsageError('--author goes only with create, comment or review');
+    throw new UsageError('--author goes only with create, comment, review or reply');
   // `create --author` sets the PR author in the seed.
   const prAuthor = verb === 'create' ? values.author : undefined;
   let seed = values.seed === undefined ? undefined : seedOf(values.seed);
@@ -841,8 +847,11 @@ function prBody(
     throw new UsageError('--threads goes only with review');
   if (values.threads !== undefined && !/^(0|[1-9]\d*)$/.test(values.threads))
     throw new UsageError(`--threads must be a whole number, got ${values.threads}`);
-  if (values.thread !== undefined && verb !== 'resolve')
-    throw new UsageError('--thread goes only with resolve');
+  if (values.thread !== undefined && verb !== 'resolve' && verb !== 'reply')
+    throw new UsageError('--thread goes only with resolve or reply');
+  if (values.thread === undefined && verb === 'reply') throw new UsageError('reply needs --thread');
+  if (values.inline !== undefined && verb !== 'review')
+    throw new UsageError('--inline goes only with review');
   if (values['carry-reviews'] !== undefined && verb !== 'base-merge')
     throw new UsageError('--carry-reviews goes only with base-merge');
   return {
@@ -859,6 +868,7 @@ function prBody(
       ...(author === undefined ? {} : { author }),
       ...(values.bot === true ? { bot: true } : {}),
       ...(values.threads === undefined ? {} : { threads: Number(values.threads) }),
+      ...(values.inline === true ? { inline: true } : {}),
       ...(values.thread === undefined ? {} : { thread: values.thread }),
       ...(seed === undefined ? {} : { seed }),
     },
@@ -928,6 +938,7 @@ export function fakeBody(
     bot?: boolean | undefined;
     threads?: string | undefined;
     thread?: string | undefined;
+    inline?: boolean | undefined;
     times?: string | undefined;
     'carry-reviews'?: boolean | undefined;
   },
@@ -945,8 +956,11 @@ export function fakeBody(
     throw new UsageError('--seed goes only with fake github pr');
   if (!pr && (values.author !== undefined || values.bot !== undefined))
     throw new UsageError('--author and --bot go only with fake github pr');
-  if (!pr && (values.threads !== undefined || values.thread !== undefined))
-    throw new UsageError('--threads and --thread go only with fake github pr');
+  if (
+    !pr &&
+    (values.threads !== undefined || values.thread !== undefined || values.inline !== undefined)
+  )
+    throw new UsageError('--threads, --thread and --inline go only with fake github pr');
   if (!pr && values['carry-reviews'] !== undefined)
     throw new UsageError('--carry-reviews goes only with fake github pr');
   if (!issue && !jiraIssue && values.title !== undefined)
@@ -1061,6 +1075,7 @@ async function main(argv: string[]): Promise<number | undefined> {
           bot: { type: 'boolean' },
           threads: { type: 'string' },
           thread: { type: 'string' },
+          inline: { type: 'boolean' },
           times: { type: 'string' },
           'carry-reviews': { type: 'boolean' },
         },

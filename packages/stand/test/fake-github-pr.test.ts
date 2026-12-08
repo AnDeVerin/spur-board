@@ -920,6 +920,34 @@ describe('review thread verbs', () => {
     expect(await threadsOf()).toEqual([open(0, true), open(1, true)]);
   });
 
+  it('an inline review owns its thread roots, and a reply adds a commented review by its author', async () => {
+    created(1);
+    expect(pr(fakes, 1, 'review', { state: 'COMMENTED', threads: 1, inline: true }).status).toBe(
+      200,
+    );
+    expect(pr(fakes, 1, 'review', { state: 'COMMENTED', threads: 1 }).status).toBe(200);
+    for (const thread of ['PRRT_1_0', 'PRRT_1_1'])
+      expect(pr(fakes, 1, 'reply', { thread, author: 'stand-agent' }).status).toBe(200);
+    const facts = factsOf(await pollRepo(fakes, BOARD), 1);
+    const inline = (thread: number, comment: number) => ({
+      id: `PRRC_1_${String(thread)}_${String(comment)}`,
+      url: `${url(thread)}_${String(comment)}`,
+      threadId: `PRRT_1_${String(thread)}`,
+    });
+    expect(
+      facts.feedback?.map(({ id, author, comments }) => ({ id, login: author?.login, comments })),
+    ).toEqual([
+      { id: 'PRR_1_0', login: 'stand-reviewer', comments: [inline(0, 0)] },
+      { id: 'PRR_1_1', login: 'stand-reviewer', comments: undefined },
+      { id: 'PRR_1_2', login: 'stand-agent', comments: [inline(0, 1)] },
+      { id: 'PRR_1_3', login: 'stand-agent', comments: [inline(1, 1)] },
+    ]);
+    expect(await threadsOf()).toEqual([
+      { resolved: false, id: 'PRRT_1_0', url: `${url(0)}_0`, outdated: false },
+      { resolved: false, id: 'PRRT_1_1', url: `${url(1)}_0`, outdated: false },
+    ]);
+  });
+
   it('lists a seeded outdated thread as outdated', async () => {
     created(1, { reviewThreads: [{ isResolved: false, isOutdated: true }] });
     expect(await threadsOf()).toEqual([
@@ -931,6 +959,7 @@ describe('review thread verbs', () => {
     created(1);
     expect(pr(fakes, 1, 'review', { state: 'COMMENTED', threads: 1 }).status).toBe(200);
     expect(pr(fakes, 1, 'resolve', { thread: 'PRRT_1_1' }).status).toBe(404);
+    expect(pr(fakes, 1, 'reply', { thread: 'PRRT_1_1' }).status).toBe(404);
     expect(await threadsOf()).toEqual([
       { resolved: false, id: 'PRRT_1_0', url: url(0), outdated: false },
     ]);
@@ -941,6 +970,8 @@ describe('review thread verbs', () => {
     ['fractional threads', 'review', { state: 'COMMENTED', threads: 1.5 }],
     ['an empty thread id', 'resolve', { thread: '' }],
     ['threads on resolve', 'resolve', { threads: 1 }],
+    ['a reply without a thread', 'reply', {}],
+    ['inline on resolve', 'resolve', { inline: true }],
   ])('answers 400 to %s', (_name, verb, extra) => {
     created(1);
     expect(pr(fakes, 1, verb, extra).status).toBe(400);

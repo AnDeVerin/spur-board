@@ -196,9 +196,18 @@ export const prControlSchema = z.discriminatedUnion('verb', [
     state: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED']),
     // Unresolved review threads the review opens on the head, as inline notes do.
     threads: z.int().min(0).default(0),
+    // The threads' first comments belong to this review, as on GitHub; else to no review.
+    inline: z.boolean().default(false),
   }),
   // Resolves the thread with this id, or every thread when omitted.
   z.strictObject({ ...target, verb: z.literal('resolve'), thread: z.string().min(1).optional() }),
+  // Replies in the thread with this id: a commented review by the author holding the reply.
+  z.strictObject({
+    ...target,
+    verb: z.literal('reply'),
+    thread: z.string().min(1),
+    ...feedbackAuthor,
+  }),
   // Adds a pending review request, or removes one, each with its timeline event.
   z.strictObject({ ...target, verb: z.literal('request-review'), ...reviewer }),
   z.strictObject({ ...target, verb: z.literal('remove-review-request'), ...reviewer }),
