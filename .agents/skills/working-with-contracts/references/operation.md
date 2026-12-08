@@ -94,3 +94,4 @@ here are in `packages/contracts/test/ops.test.ts`.
   newer than its daemon with `outcome_unknown`. A mutation replayed by its idempotency key also
   returns the result stored before the field existed (`replayOperation` in
   `packages/core/src/app/commands.ts`), so its absence alone does not prove an older daemon.
+  It is one-way: an older CLI's strict schema rejects the new key from a newer daemon.

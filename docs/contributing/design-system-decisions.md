@@ -153,8 +153,9 @@ values, and these values carry none. Neither is an operator decision.
   fills a row), `auto`, keyframe stops (`0%`, `50%`, `100%`), `1` or `-1` as a multiplier, and
   `inherit`, which takes the container's value (`font-weight: inherit`).
   The one case relative to the box itself is centring with `translate: -50%` (`50%` times `-1`).
-  Spacing, sizes, colours, radii, durations, opacities and z-indexes never qualify; they follow
-  the token rules and `pnpm ds:nearest`.
+  Explicit spacing, sizes, colours, radii, durations, opacities and z-indexes never qualify; they
+  follow the token rules and `pnpm ds:nearest`. `inherit` on any of them (`color: inherit`) stays
+  structural.
 - A breakpoint is a viewport width in a media query, where a custom property cannot be read. The
   list is `breakpoints` in `packages/web/src/ds/Breakpoints/Breakpoints.tsx`, exported from
   `ds/index.ts`; `narrow` is `(max-width: 760px)` and `medium` is `(max-width: 1180px)`. CSS

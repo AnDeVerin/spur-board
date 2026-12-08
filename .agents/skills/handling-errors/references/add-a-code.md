@@ -52,7 +52,8 @@
   `scripts/gen-docs.test.ts`, `describe('snapshot')` in `packages/contracts/test/ops.test.ts` and
   `describe('product skill sync')` in `packages/skills/test/skill-sync.test.ts`.
 - `pnpm gen` does not update the literal hash the first test in `describe('snapshot')` pins, and
-  any `ERRORS` edit moves it: replace it by hand, as
+  a change to an `ERRORS` entry moves it (key order alone does not: `catalogVersion` sorts keys).
+  When it moves, replace it by hand, as
   `.agents/skills/working-with-contracts/references/operation.md` "Snapshot" says.
 - `catalogVersion` in `packages/contracts/src/ops/snapshot.ts` hashes `ERRORS`, so any entry
   edit gives `version_mismatch` until the daemon restarts.
