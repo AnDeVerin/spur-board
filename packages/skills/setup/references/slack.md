@@ -13,5 +13,6 @@ Use this when the orchestrators or feed channel is not configured, or the app-le
 When a project has `flows.reviews` and `slack.channels.reviews` is unset, on a new or an existing Slack setup, ask whether reviews-flow lines get their own private channel. Without it they go to the feed. With it:
 
 1. List the private channels the bot can see and ask which one serves reviews; it must differ from orchestrators and feed. If none fits, the operator creates one and invites the app. The manifest needs no change.
-2. Store its ID in `slack.channels.reviews`, run `board doctor --offline`, then ask before `board service restart`: the channel applies from the next start.
-3. Run online doctor and check `slack.reviews_member`; if it fails, apply its fix.
+2. Store its ID in `slack.channels.reviews` and run `board doctor --offline`.
+3. On a new install, stop here: setup's step 4 starts the service and step 5's online doctor checks `slack.reviews_member`.
+4. On an installed service, ask before `board service restart`: the channel applies from the next start. Then run `board doctor --json` and check `slack.reviews_member`; if it fails, apply its fix.

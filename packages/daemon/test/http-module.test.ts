@@ -993,6 +993,51 @@ describe('daemon doctor checks', () => {
     expect(JSON.stringify(report)).not.toMatch(/secret-canary/);
   });
 
+  it('probes the three channel memberships at once', async () => {
+    const fallback = doctorFetch();
+    const seen = new Set<string>();
+    let allSeen: () => void = () => undefined;
+    const together = new Promise<void>((resolve) => {
+      allSeen = resolve;
+    });
+    // Each membership answer waits until all three requests are in flight.
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(
+        input instanceof URL ? input.href : input instanceof Request ? input.url : input,
+      );
+      if (url.pathname.endsWith('/conversations.info')) {
+        seen.add(url.searchParams.get('channel') ?? '');
+        if (seen.size === 3) allSeen();
+        // A probe that runs alone hits its deadline instead of hanging the test.
+        await Promise.race([
+          together,
+          new Promise<never>((_, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('aborted'));
+            });
+          }),
+        ]);
+      }
+      return fallback(input, init);
+    };
+    const report = await runDaemonDoctor(
+      doctorContext({ operator: true, reviews: true }),
+      '1.2.3',
+      fetcher,
+      { deadlineMs: 250 },
+    );
+    expect([...seen].sort()).toEqual(['C000000001', 'C000000002', 'C000000003']);
+    expect(
+      report.checks
+        .filter((check) => check.id.endsWith('_member'))
+        .map((check) => [check.id, check.status]),
+    ).toEqual([
+      ['slack.orchestrators_member', 'pass'],
+      ['slack.feed_member', 'pass'],
+      ['slack.reviews_member', 'pass'],
+    ]);
+  });
+
   it('checks the reviews channel after the feed channel only when it is configured', async () => {
     const report = await runDaemonDoctor(
       doctorContext({ operator: true, reviews: true }),
