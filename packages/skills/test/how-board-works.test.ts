@@ -238,7 +238,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /only\s+counts\s+above\s+0[\s\S]*late\s+report\s+ends\s+with\s*`Late report\.`/,
         /no\s+brackets\s+when\s+none\s+is:\s*`Review \(1\) on <sha7>: approve\.`/,
       ],
-      keys: ['slack.channels.feed', 'slack.channels.orchestrators'],
+      keys: ['slack.channels.feed', 'slack.channels.orchestrators', 'slack.feedLines'],
     },
     {
       section: 'Slack addressing',

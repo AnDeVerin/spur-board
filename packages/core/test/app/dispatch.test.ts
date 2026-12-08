@@ -43,7 +43,7 @@ import { archiveTask } from '../../src/app/archive.ts';
 import { returnCounts } from '../../src/app/course-check.ts';
 import { dispatchTasks, moveLeft } from '../../src/app/dispatch.ts';
 import { mayCount } from '../../src/app/external-rounds.ts';
-import { outboxBodySchema } from '../../src/app/outbox.ts';
+import { outboxBodySchema, type FeedLine } from '../../src/app/outbox.ts';
 import { reviewGaps, taskReviews } from '../../src/app/review-reports.ts';
 import { editInboundComment, openBlock, recordInboundBlockMessage } from '../../src/app/blocks.ts';
 import { taskSubject } from '../../src/app/subject.ts';
@@ -108,6 +108,8 @@ type Options = {
   /** `o/r` is given in object form with `ignoreChecks: true`. */
   ignoreChecks?: boolean;
   unrelatedProject?: boolean;
+  /** `slack.feedLines`; unset by default, so every line is on. */
+  feedLines?: Partial<Record<FeedLine, boolean>>;
   movingClock?: boolean;
   frozenClock?: boolean;
   /** Enables QA, run by `coord`, and hands Ready to Merge to `coord` instead of the operator. */
@@ -270,7 +272,8 @@ function boardConfig(options: Options = {}) {
         : []),
     ],
     operator: { slack: 'operator' },
-    slack: SLACK_ON,
+    slack:
+      options.feedLines === undefined ? SLACK_ON : { ...SLACK_ON, feedLines: options.feedLines },
     digest: { tz: 'UTC' },
     ...(options.hostLoadSessions === undefined
       ? {}
@@ -11221,6 +11224,76 @@ describe('mode switch', () => {
             expect((await reviewTask(ctx)).column).toBe('agent-review');
             expect((await ctx.turns()).at(-1)?.started_by).toBe(startedBy);
             expect(await lines(ctx)).toEqual([]);
+          });
+
+          const kindOf = (text: string): FeedLine =>
+            text.startsWith('Review (')
+              ? 'reviewReport'
+              : text.startsWith('new commit ')
+                ? 'reviewNewCommit'
+                : 'reviewEnded';
+          /** What a run leaves besides its lines: the column, the stored reports and the moves. */
+          const trail = async (ctx: Board) => ({
+            column: (await reviewTask(ctx)).column,
+            reports: (await stored(ctx)).map((row) => [row.verdict, row.reported_sha, row.late]),
+            moves: await ctx.moves(),
+          });
+          const ended = (reads: Partial<PrFacts>[]) => async (options: Options) => {
+            const ctx = await started(options);
+            await ctx.reviewPr(due);
+            for (const facts of reads) {
+              await ctx.reviewPr({ ...facts, updatedAt: ctx.at() });
+              await ctx.tick();
+            }
+            return ctx;
+          };
+          describe.each<[string, (options: Options) => Promise<Board>]>([
+            [
+              'reports and a new commit after approval',
+              async (options) => {
+                const { ctx, id } = await taken(options);
+                await ctx.report(REV, { turn: id, ...said('request_changes', B) });
+                await ctx.report(REV, { turn: id, ...said('approve') });
+                await ctx.reviewPr(approved);
+                for (let read = 0; read < 2; read++) {
+                  await ctx.reviewPr({ ...approved, headSha: C, updatedAt: LATEST });
+                  await ctx.tick();
+                }
+                return ctx;
+              },
+            ],
+            ['a merge', ended([approved, { ...approved, state: 'merged' }])],
+            ['a merge before review', ended([merged])],
+            ['a close', ended([{ ...due, state: 'closed' }])],
+            ['a withdrawn request', ended([withdrawn])],
+            [
+              'a skipped round',
+              async (options) => {
+                const { ctx, id } = await taken(options);
+                await ctx.report(REV, { turn: id, ...said('skipped') });
+                return ctx;
+              },
+            ],
+          ])('slack.feedLines on %s', (_case, run) => {
+            it.each(['reviewReport', 'reviewEnded', 'reviewNewCommit'] as const)(
+              'with %s false drops only that line and changes nothing else',
+              async (off) => {
+                const on = await run(ON);
+                const all = await lines(on);
+                const ctx = await run({ ...ON, feedLines: { [off]: false } });
+                expect(await lines(ctx)).toEqual(all.filter((text) => kindOf(text) !== off));
+                expect(await trail(ctx)).toEqual(await trail(on));
+              },
+            );
+
+            it('with every line set true writes what the default writes', async () => {
+              const on = await run(ON);
+              const ctx = await run({
+                ...ON,
+                feedLines: { reviewReport: true, reviewEnded: true, reviewNewCommit: true },
+              });
+              expect(await sent(ctx)).toEqual(await sent(on));
+            });
           });
 
           it('writes none in shadow, a late report on an earlier turn included', async () => {

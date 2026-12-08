@@ -481,7 +481,7 @@ const ENDED_LINES: Record<ReviewsDoneReason, string> = {
  * `archived` (`retireTaskBlocks`); any read of a merged or closed PR, in either mode, also ends its
  * rings and cancels its unsent ones (`retireEndedTask`). In `on` mode a move into Done, and a move
  * out of Approved for a round a new commit starts (`roundStarter`), each write one feed line
- * (`enqueueReviewsLine`).
+ * (`enqueueReviewsLine`) unless `slack.feedLines` switches it off.
  */
 export async function dispatchReviewTask(
   trx: Trx,
@@ -566,6 +566,7 @@ export async function dispatchReviewTask(
     if (line !== null)
       await enqueueReviewsLine(trx, {
         task: current,
+        line: move.column === 'done' ? 'reviewEnded' : 'reviewNewCommit',
         anchor: `moved:${String(task.id)}:${String(current.column_epoch)}`,
         text: line,
         config,
