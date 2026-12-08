@@ -1009,12 +1009,18 @@ export async function enqueueConversationReply(
 
 /**
  * Queues a close for every registered thread and for an open whose result is still unknown. With
- * `slack.closingLine` off a close carries no text, so it only marks the thread done; `keepLine`
- * keeps the text for a thread first seen after its block closed.
+ * `slack.closingLine` off a close carries no text, so it only marks the thread done; the close of
+ * `keepLineFor`, a thread first seen after its block closed, keeps the text.
  */
 export async function enqueueConversationClose(
   trx: Trx,
-  input: { blockId: number; outcome: string; actor: ActorId; at: Date; keepLine?: boolean },
+  input: {
+    blockId: number;
+    outcome: string;
+    actor: ActorId;
+    at: Date;
+    keepLineFor?: ConversationRef;
+  },
 ): Promise<void> {
   const block = await trx
     .selectFrom('block')
@@ -1044,13 +1050,10 @@ export async function enqueueConversationClose(
   const pendingOpen = open !== undefined && open.state !== 'done' && open.state !== 'dead';
   const line = `resolved: ${input.outcome === 'archived' ? 'task archived' : input.outcome} (${input.actor})`;
   // The config is read only when a row is written: callers with nothing to close need no scan.
-  const withLine =
-    (conversations.length === 0 && !pendingOpen) ||
-    input.keepLine === true ||
-    scanConfig().slack.closingLine;
+  const lineOn = (conversations.length > 0 || pendingOpen) && scanConfig().slack.closingLine;
   const payload = {
     key: (await blockSubject(trx, block)).key,
-    text: withLine ? line : '',
+    text: lineOn ? line : '',
     persona: { name: 'board', role: 'board' } as const,
     taskId: block.task_id,
     blockId: block.id,
@@ -1062,7 +1065,11 @@ export async function enqueueConversationClose(
     await insertOutbox(trx, {
       kind: 'conversation.close',
       dedupeKey: `conversation.close:block:${String(block.id)}:ref:${hash}`,
-      payload: { ...payload, targetConversation: ref },
+      payload: {
+        ...payload,
+        text: lineOn || ref === input.keepLineFor ? line : '',
+        targetConversation: ref,
+      },
       parent,
       at: input.at,
     });

@@ -30,6 +30,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createInbound,
   createSender,
+  enqueueConversationClose,
   enqueueConversationOpen,
   getOperatorItem,
   openStore,
@@ -56,6 +57,7 @@ import {
   topLevel,
 } from '../support/conversation.ts';
 import { SLACK_ON } from '../support/config.ts';
+import { insertConversation } from '../../src/app/conversations.ts';
 
 const DAY_MS = 86_400_000;
 const now = Date.parse('2026-11-03T10:00:00.000Z');
@@ -716,6 +718,93 @@ describe('inbound apply', () => {
       ).toEqual([
         ['thread-1', closed],
         ['pending', closed],
+        ['thread-2', line],
+      ]);
+    },
+  );
+
+  it.each([
+    ['on', config],
+    ['off', { ...config, slack: { ...config.slack, closingLine: false } }],
+  ])(
+    'keeps the line only for the late thread after a pending open resolves (closing line %s)',
+    async (mode, boardConfig) => {
+      const { store, gateway, inbound } = await setup('system', undefined, {
+        config: boardConfig,
+      });
+      const closedAt = new Date(now);
+      await scanTransaction(store, boardConfig, async (trx) => {
+        // The open is still pending: its thread is not known yet.
+        await trx.deleteFrom('conversation').execute();
+        await trx
+          .insertInto('comment')
+          .values({
+            task_id: 1,
+            block_id: 1,
+            author: 'system',
+            text: 'Which way?',
+            conversation_ref: null,
+            message_ref: null,
+            acked_revision: null,
+            created_at: at,
+            delivery_state: null,
+          })
+          .execute();
+        await enqueueConversationOpen(trx, {
+          blockId: 1,
+          commentId: 1,
+          persona: { name: 'board', role: 'board' },
+          at: closedAt,
+        });
+        await trx
+          .updateTable('block')
+          .set({
+            state: 'unblocked',
+            outcome: 'done',
+            unblocked_by: 'operator',
+            unblocked_at: at,
+          })
+          .execute();
+        await enqueueConversationClose(trx, {
+          blockId: 1,
+          outcome: 'done',
+          actor: 'operator',
+          at: closedAt,
+        });
+        // The open resolves and registers its thread; the pending close is sent.
+        await trx.updateTable('outbox').set({ state: 'done' }).execute();
+        await insertConversation(trx, {
+          gateway: gateway.kind,
+          ref: 'thread-1',
+          rootMessage: 'root-1',
+          at,
+          blockId: 1,
+        });
+      });
+      const open = await store.db
+        .selectFrom('outbox')
+        .select('dedupe_key')
+        .where('kind', '=', 'conversation.open')
+        .executeTakeFirstOrThrow();
+      const late = message({ conversation: 'thread-2', root: 'root-2', key: 'late-1' });
+      await inbound.sink({ ...late, originKey: open.dedupe_key });
+
+      const closes = await store.db
+        .selectFrom('outbox')
+        .select('payload')
+        .where('kind', '=', 'conversation.close')
+        .orderBy('id')
+        .execute();
+      const line = 'resolved: done (operator)';
+      const closed = mode === 'on' ? line : '';
+      expect(
+        closes.map((row) => {
+          const payload = JSON.parse(row.payload) as { text: string; targetConversation?: string };
+          return [payload.targetConversation ?? 'pending', payload.text];
+        }),
+      ).toEqual([
+        ['pending', closed],
+        ['thread-1', closed],
         ['thread-2', line],
       ]);
     },
