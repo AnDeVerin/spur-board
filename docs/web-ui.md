@@ -50,7 +50,8 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
 Screen times are UTC, `hh:mm dd/mm/yy`; Facts, Rounds and notices of a
 [review request](web-ui-reviews.md) use a shorter form. Times inside server-built texts
 (item and block texts, History summaries, the waits-for text and slash-command replies) are
-`YYYY-MM-DD HH:MM` in `digest.tz`, with no zone label.
+`YYYY-MM-DD HH:MM` in `digest.tz`, with no zone label except the UTC offset (`+02:00`) in
+the hour a clock change repeats.
 
 - **Loading**: skeleton columns, the inbox count `–`, and the switcher disabled until config
   answers.

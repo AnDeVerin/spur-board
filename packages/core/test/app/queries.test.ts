@@ -1925,6 +1925,24 @@ describe('task history summaries', () => {
       summary: `Session worker-1: health working → rate_limited, rate limit reset at none → ${formatInstant(LATER, 'UTC')}`,
     },
     {
+      name: 'a rate limit reset moved within its minute',
+      rows: [
+        [
+          'session_facts_changed',
+          {
+            facts: { ...session, health: 'rate_limited', rateLimitResetAt: '2026-11-04T10:15:05Z' },
+          },
+        ],
+        [
+          'session_facts_changed',
+          {
+            facts: { ...session, health: 'rate_limited', rateLimitResetAt: '2026-11-04T10:15:50Z' },
+          },
+        ],
+      ],
+      summary: 'Session worker-1: rate limit reset at 2026-11-04 10:15:05 → 2026-11-04 10:15:50',
+    },
+    {
       name: 'a new session end time with the same end reason',
       rows: [
         [

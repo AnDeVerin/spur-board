@@ -39,6 +39,36 @@ describe('formatInstant', () => {
     expect(formatInstant(new Date(AT), 'Asia/Kolkata')).toBe('2026-12-07 01:48');
   });
 
+  it('adds seconds with seconds true', () => {
+    expect(formatInstant(AT, 'UTC', { seconds: true })).toBe('2026-12-06 20:18:07');
+    expect(formatInstant(AT, 'Asia/Kolkata', { date: false, seconds: true })).toBe('01:48:07');
+  });
+
+  it.each([
+    ['2026-10-25T00:45:00Z', '2026-10-25 02:45 +02:00', '02:45 +02:00'],
+    ['2026-10-25T01:15:00Z', '2026-10-25 02:15 +01:00', '02:15 +01:00'],
+    ['2026-10-24T23:45:00Z', '2026-10-25 01:45', '01:45'],
+    ['2026-10-25T02:15:00Z', '2026-10-25 03:15', '03:15'],
+    ['2026-03-29T01:30:00Z', '2026-03-29 03:30', '03:30'],
+  ])('adds the offset to %s only in the repeated hour of Europe/Berlin', (at, text, clock) => {
+    expect(formatInstant(at, 'Europe/Berlin')).toBe(text);
+    expect(formatInstant(at, 'Europe/Berlin', { date: false })).toBe(clock);
+    expect(formatInstant(at, 'UTC')).not.toMatch(/[+-]\d{2}:\d{2}$/);
+  });
+
+  it('adds a negative offset in the repeated hour west of UTC', () => {
+    expect(formatInstant('2026-11-01T05:30:00Z', 'America/New_York')).toBe(
+      '2026-11-01 01:30 -04:00',
+    );
+    expect(formatInstant('2026-11-01T06:30:00Z', 'America/New_York')).toBe(
+      '2026-11-01 01:30 -05:00',
+    );
+  });
+
+  it('never throws at the edge of the Date range', () => {
+    expect(formatInstant(8.64e15, 'Europe/Berlin')).toBe('275760-09-13 02:00');
+  });
+
   it('returns an unparsable input as it is', () => {
     expect(formatInstant('not a date', 'UTC')).toBe('not a date');
     expect(formatInstant(Number.NaN, 'UTC')).toBe('NaN');
