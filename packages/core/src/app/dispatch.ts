@@ -615,9 +615,10 @@ function externalApproval(pr: PrFacts, agentLogin: string): boolean {
  * reviewer's latest approval. An entry is handled once a turn handed it over, or an older one,
  * unless a correction or a reroute closed that turn untaken, or once a handling submission
  * (`handlingSubmits`) on this PR was made at or after it and its last edit. A review whose threads
- * the worker answered and resolved (`threadsSettled`) is handled by any submission in a handling
- * column, turned too, made at or after it and its last edit: a Dev turn lists unresolved threads
- * live, so one posted while the turn is held gets no second turn once answered. An edit after
+ * the worker answered and resolved (`threadsSettled`) is also handled by a turned Dev submission
+ * made at or after it and its last edit: a Dev turn lists unresolved threads live, so one posted
+ * while the turn is held gets no second turn once answered. A turned submission in another
+ * handling column, such as QA held by the operator, never handles it. An edit after
  * the entry's baseline (`editBaselines`) makes it unhandled again, so it is handed once per edit.
  * The entries such an untaken turn handed over come from the turn when a later poll dropped them
  * from the snapshot (`recalledFeedback`).
@@ -654,7 +655,11 @@ async function unhandledFeedback(
       .filter((row) => handlesFeedback(project, row))
       .map((row) => Date.parse(row.submitted_at)),
   );
-  const newestAny = Math.max(...submits.map((row) => Date.parse(row.submitted_at)));
+  const newestSettled = Math.max(
+    ...submits
+      .filter((row) => row.column === 'dev' || handlesFeedback(project, row))
+      .map((row) => Date.parse(row.submitted_at)),
+  );
   const [cursor] = await turnFeedbackCursors(
     trx,
     [{ kind: 'pr', repo: pr.repo, number: pr.number }],
@@ -669,7 +674,7 @@ async function unhandledFeedback(
     const edited = entry.editedAt === undefined ? -Infinity : Date.parse(entry.editedAt);
     const last = Math.max(Date.parse(entry.postedAt), edited);
     const cutoff = threadsSettled(entry, last, pr, project.operatorGithubLogin)
-      ? newestAny
+      ? newestSettled
       : newest;
     return (
       !(last <= cutoff) &&

@@ -15998,4 +15998,49 @@ describe('a review thread the worker answered', () => {
       expect((await ctx.task()).column).toBe(row.rehanded.length === 0 ? 'review' : 'dev');
     },
   );
+
+  /**
+   * The cutoff of a review whose threads the worker settled: a turned submit in Dev handles it, a
+   * turned submit in another handling column (QA with `orchestrator: none`, held by the operator)
+   * does not, and a shadow submit handles it in any handling column. The review and the answer
+   * are posted before that submit and read by the first poll after it.
+   */
+  it.each([
+    { name: 'a turned Dev submit', mode: 'on', column: 'dev', at: 'review', rehanded: [] },
+    { name: 'a turned QA submit', mode: 'on', column: 'qa', at: 'dev', rehanded: ['r-notes'] },
+    {
+      name: 'a shadow QA submit',
+      mode: 'shadow',
+      column: 'qa',
+      at: 'ready-to-merge',
+      rehanded: [],
+    },
+  ] as const)(
+    'a review answered and resolved before $name, read after it: $at, Dev hands $rehanded',
+    async (row) => {
+      const ctx = await started({ mode: row.mode, qa: true, qaOrchestrator: 'none' });
+      const shadow = row.mode === 'shadow';
+      if (!shadow) await ctx.ack(WORKER, 'T1');
+      await ctx.pr();
+      if (row.column === 'qa')
+        for (const actor of [WORKER, REV, COORD]) {
+          const turn = shadow ? KEY : ((await ctx.openTurn())?.id ?? '');
+          if (!shadow && actor !== WORKER) await ctx.ack(actor, turn);
+          await ctx.submit(actor, turn, A);
+        }
+      // On: Dev's worker or QA's operator holds the turn. Shadow: the worker executes QA.
+      const turn = shadow ? KEY : ((await ctx.openTurn())?.id ?? '');
+      if (!shadow && row.column === 'qa') await ctx.ack('operator', turn);
+      const review = inThread('r-notes', EXTERNAL, ctx.at());
+      ctx.wait(1_000);
+      const answer = inThread('r-reply', 'agent-bot', ctx.at());
+      await ctx.submit(row.column === 'qa' && !shadow ? 'operator' : WORKER, turn, A);
+
+      await ctx.pr({ feedback: [review, answer], ...threads(true) });
+
+      const task = await ctx.task();
+      expect(shadow ? task.shadow_column : task.column).toBe(row.at);
+      expect(await devHanded(ctx)).toEqual(row.rehanded.length === 0 ? [] : [row.rehanded]);
+    },
+  );
 });
