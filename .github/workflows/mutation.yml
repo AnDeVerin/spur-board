@@ -10,8 +10,8 @@
 # longest. Give a file its own shard when a shard nears the timeout. The last shard takes every domain file the others do not name,
 # so a new file is mutated without a workflow change.
 # Stryker's initial test run executes a shard's related tests in full on every run; the
-# incremental cache does not shorten it. On the 2026-11-29 cold run it took 2.2-4.3 min per shard.
-# `dryRunTimeoutMinutes` in stryker.config.json is 20 (Stryker's default is 5): about 4.6x
+# incremental cache does not shorten it. On 2026-12-08 it took 3.3-5.2 min per shard.
+# `dryRunTimeoutMinutes` in stryker.config.json is 20 (Stryker's default is 5): about 3.8x
 # the longest measured initial run, and it still leaves the longest cold mutant phase (gates, about
 # 36 min) room inside `timeout-minutes: 60`.
 name: weekly-mutation
