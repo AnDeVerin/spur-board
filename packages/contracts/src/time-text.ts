@@ -5,18 +5,30 @@
 
 const HOUR_MS = 3_600_000;
 
+/** One formatter per time zone: building one costs far more than using it. */
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(tz: string): Intl.DateTimeFormat {
+  let formatter = FORMATTERS.get(tz);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    FORMATTERS.set(tz, formatter);
+  }
+  return formatter;
+}
+
 /** The wall-clock fields of `ms` in `tz`, two-digit except the year. */
 function wallParts(ms: number, tz: string) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(ms);
+  const parts = formatterFor(tz).formatToParts(ms);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((candidate) => candidate.type === type)?.value ?? '';
   return {
@@ -93,9 +105,11 @@ const UNITS = [
 
 /**
  * `ms` floored to whole seconds, as its largest non-zero unit plus the next unit down when that
- * is non-zero: `10 min 5 s`, `1 h`, `0 s`. A negative or non-finite `ms` is `0 s`.
+ * is non-zero: `10 min 5 s`, `1 h`, `0 s`. A positive `ms` under a second shows as whole
+ * milliseconds, `150 ms`; zero, a negative or a non-finite `ms` is `0 s`.
  */
 export function formatDuration(ms: number): string {
+  if (Number.isFinite(ms) && ms > 0 && ms < 1000) return `${String(Math.floor(ms))} ms`;
   const seconds = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
   const index = UNITS.findIndex(([, size]) => seconds >= size);
   const [unit, size] = UNITS[index] ?? ['s', 1];
