@@ -17,8 +17,11 @@ export type InteractionRef = z.output<typeof interactionRefSchema>;
 export const userIdSchema = z.string().min(1).brand<'UserId'>();
 export type UserId = z.output<typeof userIdSchema>;
 
-/** Logical spaces core delivers into; each gateway maps them to its own destinations. */
-export const SPACE_IDS = ['orchestrators', 'feed'] as const;
+/**
+ * Logical spaces core delivers into; each gateway maps them to its own destinations.
+ * `reviews` is optional in the gateway config: without its destination it stays unused.
+ */
+export const SPACE_IDS = ['orchestrators', 'feed', 'reviews'] as const;
 export type SpaceId = (typeof SPACE_IDS)[number];
 
 export const INBOUND_EVENT_KINDS = [

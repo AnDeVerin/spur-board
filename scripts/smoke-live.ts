@@ -48,10 +48,8 @@ export async function liveSettings(
     import('../packages/contracts/src/index.ts'),
   ]);
   const loaded = loadConfig(resolvePaths(env, homedir()));
-  if (
-    channel === loaded.config.slack.channels.orchestrators ||
-    channel === loaded.config.slack.channels.feed
-  ) {
+  const { orchestrators, feed, reviews } = loaded.config.slack.channels;
+  if (channel === orchestrators || channel === feed || channel === reviews) {
     throw new PreflightError('The test channel must differ from configured destinations.');
   }
   if (env['SLACK_API_URL'] || loaded.secrets['SLACK_API_URL']) {

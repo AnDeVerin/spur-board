@@ -26,6 +26,10 @@ slack:
 digest:
   tz: UTC
 `;
+const withReviews = yaml.replace(
+  '    feed: C000000002\n',
+  '    feed: C000000002\n    reviews: C000000003\n',
+);
 const remoteIds = [
   'secrets',
   'web.spurUiOrigin',
@@ -266,10 +270,35 @@ describe('board doctor', () => {
           ),
       }),
     );
+    const reviews = await run(
+      ['doctor', '--json'],
+      ports({
+        readText(path) {
+          if (path.endsWith('config.yaml')) return withReviews;
+          return ports().readText(path);
+        },
+        fetcher: () =>
+          Promise.resolve(
+            Response.json({
+              version: '1.2.3',
+              checks: [...remoteIds, 'slack.reviews_member'].map((id): DoctorCheck => ({
+                id,
+                status: 'pass',
+                blocking: false,
+                fix: null,
+              })),
+            }),
+          ),
+      }),
+    );
     expect(configured.exitCode).toBe(0);
     expect(unconfigured.exitCode).toBe(0);
+    expect(reviews.exitCode).toBe(0);
+    expect(reviews.checks.map(({ id }) => id)).toContain('slack.reviews_member');
     const emitted = [
-      ...new Set([...configured.checks, ...unconfigured.checks].map(({ id }) => id)),
+      ...new Set(
+        [...configured.checks, ...unconfigured.checks, ...reviews.checks].map(({ id }) => id),
+      ),
     ].sort();
     const guide = readFileSync(new URL('../../../TROUBLESHOOTING.md', import.meta.url), 'utf8');
     const section = guide.split('## Doctor checks\n')[1]?.split('\n## ')[0] ?? '';
@@ -1164,6 +1193,47 @@ digest:
           fix: 'The daemon did not report this check. Restart the user service so the daemon runs the installed version, then rerun board doctor.',
         },
       ]);
+    },
+  );
+
+  it.each([
+    ['set', withReviews, 1],
+    ['unset', yaml, 0],
+  ] as const)(
+    'expects slack.reviews_member only with slack.channels.reviews %s',
+    async (_name, config, warnings) => {
+      const value = await run(
+        ['doctor', '--json'],
+        ports({
+          readText(path) {
+            if (path.endsWith('config.yaml')) return config;
+            return ports().readText(path);
+          },
+          fetcher: (input) =>
+            Promise.resolve(
+              isSpur(input)
+                ? Response.json([{ id: 'worker', path: '/main' }])
+                : Response.json({
+                    version: '1.2.3',
+                    checks: remoteIds.map((id): DoctorCheck => ({
+                      id,
+                      status: 'pass',
+                      blocking: false,
+                      fix: null,
+                    })),
+                  }),
+            ),
+        }),
+      );
+      expect(value.exitCode).toBe(0);
+      expect(value.checks.filter((check) => check.id === 'slack.reviews_member')).toEqual(
+        Array.from({ length: warnings }, () => ({
+          id: 'slack.reviews_member',
+          status: 'warning',
+          blocking: false,
+          fix: 'The daemon did not report this check. Restart the user service so the daemon runs the installed version, then rerun board doctor.',
+        })),
+      );
     },
   );
 

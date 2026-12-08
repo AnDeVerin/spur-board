@@ -96,6 +96,41 @@ describe('one HTTP attempt and error mapping', () => {
   });
 });
 
+describe('spaces', () => {
+  it('opens a message in the reviews space in the reviews channel', async () => {
+    const { fake, gateway } = await setup({
+      channels: { orchestrators: 'C_ORCH', feed: 'C_FEED', reviews: 'C_REVIEWS' },
+    });
+    const result = await gateway.deliver({
+      ...request('reviews-open'),
+      target: { kind: 'open', space: 'reviews', title: 'A review' },
+    });
+    expect(result).toMatchObject({ status: 'delivered' });
+    expect(
+      fake
+        .requests()
+        .filter((entry) => entry.method === 'chat.postMessage')
+        .map((entry) => entry.params.channel),
+    ).toEqual(['C_REVIEWS']);
+  });
+
+  it('fails a message in the reviews space without a reviews channel, sending nothing', async () => {
+    const { fake, gateway } = await setup();
+    expect(
+      await gateway.deliver({
+        ...request('reviews-unset'),
+        target: { kind: 'open', space: 'reviews', title: 'A review' },
+      }),
+    ).toEqual({
+      status: 'failed',
+      permanent: true,
+      scope: 'transport',
+      reason: 'space_not_configured',
+    });
+    expect(fake.requests()).toEqual([]);
+  });
+});
+
 describe('marker search and steps', () => {
   it.each(['history', 'replies'] as const)(
     'preserves permanent API errors from %s marker search',

@@ -247,6 +247,7 @@ export const sampleRows: SampleRows = {
     first_attempt_at: at,
     first_delivery_at: at,
     attempt_started: 0,
+    space: null,
   },
   notification: {
     id: 1,

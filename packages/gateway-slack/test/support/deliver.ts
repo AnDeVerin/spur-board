@@ -1,5 +1,6 @@
 import type { DeliverRequest, RichText } from '@spur-board/contracts';
 import { createSlackGateway } from '../../src/index.ts';
+import type { SlackChannels } from '../../src/deliver.ts';
 import { startFakeSlackApi, type FakeSlackApi } from '@spur-board/gateway-slack/testing';
 
 const fakes: FakeSlackApi[] = [];
@@ -9,7 +10,9 @@ export async function closeFakes(): Promise<void> {
   for (const fake of fakes.splice(0)) await fake.close();
 }
 
-export async function setup(options: { pageSize?: number; requestTimeoutMs?: number } = {}) {
+export async function setup(
+  options: { pageSize?: number; requestTimeoutMs?: number; channels?: SlackChannels } = {},
+) {
   const fake = await startFakeSlackApi({
     ...(options.pageSize === undefined ? {} : { pageSize: options.pageSize }),
   });
@@ -17,7 +20,7 @@ export async function setup(options: { pageSize?: number; requestTimeoutMs?: num
   const gateway = createSlackGateway({
     token: 'xoxb-test',
     now: () => Date.now(),
-    channels: { orchestrators: 'C_ORCH', feed: 'C_FEED' },
+    channels: options.channels ?? { orchestrators: 'C_ORCH', feed: 'C_FEED' },
     apiUrl: fake.url,
     requestTimeoutMs: options.requestTimeoutMs ?? 500,
   });

@@ -1398,8 +1398,9 @@ describe('snapshot', () => {
     // #997 rewords rounds[].report.postedAt of task.get: a review GitHub shows on any commit.
     // #1020 adds the required bindings.curators of status.get and rewords the inbox.operator
     // description: _board entries also reach an operator every board project lists.
+    // #1040 adds the reviews space to status.get transport[].spaces.
     expect(await catalogVersion(baseline)).toBe(
-      '16a8bfa96dba6107b7f30cafb385a0fc2ffb926df8f325fc49973cd17925c79a',
+      '42793f49fa88372b45f75f2742b0ef6a44cb605bad30975f15c6489b9f4707dd',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

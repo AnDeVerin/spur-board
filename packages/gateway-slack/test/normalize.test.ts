@@ -4,7 +4,7 @@ import { conversationRef, messageRef } from '../src/ref.ts';
 
 const bot = { userId: 'U_BOT', botId: 'B_BOT' };
 const root = { ts: '1760000000.000001', blocks: [{ block_id: 'spur:open-key' }] };
-const channels = { orchestrators: 'C_ONE', feed: 'C_FEED' };
+const channels = { orchestrators: 'C_ONE', feed: 'C_FEED', reviews: 'C_REVIEWS' };
 const context = { bot, channels, root, rootTs: root.ts };
 
 describe('Slack inbound normalization', () => {
@@ -213,6 +213,7 @@ describe('Slack inbound normalization', () => {
   it.each([
     ['C_ONE', 'orchestrators'],
     ['C_FEED', 'feed'],
+    ['C_REVIEWS', 'reviews'],
     ['C_OTHER', null],
   ] as const)('names the space of a first message posted in %s', (channel, space) => {
     const message = { ts: '1760000010.000011', text: '@cur hello', user: 'U_OPERATOR' };
@@ -293,6 +294,19 @@ describe('Slack inbound normalization', () => {
       sourceSpace: 'feed',
     });
     expect(normalizeInteraction('interactive', action, channels)[0]).toHaveProperty('rootMessage');
+    expect(
+      normalizeInteraction('interactive', { ...action, channel: { id: 'C_REVIEWS' } }, channels)[0],
+    ).toMatchObject({
+      sourceUrl: 'https://app.slack.com/archives/C_REVIEWS/p1760000000000001',
+      sourceSpace: 'reviews',
+    });
+    expect(
+      normalizeInteraction(
+        'interactive',
+        { ...action, channel: { id: 'C_REVIEWS' } },
+        { orchestrators: 'C_ONE', feed: 'C_FEED' },
+      )[0],
+    ).toMatchObject({ sourceSpace: null });
     expect(
       normalizeInteraction('slash_commands', { ...command, channel_id: 'C_OTHER' }, channels)[0],
     ).toMatchObject({ sourceSpace: null });

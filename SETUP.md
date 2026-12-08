@@ -49,8 +49,9 @@ way.
 
 ### Slack app
 
-Choose private channels for the orchestrators and feed roles. The app must be invited before it
-can see a private channel. The example names `#orchestrators` and `#board-feed` are defaults,
+Choose private channels for the orchestrators and feed roles, and optionally a third one for
+the lines of reviews-flow tasks (`slack.channels.reviews`; without it they go to the feed). The
+manifest needs no change for it. The app must be invited before it can see a private channel. The example names `#orchestrators` and `#board-feed` are defaults,
 not requirements. The slash command defaults to `/board`; these names can be changed. Generate
 an app manifest, then create or update the app in Slack:
 

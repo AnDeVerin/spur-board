@@ -4,6 +4,7 @@ import { SCAN_PENDING, scanTransaction } from './secrets.ts';
 // in flight. The daemon calls `recover()` once on start, then `tick()` on its schedule.
 import {
   SPACE_IDS,
+  reviewsSpaceConfigured,
   type ConnectionState,
   type Config,
   type DeliverRequest,
@@ -12,9 +13,9 @@ import {
   type Gateway,
   type SpaceId,
 } from '@spur-board/contracts';
-import { sql } from 'kysely';
+import { sql, type ExpressionBuilder } from 'kysely';
 import type { Store } from '../store/store.ts';
-import type { Row } from '../store/schema.ts';
+import type { Row, Tables } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
 import { insertConversation } from './conversations.ts';
 import { recordRingDelivery, ringStillCurrent, ringTask, ringUndelivered } from './doorbells.ts';
@@ -135,12 +136,25 @@ function commentOf(body: OutboxBody): number | null {
   }
 }
 
-/** The kinds whose rows wait in one of `spaces`. */
-function kindsIn(spaces: readonly SpaceId[]) {
-  return OUTBOX_KINDS.filter((kind) => {
+/**
+ * Selects the rows that wait in one of `spaces`: their stored space, or their kind's when none
+ * is stored. `spaces` must not be empty.
+ */
+function inSpaces(spaces: readonly SpaceId[]) {
+  const kinds = OUTBOX_KINDS.filter((kind) => {
     const space = KIND_SPACE[kind];
     return space !== null && spaces.includes(space);
   });
+  return (eb: ExpressionBuilder<Tables, 'outbox'>) =>
+    eb.or([
+      eb('space', 'in', spaces),
+      ...(kinds.length === 0 ? [] : [eb.and([eb('space', 'is', null), eb('kind', 'in', kinds)])]),
+    ]);
+}
+
+/** The spaces of `config`: `reviews` only while it is configured. */
+function configuredSpaces(config: Config): SpaceId[] {
+  return SPACE_IDS.filter((space) => space !== 'reviews' || reviewsSpaceConfigured(config));
 }
 
 /**
@@ -199,13 +213,12 @@ export async function retryTransport(trx: Trx, gateway: string, at: string): Pro
     .where('gateway', '=', gateway)
     .returning('space')
     .execute();
-  const kinds = kindsIn(rows.map((row) => row.space));
-  if (kinds.length === 0) return rows.length;
+  if (rows.length === 0) return 0;
   await trx
     .updateTable('outbox')
     .set({ next_at: at })
     .where('state', '=', 'pending')
-    .where('kind', 'in', kinds)
+    .where(inSpaces(rows.map((row) => row.space)))
     .where('next_at', '>', at)
     .execute();
   return rows.length;
@@ -309,7 +322,11 @@ function target(claim: Claim): DeliveryTarget | null {
   switch (body.kind) {
     case 'conversation.open':
     case 'feed.line':
-      return { kind: 'open', space: KIND_SPACE[body.kind], title: body.payload.title };
+      return {
+        kind: 'open',
+        space: claim.space ?? KIND_SPACE[body.kind],
+        title: body.payload.title,
+      };
     case 'conversation.reply':
       return body.payload.targetConversation === undefined
         ? parent && { kind: 'reply', conversation: parent.conversation }
@@ -332,6 +349,7 @@ export function createSender(options: SenderOptions): Sender {
   const gatewayKind = gateway?.kind ?? 'none';
   const now = options.now ?? (() => new Date());
   const spaceIntervalMs = options.spaceIntervalMs ?? SPACE_INTERVAL_MS;
+  const ownSpaces = configuredSpaces(options.config);
   let downSince: number | undefined;
   /** Set once this outage's down rows were written; reset on `up`. */
   let downRecorded = false;
@@ -414,13 +432,12 @@ export function createSender(options: SenderOptions): Sender {
    * there, so a row that retried before the outage gets a full window once the space recovers.
    */
   async function suspendWindows(trx: Trx, spaces: readonly SpaceId[]): Promise<void> {
-    const kinds = kindsIn(spaces);
-    if (kinds.length === 0) return;
+    if (spaces.length === 0) return;
     await trx
       .updateTable('outbox')
       .set({ first_attempt_at: null })
       .where('state', 'in', ['pending', 'in_flight'])
-      .where('kind', 'in', kinds)
+      .where(inSpaces(spaces))
       .execute();
   }
 
@@ -494,7 +511,7 @@ export function createSender(options: SenderOptions): Sender {
       const inserted = await trx
         .insertInto('transport_health')
         .values(
-          SPACE_IDS.map((space) => ({
+          ownSpaces.map((space) => ({
             gateway: gatewayKind,
             space,
             reason: 'down',
@@ -506,7 +523,7 @@ export function createSender(options: SenderOptions): Sender {
         .onConflict((oc) => oc.columns(['gateway', 'space']).doNothing())
         .returning('space')
         .execute();
-      await suspendWindows(trx, SPACE_IDS);
+      await suspendWindows(trx, ownSpaces);
       if (inserted.length > 0) await syncTransportItem(trx, gatewayKind, new Date(at));
       ranThreshold = true;
     }
@@ -558,7 +575,7 @@ export function createSender(options: SenderOptions): Sender {
     const claims: Claim[] = [];
     const taken = new Set<SpaceId | null>();
     for (const { row, body } of due) {
-      const space = KIND_SPACE[body.kind];
+      const space = row.space ?? KIND_SPACE[body.kind];
       if (space !== null && gateway === undefined) continue;
       if (taken.has(space)) continue;
       if (space !== null) {
@@ -834,7 +851,7 @@ export function createSender(options: SenderOptions): Sender {
             at: nowIso,
             ...(isBlock
               ? { blockId: body.payload.blockId }
-              : { taskId: body.payload.taskId ?? null }),
+              : { taskId: body.payload.taskId ?? null, ...(space === null ? {} : { space }) }),
           });
           if (isBlock) {
             const explicit = await trx
@@ -1012,12 +1029,50 @@ export function createSender(options: SenderOptions): Sender {
     await cascade(trx);
   }
 
+  /**
+   * The reviews space removed from the config: unsent reviews lines, and the edits waiting for
+   * them, go to the feed, and the space's health row goes. An edit of a line already posted in
+   * the reviews space keeps it: its target is the message posted there.
+   */
+  async function rehomeReviewsRows(trx: Trx, at: Date): Promise<void> {
+    const unsent = ['pending', 'post_failed'] as const;
+    await trx
+      .updateTable('outbox')
+      .set({ space: null })
+      .where('kind', '=', 'feed.line.edit')
+      .where('state', 'in', unsent)
+      .where('parent_outbox_id', 'in', (eb) =>
+        eb
+          .selectFrom('outbox as line')
+          .select('line.id')
+          .where('line.kind', '=', 'feed.line')
+          .where('line.space', '=', 'reviews')
+          .where('line.state', 'in', unsent),
+      )
+      .execute();
+    await trx
+      .updateTable('outbox')
+      .set({ space: null })
+      .where('kind', '=', 'feed.line')
+      .where('space', '=', 'reviews')
+      .where('state', 'in', unsent)
+      .execute();
+    const health = await trx
+      .deleteFrom('transport_health')
+      .where('gateway', '=', gatewayKind)
+      .where('space', '=', 'reviews')
+      .returning('space')
+      .execute();
+    if (health.length > 0) await syncTransportItem(trx, gatewayKind, at);
+  }
+
   return {
     async recover() {
       const nowIso = now().toISOString();
       const failed = await scanTransaction(store, options.config, async (trx) => {
         await releaseOrphans(trx, nowIso);
         if (gateway === undefined) await retireGatewayRows(trx);
+        else if (!ownSpaces.includes('reviews')) await rehomeReviewsRows(trx, new Date(nowIso));
         const rows = await trx
           .selectFrom('outbox')
           .select('id')

@@ -22,7 +22,7 @@ const CHANNEL_ID = /^[CG][A-Z0-9]{8,}$/;
 export interface SlackSettings {
   token: string;
   appToken?: string;
-  channels: { orchestrators: string; feed: string };
+  channels: { orchestrators: string; feed: string; reviews?: string };
   command: string;
   apiUrl?: string;
   requestTimeoutMs: number;
@@ -36,12 +36,13 @@ export function slackSettings(
   const token = secrets['SLACK_BOT_TOKEN'];
   const appToken = secrets['SLACK_APP_TOKEN'];
   const apiUrl = secrets['SLACK_API_URL'];
-  const { orchestrators, feed } = config.slack.channels;
+  const { orchestrators, feed, reviews } = config.slack.channels;
   if (
     token === undefined &&
     apiUrl === undefined &&
     orchestrators === undefined &&
-    feed === undefined
+    feed === undefined &&
+    reviews === undefined
   )
     return null;
   if (!token) throw new ConfigError('SLACK_BOT_TOKEN is required for Slack delivery');
@@ -51,6 +52,8 @@ export function slackSettings(
     throw new ConfigError('slack.channels.orchestrators must be a Slack channel ID');
   if (!CHANNEL_ID.test(feed))
     throw new ConfigError('slack.channels.feed must be a Slack channel ID');
+  if (reviews !== undefined && !CHANNEL_ID.test(reviews))
+    throw new ConfigError('slack.channels.reviews must be a Slack channel ID');
   if (apiUrl !== undefined) {
     let url: URL;
     try {
@@ -69,7 +72,7 @@ export function slackSettings(
     token,
     command: config.slack.command,
     ...(appToken === undefined ? {} : { appToken }),
-    channels: { orchestrators, feed },
+    channels: { orchestrators, feed, ...(reviews === undefined ? {} : { reviews }) },
     ...(apiUrl === undefined ? {} : { apiUrl }),
     requestTimeoutMs: DELIVERY_REQUEST_TIMEOUT_MS,
   };

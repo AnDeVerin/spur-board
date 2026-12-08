@@ -3,6 +3,7 @@ import {
   messageRefSchema,
   type ConversationRef,
   type MessageRef,
+  type SpaceId,
 } from '@spur-board/contracts';
 import { outboxBodySchema } from './outbox.ts';
 import type { Row } from '../store/schema.ts';
@@ -19,7 +20,7 @@ type Conversation = Row<'conversation'>;
 export async function insertConversation(
   trx: Trx,
   input: { gateway: string; ref: ConversationRef; rootMessage: MessageRef; at: string } & (
-    { blockId: number } | { taskId: number | null }
+    { blockId: number } | { taskId: number | null; space?: SpaceId }
   ),
 ): Promise<Conversation | undefined> {
   const common = {
@@ -50,7 +51,7 @@ export async function insertConversation(
   } else {
     values = {
       ...common,
-      space: 'feed' as const,
+      space: input.space ?? 'feed',
       task_id: input.taskId,
       block_id: null,
       purpose: 'feed_line' as const,

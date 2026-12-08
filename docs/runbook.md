@@ -131,7 +131,7 @@ journalctl --user -u spur-board.service --since -1h | grep 'slack socket'
 ```
 
 Read `transport` and the reason first, then the `slack.auth`, `slack.orchestrators_member`
-and `slack.feed_member` checks.
+and `slack.feed_member` checks, and `slack.reviews_member` when `slack.channels.reviews` is set.
 
 **Fix.**
 
