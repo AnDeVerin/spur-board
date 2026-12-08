@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.29.0](https://github.com/AnDeVerin/spur-board/compare/v1.28.0...v1.29.0) (2026-12-08)
+
+### Features
+
+* **core:** [#1041](https://github.com/AnDeVerin/spur-board/issues/1041) switch off the feed mirror of operator-addressed blocks ([#1051](https://github.com/AnDeVerin/spur-board/issues/1051)) ([5395dba](https://github.com/AnDeVerin/spur-board/commit/5395dba5a106a4066c7849a59c8e18c4ee6db7f4))
+
 ## [1.28.0](https://github.com/AnDeVerin/spur-board/compare/v1.27.0...v1.28.0) (2026-12-08)
 
 ### Features
