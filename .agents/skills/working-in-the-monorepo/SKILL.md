@@ -34,7 +34,7 @@ description: Package map, allowed dependencies, PR order, new packages, catalog 
 ## PR order
 
 - One issue, one branch, one PR (`gitflow`), even when it spans several packages.
-- The exception: a new contracts kind, value, port or required field merges first, then its
+- The exception: a new contracts port, port member or required field merges first, then its
   consumers; see `working-with-contracts` `## PR order`.
 
 ## New package
