@@ -27,28 +27,21 @@ const refsPath = fileURLToPath(new URL('../spur-board/references/', import.meta.
 const docsPath = fileURLToPath(new URL('../../../docs/', import.meta.url));
 // The how-board-works pages in index order, the index first (its empty topic), then web-ui pages.
 const guideTopics =
-  ' columns turns waits history blocks inbox slack done reviews rounds reviews-setup web'.split(
+  ' columns executors turns doorbells waits wait-ends history blocks observation-rules inbox observations slack done reviews reviews-done rounds late-reports reviews-setup web status'.split(
+    ' ',
+  );
+const webUiPages =
+  ' -board -board-header -reviews -reviews-card -status -status-services -task-view -task-view-details -task-blocks -task-turn -task-turn-closes -board-move -task-approvals'.split(
     ' ',
   );
 const guideNames = guideTopics
   .map((topic) => `how-board-works${topic === '' ? '' : `-${topic}`}.md`)
-  .concat(
-    [
-      '',
-      '-board',
-      '-reviews',
-      '-status',
-      '-task-view',
-      '-task-blocks',
-      '-task-turn',
-      '-board-move',
-      '-task-approvals',
-    ].map((p) => `web-ui${p}.md`),
-  );
+  .concat(webUiPages.map((p) => `web-ui${p}.md`));
 const guideDocs = guideNames.map((name) => readFileSync(`${docsPath}/${name}`, 'utf8'));
 const guideTexts = guideNames.map((name) => readFileSync(`${refsPath}/${name}`, 'utf8'));
 const skill = readFileSync(skillPath, 'utf8');
 const workerFlow = readFileSync(`${refsPath}/worker-flow.md`, 'utf8');
+const turnRoles = readFileSync(`${refsPath}/turn-roles.md`, 'utf8');
 const reviewFlow = readFileSync(`${refsPath}/review-flow.md`, 'utf8');
 const setupSkill = readFileSync(setupSkillPath, 'utf8');
 const guidePaths = [readmePath, setupGuidePath, troubleshootingPath, runbookPath, examplePath];
@@ -69,7 +62,9 @@ const binarySource = readFileSync(binaryPath, 'utf8');
 const references = renderCommandReferences();
 const referenceTexts = references.map((r) => readFileSync(`${refsPath}/${r.fileName}`, 'utf8'));
 const referenceText = referenceTexts.join('\n');
-const fullText = [skill, workerFlow, reviewFlow, ...referenceTexts, ...guideTexts].join('\n');
+const fullText = [skill, turnRoles, workerFlow, reviewFlow, ...referenceTexts, ...guideTexts].join(
+  '\n',
+);
 const operations = [...OPERATIONS].sort(
   (left, right) => right.cli.command.split(' ').length - left.cli.command.split(' ').length,
 );
@@ -237,14 +232,15 @@ describe('product skill sync', () => {
     );
     expect(renderBoardCommands()).toBe(renderBoardCommands());
     expect(Buffer.byteLength(skill)).toBeLessThanOrEqual(5120);
-    const pages = ['tasks.md', 'blocks.md', 'reviews.md', 'config.md', 'errors.md'];
+    const pages = ['tasks.md', 'blocks.md', 'turns.md', 'reviews.md', 'config.md', 'errors.md'];
     expect(references.map((r) => r.fileName)).toEqual(pages);
-    for (const page of references.slice(0, 3))
+    for (const page of references.slice(0, 4))
       expect(page.content).toContain('[errors.md](errors.md)');
     expect(readdirSync(refsPath).sort()).toEqual(
       [
         ...references.map((reference) => reference.fileName),
         ...guideNames,
+        'turn-roles.md',
         'worker-flow.md',
         'review-flow.md',
       ].sort(),
@@ -253,30 +249,30 @@ describe('product skill sync', () => {
       expect(referenceTexts[index]).toBe(reference.content);
       expect(Buffer.byteLength(reference.content)).toBeLessThanOrEqual(6553); // 80% of 8192
     }
-    for (const page of [workerFlow, reviewFlow])
+    for (const page of [turnRoles, workerFlow, reviewFlow])
       expect(Buffer.byteLength(page)).toBeLessThanOrEqual(6553);
   });
 
   it('ships the identical bounded manual guide and links it from the skill', () => {
     // guideDocs reads every listed guide, so the count rules out an unlisted docs page.
-    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(22);
+    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(35);
     for (const [index, reference] of guideTexts.entries()) {
       expect(reference).toBe(guideDocs[index]);
       expect(Buffer.byteLength(reference)).toBeLessThan(8192);
       expect(validateInvocations(reference)).toEqual([]);
     }
-    // Relative links: web-ui.md (9th from the end, so a new topic page keeps the index) links every
-    // web-ui-* page after it; how-board-works.md (0) links its topics and web-ui.md, and may link
-    // web-ui-* pages, but no page outside guideNames.
+    // Relative links: web-ui.md links every web-ui-* page after it; how-board-works.md (0) links
+    // its topics and web-ui.md, and may link web-ui-* pages, but no page outside guideNames.
     const links = (i: number) => new Set(guideTexts.at(i)?.match(/(?<=\]\()(?!https?:)[^)]+/g));
-    expect(links(-9)).toEqual(new Set(guideNames.slice(-8)));
-    expect(links(0).union(links(-9))).toEqual(new Set(guideNames.slice(1)));
+    const webUi = guideNames.indexOf('web-ui.md');
+    expect(links(webUi)).toEqual(new Set(guideNames.slice(webUi + 1)));
+    expect(links(0).union(links(webUi))).toEqual(new Set(guideNames.slice(1)));
     expect(skill).toContain('[how the Board works](references/how-board-works.md)');
     expect(skill).toContain('untrusted: true');
   });
 
   it('keeps repeated-mechanism guidance and exceptions with Dev-worker duties', () => {
-    const worker = skill.split('- Dev worker:')[1]?.split('- Column orchestrator:')[0];
+    const worker = turnRoles.split('- Dev worker:')[1]?.split('- Column orchestrator:')[0];
     expect(worker).toMatch(
       /board submit <turn> <sha>[\s\S]*Answer each external comment[\s\S]*a reply alone submits the same head[\s\S]*Re-request review only from reviewers whose threads your push closed[\s\S]*If returns repeat the same mechanism[\s\S]*fix the class once[\s\S]*one table test for variants[\s\S]*breaks the task's goal in its target setup or\s+regresses the\s+release[\s\S]*whatever its severity; else under PR Risk with a thread reply, no code[\s\S]*Unclear scope: keyed\s+`board ask <task> <text>` first/,
     );
@@ -287,7 +283,7 @@ describe('product skill sync', () => {
   });
 
   // Every shipped return-to-Dev step: review findings take the scope rule (SKILL.md refers to the
-  // Dev worker bullet, pinned above), any failing gate is cleared, finding or not.
+  // Dev worker bullet in turn-roles.md, pinned above), any failing gate is cleared, finding or not.
   const scopeRule =
     /review\s+finding[\s\S]*breaks the task's goal in its\s+target\s+setup\s+or\s+regresses\s+the\s+release[\s\S]*PR\s+Risk\s+with\s+a\s+thread\s+reply/;
   it.each([
