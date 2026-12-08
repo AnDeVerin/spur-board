@@ -27,6 +27,11 @@ counts above 0, with no brackets when none is: `Review (1) on <sha7>: approve.` 
 ended (`merged before review` included) and new-commit lines; all are sent by default.
 A line set to `false` is never queued and nothing else changes. Item lines with Close
 are not covered.
+`slack.channels.reviews`, optional: every feed line of a reviews task goes there
+instead, item lines with Close and Retry included, which work there as in the feed.
+Taskless and dev task lines stay in the feed. It applies from the next start; a line
+posted earlier is still edited where it was posted, and with the key removed, unsent
+lines go to the feed. Remove the key before a rollback to a release without it.
 `slack.channels.orchestrators`: block threads addressed to the operator by
 others. Answer in the existing block thread. A later reply on an answered
 block is a follow-up, the same as `board followup`.

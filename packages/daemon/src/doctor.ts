@@ -1100,10 +1100,15 @@ export async function runDaemonDoctor(
           : 'Check the Slack bot token.',
       ),
     );
-    for (const [id, channel] of [
+    const members: [string, string | undefined][] = [
       ['slack.orchestrators_member', config.slack.channels.orchestrators],
       ['slack.feed_member', config.slack.channels.feed],
-    ] as const) {
+    ];
+    // The reviews channel is optional: checked only when it is configured.
+    if (config.slack.channels.reviews !== undefined) {
+      members.push(['slack.reviews_member', config.slack.channels.reviews]);
+    }
+    for (const [id, channel] of members) {
       const response =
         botToken && channel
           ? await request(

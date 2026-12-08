@@ -1,5 +1,5 @@
 {
-  "version": "53781dfadc6615145a825de63d52d6326444af93e0d47dcf5687b9099ee6cd23",
+  "version": "8ca41b8cadd675a5c326a3d0a54c4697ada347547b6a22035acd60a3d79b362e",
   "grants": [
     "operator",
     "project-agent",
@@ -1816,7 +1816,7 @@
                 },
                 "spaces": {
                   "type": "array",
-                  "items": { "type": "string", "enum": ["orchestrators", "feed"] },
+                  "items": { "type": "string", "enum": ["orchestrators", "feed", "reviews"] },
                   "description": "Spaces whose delivery is suspended."
                 }
               },

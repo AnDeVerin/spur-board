@@ -57,6 +57,8 @@ function doctorContext(
   options: {
     operator?: boolean;
     channels?: boolean;
+    // Adds slack.channels.reviews C000000003 to the two channels.
+    reviews?: boolean;
     slack?: boolean;
     // false drops operator.slack: with slack false, Slack off.
     operatorSlack?: false;
@@ -117,7 +119,13 @@ function doctorContext(
             command: '/board',
             appId: 'A123ABC',
             channels:
-              options.channels === false ? {} : { orchestrators: 'C000000001', feed: 'C000000002' },
+              options.channels === false
+                ? {}
+                : {
+                    orchestrators: 'C000000001',
+                    feed: 'C000000002',
+                    ...(options.reviews === true ? { reviews: 'C000000003' } : {}),
+                  },
           },
         }),
     digest: { tz: 'UTC' },
@@ -394,7 +402,12 @@ function doctorFetch(fail?: string, prs: readonly unknown[] = []): typeof fetch 
       );
     if (path.endsWith('/conversations.info')) {
       const id = url.searchParams.get('channel');
-      const memberFail = id === 'C000000001' ? 'slack.orchestrators_member' : 'slack.feed_member';
+      const memberFail =
+        id === 'C000000001'
+          ? 'slack.orchestrators_member'
+          : id === 'C000000003'
+            ? 'slack.reviews_member'
+            : 'slack.feed_member';
       return Promise.resolve(
         Response.json({ ok: true, channel: { is_member: fail !== memberFail } }),
       );
@@ -801,9 +814,17 @@ describe('daemon doctor checks', () => {
       '1.2.3',
       doctorFetch(),
     );
+    const reviews = await runDaemonDoctor(
+      doctorContext({ operator: true, reviews: true }),
+      '1.2.3',
+      doctorFetch(),
+    );
     const emitted = [
-      ...new Set([...configured.checks, ...unconfigured.checks].map(({ id }) => id)),
+      ...new Set(
+        [...configured.checks, ...unconfigured.checks, ...reviews.checks].map(({ id }) => id),
+      ),
     ];
+    expect(emitted).toContain('slack.reviews_member');
     const guide = readFileSync(new URL('../../../TROUBLESHOOTING.md', import.meta.url), 'utf8');
     const section = guide.split('## Doctor checks\n')[1]?.split('\n## ')[0] ?? '';
     const documented = new Set(
@@ -972,6 +993,28 @@ describe('daemon doctor checks', () => {
     expect(JSON.stringify(report)).not.toMatch(/secret-canary/);
   });
 
+  it('checks the reviews channel after the feed channel only when it is configured', async () => {
+    const report = await runDaemonDoctor(
+      doctorContext({ operator: true, reviews: true }),
+      '1.2.3',
+      doctorFetch(),
+    );
+    const slackIds = report.checks.map((check) => check.id).filter((id) => id.startsWith('slack.'));
+    expect(slackIds).toEqual([
+      'slack.auth',
+      'slack.orchestrators_member',
+      'slack.feed_member',
+      'slack.reviews_member',
+      'slack.command',
+    ]);
+    expect(report.checks.find((check) => check.id === 'slack.reviews_member')).toEqual({
+      id: 'slack.reviews_member',
+      status: 'pass',
+      blocking: false,
+      fix: null,
+    });
+  });
+
   it.each([
     ['jira.credentials', 'Check the Jira account, API token, and project access.'],
     ['github.credentials', 'Check the GitHub token and repository access.'],
@@ -983,13 +1026,14 @@ describe('daemon doctor checks', () => {
     ['slack.auth', 'Check the Slack bot token.'],
     ['slack.orchestrators_member', 'Invite the bot to the configured channel ID.'],
     ['slack.feed_member', 'Invite the bot to the configured channel ID.'],
+    ['slack.reviews_member', 'Invite the bot to the configured channel ID.'],
     [
       'slack.command',
       'Change the installed Slack slash command to match slack.command in config.yaml.',
     ],
   ])('returns a fixed failure and fix for %s', async (id, fix) => {
     const report = await runDaemonDoctor(
-      doctorContext({ operator: true }),
+      doctorContext({ operator: true, reviews: id === 'slack.reviews_member' }),
       '1.2.3',
       doctorFetch(id),
     );

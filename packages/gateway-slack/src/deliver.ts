@@ -18,6 +18,8 @@ import { fieldsOf, messageTs } from './wire.ts';
 export interface SlackChannels {
   orchestrators: string;
   feed: string;
+  /** Optional: without it nothing is delivered in the `reviews` space. */
+  reviews?: string;
 }
 
 function messageMarker(message: unknown): string | undefined {
@@ -132,9 +134,19 @@ export function createDeliveryGateway(
         };
       }
 
+      const opened = target.kind === 'open' ? channels[target.space] : undefined;
+      // A space without a channel is an unavailable destination (G2), never another channel.
+      if (target.kind === 'open' && opened === undefined) {
+        return {
+          status: 'failed',
+          permanent: true,
+          scope: 'transport',
+          reason: 'space_not_configured',
+        };
+      }
       const destination =
         target.kind === 'open'
-          ? { channel: channels[target.space], threadTs: undefined }
+          ? { channel: opened ?? '', threadTs: undefined }
           : parseRef(target.conversation);
       if (destination === null || destination.channel.length === 0) {
         return failedMessage('invalid_conversation_ref');

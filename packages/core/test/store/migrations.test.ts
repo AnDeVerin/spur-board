@@ -735,6 +735,7 @@ describe('migrate', () => {
       'first_attempt_at',
       'first_delivery_at',
       'attempt_started',
+      'space',
     ]);
     insertRaw(
       raw,
@@ -763,6 +764,7 @@ describe('migrate', () => {
         first_attempt_at: null,
         first_delivery_at: null,
         attempt_started: 0,
+        space: null,
       },
     ]);
     expect(rows(raw, 'conversation')).toEqual([]);
@@ -777,7 +779,7 @@ describe('migrate', () => {
     const search = real.findIndex((migration) => migration.name === '0003_delivery_search');
     migrate(raw, real.slice(0, search));
     const outbox = {
-      ...without(sampleRows.outbox, ['first_delivery_at', 'attempt_started']),
+      ...without(sampleRows.outbox, ['first_delivery_at', 'attempt_started', 'space']),
       uncertain: 1,
     };
     insertRaw(raw, 'outbox', outbox);
@@ -785,7 +787,7 @@ describe('migrate', () => {
     migrate(raw, real);
 
     expect(rows(raw, 'outbox')).toEqual([
-      { ...outbox, first_delivery_at: null, attempt_started: 0 },
+      { ...outbox, first_delivery_at: null, attempt_started: 0, space: null },
     ]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
   });
@@ -795,7 +797,7 @@ describe('migrate', () => {
     const { raw } = rawDb(join(dir, 'board.db'));
     const started = real.findIndex((migration) => migration.name === '0004_attempt_started');
     migrate(raw, real.slice(0, started));
-    const legacy = without(sampleRows.outbox, ['attempt_started']);
+    const legacy = without(sampleRows.outbox, ['attempt_started', 'space']);
     insertRaw(raw, 'outbox', { ...legacy, id: 1, dedupe_key: 'pending' });
     insertRaw(raw, 'outbox', {
       ...legacy,
@@ -1151,6 +1153,7 @@ describe('migrate', () => {
       '0034_review_report',
       '0035_review_owner',
       '0036_review_cancel',
+      '0037_outbox_space',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
@@ -1181,6 +1184,7 @@ describe('migrate', () => {
       '0034_review_report',
       '0035_review_owner',
       '0036_review_cancel',
+      '0037_outbox_space',
     ]);
     expect(rows(raw, 'task')).toEqual([
       { ...review, flow: 'dev', review_owner: 'agent', round_queued: 0 },
@@ -1199,6 +1203,7 @@ describe('migrate', () => {
       '0034_review_report',
       '0035_review_owner',
       '0036_review_cancel',
+      '0037_outbox_space',
     ]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, started_by: null, cancel_confirmed_at: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1223,7 +1228,11 @@ describe('migrate', () => {
     insertRaw(raw, 'task', dev);
     insertRaw(raw, 'task', { ...reviews, position: 2 });
 
-    expect(migrate(raw, real).applied).toEqual(['0035_review_owner', '0036_review_cancel']);
+    expect(migrate(raw, real).applied).toEqual([
+      '0035_review_owner',
+      '0036_review_cancel',
+      '0037_outbox_space',
+    ]);
     expect(raw.prepare('SELECT id, flow, review_owner FROM task ORDER BY id').all()).toEqual([
       { id: 1, flow: 'dev', review_owner: 'agent' },
       { id: 2, flow: 'reviews', review_owner: 'agent' },
@@ -1240,10 +1249,21 @@ describe('migrate', () => {
     insertRaw(raw, 'task', task);
     insertRaw(raw, 'turn', turn);
 
-    expect(migrate(raw, real).applied).toEqual(['0036_review_cancel']);
+    expect(migrate(raw, real).applied).toEqual(['0036_review_cancel', '0037_outbox_space']);
     expect(rows(raw, 'task')).toEqual([{ ...task, round_queued: 0 }]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, cancel_confirmed_at: null }]);
     expect(() => raw.prepare('UPDATE task SET round_queued = 2').run()).toThrow(/CHECK/);
+    expect(raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('keeps outbox rows written before 0037 with no space', () => {
+    const { raw } = rawDb(join(tempDir(), 'board.db'));
+    migrate(raw, real.slice(0, 36));
+    const outbox = { ...without(sampleRows.outbox, ['space']), kind: 'feed.line' };
+    insertRaw(raw, 'outbox', outbox);
+
+    expect(migrate(raw, real).applied).toEqual(['0037_outbox_space']);
+    expect(rows(raw, 'outbox')).toEqual([{ ...outbox, space: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
   });
 
@@ -1484,6 +1504,7 @@ describe('migration pins', () => {
     '0034_review_report.sql': '11fb19f901b700a096e21760e7e9ca2c375a1a97e5fbd84679ec112a181e008b',
     '0035_review_owner.sql': '87f283a12a125622293f1b9fc3839c493552ca3f07cd06c9371fdbbfe19f6d7c',
     '0036_review_cancel.sql': 'b347e682ffe584ddee484ce261cf7606a55a026fc5e0b48c7dd455d4e9c2d90f',
+    '0037_outbox_space.sql': '5f3de1c62b9d9bc7293c9eaac0d70e34ace26e7d6befc0d41b6a2c71c3a53d16',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',
     '0002_delivery.sql': '52180cad0a4577d8ad6a60eca748116f4ccd61142115581a3c9ea3a72d2cfa1d',

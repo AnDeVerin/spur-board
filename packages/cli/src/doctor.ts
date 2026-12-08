@@ -325,8 +325,12 @@ const remoteSlackIds = [
   'slack.feed_member',
   'slack.command',
 ] as const;
-function remoteIdSet(slackConfigured: boolean): string[] {
-  return [...remoteBaseIds, ...(slackConfigured ? remoteSlackIds : ['slack.configured'])];
+/** The daemon checks this version expects; `slack.reviews_member` only with a reviews channel. */
+function remoteIdSet(slackConfigured: boolean, reviews: boolean): string[] {
+  if (!slackConfigured) return [...remoteBaseIds, 'slack.configured'];
+  const slack: string[] = [...remoteSlackIds];
+  if (reviews) slack.splice(slack.indexOf('slack.feed_member') + 1, 0, 'slack.reviews_member');
+  return [...remoteBaseIds, ...slack];
 }
 
 const unreportedFix =
@@ -340,6 +344,7 @@ function remoteMerge(
   remote: readonly DoctorCheck[],
   localIds: ReadonlySet<string>,
   slackConfigured: boolean,
+  reviews: boolean,
 ): DoctorCheck[] {
   const reported = new Set(remote.map((check) => check.id));
   const slack = reported.has('slack.configured')
@@ -353,7 +358,7 @@ function remoteMerge(
   });
   return [
     ...shown,
-    ...remoteIdSet(slack)
+    ...remoteIdSet(slack, reviews)
       .filter((id) => id !== 'secrets' && !reported.has(id))
       .map((id) => warning(id, unreportedFix)),
   ];
@@ -968,9 +973,10 @@ export async function runDoctor(
       : secrets,
   );
   const slackOn = slackConfigured(config);
+  const reviewsChannel = config.slack.channels.reviews !== undefined;
   if (remote === null) {
     checks.push(
-      ...remoteIdSet(slackOn)
+      ...remoteIdSet(slackOn, reviewsChannel)
         .filter((id) => id !== 'secrets')
         .map((id): DoctorCheck => {
           if (id !== 'slack.configured')
@@ -982,7 +988,7 @@ export async function runDoctor(
     );
   } else {
     const localIds = new Set([...checks.map((check) => check.id), 'versions']);
-    checks.push(...remoteMerge(remote.checks, localIds, slackOn));
+    checks.push(...remoteMerge(remote.checks, localIds, slackOn, reviewsChannel));
   }
   const availableVersions = [
     ...(currentBoard.exitCode === 0 ? [currentBoard.stdout.trim()] : []),

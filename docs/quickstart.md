@@ -535,7 +535,10 @@ slack:
 
 `operator.slack` is your Slack user ID; `slack.channels.orchestrators` and `slack.channels.feed`
 are the IDs of two separate channels. Do not use one channel for both: messages in the feed
-channel do not start operator conversations. Slack also needs its tokens in `secrets.env`. See
+channel do not start operator conversations. With a reviews flow, an optional
+`slack.channels.reviews` takes the feed lines of reviews tasks, buttons included, in a third
+private channel; doctor then checks `slack.reviews_member` too. Slack also needs its tokens in
+`secrets.env`. See
 [Create the Slack app and configuration](../SETUP.md#3-create-the-slack-app-and-configuration).
 
 ### The web UI
