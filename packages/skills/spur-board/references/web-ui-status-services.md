@@ -32,10 +32,11 @@ Opened from the bar or by `?open=services`, the left panel shows boxes from `sta
   status bar button.
 
 When Spur is stale and its latest poll timed out, the Blind row and terminal `board status`
-show the request path, any transitions page number, and the elapsed time and timeout in whole
-seconds or larger units, such as `timed out after 15 s (timeout 15 s)`. The detail path appears
-as `sessions/<id>`. If the next poll gets a refusal or an invalid response, the generic stale
-message returns. A complete poll clears the diagnostic.
+show the request path, any transitions page number, and the elapsed time and timeout, each in
+units when they state it exactly and otherwise in milliseconds, such as
+`timed out after 15400 ms (timeout 15 s)`. The detail path appears as `sessions/<id>`. If the
+next poll gets a refusal or an invalid response, the generic stale message returns. A complete
+poll clears the diagnostic.
 
 A box name adds `· <repo>` only when its group has two sources of that kind. A service button
 scrolls the panel to its service's failing box, else its degraded box, else its first box; among

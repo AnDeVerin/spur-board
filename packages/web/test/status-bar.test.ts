@@ -237,7 +237,7 @@ describe('status bar', () => {
     await settle();
     const node = barButton('spur');
     expect(node.getAttribute('aria-label')).toBe('spur: polling');
-    const message = 'sessions/<id> timed out after 5130 ms (timeout 5000 ms)';
+    const message = 'sessions/<id> timed out after 5130 ms (timeout 5 s)';
     d.routes['status.get'] = () => Promise.resolve(envelope(spurBlind(message)));
     d.send('event: status\ndata: {}\n\n');
     await settle();

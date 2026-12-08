@@ -181,6 +181,11 @@ it.each([
     '1500 ms, then 2 s',
     '1 min.',
   ],
+  [
+    { firstRetryMs: 3_600_000, secondRetryMs: 3_630_000, unansweredAfterMs: 3_659_000 },
+    '1 h, then 3630000 ms',
+    '3659000 ms.',
+  ],
 ])('describes doorbell waits %o without rounding them', async (doorbells, waits, pause) => {
   const timed = configSchema.parse({ ...config, doorbells });
   const store = openTempStore('board-column-policy-').store;

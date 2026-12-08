@@ -2,7 +2,7 @@
 import {
   AdapterError,
   apiBaseUrl,
-  formatDuration,
+  formatDurationExact,
   SESSION_HEALTH_STATES,
   SESSION_STATUSES,
   SPUR_REQUEST_TIMEOUT,
@@ -211,7 +211,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
           cause: error,
           sourceFailure: {
             code: SPUR_REQUEST_TIMEOUT,
-            message: `${route} timed out after ${formatDuration(timedOutAt.durationMs)} (timeout ${formatDuration(timeoutMs)})`,
+            message: `${route} timed out after ${formatDurationExact(timedOutAt.durationMs)} (timeout ${formatDurationExact(timeoutMs)})`,
           },
         });
       }

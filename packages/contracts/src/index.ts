@@ -226,4 +226,4 @@ export {
   type DoctorReport,
 } from './doctor.ts';
 export { apiBaseUrl } from './urls.ts';
-export { formatDuration, formatInstant } from './time-text.ts';
+export { formatDuration, formatDurationExact, formatInstant } from './time-text.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, formatInstant } from '../src/index.ts';
+import { formatDuration, formatDurationExact, formatInstant } from '../src/index.ts';
 
 describe('formatDuration', () => {
   it.each([
@@ -17,6 +17,29 @@ describe('formatDuration', () => {
     [Number.POSITIVE_INFINITY, '0 s'],
   ])('formats %d ms as %s', (ms, text) => {
     expect(formatDuration(ms)).toBe(text);
+  });
+});
+
+describe('formatDurationExact', () => {
+  it.each([
+    [150, '150 ms'],
+    [1500, '1500 ms'],
+    [2000, '2 s'],
+    [60_000, '1 min'],
+    [3_600_000, '1 h'],
+    [3_630_000, '3630000 ms'],
+    [3_659_000, '3659000 ms'],
+    [3_660_000, '1 h 1 min'],
+    [15_000, '15 s'],
+    [15_400, '15400 ms'],
+    [90_061_000, '90061000 ms'],
+    [90_000_000, '1 d 1 h'],
+    [0, '0 s'],
+    [-5, '0 s'],
+    [Number.NaN, '0 s'],
+    [1.5, '1.5 ms'],
+  ])('formats %d ms as %s, never rounding', (ms, text) => {
+    expect(formatDurationExact(ms)).toBe(text);
   });
 });
 

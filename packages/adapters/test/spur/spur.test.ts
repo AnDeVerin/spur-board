@@ -709,7 +709,7 @@ describe('Spur adapter', () => {
         message: 'Spur request timed out on sessions/transitions page 1 after 15400 ms',
         sourceFailure: {
           code: 'spur_request_timeout',
-          message: 'sessions/transitions page 1 timed out after 15 s (timeout 15 s)',
+          message: 'sessions/transitions page 1 timed out after 15400 ms (timeout 15 s)',
         },
         durationMs: 15_400,
       });

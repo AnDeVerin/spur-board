@@ -6,6 +6,7 @@ import {
   OPERATIONS,
   configSchema,
   errorEnvelopeSchema,
+  formatDurationExact,
   roleCanUseOperation,
 } from '@spur-board/contracts';
 import { inboxOperatorOutputSchema, statusOutputSchema } from '@spur-board/contracts/browser';
@@ -77,7 +78,7 @@ describe('CLI against the real HTTP API', () => {
       limit = 15_000,
     ) => {
       now += 60_000;
-      const message = `${route} timed out after ${String(elapsed)} ms (timeout ${String(limit)} ms)`;
+      const message = `${route} timed out after ${formatDurationExact(elapsed)} (timeout ${formatDurationExact(limit)})`;
       await core.reportSourceState('spur', {
         blind: { reason: 'stale', message },
         failure: { code: 'spur_request_timeout', message },

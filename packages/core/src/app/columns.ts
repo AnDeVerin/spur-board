@@ -7,7 +7,7 @@ import {
   columnTurnTimings,
   encodeActorId,
   externalQuietAfterMs,
-  formatDuration,
+  formatDurationExact,
   readyMirrorOf,
   type AddresseeRole,
   type ColumnId,
@@ -72,9 +72,6 @@ export function createColumnsQuery(config: Config): Query<'columns.describe'> {
     },
   };
 }
-
-/** A configured wait as written: whole seconds in units, anything else in exact milliseconds. */
-const exact = (ms: number) => (ms % 1000 === 0 ? formatDuration(ms) : `${String(ms)} ms`);
 
 async function describeProject(trx: Trx, config: Config, project: Project) {
   const curator = curatorProject(config, project.id);
@@ -268,7 +265,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
                 remindAfterMs: quietAfterMs,
                 operatorItemAfterReminderReadMs: quietAfterMs,
                 unhealthyAfterMs: config.health.turnStallAfterMs,
-                text: `Active with dispatcher on; shadow only models policy. A taken named executor uses its effective column quietTurnAfterMs. Existing worker/operator turns keep the global idle threshold. A taken agent turn gets one reminder after observed idle time; an operator item follows after the reminder is read and another quiet period. Open questions and blind sources pause observation. An unread reminder does not start the post-read timer; an exhausted failed reminder can raise an operator item once the current quiet period reaches remindAfterMs. Unhealthy executor episodes use continuous observation and turnStallAfterMs. Ordinary doorbells wait ${exact(config.doorbells.firstRetryMs)}, then ${exact(config.doorbells.secondRetryMs)} between delivered rings; the final unanswered pause is ${exact(config.doorbells.unansweredAfterMs)}.`,
+                text: `Active with dispatcher on; shadow only models policy. A taken named executor uses its effective column quietTurnAfterMs. Existing worker/operator turns keep the global idle threshold. A taken agent turn gets one reminder after observed idle time; an operator item follows after the reminder is read and another quiet period. Open questions and blind sources pause observation. An unread reminder does not start the post-read timer; an exhausted failed reminder can raise an operator item once the current quiet period reaches remindAfterMs. Unhealthy executor episodes use continuous observation and turnStallAfterMs. Ordinary doorbells wait ${formatDurationExact(config.doorbells.firstRetryMs)}, then ${formatDurationExact(config.doorbells.secondRetryMs)} between delivered rings; the final unanswered pause is ${formatDurationExact(config.doorbells.unansweredAfterMs)}.`,
               },
         quiet:
           column.id === 'external-review'

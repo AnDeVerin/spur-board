@@ -103,19 +103,38 @@ const UNITS = [
   ['s', 1],
 ] as const;
 
+/** The text `formatDuration` shows for `ms` and the milliseconds that text stands for. */
+function durationShown(ms: number): { text: string; shownMs: number } {
+  if (!Number.isFinite(ms) || ms <= 0) return { text: '0 s', shownMs: 0 };
+  if (ms < 1000) return { text: `${String(Math.floor(ms))} ms`, shownMs: Math.floor(ms) };
+  const seconds = Math.floor(ms / 1000);
+  const index = UNITS.findIndex(([, size]) => seconds >= size);
+  const [unit, size] = UNITS[index] ?? ['s', 1];
+  const count = Math.floor(seconds / size);
+  const head = `${String(count)} ${unit}`;
+  const next = UNITS[index + 1];
+  if (next === undefined) return { text: head, shownMs: count * size * 1000 };
+  const rest = Math.floor((seconds % size) / next[1]);
+  return {
+    text: rest === 0 ? head : `${head} ${String(rest)} ${next[0]}`,
+    shownMs: (count * size + rest * next[1]) * 1000,
+  };
+}
+
 /**
  * `ms` floored to whole seconds, as its largest non-zero unit plus the next unit down when that
  * is non-zero: `10 min 5 s`, `1 h`, `0 s`. A positive `ms` under a second shows as whole
  * milliseconds, `150 ms`; zero, a negative or a non-finite `ms` is `0 s`.
  */
 export function formatDuration(ms: number): string {
-  if (Number.isFinite(ms) && ms > 0 && ms < 1000) return `${String(Math.floor(ms))} ms`;
-  const seconds = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
-  const index = UNITS.findIndex(([, size]) => seconds >= size);
-  const [unit, size] = UNITS[index] ?? ['s', 1];
-  const head = `${String(Math.floor(seconds / size))} ${unit}`;
-  const next = UNITS[index + 1];
-  if (index === -1 || next === undefined) return head;
-  const rest = Math.floor((seconds % size) / next[1]);
-  return rest === 0 ? head : `${head} ${String(rest)} ${next[0]}`;
+  return durationShown(ms).text;
+}
+
+/**
+ * `formatDuration` when its text stands for exactly `ms`, otherwise `<ms> ms`, for a text that is
+ * the only place a configured or measured duration appears: `1 h`, `3630000 ms`, `15400 ms`.
+ */
+export function formatDurationExact(ms: number): string {
+  const { text, shownMs } = durationShown(ms);
+  return shownMs === ms || text === '0 s' ? text : `${String(ms)} ms`;
 }
