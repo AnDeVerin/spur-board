@@ -2,6 +2,16 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.27.0](https://github.com/AnDeVerin/spur-board/compare/v1.26.2...v1.27.0) (2026-12-08)
+
+### Features
+
+* **core:** [#1039](https://github.com/AnDeVerin/spur-board/issues/1039) switch informational Slack feed lines off in the config ([#1046](https://github.com/AnDeVerin/spur-board/issues/1046)) ([d909ee6](https://github.com/AnDeVerin/spur-board/commit/d909ee69899174dd82ec09de5fc7e2d6a07747af))
+
+### Bug Fixes
+
+* **core:** [#1024](https://github.com/AnDeVerin/spur-board/issues/1024) count a review the worker answered and resolved as handled by its Dev submit ([#1038](https://github.com/AnDeVerin/spur-board/issues/1038)) ([7cc7d4b](https://github.com/AnDeVerin/spur-board/commit/7cc7d4b36268ccfebb7639387333ecf59104f39a))
+
 ## [1.26.2](https://github.com/AnDeVerin/spur-board/compare/v1.26.1...v1.26.2) (2026-12-08)
 
 ### Bug Fixes
