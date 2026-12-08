@@ -31,10 +31,11 @@ Each of these set to `false` is never queued and nothing else changes.
 others while its thread is out; the line still comes, without the link, when the thread
 post fails for good or the thread is dropped.
 A reply of only `close`, `✅` or `:white_check_mark:` in that block's thread then closes
-the block, of any type, without an answer, as your unblock with the reason
+the block, a question or another type, without an answer, as your unblock with the reason
 `closed by the operator in the thread`. The line rule applies to blocks raised after the
-next start; from that start the close reply works in every open block's thread, an earlier
-one included. Other item lines with Close are always sent.
+next start; from that start the close reply works in the thread of every open block
+addressed to you by others, an earlier one included. Anomaly, cycle limit and course check
+blocks keep their own thread handling. Other item lines with Close are always sent.
 `slack.channels.reviews`, optional: every feed line of a reviews task goes there
 instead, item lines with Close and Retry included, which work there as in the feed.
 Taskless and dev task lines stay in the feed. It applies from the next start; a line
