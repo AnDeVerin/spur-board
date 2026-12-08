@@ -5,13 +5,14 @@
 `slack.channels.feed`: curator answers and operator items,
 except delivery/health items and the block items: anomaly, cycle limit,
 course check and conversation waiting. A block addressed to you by others
-gets a feed line once its thread is out; the line links the thread, or comes
-without the link when the thread post fails for good. A thread blocked as a
-secret gets a blocked-post item, which takes the line's place. A reply
+gets a feed line once its thread is out, unless `slack.feedLines.operatorBlock` is `false`;
+the line links the thread, or comes without the link when the thread post fails for good.
+A thread blocked as a secret gets a blocked-post item, which takes the line's place. A reply
 in the thread answers a question block; on another block type it is not processed
-and raises an item. Close on that line closes the block without an answer, as
-your unblock with the reason `closed by the operator from the feed`; on an
-already closed block it only clears the line. Every block line says what Close
+and raises an item, unless it is the close reply below. Close on that line closes
+the block without an answer, as your unblock with the reason
+`closed by the operator from the feed`; on an already closed block it only clears the
+line. Every block line says what Close
 does above the block's reason. An `external-quiet:` item line
 ends with its inbox action.
 With `flows.reviews.mode: on` the feed also gets one line per
@@ -25,8 +26,16 @@ counts above 0, with no brackets when none is: `Review (1) on <sha7>: approve.` 
 `Review (1) on <sha7>: skipped.` A late report ends with `Late report.`
 `slack.feedLines` switches off the curator answer, `spur-board is live`, round report,
 ended (`merged before review` included) and new-commit lines; all are sent by default.
-A line set to `false` is never queued and nothing else changes. Item lines with Close
-are not covered.
+Each of these set to `false` is never queued and nothing else changes.
+`slack.feedLines.operatorBlock: false` drops the line of a block addressed to you by
+others while its thread is out; the line still comes, without the link, when the thread
+post fails for good or the thread is dropped.
+A reply of only `close`, `✅` or `:white_check_mark:` in that block's thread then closes
+the block, a question or another type, without an answer, as your unblock with the reason
+`closed by the operator in the thread`. The line rule applies to blocks raised after the
+next start; from that start the close reply works in the thread of every open block
+addressed to you by others, an earlier one included. Anomaly, cycle limit and course check
+blocks keep their own thread handling. Other item lines with Close are always sent.
 `slack.channels.reviews`, optional: every feed line of a reviews task goes there
 instead, item lines with Close and Retry included, which work there as in the feed.
 Taskless and dev task lines stay in the feed. It applies from the next start; a line

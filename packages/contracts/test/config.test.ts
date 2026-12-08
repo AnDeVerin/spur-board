@@ -208,6 +208,7 @@ describe('fixtures', () => {
       reviewReport: true,
       reviewEnded: true,
       reviewNewCommit: true,
+      operatorBlock: true,
     });
     expect(adapterKeys(config)).toEqual(adapterDefaults);
     const project = config.projects[0];
@@ -612,7 +613,16 @@ describe('fixtures', () => {
       reviewReport: true,
       reviewEnded: false,
       reviewNewCommit: true,
+      operatorBlock: true,
     });
+  });
+
+  it('accepts a switched-off operator block line', () => {
+    const config = configSchema.parse(
+      validConfig({}, { slack: { feedLines: { operatorBlock: false } } }),
+    );
+    expect(config.slack.feedLines.operatorBlock).toBe(false);
+    expect(config.slack.feedLines.live).toBe(true);
   });
 
   it.each(['orchestrator', 'curator'] as const)('accepts named %s column executors', (role) => {
@@ -1185,6 +1195,12 @@ describe('invalid configs', () => {
       validConfig({}, { slack: { feedLines: { live: 'no' } } }),
       'expected boolean',
       'slack.feedLines.live',
+    ],
+    [
+      'non-boolean operator block feed line',
+      validConfig({}, { slack: { feedLines: { operatorBlock: 'off' } } }),
+      'expected boolean',
+      'slack.feedLines.operatorBlock',
     ],
     [
       'plain-http Jira URL on a remote host',

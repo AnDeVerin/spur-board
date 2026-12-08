@@ -237,12 +237,14 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /`Review \(<round>\) on <sha7>: <verdict>/,
         /only\s+counts\s+above\s+0[\s\S]*late\s+report\s+ends\s+with\s*`Late report\.`/,
         /no\s+brackets\s+when\s+none\s+is:\s*`Review \(1\) on <sha7>: approve\.`/,
+        /reply of only `close`, `✅` or `:white_check_mark:`[\s\S]*`closed by the operator in the thread`/,
       ],
       keys: [
         'slack.channels.feed',
         'slack.channels.orchestrators',
         'slack.channels.reviews',
         'slack.feedLines',
+        'slack.feedLines.operatorBlock',
       ],
     },
     {

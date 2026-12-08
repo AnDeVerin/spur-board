@@ -720,13 +720,49 @@ export async function answerReturn(
   if (block !== undefined) await closeOpenBlock(trx, taskSubject(task), block, ctx, 'done', sha);
 }
 
-/** The thread messages that close an operator conversation, compared after trimming. */
+/**
+ * The thread messages that close an operator conversation, compared after trimming; with
+ * `slack.feedLines.operatorBlock` false they also close a block addressed to the operator.
+ */
 const CLOSE_COMMANDS: ReadonlySet<string> = new Set(['close', '✅', ':white_check_mark:']);
+
+/** The reason of a block the operator closed with a close command in its thread. */
+const THREAD_CLOSE_REASON = 'closed by the operator in the thread';
+
+/**
+ * Whether `text` closes `block` without an answer: the close command in the thread of an open
+ * block addressed to the operator by someone else, while `slack.feedLines.operatorBlock` is false.
+ * A ledger block and an operator conversation keep their own handling.
+ */
+async function threadCloses(
+  trx: Trx,
+  block: Block,
+  text: string,
+  config: Config,
+): Promise<boolean> {
+  if (
+    config.slack.feedLines.operatorBlock ||
+    block.state !== 'open' ||
+    block.addressee_spur_project !== null ||
+    block.addressee_role !== 'operator' ||
+    !CLOSE_COMMANDS.has(text.trim())
+  )
+    return false;
+  const ledger = await trx
+    .selectFrom('operator_item')
+    .select('id')
+    .where('block_id', '=', block.id)
+    .where('kind', 'in', BLOCK_ITEM_KINDS)
+    .executeTakeFirst();
+  return ledger === undefined;
+}
 
 /**
  * Applies an operator message to the block selected by its conversation, without echoing it. The
  * first message answers and closes a block; on an operator conversation it is a follow-up that
- * rings the addressee, and only the close command closes it.
+ * rings the addressee, and only the close command closes it. With
+ * `slack.feedLines.operatorBlock` false the close command closes an operator block as the
+ * operator's unblock with `THREAD_CLOSE_REASON`, kept as a comment that rings nobody.
  */
 export async function recordInboundBlockMessage(
   trx: Trx,
@@ -755,11 +791,13 @@ export async function recordInboundBlockMessage(
   const ctx: CommandContext = { actor: 'operator', at: input.at };
   const conversation = block.addressee_spur_project !== null;
   const closes = conversation && block.state === 'open' && CLOSE_COMMANDS.has(input.text.trim());
-  const answered = block.state === 'open' && !conversation;
-  if (answered) {
+  const closesBlock = await threadCloses(trx, block, input.text, input.config);
+  const answered = block.state === 'open' && !conversation && !closesBlock;
+  if (answered || closesBlock) {
     if (subject.task !== null) active(subject.task);
     rule(() => {
-      answerBlock(current(block));
+      if (closesBlock) closeBlock(current(block), { mode: 'reason', reason: THREAD_CLOSE_REASON });
+      else answerBlock(current(block));
     });
   }
   const comment = await addComment(
@@ -772,9 +810,13 @@ export async function recordInboundBlockMessage(
     input.config,
     {
       source: { conversationRef: input.conversationRef, messageRef: input.messageRef },
-      ringsAuthor: !closes,
+      ringsAuthor: !closes && !closesBlock,
     },
   );
+  if (closesBlock) {
+    const updated = await closeOpenBlock(trx, subject, block, ctx, 'reason', THREAD_CLOSE_REASON);
+    return { comment, block: updated, subject, answered: false, authorRole: null };
+  }
   const updated =
     answered || closes ? await closeOpenBlock(trx, subject, block, ctx, 'done', null) : block;
   return {
