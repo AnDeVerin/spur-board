@@ -26,10 +26,11 @@ One issue, one branch, one PR. Explain why in the PR body.
   tests for changed packages (all packages for shared root changes). Push only the checked-out
   HEAD. CI runs `check:full`, including startup and process tests.
 - Commits that touch a UI file, on an open PR: before the push, set `## Acceptance gates` lines
-  only to a passed head or the placeholder (`gh pr edit`); switch a line to `n/a` only once the
-  new head is on the PR: CI accepts `n/a` unchecked, on whatever head it runs. The push run reads
-  the body as it is then; an edit after the push queues behind that run. The edit's own run on the
-  old head may fail; it does not count.
+  only to a passed head or the placeholder (`gh pr edit`); `n/a` only once the new head is on the
+  PR: CI accepts `n/a` unchecked, on any head. The push run reads the body then; an edit after the
+  push queues behind it. The edit's own run on the old head may fail; it does not count. Push
+  refused -> restore the old lines (`gh pr edit`): the edit run checks the published head, which
+  the new SHA does not reach.
 
 ## History
 

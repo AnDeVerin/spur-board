@@ -75,7 +75,7 @@ Read references/breaking-changes.md for the user-visible break and rename rules.
   consumers. It may carry enforcing tooling in `scripts/`, `eslint/` or `packages/testkit/`. A
   new required port member is the exception once implementations exist: see
   `references/port-contract.md`.
-- A new kind, enum value, optional field or config key ships in one PR with its first writer and
+- A new kind, enum value or optional field ships in one PR with its first writer and
   reader, the contracts change as its first commit; the squash merge lands them as one commit.
 - A rename is never contract-first. An internal rename is one PR with contracts and every
   consumer.
