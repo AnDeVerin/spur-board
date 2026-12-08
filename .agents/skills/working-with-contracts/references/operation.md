@@ -88,7 +88,9 @@ here are in `packages/contracts/test/ops.test.ts`.
   field, a tightened input constraint, a removed output field, a changed error code. Follow
   "Breaking changes" in `SKILL.md`; operations need no expand step.
 - A new operation, a new optional input field or a new optional output field is not breaking.
-- A new output field is `.optional()`, described as absent only from an older daemon
+- A new output field is `.optional()`, described as absent from an older daemon
   (`packages/contracts/src/ops/schemas.ts`): the CLI parses each reply with the strict output
   schema (`decodeResponse` in `packages/cli/src/client.ts`), so a required field fails a CLI
-  newer than its daemon with `outcome_unknown`.
+  newer than its daemon with `outcome_unknown`. A mutation replayed by its idempotency key also
+  returns the result stored before the field existed (`replayOperation` in
+  `packages/core/src/app/commands.ts`), so its absence alone does not prove an older daemon.
