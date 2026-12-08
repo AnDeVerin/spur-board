@@ -116,6 +116,9 @@ A map of the repo for agents and contributors. The rules live in the files and s
   operation catalog snapshot.
 - A check passes only when its exit code, read directly, is 0. Never read it through a pipe:
   `cmd | tail` reports the exit code of `tail`.
+- To stop a `pnpm check` you started, kill its pid or process group. Never
+  `pkill -f scripts/check.ts`: the pattern also matches the checks and pre-push hooks of other
+  worktrees on the host.
 
 ## Workflow
 

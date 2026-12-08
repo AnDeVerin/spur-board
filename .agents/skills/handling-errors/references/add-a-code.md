@@ -8,6 +8,9 @@
 - `status` is the HTTP status the daemon answers with, or `null` for a code the client raises.
   Only codes with a status are in `ServerErrorCode`, so only they can be thrown as
   `CommandError` or listed on an operation.
+- A code with a `status` also gets a row in `SERVER_EXITS` in
+  `packages/cli/test/exit-codes.test.ts` (`describe('CLI exit classes and mutation keys')`), which
+  pins the exit of every server code.
 - `exit`: `outcomeUnknown` (5) exactly when `recovery.sideEffects` is `unknown`. Codes 1 to 4
   have no side effects, except `service_start_failed` (4, `applied`: the unit stays installed)
   and `rollback_failed` (4, `applied`: the rollback may have changed files), so pick among them
@@ -48,6 +51,9 @@
   `packages/contracts/test/errors.test.ts`, `describe('generated public references')` in
   `scripts/gen-docs.test.ts`, `describe('snapshot')` in `packages/contracts/test/ops.test.ts` and
   `describe('product skill sync')` in `packages/skills/test/skill-sync.test.ts`.
+- `pnpm gen` does not update the literal hash the first test in `describe('snapshot')` pins, and
+  any `ERRORS` edit moves it: replace it by hand, as
+  `.agents/skills/working-with-contracts/references/operation.md` "Snapshot" says.
 - `catalogVersion` in `packages/contracts/src/ops/snapshot.ts` hashes `ERRORS`, so any entry
   edit gives `version_mismatch` until the daemon restarts.
 

@@ -132,8 +132,8 @@ Each route below ends the same way: an equal token of the value's family is `nea
 is `new token`, and the evidence names the family checked; or record `operator decision` to keep
 the literal.
 
-- A structural literal (`0`, `100%`, a keyframe stop, `1` or `-1` as a multiplier, below) stays
-  literal: record `structural literal`. Check this first.
+- A structural literal (`0`, `100%`, a keyframe stop, `1` or `-1` as a multiplier, `inherit`, below)
+  stays literal: record `structural literal`. Check this first.
 - A unitless value without `--family` (`0.6`): run it again with its property's family
   (`pnpm ds:nearest 0.6 --family opacity`).
 - An alpha colour (`#rgba`, `#rrggbbaa`, `rgba(...)`): compare it by hand with the alpha
@@ -150,7 +150,8 @@ values, and these values carry none. Neither is an operator decision.
 
 - A structural literal places or sizes a box to its container and carries no visual choice:
   `0`, `100%` and `50%` (`right: 0; bottom: 100%` puts a menu above its trigger, `width: 100%`
-  fills a row), `auto`, keyframe stops (`0%`, `50%`, `100%`), and `1` or `-1` as a multiplier.
+  fills a row), `auto`, keyframe stops (`0%`, `50%`, `100%`), `1` or `-1` as a multiplier, and
+  `inherit`, which takes the container's value (`font-weight: inherit`).
   The one case relative to the box itself is centring with `translate: -50%` (`50%` times `-1`).
   Spacing, sizes, colours, radii, durations, opacities and z-indexes never qualify; they follow
   the token rules and `pnpm ds:nearest`.
