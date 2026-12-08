@@ -238,6 +238,8 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /only\s+counts\s+above\s+0[\s\S]*late\s+report\s+ends\s+with\s*`Late report\.`/,
         /no\s+brackets\s+when\s+none\s+is:\s*`Review \(1\) on <sha7>: approve\.`/,
         /reply of only `close`, `✅` or `:white_check_mark:`[\s\S]*`closed by the operator in the thread`/,
+        /`slack\.closingLine` set to `false` it drops/,
+        /Board's mark,\s*not the `✅` close reply/,
       ],
       keys: [
         'slack.channels.feed',
@@ -245,6 +247,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         'slack.channels.reviews',
         'slack.feedLines',
         'slack.feedLines.operatorBlock',
+        'slack.closingLine',
       ],
     },
     {

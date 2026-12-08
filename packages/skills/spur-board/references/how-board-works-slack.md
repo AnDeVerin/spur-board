@@ -44,6 +44,13 @@ lines go to the feed. Remove the key before a rollback to a release without it.
 `slack.channels.orchestrators`: block threads addressed to the operator by
 others. Answer in the existing block thread. A later reply on an answered
 block is a follow-up, the same as `board followup`.
+Board closes a block thread with a ✅ reaction on its first message and a
+`resolved: <outcome> (<actor>)` line. With `slack.closingLine` set to `false` it drops the
+line in every block thread, conversations and anomaly, cycle limit and course check blocks
+included; the reaction, the block history and the task output stay the same. The reaction is Board's mark,
+not the `✅` close reply above. A thread first seen after its block closed still gets the
+line once. It applies from the next start; remove the key before a rollback to a release
+without it.
 
 ## Slack addressing
 
