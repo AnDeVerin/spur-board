@@ -1176,7 +1176,7 @@ const configObject = z.strictObject({
             .boolean()
             .default(true)
             .describe(
-              "Post the line with Close for each block addressed to the operator by someone else. Off, no such line is queued or edited while the block's slack.channels.orchestrators thread is out; the operator item, board inbox operator and the web UI stay the same, and a thread reply of only `close`, `✅` or `:white_check_mark:` closes the block without an answer. When the thread post fails for good, or the thread is dropped, while the block is open, the line still goes out without the thread link. It applies to blocks raised after the next start. Remove the key before board rollback to a release without it.",
+              "Post the line with Close for each block addressed to the operator by someone else. Off, no such line is queued or edited while the block's slack.channels.orchestrators thread is out; the operator item, board inbox operator and the web UI stay the same, and a thread reply of only `close`, `✅` or `:white_check_mark:` closes the block without an answer. When the thread post fails for good, or the thread is dropped, while the block is open, the line still goes out without the thread link. The line rule applies to blocks raised after the next start; the close reply works from the next start in the thread of every open block addressed to the operator, one raised earlier included. Remove the key before board rollback to a release without it.",
             ),
         })
         .prefault({})
