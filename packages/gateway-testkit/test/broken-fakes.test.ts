@@ -79,18 +79,20 @@ function closeWithoutDone(profile: FakeProfile): ConformanceTarget {
   }));
 }
 
-/** Posts a closing line for a close with an empty body. */
+/** For a close with an empty body, posts a line under another key, then closes. */
 function lineOnEmptyClose(profile: FakeProfile): ConformanceTarget {
   return broken('lineOnEmptyClose', profile, (fake) => ({
-    deliver: (request) =>
-      fake.deliver(
-        request.target.kind === 'close' && request.body.length === 0
-          ? {
-              ...request,
-              body: [{ kind: 'paragraph', children: [{ kind: 'text', text: 'closing' }] }],
-            }
-          : request,
-      ),
+    async deliver(request) {
+      const { target } = request;
+      if (target.kind !== 'close' || request.body.length > 0) return fake.deliver(request);
+      const line = await fake.deliver({
+        ...request,
+        key: `${request.key}-line`,
+        target: { kind: 'reply', conversation: target.conversation },
+        body: [{ kind: 'paragraph', children: [{ kind: 'text', text: 'closing' }] }],
+      });
+      return line.status === 'delivered' ? fake.deliver(request) : line;
+    },
   }));
 }
 
