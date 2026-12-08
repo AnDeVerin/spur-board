@@ -85,7 +85,8 @@ export function createDeliveryGateway(
     const text = renderText(body);
     const parts = splitText(text);
     if (parts === null) return failedMessage('part_too_long');
-    if (parts.length === 0) return failedMessage('no_text');
+    // A close with no text posts no line and only adds the done reaction (G5).
+    if (parts.length === 0 && request.target.kind !== 'close') return failedMessage('no_text');
     if ((request.actions?.length ?? 0) > 25) return failedMessage('too_many_actions');
     const keys = parts.map((_, i) =>
       parts.length === 1 ? request.key : `${request.key}#${String(i + 1)}`,
@@ -203,6 +204,7 @@ export function createDeliveryGateway(
         if (i === 0) firstTs = ts;
         if (target.kind === 'open' && i === 0) threadTs = ts;
       }
+      if (parts.length === 0) firstTs = threadTs;
       if (firstTs === undefined) return { status: 'retry', uncertain: true };
       if (threadTs === undefined) return { status: 'retry', uncertain: true };
       if (target.kind === 'close') {
