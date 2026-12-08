@@ -10,6 +10,7 @@
   "ignorePatterns": ["/.agents", "/.claude", "/.codex", "/.gstack", "/.notes", "/.scratch"],
   "incremental": true,
   "ignoreStatic": true,
+  "dryRunTimeoutMinutes": 20,
   "reporters": ["clear-text", "progress-append-only", "html", "json"],
   "thresholds": {
     "break": null
