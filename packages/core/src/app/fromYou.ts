@@ -57,7 +57,7 @@ import {
   type Trx,
 } from './board-utils.ts';
 import { clearItem, raiseItem } from './feed.ts';
-import { blockThread } from './outbox.ts';
+import { blockThread, enqueueFeedLine } from './outbox.ts';
 import {
   bestProjectSession,
   curatorSession,
@@ -68,7 +68,12 @@ import {
   selectNotificationRecipient,
 } from './doorbells.ts';
 import { taskCurator } from './block-thread.ts';
-import { TASKLESS_ITEM_URL, type RaiseItemInput } from './item-raise.ts';
+import {
+  TASKLESS_ITEM_URL,
+  raiseItemWith,
+  writeItemLine,
+  type RaiseItemInput,
+} from './item-raise.ts';
 import { externalQuietItems } from './external-quiet.ts';
 import { hostDiskItems } from './host-disk.ts';
 import { reviewItems } from './review-items.ts';
@@ -1239,6 +1244,7 @@ export async function reconcileItems(
     .execute();
   const ended = closures.map((row) => row.item_key).filter((key) => !seen.has(key));
   if (ended.length > 0) await trx.deleteFrom('dismissal').where('item_key', 'in', ended).execute();
+  const mirrorOff = !config.slack.feedLines.operatorBlock;
   for (const candidate of ordered) {
     const hash = fingerprint(candidate);
     const old = existing.find((item) => item.item_key === candidate.key);
@@ -1278,6 +1284,13 @@ export async function reconcileItems(
           .where('id', '=', old.block_id)
           .where('state', '=', 'open')
           .execute();
+      // With the block mirror off, a line held back for a live thread goes out once it is lost.
+      const blockId = mirrorOff && old.line_outbox_id === null ? operatorBlockOf(old) : undefined;
+      const thread = blockId === undefined ? null : await blockThread(trx, blockId);
+      if (thread !== null && threadLost(thread))
+        await writeItemLine(trx, old, candidate.kind, new Date(now), (t, line) =>
+          enqueueFeedLine(t, { ...line, blockType: thread.blockType }, null),
+        );
       continue;
     }
     const task = candidate.taskId === null ? null : taskById.get(candidate.taskId);
@@ -1298,13 +1311,26 @@ export async function reconcileItems(
       await raiseAnomaly(trx, config, task, input, stallExecutors.get(candidate.key));
     else {
       // An operator block's line waits for its thread, so it can link it.
-      const blockId = candidate.key.startsWith(OPERATOR_BLOCK_KEY)
-        ? itemBlockRef({ item_key: candidate.key, block_id: null })
-        : undefined;
+      const blockId = operatorBlockOf({ item_key: candidate.key, block_id: null });
       const thread = blockId === undefined ? null : await blockThread(trx, blockId);
-      await raiseItem(trx, { ...input, taskId: candidate.taskId, blockId: null }, thread);
+      const raise = { ...input, taskId: candidate.taskId, blockId: null };
+      // With the block mirror off, only a lost thread gets the line, without its link.
+      if (!mirrorOff || thread === null) await raiseItem(trx, raise, thread);
+      else if (threadLost(thread))
+        await raiseItem(trx, raise, { parent: null, blockType: thread.blockType });
+      else await raiseItemWith(trx, raise, () => Promise.resolve(null));
     }
   }
+}
+
+/** The block of an `operator-block:` item; undefined for every other item. */
+function operatorBlockOf(item: { item_key: string; block_id: number | null }): number | undefined {
+  return item.item_key.startsWith(OPERATOR_BLOCK_KEY) ? itemBlockRef(item) : undefined;
+}
+
+/** A block thread that will link no line: it has no live row, or its post failed for good. */
+function threadLost(thread: { parent: number | null; state: string | null }): boolean {
+  return thread.parent === null || thread.state === 'post_failed';
 }
 
 /**

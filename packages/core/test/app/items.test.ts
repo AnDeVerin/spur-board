@@ -7,6 +7,7 @@ import {
   messageRefSchema,
   userIdSchema,
   type ActorId,
+  type Config,
   type InboundEvent,
 } from '@spur-board/contracts';
 import { createFakeGateway } from '@spur-board/gateway-testkit';
@@ -60,7 +61,14 @@ afterEach(async () => {
   for (const store of stores.splice(0)) await store.close();
 });
 
-async function setup(options: { inbound?: boolean; worker?: boolean } = {}) {
+/** `config` with the operator block feed line switched off. */
+const mirrorOff: Config = {
+  ...config,
+  slack: { ...config.slack, feedLines: { ...config.slack.feedLines, operatorBlock: false } },
+};
+
+async function setup(options: { inbound?: boolean; worker?: boolean; config?: Config } = {}) {
+  const boardConfig = options.config ?? config;
   const store = openTempStore('core-items-').store;
   stores.push(store);
   let now = START;
@@ -110,17 +118,17 @@ async function setup(options: { inbound?: boolean; worker?: boolean } = {}) {
   });
   // The getter reads `inbound` at operation time, after it is built, as the daemon does.
   const registry = createOperationRegistry({
-    config,
+    config: boardConfig,
     clock,
     completeSince: new Map(),
     ...(options.inbound === false ? {} : { reapplyInbound: () => inbound.reapply }),
   });
-  const inbound: Inbound = createInbound({ store, gateway, config, clock, registry });
-  const apply = createApply({ store, clock, config });
+  const inbound: Inbound = createInbound({ store, gateway, config: boardConfig, clock, registry });
+  const apply = createApply({ store, clock, config: boardConfig });
   const sender = createSender({
     store,
     gateway,
-    config,
+    config: boardConfig,
     spur: {
       send(session, text) {
         sent.push({ session, text });
@@ -148,8 +156,8 @@ async function setup(options: { inbound?: boolean; worker?: boolean } = {}) {
       now += ms;
     },
     /** Runs the daemon's doorbell job once, as it runs before a tick. */
-    ring: () => reconcileDueDoorbells(store, config, new Date(now)),
-    tick: () => tickBoard({ store, config, clock, completeSince: new Map() }),
+    ring: () => reconcileDueDoorbells(store, boardConfig, new Date(now)),
+    tick: () => tickBoard({ store, config: boardConfig, clock, completeSince: new Map() }),
   };
 }
 
@@ -1198,7 +1206,7 @@ describe('operator block feed line', () => {
 
   const sent = { state: 'done', parent_outbox_id: null, last_error: null };
   const dropped = { state: 'dead', last_error: 'superseded' };
-  it.each([
+  const lostThreads = [
     {
       thread: 'its post fails for good',
       lose: async (ctx: Ctx) => {
@@ -1253,8 +1261,18 @@ describe('operator block feed line', () => {
       alert: false,
       edit: 'dead',
     },
-  ])('sends or drops the line when $thread', async ({ thread, lose, line, open, alert, edit }) => {
-    const ctx = await setup();
+  ];
+  // With the mirror off a lost thread's line goes out as with it on; a closed block has none.
+  it.each([
+    ...lostThreads.map((entry) => ({ ...entry, mirror: 'on' })),
+    ...lostThreads.map((entry) =>
+      entry.thread === 'its block is closed'
+        ? { ...entry, mirror: 'off', line: undefined, edit: undefined }
+        : { ...entry, mirror: 'off' },
+    ),
+  ])('sends or drops the line when $thread, mirror $mirror', async (entry) => {
+    const { thread, lose, line, open, alert, edit } = entry;
+    const ctx = await setup({ config: entry.mirror === 'off' ? mirrorOff : config });
     const { block, blockId, item: itemId } = await asked(ctx);
     await lose(ctx, block);
     ctx.advance(60_000);
@@ -1264,7 +1282,8 @@ describe('operator block feed line', () => {
     await ctx.sender.tick();
     const outbox = await rows(ctx, 'outbox');
     const row = outbox.find((r) => r.kind === 'feed.line' && r.payload.includes('operator-block:'));
-    expect(row).toMatchObject(line);
+    if (line === undefined) expect(row).toBeUndefined();
+    else expect(row).toMatchObject(line);
     expect(outbox.find((r) => r.kind === 'conversation.open')?.state).toBe(open);
     expect((await item(ctx, itemId)).cleared_at === null).toBe(alert);
     // A cleared alert strikes its posted line, or cancels it unsent.
@@ -1286,8 +1305,47 @@ describe('operator block feed line', () => {
       .filter((m) => m.root && m.text.includes('Which version?'));
     // A line without its thread posts with no link to it.
     expect(posted.map((m) => m.text.includes('thread'))).toEqual(
-      line.state === 'done' ? [false] : [],
+      line?.state === 'done' ? [false] : [],
     );
+  });
+
+  it('with the mirror off, posts and edits no line for a delivered thread', async () => {
+    const inboxes: unknown[] = [];
+    for (const boardConfig of [config, mirrorOff]) {
+      const ctx = await setup({ config: boardConfig });
+      const { block, item: itemId } = await asked(ctx);
+      await ctx.sender.tick();
+      await ctx.tick();
+      const deps = {
+        store: ctx.store,
+        clock: ctx.clock,
+        config: boardConfig,
+        registry: ctx.registry,
+      };
+      inboxes.push(await dispatchOperation(deps, 'inbox.operator', {}, 'operator'));
+      if (boardConfig === config) continue;
+      expect((await item(ctx, itemId)).line_outbox_id).toBeNull();
+      await ctx.apply(blocks.unblock, { block, mode: 'reason', reason: 'Not now.' }, 'operator');
+      await ctx.tick();
+      ctx.advance(60_000);
+      await ctx.sender.tick();
+      const outbox = await rows(ctx, 'outbox');
+      expect(outbox.find((r) => r.kind === 'conversation.open')?.state).toBe('done');
+      expect(
+        outbox.filter(
+          (r) =>
+            (r.kind === 'feed.line' && r.payload.includes('operator-block:')) ||
+            r.kind === 'feed.line.edit',
+        ),
+      ).toEqual([]);
+      const cleared = await item(ctx, itemId);
+      expect(cleared.cleared_at).not.toBeNull();
+      expect(cleared.line_outbox_id).toBeNull();
+      expect(ctx.gateway.platform.messages().filter((m) => m.root && m.actions.length > 0)).toEqual(
+        [],
+      );
+    }
+    expect(inboxes[1]).toEqual(inboxes[0]);
   });
 
   /** Feed lines of `B<blockId>`'s alert and of an unrelated item, by key. */

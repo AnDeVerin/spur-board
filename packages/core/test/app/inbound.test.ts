@@ -18,6 +18,8 @@ import {
   messageRefSchema,
   userIdSchema,
   type ActorId,
+  type AddresseeRole,
+  type BlockType,
   type ColumnId,
   type Config,
   type Gateway,
@@ -105,14 +107,16 @@ afterEach(async () => {
 async function setup(
   author: ActorId = 'system',
   warn?: Parameters<typeof createInbound>[0]['warn'],
+  options: { type?: BlockType; addressee?: AddresseeRole; config?: Config } = {},
 ) {
+  const boardConfig = options.config ?? config;
   const file = join(mkdtempSync(join(tmpdir(), 'core-inbound-')), 'board.db');
   const store = openStore(file);
   stores.push(store);
   const gateway = createFakeGateway({ profile: 'slack-like', start: new Date(now) });
   const conversation = conversationRefSchema.parse('thread-1');
   const root = messageRefSchema.parse('root-1');
-  await scanTransaction(store, config, async (trx) => {
+  await scanTransaction(store, boardConfig, async (trx) => {
     await trx
       .insertInto('task')
       .values({
@@ -131,10 +135,10 @@ async function setup(
       .insertInto('block')
       .values({
         task_id: 1,
-        type: 'needs_input',
+        type: options.type ?? 'needs_input',
         reason: 'Which way?',
         author,
-        addressee_role: 'operator',
+        addressee_role: options.addressee ?? 'operator',
         target_column: null,
         state: 'open',
         outcome: null,
@@ -171,7 +175,7 @@ async function setup(
     inbound: createInbound({
       store,
       gateway,
-      config,
+      config: boardConfig,
       clock: { now: () => now },
       ...(warn === undefined ? {} : { warn }),
     }),
@@ -2416,6 +2420,119 @@ function abortOf(signal: AbortSignal): Promise<void> {
     });
   });
 }
+
+describe('close reply in a block thread', () => {
+  const mirrorOff: Config = {
+    ...config,
+    slack: { ...config.slack, feedLines: { ...config.slack.feedLines, operatorBlock: false } },
+  };
+  /** The block, its close lines, answer rings and items after one thread reply. */
+  async function reply(
+    text: string,
+    options: Parameters<typeof setup>[2] & { ledger?: boolean } = {},
+  ) {
+    const ctx = await setup('agent:web/worker-1', undefined, options);
+    if (options.ledger === true)
+      await scanTransaction(ctx.store, config, (trx) =>
+        raiseOperatorItem(trx, {
+          itemKey: 'anomaly:1',
+          kind: 'anomaly',
+          text: 'o/r#101: stalled',
+          url: 'https://github.com/o/r/issues/101',
+          taskId: 1,
+          blockId: 1,
+          at: new Date(now),
+        }),
+      );
+    await ctx.inbound.sink(message({ conversation: 'thread-1', root: 'root-1', text }));
+    const block = await ctx.store.db
+      .selectFrom('block')
+      .select(['state', 'outcome', 'outcome_reason', 'unblocked_by'])
+      .where('id', '=', 1)
+      .executeTakeFirstOrThrow();
+    const outbox = await ctx.store.db.selectFrom('outbox').select(['kind', 'payload']).execute();
+    const closes = outbox
+      .filter((row) => row.kind === 'conversation.close')
+      .map((row) => (JSON.parse(row.payload) as { text: string }).text);
+    const answers = await ctx.store.db
+      .selectFrom('notification')
+      .select('kind')
+      .where('kind', '=', 'answer')
+      .execute();
+    const items = await ctx.store.db
+      .selectFrom('operator_item')
+      .select('kind')
+      .where('kind', '!=', 'anomaly')
+      .execute();
+    const failed = await ctx.store.db
+      .selectFrom('event')
+      .select('kind')
+      .where('kind', '=', 'inbound_failed')
+      .execute();
+    const comments = await ctx.store.db
+      .selectFrom('comment')
+      .select(['text', 'block_id'])
+      .execute();
+    return { block, closes, answers, items, failed, comments };
+  }
+  const closedInThread = {
+    state: 'unblocked',
+    outcome: 'reason',
+    outcome_reason: 'closed by the operator in the thread',
+    unblocked_by: 'operator',
+  };
+  const answered = {
+    state: 'unblocked',
+    outcome: 'done',
+    outcome_reason: null,
+    unblocked_by: 'operator',
+  };
+
+  it.each(['close', '✅', ':white_check_mark:', ' close '])(
+    'with the mirror off, %j closes the block without an answer',
+    async (text) => {
+      const result = await reply(text, { config: mirrorOff });
+      expect(result.block).toEqual(closedInThread);
+      expect(result.closes).toEqual(['resolved: reason (operator)']);
+      expect(result.answers).toEqual([]);
+      expect(result.items).toEqual([]);
+      expect(result.comments).toEqual([{ text, block_id: 1 }]);
+    },
+  );
+
+  it('with the mirror off, closes a dependency block without an inbound failure', async () => {
+    const result = await reply('close', { config: mirrorOff, type: 'dependency' });
+    expect(result.block).toEqual(closedInThread);
+    expect(result.failed).toEqual([]);
+    expect(result.items).toEqual([]);
+  });
+
+  it.each([
+    { name: 'a reply that only starts with close', text: 'close it', options: {} },
+    { name: 'a ledger block', text: 'close', options: { ledger: true } },
+    { name: 'a block addressed to the worker', text: 'close', options: { addressee: 'worker' } },
+  ] as const)('with the mirror off, answers $name as before', async ({ text, options }) => {
+    const result = await reply(text, { config: mirrorOff, ...options });
+    expect(result.block).toEqual(answered);
+    expect(result.closes).toEqual(['resolved: done (operator)']);
+  });
+
+  it('with the mirror on, answers a question block with close', async () => {
+    const result = await reply('close');
+    expect(result.block).toEqual(answered);
+    expect(result.closes).toEqual(['resolved: done (operator)']);
+    expect(result.answers).toEqual([{ kind: 'answer' }]);
+    expect(result.items).toEqual([{ kind: 'answer_author_unavailable' }]);
+  });
+
+  it('with the mirror on, refuses close on a dependency block', async () => {
+    const result = await reply('close', { type: 'dependency' });
+    expect(result.block.state).toBe('open');
+    expect(result.closes).toEqual([]);
+    expect(result.failed).toEqual([{ kind: 'inbound_failed' }]);
+    expect(result.items).toEqual([{ kind: 'inbound_failure' }]);
+  });
+});
 
 describe('project question thread', () => {
   async function projectSetup() {

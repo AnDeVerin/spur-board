@@ -87,6 +87,48 @@ type WriteLine = (
 ) => Promise<number | null>;
 
 /**
+ * Write the feed line of an active item of `kind` through `writeLine` and link it to the item; returns the
+ * item, unchanged when `writeLine` writes no row.
+ */
+export async function writeItemLine(
+  trx: Trx,
+  item: Row<'operator_item'>,
+  kind: ItemKind,
+  at: Date,
+  writeLine: WriteLine,
+): Promise<Row<'operator_item'>> {
+  const task =
+    item.task_id === null
+      ? null
+      : await trx
+          .selectFrom('task')
+          .select('key')
+          .where('id', '=', item.task_id)
+          .executeTakeFirstOrThrow();
+  const key = task?.key ?? TASKLESS_FEED_KEY;
+  const text = itemLineText(item);
+  const line = await writeLine(trx, {
+    itemId: item.id,
+    itemKey: item.item_key,
+    raise: item.raise_no,
+    key,
+    text,
+    title: `${key}: ${text}`,
+    url: item.url,
+    taskId: item.task_id,
+    actions: itemActions(item.id, kind),
+    at,
+  });
+  if (line === null) return item;
+  return trx
+    .updateTable('operator_item')
+    .set({ line_outbox_id: line })
+    .where('id', '=', item.id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/**
  * Raise one item generation; `writeLine` enqueues its feed line. A repeated raise of an active
  * key is idempotent.
  */
@@ -130,37 +172,7 @@ export async function raiseItemWith(
     .returningAll()
     .executeTakeFirstOrThrow();
   await journal(trx, item, 'from_you_raised', input.at, input.rule);
-  if (ITEM_POLICY[input.kind].feed) {
-    const task =
-      item.task_id === null
-        ? null
-        : await trx
-            .selectFrom('task')
-            .select('key')
-            .where('id', '=', item.task_id)
-            .executeTakeFirstOrThrow();
-    const key = task?.key ?? TASKLESS_FEED_KEY;
-    const text = itemLineText(item);
-    const line = await writeLine(trx, {
-      itemId: item.id,
-      itemKey: item.item_key,
-      raise: item.raise_no,
-      key,
-      text,
-      title: `${key}: ${text}`,
-      url: item.url,
-      taskId: item.task_id,
-      actions: itemActions(item.id, input.kind),
-      at: input.at,
-    });
-    if (line !== null) {
-      item = await trx
-        .updateTable('operator_item')
-        .set({ line_outbox_id: line })
-        .where('id', '=', item.id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
-    }
-  }
+  if (ITEM_POLICY[input.kind].feed)
+    item = await writeItemLine(trx, item, input.kind, input.at, writeLine);
   return item;
 }

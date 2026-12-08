@@ -2,7 +2,7 @@ import { scanTransaction } from '../../src/app/secrets.ts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BlockType, RichText } from '@spur-board/contracts';
+import type { BlockType, Config, RichText } from '@spur-board/contracts';
 import { createFakeGateway } from '@spur-board/gateway-testkit';
 import { sql } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -218,5 +218,130 @@ describe('operator block feed line', () => {
     expect(main?.actions.length).toBeGreaterThan(0);
     expect(main?.text).toContain(words);
     expect(ctx.observed.violations).toEqual([]);
+  });
+});
+
+describe('operator block feed line with the mirror off', () => {
+  const mirrorOff: Config = {
+    ...testConfig,
+    slack: {
+      ...testConfig.slack,
+      feedLines: { ...testConfig.slack.feedLines, operatorBlock: false },
+    },
+  };
+  const setThread = (store: Store, state: 'post_failed' | 'dead') =>
+    store.db.updateTable('outbox').set({ state }).where('kind', '=', 'conversation.open').execute();
+  const reconcile = (store: Store) =>
+    scanTransaction(store, mirrorOff, (trx) => reconcileItems(trx, mirrorOff, AT.getTime(), true));
+
+  it.each([
+    { case: 'a live thread holds the line back', thread: true, line: false },
+    { case: 'a block without a thread row gets the line', thread: false, line: true },
+    {
+      case: 'a thread whose post failed for good gets the line',
+      thread: true,
+      lose: (store: Store) => setThread(store, 'post_failed'),
+      line: true,
+    },
+    {
+      case: 'a dead thread of an open block gets the line',
+      thread: true,
+      lose: (store: Store) => setThread(store, 'dead'),
+      line: true,
+    },
+    {
+      case: 'a thread lost after the raise gets the line',
+      thread: true,
+      after: (store: Store) => setThread(store, 'dead'),
+      line: true,
+    },
+  ] as {
+    case: string;
+    thread: boolean;
+    lose?: (store: Store) => Promise<unknown>;
+    after?: (store: Store) => Promise<unknown>;
+    line: boolean;
+  }[])('with the mirror off, $case', async ({ thread, lose, after, line }) => {
+    const ctx = await setup();
+    await scanTransaction(ctx.store, mirrorOff, async (trx) => {
+      const block = await trx
+        .insertInto('block')
+        .values({
+          task_id: 1,
+          type: 'needs_input',
+          reason: 'Choose one',
+          author: 'agent:web/worker-1',
+          addressee_role: 'operator',
+          target_column: null,
+          state: 'open',
+          outcome: null,
+          outcome_reason: null,
+          repeat_of: null,
+          unblocked_by: null,
+          unblocked_at: null,
+          created_at: AT.toISOString(),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      if (thread)
+        await enqueueConversationOpen(trx, {
+          blockId: block.id,
+          commentId: null,
+          persona: { name: 'worker', role: 'worker' },
+          at: AT,
+        });
+    });
+    await lose?.(ctx.store);
+    await reconcile(ctx.store);
+    if (after !== undefined) {
+      expect(
+        await ctx.store.db
+          .selectFrom('outbox')
+          .select('id')
+          .where('kind', '=', 'feed.line')
+          .execute(),
+      ).toHaveLength(0);
+      await after(ctx.store);
+      await reconcile(ctx.store);
+    }
+    const lines = await ctx.store.db
+      .selectFrom('outbox')
+      .select(['id', 'parent_outbox_id'])
+      .where('kind', '=', 'feed.line')
+      .execute();
+    expect(lines).toEqual(line ? [{ id: expect.any(Number), parent_outbox_id: null }] : []);
+    const item = await ctx.store.db
+      .selectFrom('operator_item')
+      .select(['item_key', 'cleared_at', 'line_outbox_id'])
+      .executeTakeFirstOrThrow();
+    expect(item).toEqual({
+      item_key: 'operator-block:1',
+      cleared_at: null,
+      line_outbox_id: lines[0]?.id ?? null,
+    });
+    const sender = createSender({
+      config: mirrorOff,
+      store: ctx.store,
+      gateway: ctx.observed.gateway,
+      spur: { send: () => Promise.resolve() },
+      now: () => AT,
+      spaceIntervalMs: 0,
+    });
+    await sender.tick();
+    await sender.tick();
+    const feed = ctx.observed.requests.filter(
+      (request) => request.target.kind === 'open' && request.target.space === 'feed',
+    );
+    // A line without its thread says what Close does, with no link to the thread.
+    expect(feed.map((request) => request.body[1])).toEqual(
+      line
+        ? [
+            {
+              kind: 'paragraph',
+              children: [{ kind: 'text', text: 'Close closes B1 without an answer.' }],
+            },
+          ]
+        : [],
+    );
   });
 });

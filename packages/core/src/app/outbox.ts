@@ -20,7 +20,7 @@ import {
 import { sql, type ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
 import { modeOf } from '../domain/flows.ts';
-import type { Row, Tables } from '../store/schema.ts';
+import type { OutboxState, Row, Tables } from '../store/schema.ts';
 import { taskUrl, type Trx } from './board-utils.ts';
 import { blockSubject, rowSubject } from './subject.ts';
 import { TASKLESS_FEED_KEY, raiseItemWith } from './item-raise.ts';
@@ -188,8 +188,11 @@ const feedLineWithLinkPayload = feedLinePayload
     path: ['text'],
   });
 export type FeedLinePayload = z.output<typeof feedLineWithLinkPayload>;
-/** An informational feed line `slack.feedLines` can switch off; operator item lines have none. */
-export type FeedLine = keyof Config['slack']['feedLines'];
+/**
+ * An informational feed line `slack.feedLines` can switch off; operator item lines have none.
+ * `operatorBlock` is an item line: `reconcileItems` reads it, not the outbox.
+ */
+export type FeedLine = Exclude<keyof Config['slack']['feedLines'], 'operatorBlock'>;
 const doorbellPayload = z.strictObject({
   session: z.string().min(1),
   text: z.string(),
@@ -921,13 +924,13 @@ export async function enqueueConversationOpen(
 }
 
 /**
- * A block's type and the live `conversation.open` row of its operator thread, null when it has no
- * such row; null when the block does not exist.
+ * A block's type and the live `conversation.open` row of its operator thread with its state, both
+ * null when it has no such row; null when the block does not exist.
  */
 export async function blockThread(
   trx: Trx,
   blockId: number,
-): Promise<{ parent: number | null; blockType: BlockType } | null> {
+): Promise<{ parent: number | null; state: OutboxState | null; blockType: BlockType } | null> {
   const row = await trx
     .selectFrom('block')
     .leftJoin('outbox', (join) =>
@@ -935,10 +938,10 @@ export async function blockThread(
         .on('outbox.dedupe_key', '=', `conversation.open:block:${String(blockId)}`)
         .on('outbox.state', '!=', 'dead'),
     )
-    .select(['outbox.id', 'block.type'])
+    .select(['outbox.id', 'outbox.state', 'block.type'])
     .where('block.id', '=', blockId)
     .executeTakeFirst();
-  return row === undefined ? null : { parent: row.id, blockType: row.type };
+  return row === undefined ? null : { parent: row.id, state: row.state, blockType: row.type };
 }
 
 /** The thread an operator conversation was started in; undefined for every other block. */
