@@ -63,6 +63,16 @@ describe('formatInstant', () => {
     expect(formatInstant(new Date(AT), 'Asia/Kolkata')).toBe('2026-12-07 01:48');
   });
 
+  it('adds seconds and milliseconds with milliseconds true', () => {
+    expect(formatInstant(AT, 'UTC', { milliseconds: true })).toBe('2026-12-06 20:18:07.046');
+    expect(formatInstant(AT, 'Asia/Kolkata', { date: false, milliseconds: true })).toBe(
+      '01:48:07.046',
+    );
+    expect(formatInstant('2026-10-25T00:45:05.100Z', 'Europe/Berlin', { milliseconds: true })).toBe(
+      '2026-10-25 02:45:05.100 +02:00',
+    );
+  });
+
   it('adds seconds with seconds true', () => {
     expect(formatInstant(AT, 'UTC', { seconds: true })).toBe('2026-12-06 20:18:07');
     expect(formatInstant(AT, 'Asia/Kolkata', { date: false, seconds: true })).toBe('01:48:07');

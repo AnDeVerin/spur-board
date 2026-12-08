@@ -232,12 +232,15 @@ function changeText(field: string, before: unknown, after: unknown, tz: string):
       return `${name} changed`;
     case 'rateLimitResetAt':
     case 'endedAt': {
-      // Two times in the same minute show their seconds; `times` keeps the exact values.
+      // Two times in the same minute show their seconds, in the same second their milliseconds.
       const differ = before !== after && typeof before === 'string' && typeof after === 'string';
-      const time = (value: unknown, seconds = false) =>
-        typeof value === 'string' ? formatInstant(value, tz, { seconds }) : shown(value);
+      const time = (
+        value: unknown,
+        precision: { seconds?: boolean; milliseconds?: boolean } = {},
+      ) => (typeof value === 'string' ? formatInstant(value, tz, precision) : shown(value));
       let [from, to] = [time(before), time(after)];
-      if (differ && from === to) [from, to] = [time(before, true), time(after, true)];
+      for (const precision of [{ seconds: true }, { milliseconds: true }])
+        if (differ && from === to) [from, to] = [time(before, precision), time(after, precision)];
       return `${name} ${from} → ${to}`;
     }
   }

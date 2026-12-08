@@ -78,19 +78,26 @@ function offsetText(offset: number): string {
 }
 
 /**
- * `YYYY-MM-DD HH:MM` in the time zone `tz`; `date: false` leaves out the date and `seconds: true`
- * adds `:SS`. A wall time the zone shows twice, in the repeated hour of a clock fall-back, adds its
+ * `YYYY-MM-DD HH:MM` in the time zone `tz`; `date: false` leaves out the date, `seconds: true`
+ * adds `:SS` and `milliseconds: true` adds `:SS.mmm`. A wall time the zone shows twice, in the repeated hour of a clock fall-back, adds its
  * UTC offset, such as `2026-10-25 02:45 +02:00`. An unparsable `at` comes back as `String(at)`.
  */
 export function formatInstant(
   at: string | number | Date,
   tz: string,
-  options: { date?: boolean; seconds?: boolean } = {},
+  options: { date?: boolean; seconds?: boolean; milliseconds?: boolean } = {},
 ): string {
   const ms = (at instanceof Date ? at : new Date(at)).getTime();
   if (Number.isNaN(ms)) return String(at);
   const wall = wallParts(ms, tz);
-  const clock = `${wall.hour}:${wall.minute}${options.seconds === true ? `:${wall.second}` : ''}`;
+  const fraction = `.${String(((ms % 1000) + 1000) % 1000).padStart(3, '0')}`;
+  const seconds =
+    options.milliseconds === true
+      ? `:${wall.second}${fraction}`
+      : options.seconds === true
+        ? `:${wall.second}`
+        : '';
+  const clock = `${wall.hour}:${wall.minute}${seconds}`;
   const text = options.date === false ? clock : `${wall.year}-${wall.month}-${wall.day} ${clock}`;
   const offset = offsetAt(ms, tz);
   return ambiguous(ms, tz, offset) ? `${text} ${offsetText(offset)}` : text;

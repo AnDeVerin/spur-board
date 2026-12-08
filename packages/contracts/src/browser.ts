@@ -387,7 +387,7 @@ const taskHistoryEventSchema = z
     times: historyTimesSchema
       .optional()
       .describe(
-        'The exact stored values behind the times the summary shows to the minute, by the field it names. Present only when the summary shows such a time.',
+        'The exact stored values behind the times the summary shows to the minute, by the field it names. Present only when the summary shows such a time; absent from an older daemon.',
       ),
   })
   .describe('One journal event.');

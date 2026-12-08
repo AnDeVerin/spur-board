@@ -2039,7 +2039,8 @@ describe('task history summaries', () => {
           },
         ],
       ],
-      summary: 'Session worker-1: rate limit reset at 2026-11-04 10:15:05 → 2026-11-04 10:15:05',
+      summary:
+        'Session worker-1: rate limit reset at 2026-11-04 10:15:05.100 → 2026-11-04 10:15:05.900',
       times: {
         before: { rateLimitResetAt: '2026-11-04T10:15:05.100Z' },
         after: { rateLimitResetAt: '2026-11-04T10:15:05.900Z' },

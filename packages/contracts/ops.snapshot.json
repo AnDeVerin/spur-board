@@ -1,5 +1,5 @@
 {
-  "version": "ce067e18dd769a1fbe36fcc9c16d2f5011cb976de3b87fab0bc7291a3a945e8e",
+  "version": "cfd0dfcdb7eb0f9885dfcf7578018b9c2be89a801719ccce93677c9db3b9546d",
   "grants": [
     "operator",
     "project-agent",
@@ -7623,7 +7623,7 @@
                 },
                 "summary": { "type": "string", "description": "What happened, in one line." },
                 "times": {
-                  "description": "The exact stored values behind the times the summary shows to the minute, by the field it names. Present only when the summary shows such a time.",
+                  "description": "The exact stored values behind the times the summary shows to the minute, by the field it names. Present only when the summary shows such a time; absent from an older daemon.",
                   "type": "object",
                   "properties": {
                     "until": {
