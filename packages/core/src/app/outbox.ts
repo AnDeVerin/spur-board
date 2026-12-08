@@ -1007,10 +1007,14 @@ export async function enqueueConversationReply(
   return row.id;
 }
 
-/** Queues a close for every registered thread and for an open whose result is still unknown. */
+/**
+ * Queues a close for every registered thread and for an open whose result is still unknown. With
+ * `slack.closingLine` off a close carries no text, so it only marks the thread done; `keepLine`
+ * keeps the text for a thread first seen after its block closed.
+ */
 export async function enqueueConversationClose(
   trx: Trx,
-  input: { blockId: number; outcome: string; actor: ActorId; at: Date },
+  input: { blockId: number; outcome: string; actor: ActorId; at: Date; keepLine?: boolean },
 ): Promise<void> {
   const block = await trx
     .selectFrom('block')
@@ -1037,9 +1041,16 @@ export async function enqueueConversationClose(
     .select('ref')
     .where('block_id', '=', input.blockId)
     .execute();
+  const pendingOpen = open !== undefined && open.state !== 'done' && open.state !== 'dead';
+  const line = `resolved: ${input.outcome === 'archived' ? 'task archived' : input.outcome} (${input.actor})`;
+  // The config is read only when a row is written: callers with nothing to close need no scan.
+  const withLine =
+    (conversations.length === 0 && !pendingOpen) ||
+    input.keepLine === true ||
+    scanConfig().slack.closingLine;
   const payload = {
     key: (await blockSubject(trx, block)).key,
-    text: `resolved: ${input.outcome === 'archived' ? 'task archived' : input.outcome} (${input.actor})`,
+    text: withLine ? line : '',
     persona: { name: 'board', role: 'board' } as const,
     taskId: block.task_id,
     blockId: block.id,
@@ -1056,7 +1067,7 @@ export async function enqueueConversationClose(
       at: input.at,
     });
   }
-  if (open !== undefined && open.state !== 'done' && open.state !== 'dead') {
+  if (pendingOpen) {
     await insertOutbox(trx, {
       kind: 'conversation.close',
       dedupeKey: `conversation.close:block:${String(block.id)}:pending:${String(open.id)}`,

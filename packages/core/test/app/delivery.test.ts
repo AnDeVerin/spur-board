@@ -230,14 +230,14 @@ async function insertRow(
   return row.id;
 }
 
-function closeRow(ctx: Ctx, seed: Seed, parent: number): Promise<number> {
+function closeRow(ctx: Ctx, seed: Seed, parent: number, text = 'resolved'): Promise<number> {
   return insertRow(
     ctx,
     'conversation.close',
     `conversation.close:block:${String(seed.blockId)}`,
     {
       key: seed.key,
-      text: 'resolved',
+      text,
       persona: PERSONA,
       taskId: seed.taskId,
       blockId: seed.blockId,
@@ -1445,6 +1445,33 @@ describe('delivered records refs', () => {
     expect(ctx.fake.platform.conversations().filter((c) => c.marker === key)).toEqual([
       expect.objectContaining({ ref: conversation.ref, done: true }),
     ]);
+  });
+
+  it.each(['resolved', ''])('closes a thread with the close text %j', async (text) => {
+    const ctx = setup('slack-like');
+    const seed = await seedBlock(ctx);
+    const openId = await enqueueOpen(ctx, seed);
+    const closeId = await closeRow(ctx, seed, openId, text);
+    await ctx.sender.tick();
+    await step(ctx);
+
+    const conversation = await ctx.store.db
+      .selectFrom('conversation')
+      .selectAll()
+      .executeTakeFirstOrThrow();
+    const close = request(ctx, 1);
+    expect(close.target).toEqual({ kind: 'close', conversation: conversation.ref });
+    expect(close.body).toEqual(text === '' ? [] : renderBody(seed.key, text));
+    expect(ctx.fake.platform.messages().filter((m) => m.marker === close.key)).toHaveLength(
+      text === '' ? 0 : 1,
+    );
+    expect(ctx.fake.platform.conversations()).toEqual([
+      expect.objectContaining({ ref: conversation.ref, done: true }),
+    ]);
+    const row = await outboxRow(ctx, closeId);
+    expect(row.state).toBe('done');
+    expect(externalConversation(row)).toBe(conversation.ref);
+    expect(conversation.state).toBe('closed');
   });
 
   it('records a feed line conversation and edits its message', async () => {
