@@ -202,6 +202,13 @@ describe('fixtures', () => {
     expect(config.slack.channels).toEqual({});
     expect(config.slack.command).toBe('/board');
     expect(config.slack.appName).toBe('spur-board');
+    expect(config.slack.feedLines).toEqual({
+      curatorAnswer: true,
+      live: true,
+      reviewReport: true,
+      reviewEnded: true,
+      reviewNewCommit: true,
+    });
     expect(adapterKeys(config)).toEqual(adapterDefaults);
     const project = config.projects[0];
     expect(project?.tracker.type === 'jira' && project.tracker.projectKeys).toEqual([]);
@@ -586,6 +593,19 @@ describe('fixtures', () => {
     expect(config.slack.command).toBe('/board-x');
     expect(config.slack.appName).toBe('My Board');
     expect(config.slack.appId).toBe('A123ABC');
+  });
+
+  it('accepts switched-off Slack feed lines and keeps the rest on', () => {
+    const config = configSchema.parse(
+      validConfig({}, { slack: { feedLines: { live: false, reviewEnded: false } } }),
+    );
+    expect(config.slack.feedLines).toEqual({
+      curatorAnswer: true,
+      live: false,
+      reviewReport: true,
+      reviewEnded: false,
+      reviewNewCommit: true,
+    });
   });
 
   it.each(['orchestrator', 'curator'] as const)('accepts named %s column executors', (role) => {
@@ -1146,6 +1166,18 @@ describe('invalid configs', () => {
       validConfig({}, { slack: { appId: 'bad' } }),
       'Expected a Slack app ID',
       'slack.appId',
+    ],
+    [
+      'misspelt Slack feed line',
+      validConfig({}, { slack: { feedLines: { curatorAnswers: false } } }),
+      'Unrecognized key: "curatorAnswers"',
+      'slack.feedLines',
+    ],
+    [
+      'non-boolean Slack feed line',
+      validConfig({}, { slack: { feedLines: { live: 'no' } } }),
+      'expected boolean',
+      'slack.feedLines.live',
     ],
     [
       'plain-http Jira URL on a remote host',

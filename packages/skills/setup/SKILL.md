@@ -35,7 +35,7 @@ Ask one question at a time when inspection cannot answer it. Check before writin
 ## 5. Finish
 
 - Run `board doctor --json`. For each failed check, inspect state, apply its `fix` with any needed consent, and repeat until green. Report warnings. In `sessions.stale`, the operator stops and wakes stale ones; rerun doctor for queued ones.
-- With Slack, wait for the feed's `spur-board is live` line after the first complete poll; without it, check the web inbox or `board status`. If absent, inspect doctor checks and service logs and continue the fix loop. Confirm receipt without exposing a channel ID.
+- With Slack, unless `slack.feedLines.live` is false, wait for the feed's `spur-board is live` line after the first complete poll; without it, check the web inbox or `board status`. If absent, inspect doctor checks and service logs and continue the fix loop. Confirm receipt without exposing a channel ID.
 
 ## Update
 

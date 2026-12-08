@@ -183,6 +183,8 @@ const feedLineWithLinkPayload = feedLinePayload
     path: ['text'],
   });
 export type FeedLinePayload = z.output<typeof feedLineWithLinkPayload>;
+/** An informational feed line `slack.feedLines` can switch off; operator item lines have none. */
+export type FeedLine = keyof Config['slack']['feedLines'];
 const doorbellPayload = z.strictObject({
   session: z.string().min(1),
   text: z.string(),
@@ -422,13 +424,17 @@ export async function enqueueFeedLine(
   return row.id;
 }
 
-/** One installation or upgrade announcement per published version. */
+/**
+ * One installation or upgrade announcement per published version; none while
+ * `slack.feedLines.live` is false.
+ */
 export async function enqueueLiveFeedLine(
   trx: Trx,
   input: { version: string; text: string; at: Date },
 ): Promise<number | null> {
   const row = await insertOutbox(trx, {
     kind: 'feed.line',
+    line: 'live',
     dedupeKey: `doctor:live:${input.version}`,
     payload: {
       key: 'spur-board',
@@ -488,7 +494,10 @@ function shorten(text: string, limit: number): string {
   return points.length <= limit ? points.join('') : `${points.slice(0, limit - 1).join('')}…`;
 }
 
-/** One line per curator answer; the key names the answer comment, so a retry adds none. */
+/**
+ * One line per curator answer; the key names the answer comment, so a retry adds none. None while
+ * `slack.feedLines.curatorAnswer` is false.
+ */
 export async function enqueueCuratorAnswerLine(
   trx: Trx,
   input: {
@@ -516,6 +525,7 @@ export async function enqueueCuratorAnswerLine(
   const answer = shorten(input.answer, ANSWER_CHARS);
   await insertOutbox(trx, {
     kind: 'feed.line',
+    line: 'curatorAnswer',
     dedupeKey: `feed.line:${itemKey}`,
     payload: {
       key: input.key,
@@ -543,19 +553,28 @@ export async function enqueueCuratorAnswerLine(
 
 /**
  * One line per event of a reviews task; `anchor` names the event, so a retry adds none. Written only
- * while the project's reviews flow is `on`. It stands for no operator item, so nothing edits it.
+ * while the project's reviews flow is `on` and `slack.feedLines[line]` is not false. It stands for
+ * no operator item, so nothing edits it.
  */
 export async function enqueueReviewsLine(
   trx: Trx,
-  input: { task: Row<'task'>; anchor: string; text: string; config: Config; at: Date },
+  input: {
+    task: Row<'task'>;
+    line: 'reviewReport' | 'reviewEnded' | 'reviewNewCommit';
+    anchor: string;
+    text: string;
+    config: Config;
+    at: Date;
+  },
 ): Promise<void> {
-  const { task, text, config, at } = input;
+  const { task, line, text, config, at } = input;
   const project = config.projects.find((entry) => entry.id === task.project);
   if (project === undefined || modeOf(project, 'reviews') !== 'on') return;
   const itemKey = `reviews:${input.anchor}`;
   const url = taskUrl(task, config);
   await insertOutbox(trx, {
     kind: 'feed.line',
+    line,
     dedupeKey: `feed.line:${itemKey}`,
     payload: {
       key: task.key,
@@ -748,18 +767,33 @@ export async function rescanStoredPost(
   return rule;
 }
 
-/** Inserts a row unless its dedupe key exists; returns the row's id and whether it is new. */
+/**
+ * Inserts a row unless its dedupe key exists; returns the row's id and whether it is new. A row
+ * of an informational `line` switched off in `slack.feedLines` is not written.
+ */
 async function insertOutbox(
   trx: Trx,
-  row: { kind: OutboxKind; dedupeKey: string; payload: unknown; parent: number | null; at: Date },
+  row: {
+    kind: OutboxKind;
+    line?: FeedLine;
+    dedupeKey: string;
+    payload: unknown;
+    parent: number | null;
+    at: Date;
+  },
 ): Promise<{ id: number | null; inserted: boolean }> {
   if (row.kind !== 'doorbell') {
     const payload = row.payload;
     if (payload === null || typeof payload !== 'object' || !('key' in payload)) {
       throw new Error('Invalid gateway outbox payload');
     }
+    const config = scanConfig();
     // Slack off: no gateway will send the row, so it is not written. Doorbells still are.
-    if (!slackConfigured(scanConfig())) return { id: null, inserted: false };
+    if (!slackConfigured(config)) return { id: null, inserted: false };
+    // A switched-off line is never written, so it is never scanned either.
+    if (row.line !== undefined && !config.slack.feedLines[row.line]) {
+      return { id: null, inserted: false };
+    }
     // Scan every payload string, including the outward text, title, name, URL and action labels.
     const rule = checkGatewayStrings(payloadStrings(payload));
     if (rule === SCAN_PENDING) return { id: null, inserted: false };

@@ -630,9 +630,42 @@
               "minLength": 1
             },
             "feed": {
-              "description": "Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. Set it together with orchestrators.",
+              "description": "Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off. Set it together with orchestrators.",
               "type": "string",
               "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "feedLines": {
+          "description": "Which informational lines the board posts to slack.channels.feed; all are posted by default. A line set to false is not written to the outbox at all, and nothing else about the task, its history or the web UI changes. Operator item lines, the ones with buttons, and token lines are always posted. Remove the key before board rollback to a release without it.",
+          "default": {},
+          "type": "object",
+          "properties": {
+            "curatorAnswer": {
+              "default": true,
+              "description": "Post the feed line for each curator answer: `B<id> · <asker> asked: ...`.",
+              "type": "boolean"
+            },
+            "live": {
+              "default": true,
+              "description": "Post the `spur-board is live: ...` feed line for each newly installed version. Off, the board still records the version, so switching it on later does not announce the running one.",
+              "type": "boolean"
+            },
+            "reviewReport": {
+              "default": true,
+              "description": "Post the `Review (<round>) on <sha>: ...` feed line for each round report on a reviews task.",
+              "type": "boolean"
+            },
+            "reviewEnded": {
+              "default": true,
+              "description": "Post the `ended: ...` feed line for each reviews task that ends: merged, merged before review, closed, withdrawn or skipped.",
+              "type": "boolean"
+            },
+            "reviewNewCommit": {
+              "default": true,
+              "description": "Post the `new commit <sha> after approval` feed line when a new commit moves a reviews task out of approved.",
+              "type": "boolean"
             }
           },
           "additionalProperties": false

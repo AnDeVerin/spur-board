@@ -353,7 +353,7 @@ files, and a session already told gets nothing. A `sessions.stale` warning lists
 started before the skill files last changed and have no delivered message: stop and wake them in
 Spur, which keeps the conversation. Sessions whose message is still queued are named apart; rerun doctor in a minute.
 With Slack, after the first complete poll, look for the `spur-board is live` line in the
-configured feed channel; without it, check the web inbox or `board status`. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for check-specific fixes and logs.
+configured feed channel, unless `slack.feedLines.live` is false; without it, check the web inbox or `board status`. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for check-specific fixes and logs.
 
 Before an upgrade, read the upgrade notes in [CHANGELOG.md](CHANGELOG.md) and the release notes
 for the versions between the installed one and the target.
