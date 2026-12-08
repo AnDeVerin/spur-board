@@ -4,7 +4,7 @@ Part of [Review rounds](how-board-works-rounds.md).
 
 ## Late reports
 
-Any other valid report is stored as late (`late: true`), so a posted review is never lost. It moves
+Any other valid report (not [accepted](how-board-works-rounds.md#the-round-report)) is stored as late (`late: true`), so a posted review is never lost. It moves
 nothing itself; on a task the operator reviews the next pass may move it (below). The result gives
 `closed` and the Board's `head`:
 
