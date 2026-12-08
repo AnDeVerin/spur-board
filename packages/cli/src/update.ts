@@ -23,6 +23,7 @@ import { userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { formatDuration } from '@spur-board/contracts';
 import { z } from 'zod';
 import { configFile, dataDirectory, resolveDaemonAddress } from './config.ts';
 import { CliError } from './exit-codes.ts';
@@ -538,7 +539,7 @@ class Updater {
     }
     throw new StepError(
       'readiness',
-      `the daemon was not ready at ${this.address.origin}/v1/schema within ${String(this.ports.readyTimeoutMs / 1000)} s`,
+      `the daemon was not ready at ${this.address.origin}/v1/schema within ${formatDuration(this.ports.readyTimeoutMs)}`,
     );
   }
 
@@ -562,7 +563,7 @@ class Updater {
     }
     throw new StepError(
       'first poll',
-      `the sources did not finish their first complete poll within ${String(this.ports.firstPollTimeoutMs / 1000)} s`,
+      `the sources did not finish their first complete poll within ${formatDuration(this.ports.firstPollTimeoutMs)}`,
     );
   }
 
@@ -820,7 +821,7 @@ async function confirmTarball(
     env: npmEnv,
     onWait: ({ waitMs, waitedMs, boundMs }) => {
       updater.progress(
-        `tarball wait: ${target} is listed but its tarball is not served yet (E404); retrying in ${String(waitMs / 1000)} s, waited ${String(Math.floor(waitedMs / 1000))} s of ${String(boundMs / 1000)} s`,
+        `tarball wait: ${target} is listed but its tarball is not served yet (E404); retrying in ${formatDuration(waitMs)}, waited ${formatDuration(waitedMs)} of ${formatDuration(boundMs)}`,
       );
     },
   });
@@ -832,7 +833,7 @@ async function confirmTarball(
     );
   }
   throw config(
-    `The registry lists ${target} but did not serve its tarball within ${String(outcome.boundMs / 1000)} s: ${outcome.ranPastBound ? `npm pack ran past the bound (${detail})` : detail}. Nothing was changed and the service was not stopped; run \`board update\` again later.`,
+    `The registry lists ${target} but did not serve its tarball within ${formatDuration(outcome.boundMs)}: ${outcome.ranPastBound ? `npm pack ran past the bound (${detail})` : detail}. Nothing was changed and the service was not stopped; run \`board update\` again later.`,
   );
 }
 

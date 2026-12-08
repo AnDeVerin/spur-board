@@ -1221,7 +1221,7 @@ const configObject = z.strictObject({
       .string()
       .refine(isTimeZone, 'Unknown IANA time zone')
       .describe(
-        'IANA time zone, such as Europe/Berlin, for the archive.doneWeekday slot and the times shown in resolved feed lines.',
+        'IANA time zone, such as Europe/Berlin, for the archive.doneWeekday slot and the times shown in resolved feed lines and in operator item, block, feed and command-reply texts.',
       ),
   }),
   commands: z

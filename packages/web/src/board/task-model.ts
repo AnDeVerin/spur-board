@@ -140,7 +140,9 @@ export function historyRuns(events: BoardHistory['events']) {
       a.kind === b.kind &&
       a.actor === b.actor &&
       a.via === b.via &&
-      a.summary === b.summary
+      a.summary === b.summary &&
+      // A summary shows times to the minute; the exact values behind them must match too.
+      JSON.stringify(a.times) === JSON.stringify(b.times)
     )
       last.push(row);
     else runs.push([row]);

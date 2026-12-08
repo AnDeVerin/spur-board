@@ -170,6 +170,34 @@ it("describes external-comments returns under External Review's courseCheck 0", 
   expect(returns('review')).toContain("count toward External Review's courseCheck");
 });
 
+it.each([
+  [
+    { firstRetryMs: 150, secondRetryMs: 500, unansweredAfterMs: 900 },
+    '150 ms, then 500 ms',
+    '900 ms.',
+  ],
+  [
+    { firstRetryMs: 1500, secondRetryMs: 2000, unansweredAfterMs: 60_000 },
+    '1500 ms, then 2 s',
+    '1 min.',
+  ],
+  [
+    { firstRetryMs: 3_600_000, secondRetryMs: 3_630_000, unansweredAfterMs: 3_659_000 },
+    '1 h, then 3630000 ms',
+    '3659000 ms.',
+  ],
+])('describes doorbell waits %o without rounding them', async (doorbells, waits, pause) => {
+  const timed = configSchema.parse({ ...config, doorbells });
+  const store = openTempStore('board-column-policy-').store;
+  stores.push(store);
+  const registry = createOperationRegistry({ config: timed, clock, completeSince: new Map() });
+  const query = createQuery({ store, config: timed, clock });
+  const [project] = (await query(registry['columns.describe'], {}, 'operator')).projects;
+  const text = project?.columns.find((column) => column.id === 'dev')?.escalation.silent?.text;
+  expect(text).toContain(`wait ${waits} between delivered rings`);
+  expect(text).toContain(`the final unanswered pause is ${pause}`);
+});
+
 it('describes the reviews flow columns from the descriptor', async () => {
   const describe = async (roundOnNewHeadAfterApprove: boolean) => {
     const reviews = configSchema.parse({
@@ -508,7 +536,7 @@ it('uses effective bindings, project session selection, routing and configured t
     operatorItemAfterReminderReadMs: 12345,
     unhealthyAfterMs: 23456,
   });
-  expect(byId('dev').escalation.silent?.text).toContain('1000, then 2000');
+  expect(byId('dev').escalation.silent?.text).toContain('1 s, then 2 s');
   expect(byId('dev').escalation.silent?.text).toContain('shadow');
   await store.db
     .updateTable('session_snapshot')

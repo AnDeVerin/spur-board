@@ -1,5 +1,5 @@
 {
-  "version": "8ca41b8cadd675a5c326a3d0a54c4697ada347547b6a22035acd60a3d79b362e",
+  "version": "cfd0dfcdb7eb0f9885dfcf7578018b9c2be89a801719ccce93677c9db3b9546d",
   "grants": [
     "operator",
     "project-agent",
@@ -7621,7 +7621,66 @@
                   "type": "string",
                   "enum": ["web", "slack", "cli", "mcp"]
                 },
-                "summary": { "type": "string", "description": "What happened, in one line." }
+                "summary": { "type": "string", "description": "What happened, in one line." },
+                "times": {
+                  "description": "The exact stored values behind the times the summary shows to the minute, by the field it names. Present only when the summary shows such a time; absent from an older daemon.",
+                  "type": "object",
+                  "properties": {
+                    "until": {
+                      "description": "When the turn wait ends, as stored (turn_wait_started); ISO 8601 UTC.",
+                      "type": "string"
+                    },
+                    "before": {
+                      "description": "The changed time facts before the facts event.",
+                      "type": "object",
+                      "properties": {
+                        "rateLimitResetAt": {
+                          "description": "The session rate limit reset time; absent when unset.",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "endedAt": {
+                          "description": "The session end time, or null when unset.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            { "type": "null" }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "after": {
+                      "description": "The changed time facts after the facts event.",
+                      "type": "object",
+                      "properties": {
+                        "rateLimitResetAt": {
+                          "description": "The session rate limit reset time; absent when unset.",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "endedAt": {
+                          "description": "The session end time, or null when unset.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            { "type": "null" }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
               },
               "required": ["at", "kind", "actor", "summary"],
               "additionalProperties": false,

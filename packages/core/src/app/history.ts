@@ -1,6 +1,7 @@
 import {
   EVENT_KINDS,
   eventPayloadSchemas,
+  formatInstant,
   prFactsSchema,
   sessionFactsSchema,
   ticketFactsSchema,
@@ -195,8 +196,8 @@ function factsEntity(kind: EventKind, payloadText: string): Entity | null {
   return null;
 }
 
-/** One changed field in the words of a history row. */
-function changeText(field: string, before: unknown, after: unknown): string {
+/** One changed field in the words of a history row, its times in the time zone `tz`. */
+function changeText(field: string, before: unknown, after: unknown, tz: string): string {
   const name = label(field);
   switch (field) {
     case 'draft':
@@ -229,6 +230,19 @@ function changeText(field: string, before: unknown, after: unknown): string {
     case 'title':
     case 'url':
       return `${name} changed`;
+    case 'rateLimitResetAt':
+    case 'endedAt': {
+      // Two times in the same minute show their seconds, in the same second their milliseconds.
+      const differ = before !== after && typeof before === 'string' && typeof after === 'string';
+      const time = (
+        value: unknown,
+        precision: { seconds?: boolean; milliseconds?: boolean } = {},
+      ) => (typeof value === 'string' ? formatInstant(value, tz, precision) : shown(value));
+      let [from, to] = [time(before), time(after)];
+      for (const precision of [{ seconds: true }, { milliseconds: true }])
+        if (differ && from === to) [from, to] = [time(before, precision), time(after, precision)];
+      return `${name} ${from} → ${to}`;
+    }
   }
   if (Array.isArray(before) || Array.isArray(after)) {
     const length = (value: unknown) => (Array.isArray(value) ? String(value.length) : 'none');
@@ -241,12 +255,41 @@ function changeText(field: string, before: unknown, after: unknown): string {
   return `${name} ${shown(before)} → ${shown(after)}`;
 }
 
+/** Exact stored times behind a summary (`times` of a `task.history` event). */
+interface TimeFacts {
+  rateLimitResetAt?: string;
+  endedAt?: string | null;
+}
+interface Times {
+  until?: string;
+  before?: TimeFacts;
+  after?: TimeFacts;
+}
+
+/** Fact fields whose changes a summary shows as times. */
+const TIME_FIELDS = ['rateLimitResetAt', 'endedAt'] as const;
+
+/** The time facts `fields` of `facts`, as stored: a set value or null; an unset one is left out. */
+function timeFacts(facts: Facts, fields: readonly (typeof TIME_FIELDS)[number][]): TimeFacts {
+  const picked: TimeFacts = {};
+  for (const field of fields) {
+    const value = facts[field];
+    if (typeof value === 'string') picked[field] = value;
+    else if (value === null && field === 'endedAt') picked.endedAt = null;
+  }
+  return picked;
+}
+
 /**
- * The summary of a facts row against the entity's previous facts on this task, or null when it
- * changes nothing a row names.
+ * The summary of a facts row against the entity's previous facts on this task, with the exact
+ * values of the times it shows, or null when it changes nothing a row names.
  */
-function factsSummary(entity: Entity, previous: Facts | undefined): string | null {
-  if (previous === undefined) return `${entity.prefix}: first observed`;
+function factsSummary(
+  entity: Entity,
+  previous: Facts | undefined,
+  tz: string,
+): { text: string; times?: Times } | null {
+  if (previous === undefined) return { text: `${entity.prefix}: first observed` };
   const unnamed = UNNAMED[entity.kind];
   const changed = FIELDS[entity.kind].filter(
     (field) =>
@@ -257,10 +300,17 @@ function factsSummary(entity: Entity, previous: Facts | undefined): string | nul
     ? changed.filter((field) => field !== 'endedAt')
     : changed;
   if (named.length === 0) return null;
-  const texts = named
-    .slice(0, NAMED_CHANGES)
-    .map((field) => changeText(field, previous[field], entity.facts[field]));
-  return `${entity.prefix}: ${texts.join(', ')}${more(named.length)}`;
+  const shownFields = named.slice(0, NAMED_CHANGES);
+  const texts = shownFields.map((field) =>
+    changeText(field, previous[field], entity.facts[field], tz),
+  );
+  const text = `${entity.prefix}: ${texts.join(', ')}${more(named.length)}`;
+  const timed = TIME_FIELDS.filter((field) => shownFields.includes(field));
+  if (timed.length === 0) return { text };
+  return {
+    text,
+    times: { before: timeFacts(previous, timed), after: timeFacts(entity.facts, timed) },
+  };
 }
 
 /**
@@ -309,7 +359,9 @@ const moveReason = (reason: Payload<'task_moved'>['reason']) =>
   reason === 'skipped' ? 'skipped: trivial change' : reason;
 
 /** Summaries built from a row's payload; null falls back to the fixed text. */
-const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } = {
+const SUMMARIES: {
+  [K in EventKind]?: (payload: Payload<K>, tz: string) => string | null;
+} = {
   // A reviews task names its pull request; a dev task keeps the fixed text. A revival names its
   // cause and the round rules' reason; one journaled before the reason has no reason.
   task_added: (p) => {
@@ -354,7 +406,8 @@ const SUMMARIES: { [K in EventKind]?: (payload: Payload<K>) => string | null } =
     `Comment ${p.comment} for ${p.addressee}${optional(', forwarded from ', p.forwardedFrom)}`,
   comment_edited: (p) =>
     `Comment ${p.comment} edited, revision ${String(p.revision)}${p.clarification ? ', clarification' : ''}`,
-  turn_wait_started: (p) => `Turn ${p.turn} waits until ${p.until}: ${p.reason}`,
+  turn_wait_started: (p, tz) =>
+    `Turn ${p.turn} waits until ${formatInstant(p.until, tz)}: ${p.reason}`,
   turn_wait_ended: (p) => `Turn ${p.turn} wait ended: ${p.outcome}`,
   review_reported: (p) =>
     `Review report ${p.turn} on ${p.sha.slice(0, 7)}: ${p.verdict}, P1 ${String(p.p1)}, P2 ${String(p.p2)}, P3 ${String(p.p3)}, ${p.late ? 'late' : 'accepted'}${optional(' — ', p.note)}`,
@@ -397,25 +450,36 @@ function linkSummary(verb: string, p: Payload<'link_added'> | Payload<'link_remo
 
 function summaryOf<K extends EventKind>(
   kind: K,
-): ((payload: Payload<K>) => string | null) | undefined {
+): ((payload: Payload<K>, tz: string) => string | null) | undefined {
   return SUMMARIES[kind];
 }
 
+/** The exact stored times behind a payload summary, by the kind that shows them. */
+const PAYLOAD_TIMES: { [K in EventKind]?: (payload: Payload<K>) => Times } = {
+  turn_wait_started: (p) => ({ until: p.until }),
+};
+
+function payloadTimes(kind: EventKind, payloadText: string): Times | undefined {
+  const times = PAYLOAD_TIMES[kind] as ((payload: unknown) => Times) | undefined;
+  const payload = times === undefined ? null : payloadOf(kind, payloadText);
+  return times === undefined || payload === null ? undefined : times(payload);
+}
+
 /** The summary built from a row's payload, or null to fall back to the fixed text. */
-function payloadSummary(kind: EventKind, payloadText: string): string | null {
+function payloadSummary(kind: EventKind, payloadText: string, tz: string): string | null {
   const summarize = summaryOf(kind);
   if (summarize === undefined) return turnSummary(kind, payloadText);
   const payload = payloadOf(kind, payloadText);
-  return payload === null ? null : summarize(payload);
+  return payload === null ? null : summarize(payload, tz);
 }
 
 /**
  * The rows `task.history` shows for a task's events, read in journal order: each with a summary of
  * what changed, facts rows diffed against the entity's previous facts on the task. A facts row with
  * nothing to name is left out but still moves the baseline. Rows come back by time, then journal
- * order.
+ * order. Times in summaries are in the time zone `tz`.
  */
-export function historyEvents(rows: readonly Selectable<EventTable>[]) {
+export function historyEvents(rows: readonly Selectable<EventTable>[], tz: string) {
   const previous = new Map<string, Facts>();
   const events = rows.flatMap((row) => {
     const kind = EVENT_KINDS.find((candidate) => candidate === row.kind);
@@ -423,14 +487,16 @@ export function historyEvents(rows: readonly Selectable<EventTable>[]) {
     if (kind === undefined || kind === 'task_reordered') return [];
     const entity = factsEntity(kind, row.payload);
     let summary: string | null;
+    let times: Times | undefined;
     if (entity !== null && kind !== 'link_added') {
-      const text = factsSummary(entity, previous.get(entity.key));
+      const facts = factsSummary(entity, previous.get(entity.key), tz);
       previous.set(entity.key, entity.facts);
-      if (text === null) return [];
-      summary = text;
+      if (facts === null) return [];
+      ({ text: summary, times } = facts);
     } else {
       if (entity !== null) previous.set(entity.key, entity.facts);
-      summary = payloadSummary(kind, row.payload);
+      summary = payloadSummary(kind, row.payload, tz);
+      times = summary === null ? undefined : payloadTimes(kind, row.payload);
     }
     const via = VIAS.find((value) => value === row.via);
     return [
@@ -443,6 +509,7 @@ export function historyEvents(rows: readonly Selectable<EventTable>[]) {
           actor: eventActor(row),
           ...(via === undefined ? {} : { via }),
           summary: (summary ?? EVENT_SUMMARIES[kind]).replace(/\s+/g, ' ').trim(),
+          ...(times === undefined ? {} : { times }),
         },
       },
     ];

@@ -3,6 +3,7 @@ import { SCAN_PENDING, scanTransaction } from './secrets.ts';
 // transaction, record the result in another. Each claim first returns the rows a failed tick left
 // in flight. The daemon calls `recover()` once on start, then `tick()` on its schedule.
 import {
+  formatInstant,
   SPACE_IDS,
   reviewsSpaceConfigured,
   type ConnectionState,
@@ -161,7 +162,7 @@ function configuredSpaces(config: Config): SpaceId[] {
  * Raises the gateway's one transport item while it has health rows and clears it once none are
  * left. Call it in the transaction that changed the rows, only when they changed.
  */
-async function syncTransportItem(trx: Trx, gateway: string, at: Date): Promise<void> {
+async function syncTransportItem(trx: Trx, gateway: string, at: Date, tz: string): Promise<void> {
   const itemKey = `transport:${gateway}`;
   const rows = await trx
     .selectFrom('transport_health')
@@ -175,7 +176,7 @@ async function syncTransportItem(trx: Trx, gateway: string, at: Date): Promise<v
     // A permanent failure needs the operator's action, so it names the item over a lost socket.
     const permanent = rows.find((r) => r.reason !== 'down');
     const reason = permanent?.reason ?? 'connection lost';
-    const text = `${gateway} delivery down since ${first.since} (${reason})`;
+    const text = `${gateway} delivery down since ${formatInstant(first.since, tz)} (${reason})`;
     const item = await raiseItem(trx, {
       itemKey,
       kind: 'transport_health',
@@ -524,7 +525,8 @@ export function createSender(options: SenderOptions): Sender {
         .returning('space')
         .execute();
       await suspendWindows(trx, ownSpaces);
-      if (inserted.length > 0) await syncTransportItem(trx, gatewayKind, new Date(at));
+      if (inserted.length > 0)
+        await syncTransportItem(trx, gatewayKind, new Date(at), options.config.digest.tz);
       ranThreshold = true;
     }
 
@@ -893,7 +895,8 @@ export function createSender(options: SenderOptions): Sender {
             .where('space', '=', space)
             .returning('space')
             .execute();
-          if (cleared.length > 0) await syncTransportItem(trx, gatewayKind, new Date(at));
+          if (cleared.length > 0)
+            await syncTransportItem(trx, gatewayKind, new Date(at), options.config.digest.tz);
         }
         return;
       }
@@ -962,7 +965,8 @@ export function createSender(options: SenderOptions): Sender {
           )
           .returning('space')
           .execute();
-        if (raised.length > 0) await syncTransportItem(trx, gatewayKind, new Date(at));
+        if (raised.length > 0)
+          await syncTransportItem(trx, gatewayKind, new Date(at), options.config.digest.tz);
         await suspendWindows(trx, [space]);
         await row
           .set({
@@ -1063,7 +1067,7 @@ export function createSender(options: SenderOptions): Sender {
       .where('space', '=', 'reviews')
       .returning('space')
       .execute();
-    if (health.length > 0) await syncTransportItem(trx, gatewayKind, at);
+    if (health.length > 0) await syncTransportItem(trx, gatewayKind, at, options.config.digest.tz);
   }
 
   return {
@@ -1124,7 +1128,8 @@ export function createSender(options: SenderOptions): Sender {
             .where('reason', '=', 'down')
             .returning('space')
             .execute();
-          if (cleared.length > 0) await syncTransportItem(trx, gatewayKind, at);
+          if (cleared.length > 0)
+            await syncTransportItem(trx, gatewayKind, at, options.config.digest.tz);
         });
       });
       ticking = run.catch(() => undefined);

@@ -851,6 +851,7 @@ export function createInbound(input: {
               id as 'status.get' | 'task.get' | 'task.history',
               value,
               operationInput,
+              config.digest.tz,
             );
             response = reply.body;
             cliHint = reply.cliHint;

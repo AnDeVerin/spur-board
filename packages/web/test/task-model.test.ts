@@ -428,6 +428,7 @@ describe('history rows', () => {
     ['actor', { actor: 'operator' }],
     ['channel', { via: 'web' }],
     ['summary', { summary: 'Another summary.' }],
+    ['exact time', { times: { until: '2026-11-15T13:15:55.000Z' } }],
   ])('keeps maximal adjacent runs separate at a changed %s', (_, difference) => {
     const result = runs([
       repeated(),

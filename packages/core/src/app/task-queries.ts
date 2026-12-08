@@ -155,7 +155,7 @@ export function createTaskQueries(deps: {
     };
     if (project === undefined)
       return {
-        waitsFor: waitsFor({ project: null }),
+        waitsFor: waitsFor({ project: null }, config.digest.tz),
         ...shared,
         dispatcher: null,
         holds: [],
@@ -186,7 +186,7 @@ export function createTaskQueries(deps: {
     );
     if (read === null) {
       return {
-        waitsFor: waitsFor({ project, archived, gate: null }),
+        waitsFor: waitsFor({ project, archived, gate: null }, config.digest.tz),
         ...shared,
         dispatcher: mode,
         holds: ['pr_snapshot_missing' as const],
@@ -255,7 +255,7 @@ export function createTaskQueries(deps: {
       },
     };
     return {
-      waitsFor: waitsFor(ladder),
+      waitsFor: waitsFor(ladder, config.digest.tz),
       ...shared,
       dispatcher: mode,
       holds,
@@ -368,7 +368,7 @@ export function createTaskQueries(deps: {
         .where('task_id', '=', task.id)
         .orderBy('id')
         .execute();
-      return { task: taskView(task), events: historyEvents(rows) };
+      return { task: taskView(task), events: historyEvents(rows, config.digest.tz) };
     },
   };
   /**

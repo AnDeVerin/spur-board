@@ -1,5 +1,6 @@
 import {
   COLUMNS,
+  formatInstant,
   isTodoGroupColumn,
   type AddresseeRole,
   type AnyColumnId,
@@ -94,11 +95,11 @@ const wait = (kind: WaitsForKind, text: string, actor: WaitsFor['actor'] = null)
 type Wait = [kind: WaitsForKind, text: string, actor: WaitsFor['actor']];
 
 /** The open turn, its actor the operator who took it over, and its holder's wait on one line. */
-function turnWait(turn: TurnFacts): WaitsFor {
+function turnWait(turn: TurnFacts, tz: string): WaitsFor {
   const actor = turn.byOperator ? 'operator' : turn.addressee;
   const line = wait('turn', `${columnName(turn.column)} turn ${turn.id}`, actor);
   if (turn.wait === undefined) return line;
-  const until = `${turn.wait.wakesAt.slice(0, 16)}Z`;
+  const until = formatInstant(turn.wait.wakesAt, tz);
   const reason = turn.wait.reason.replace(/\s+/g, ' ').trim();
   return { ...line, text: `${line.text}, waiting until ${until} for ${reason}` };
 }
@@ -233,8 +234,8 @@ export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
   return wait('merge', `merge or close of ${ref}`, 'human');
 }
 
-/** What the task waits for: the first rung of the ladder that matches. */
-export function waitsFor(facts: WaitsForFacts): WaitsFor {
+/** What the task waits for: the first rung of the ladder that matches, times in the zone `tz`. */
+export function waitsFor(facts: WaitsForFacts, tz: string): WaitsFor {
   if (facts.project === null) return wait('config', 'the project in config.yaml', 'operator');
   if (facts.archived)
     return wait(
@@ -260,7 +261,7 @@ export function waitsFor(facts: WaitsForFacts): WaitsFor {
           first.addressee,
         );
   }
-  if (facts.turn !== null) return turnWait(facts.turn);
+  if (facts.turn !== null) return turnWait(facts.turn, tz);
   if (holds.includes('spur_blind')) return wait('spur', 'Spur to be readable');
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;

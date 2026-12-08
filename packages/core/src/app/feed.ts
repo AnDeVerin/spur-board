@@ -1,6 +1,7 @@
 import {
   parseActorId,
   userIdSchema,
+  formatInstant,
   type ActorId,
   type BlockType,
   type Config,
@@ -163,21 +164,6 @@ export async function dismissItem(
   await clearItem(trx, item.id, at, actor);
 }
 
-/** `HH:MM`, or `YYYY-MM-DD HH:MM` with `date`, in the digest time zone. */
-function feedTime(at: string, config: Config, date = false): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: config.digest.tz,
-    ...(date ? { year: 'numeric', month: '2-digit', day: '2-digit' } : {}),
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(at));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((candidate) => candidate.type === type)?.value ?? '';
-  const time = `${part('hour')}:${part('minute')}`;
-  return date ? `${part('year')}-${part('month')}-${part('day')} ${time}` : time;
-}
-
 /**
  * Who acted, for a non-system actor: an agent by its session, else the operator's mention, or
  * the word operator when operator.slack is unset. An agent is the operator by its role in
@@ -211,7 +197,7 @@ function resolvedLine(
   return [
     { kind: 'text', text: '✓ Resolved by ' },
     actorInline(by, parsed, config, project),
-    { kind: 'text', text: ` at ${feedTime(at, config)}` },
+    { kind: 'text', text: ` at ${formatInstant(at, config.digest.tz, { date: false })}` },
   ];
 }
 
@@ -301,7 +287,7 @@ export function tokenCardBody(
       children: [
         {
           kind: 'text',
-          text: `Created ${feedTime(card.createdAt, config, true)} · Approved ${feedTime(card.approvedAt, config, true)}`,
+          text: `Created ${formatInstant(card.createdAt, config.digest.tz)} · Approved ${formatInstant(card.approvedAt, config.digest.tz)}`,
         },
       ],
     },
@@ -309,7 +295,7 @@ export function tokenCardBody(
   if (card.revoked === undefined) return body;
   const { by, at } = card.revoked;
   const parsed = parseActorId(by);
-  const time = feedTime(at, config);
+  const time = formatInstant(at, config.digest.tz, { date: false });
   return [
     ...body,
     {

@@ -1,4 +1,9 @@
-import { OPERATIONS, type GateConditionState, type RichText } from '@spur-board/contracts';
+import {
+  formatInstant,
+  OPERATIONS,
+  type GateConditionState,
+  type RichText,
+} from '@spur-board/contracts';
 import type { z } from 'zod';
 
 function line(text: string): RichText[number] {
@@ -11,22 +16,30 @@ function quote(text: string): RichText[number] {
 
 type TaskGet = z.output<Extract<(typeof OPERATIONS)[number], { id: 'task.get' }>['output']>;
 
-function submissionLines(submission: TaskGet['submission']): RichText {
+function submissionLines(submission: TaskGet['submission'], tz: string): RichText {
   if (submission === undefined) return [];
   if (submission === null) return [line('No submissions yet.')];
   return [
     line(
-      `Latest submission: ${submission.column}, ${submission.at}, ${submission.sha}, basis ${submission.basis}${submission.from === null ? '' : `, from ${submission.from}`}${submission.testedOrigin === null ? '' : `, tested origin ${submission.testedOrigin}`}, pending ${String(submission.pending)}, voided ${String(submission.voided)}.`,
+      `Latest submission: ${submission.column}, ${formatInstant(submission.at, tz)}, ${submission.sha}, basis ${submission.basis}${submission.from === null ? '' : `, from ${submission.from}`}${submission.testedOrigin === null ? '' : `, tested origin ${submission.testedOrigin}`}, pending ${String(submission.pending)}, voided ${String(submission.voided)}.`,
     ),
     ...(submission.reason === null ? [] : [quote(submission.reason)]),
   ];
 }
 
 /** The open turn: who executes it, when it opened and whether it was acked. */
-function turnLine(turn: Omit<NonNullable<TaskGet['turn']>, 'closed'> | null): RichText[number] {
+function turnLine(
+  turn: Omit<NonNullable<TaskGet['turn']>, 'closed'> | null,
+  tz: string,
+): RichText[number] {
   if (turn === null) return line('No open turn.');
-  const ack = turn.taken === null ? 'not acked' : `acked by ${turn.taken.by} at ${turn.taken.at}`;
-  return line(`Turn ${turn.id} (${turn.column}, ${turn.addressee}), opened ${turn.at}: ${ack}.`);
+  const ack =
+    turn.taken === null
+      ? 'not acked'
+      : `acked by ${turn.taken.by} at ${formatInstant(turn.taken.at, tz)}`;
+  return line(
+    `Turn ${turn.id} (${turn.column}, ${turn.addressee}), opened ${formatInstant(turn.at, tz)}: ${ack}.`,
+  );
 }
 
 /** Failed and waiting conditions lead a column's line; unchecked and met follow. */
@@ -44,6 +57,7 @@ function whyLines(
   key: string,
   why: NonNullable<TaskGet['why']>,
   blocks: TaskGet['blocks'],
+  tz: string,
 ): RichText {
   const mode =
     why.dispatcher === null
@@ -86,14 +100,16 @@ function whyLines(
     ...(why.checksWaivedBy === null
       ? []
       : [line(`Dev checks are waived by ${why.checksWaivedBy}.`)]),
-    turnLine(why.turn),
+    turnLine(why.turn, tz),
     ...blocks
       .filter((block) => block.state === 'open')
       .flatMap((block) => [line(`Open block ${block.id} (${block.type}):`), quote(block.reason)]),
     ...why.moves.flatMap((move) => {
       const gate = move.gate.length === 0 ? '' : `: ${move.gate.join(', ')}`;
       const text = move.reason === 'returned' && move.text !== null ? ` ${move.text}` : '';
-      const moved = line(`${move.at}: ${move.from} to ${move.to} (${move.reason}${text}${gate})`);
+      const moved = line(
+        `${formatInstant(move.at, tz)}: ${move.from} to ${move.to} (${move.reason}${text}${gate})`,
+      );
       return (move.reason === 'corrected' || move.reason === 'manual') && move.text !== null
         ? [moved, quote(move.text)]
         : [moved];
@@ -101,11 +117,15 @@ function whyLines(
   ];
 }
 
-/** A compact Slack view of the same validated catalog output used by CLI and MCP. */
+/**
+ * A compact Slack view of the same validated catalog output used by CLI and MCP, with times in the
+ * time zone `tz`.
+ */
 export function commandReply(
   id: 'status.get' | 'task.get' | 'task.history',
   value: unknown,
   input: unknown,
+  tz: string,
 ): { body: RichText; cliHint: string } {
   if (id === 'status.get') {
     const operation = OPERATIONS.find((entry) => entry.id === 'status.get');
@@ -151,8 +171,8 @@ export function commandReply(
       return {
         cliHint: `board ${operation.cli.command} ${request.task} --why`,
         body: [
-          ...whyLines(result.task.key, result.why, result.blocks),
-          ...submissionLines(result.submission),
+          ...whyLines(result.task.key, result.why, result.blocks, tz),
+          ...submissionLines(result.submission, tz),
         ],
       };
     }
@@ -160,8 +180,8 @@ export function commandReply(
       cliHint: `board ${operation.cli.command} ${request.task}`,
       body: [
         line(`Task ${result.task.key}: ${result.task.column} (${result.task.membership})`),
-        turnLine(result.turn),
-        ...submissionLines(result.submission),
+        turnLine(result.turn, tz),
+        ...submissionLines(result.submission, tz),
         ...result.links.flatMap((link) =>
           link.kind === 'pr'
             ? [line(`Pull request ${link.ref}: ${link.state ?? 'not observed yet'}`)]
@@ -186,7 +206,9 @@ export function commandReply(
     cliHint: `board ${operation.cli.command} ${request.task}`,
     body: [
       line(`Task ${history.task.key} history:`),
-      ...history.events.map((event) => line(`${event.at}: ${event.summary} (${event.kind})`)),
+      ...history.events.map((event) =>
+        line(`${formatInstant(event.at, tz)}: ${event.summary} (${event.kind})`),
+      ),
     ],
   };
 }

@@ -691,7 +691,7 @@ describe('Spur adapter', () => {
       message: 'Spur request timed out on sessions/transitions page 1 after 15000 ms',
       sourceFailure: {
         code: 'spur_request_timeout',
-        message: 'sessions/transitions page 1 timed out after 15000 ms (timeout 15000 ms)',
+        message: 'sessions/transitions page 1 timed out after 15 s (timeout 15 s)',
       },
       path: 'sessions/transitions',
       page: 1,
@@ -709,7 +709,7 @@ describe('Spur adapter', () => {
         message: 'Spur request timed out on sessions/transitions page 1 after 15400 ms',
         sourceFailure: {
           code: 'spur_request_timeout',
-          message: 'sessions/transitions page 1 timed out after 15400 ms (timeout 15000 ms)',
+          message: 'sessions/transitions page 1 timed out after 15400 ms (timeout 15 s)',
         },
         durationMs: 15_400,
       });
@@ -771,7 +771,7 @@ describe('Spur adapter', () => {
         message: 'Spur request timed out on sessions/ghost-1 after 5000 ms',
         sourceFailure: {
           code: 'spur_request_timeout',
-          message: 'sessions/<id> timed out after 5000 ms (timeout 5000 ms)',
+          message: 'sessions/<id> timed out after 5 s (timeout 5 s)',
         },
         path: 'sessions/ghost-1',
         durationMs: 5_000,

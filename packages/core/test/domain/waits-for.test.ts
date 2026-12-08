@@ -121,7 +121,7 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
     }),
     {
       kind: 'turn',
-      text: 'Dev turn T4 (worker), waiting until 2026-01-05T10:15Z for CI on the head',
+      text: 'Dev turn T4 (worker), waiting until 2026-01-05 10:15 for CI on the head',
       actor: 'worker',
     },
   ],
@@ -281,7 +281,20 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
 
 describe('waitsFor', () => {
   it.each(rows)('%s', (_name, input, expected) => {
-    expect(waitsFor(input)).toEqual(expected);
+    expect(waitsFor(input, 'UTC')).toEqual(expected);
+  });
+
+  it('shows the wake time of a waiting holder in the given time zone', () => {
+    const turn = {
+      id: 'T4',
+      column: 'dev' as const,
+      addressee: 'worker' as const,
+      byOperator: false,
+      wait: { reason: 'CI on the head', wakesAt: '2026-01-05T10:15:30.000Z' },
+    };
+    expect(waitsFor(facts({ turn }), 'Asia/Kolkata').text).toBe(
+      'Dev turn T4 (worker), waiting until 2026-01-05 15:45 for CI on the head',
+    );
   });
 
   it('gives every kind on some rung', () => {

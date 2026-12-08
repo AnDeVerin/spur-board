@@ -1,4 +1,9 @@
-import { externalQuietAfterMs, prSourceId, type Config } from '@spur-board/contracts';
+import {
+  externalQuietAfterMs,
+  formatInstant,
+  prSourceId,
+  type Config,
+} from '@spur-board/contracts';
 import { sql, type Selectable } from 'kysely';
 import { EXTERNAL_QUIET_KEY, type ItemCandidate } from '../domain/fromYou.ts';
 import { externalReviews } from '../domain/review-rule.ts';
@@ -92,19 +97,23 @@ export async function externalQuietItems(
           left.reviewer.localeCompare(right.reviewer),
       );
     const sha = head.slice(0, 7);
-    const last =
-      latest === undefined
-        ? `no external review on ${sha}`
-        : `latest external review on ${sha}: ${latest.state.replaceAll('_', ' ')} by ${latest.reviewer} at ${latest.submittedAt}`;
-    const what = (waited: string) =>
-      `${task.key}: ${pr.repo}#${String(pr.number)} has had no new external review round${waited}, since ${new Date(since).toISOString()}; ${last}`;
+    // `time` shows a moment; the hashed text keeps the exact ISO time.
+    const what = (waited: string, time: (iso: string) => string) => {
+      const last =
+        latest === undefined
+          ? `no external review on ${sha}`
+          : `latest external review on ${sha}: ${latest.state.replaceAll('_', ' ')} by ${latest.reviewer} at ${time(latest.submittedAt)}`;
+      return `${task.key}: ${pr.repo}#${String(pr.number)} has had no new external review round${waited}, since ${time(new Date(since).toISOString())}; ${last}`;
+    };
     candidates.push({
       key,
       kind: 'board_observation',
       taskId: task.id,
-      summary: what(` for ${String(Math.floor((now - since) / 60_000))} min`),
+      summary: what(` for ${String(Math.floor((now - since) / 60_000))} min`, (iso) =>
+        formatInstant(iso, config.digest.tz),
+      ),
       // The shown wait grows each reconcile; the item and its dismissal hold for one quiet stretch.
-      hashedSummary: what(''),
+      hashedSummary: what('', (iso) => iso),
       factAt: lastComplete,
       source,
       priority: 4,

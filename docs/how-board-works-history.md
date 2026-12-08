@@ -5,8 +5,9 @@
 `board task history <task>` lists the task's journal events oldest first by
 time; events at one time keep journal order. Each names who acted and its channel
 (`via`): `web` or `slack` where the daemon received the write, `cli` or `mcp` as
-the client reported it; scheduled work and older clients have none. The summary
-says what changed:
+the client reported it; scheduled work and older clients have none. When the summary
+shows a time, to the minute in `digest.tz`, `times` holds the exact stored value by field
+name: `until`, or `before` and `after` of a changed fact. The summary says what changed:
 
 <!-- prettier-ignore-start -->
 | Event | Summary |

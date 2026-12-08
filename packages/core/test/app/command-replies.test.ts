@@ -1,6 +1,10 @@
 import { OPERATIONS } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
-import { commandReply } from '../../src/app/command-replies.ts';
+import { commandReply as replyIn } from '../../src/app/command-replies.ts';
+
+// Times in UTC unless a test names another zone.
+const commandReply = (...args: [Parameters<typeof replyIn>[0], unknown, unknown]) =>
+  replyIn(...args, 'UTC');
 
 describe('commandReply', () => {
   it('quotes the literal reason of a manual move in why', () => {
@@ -123,7 +127,7 @@ describe('commandReply', () => {
         children: [
           {
             kind: 'text',
-            text: 'Turn T3 (dev, worker), opened 2026-01-05T09:30:00.000Z: not acked.',
+            text: 'Turn T3 (dev, worker), opened 2026-01-05 09:30: not acked.',
           },
         ],
       },
@@ -157,6 +161,16 @@ describe('commandReply', () => {
       children: [{ kind: 'text', text: 'Task acme/web#42 history:' }],
     });
     expect(JSON.stringify(history.body)).toContain('Added to Dev.');
+  });
+
+  it('shows the times of a reply in the given time zone', () => {
+    const [task, history] = (['task.get', 'task.history'] as const).map((id) => {
+      const output = OPERATIONS.find((entry) => entry.id === id)?.examples[0]?.output;
+      return JSON.stringify(replyIn(id, output, { task: 'PROJ-123' }, 'Asia/Kolkata').body);
+    });
+    expect(task).toContain('Turn T3 (dev, worker), opened 2026-01-05 15:00: not acked.');
+    expect(history).toContain('2026-01-05 15:00: Added to Dev. (task_added)');
+    expect(`${String(task)}${String(history)}`).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 
   it('lists every linked pull request with its state in the task reply', () => {
@@ -339,14 +353,14 @@ describe('commandReply', () => {
       text('Gates passing: todo, dev, done.'),
       text('The review gate is blocked at review.'),
       text(
-        'Turn T4 (review, orchestrator:review), opened 2026-01-05T09:30:00.000Z: acked by agent:rev/rev-1 at 2026-01-05T09:30:00.000Z.',
+        'Turn T4 (review, orchestrator:review), opened 2026-01-05 09:30: acked by agent:rev/rev-1 at 2026-01-05 09:30.',
       ),
       text('Open block B12 (needs_input):'),
       quoted('Which API version?'),
-      text('2026-01-05T09:30:00.000Z: dev to review (gate_passed)'),
-      text('2026-01-05T09:31:00.000Z: review to dev (corrected)'),
+      text('2026-01-05 09:30: dev to review (gate_passed)'),
+      text('2026-01-05 09:31: review to dev (corrected)'),
       quoted(correction),
-      text('2026-01-05T09:31:00.000Z: review to dev (returned B13)'),
+      text('2026-01-05 09:31: review to dev (returned B13)'),
     ]);
   });
 

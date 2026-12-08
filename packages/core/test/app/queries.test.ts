@@ -1,5 +1,6 @@
 import {
   EVENT_KINDS,
+  formatInstant,
   OPERATIONS,
   configSchema,
   type ActorId,
@@ -1913,6 +1914,49 @@ describe('task history summaries', () => {
         'Session worker-1: PR none → o/r#7, lifecycle running → completed, ended (completed)',
     },
     {
+      name: 'a rate limit reset in facts',
+      rows: [
+        ['session_facts_changed', { facts: session }],
+        [
+          'session_facts_changed',
+          { facts: { ...session, health: 'rate_limited', rateLimitResetAt: LATER } },
+        ],
+      ],
+      summary: `Session worker-1: health working → rate_limited, rate limit reset at none → ${formatInstant(LATER, 'UTC')}`,
+    },
+    {
+      name: 'a rate limit reset moved within its minute',
+      rows: [
+        [
+          'session_facts_changed',
+          {
+            facts: { ...session, health: 'rate_limited', rateLimitResetAt: '2026-11-04T10:15:05Z' },
+          },
+        ],
+        [
+          'session_facts_changed',
+          {
+            facts: { ...session, health: 'rate_limited', rateLimitResetAt: '2026-11-04T10:15:50Z' },
+          },
+        ],
+      ],
+      summary: 'Session worker-1: rate limit reset at 2026-11-04 10:15:05 → 2026-11-04 10:15:50',
+    },
+    {
+      name: 'a new session end time with the same end reason',
+      rows: [
+        [
+          'session_facts_changed',
+          { facts: { ...session, lifecycle: 'completed', endedAt: AT, endReason: 'complete' } },
+        ],
+        [
+          'session_facts_changed',
+          { facts: { ...session, lifecycle: 'completed', endedAt: LATER, endReason: 'complete' } },
+        ],
+      ],
+      summary: `Session worker-1: ended at ${formatInstant(AT, 'UTC')} → ${formatInstant(LATER, 'UTC')}`,
+    },
+    {
       name: 'ticket facts',
       rows: [
         ['ticket_facts_changed', { facts: ticket }],
@@ -1935,6 +1979,119 @@ describe('task history summaries', () => {
   ])('summarises $name', async ({ rows, summary }) => {
     const events = await history(rows);
     expect(events.at(-1)?.summary).toBe(summary);
+  });
+
+  it.each<{ name: string; rows: readonly Row[]; summary: string; times: unknown }>([
+    {
+      name: 'a turn wait',
+      rows: [
+        [
+          'turn_wait_started',
+          { turn: 'T1', reason: 'CI', until: '2026-11-04T10:15:55.000Z', waits: 1 },
+        ],
+      ],
+      summary: 'Turn T1 waits until 2026-11-04 10:15: CI',
+      times: { until: '2026-11-04T10:15:55.000Z' },
+    },
+    {
+      name: 'a rate limit reset set in facts',
+      rows: [
+        ['session_facts_changed', { facts: session }],
+        [
+          'session_facts_changed',
+          {
+            facts: {
+              ...session,
+              health: 'rate_limited',
+              rateLimitResetAt: '2026-11-04T10:15:55.200Z',
+            },
+          },
+        ],
+      ],
+      summary:
+        'Session worker-1: health working → rate_limited, rate limit reset at none → 2026-11-04 10:15',
+      times: {
+        before: {},
+        after: { rateLimitResetAt: '2026-11-04T10:15:55.200Z' },
+      },
+    },
+    {
+      name: 'a rate limit reset moved within its second',
+      rows: [
+        [
+          'session_facts_changed',
+          {
+            facts: {
+              ...session,
+              health: 'rate_limited',
+              rateLimitResetAt: '2026-11-04T10:15:05.100Z',
+            },
+          },
+        ],
+        [
+          'session_facts_changed',
+          {
+            facts: {
+              ...session,
+              health: 'rate_limited',
+              rateLimitResetAt: '2026-11-04T10:15:05.900Z',
+            },
+          },
+        ],
+      ],
+      summary:
+        'Session worker-1: rate limit reset at 2026-11-04 10:15:05.100 → 2026-11-04 10:15:05.900',
+      times: {
+        before: { rateLimitResetAt: '2026-11-04T10:15:05.100Z' },
+        after: { rateLimitResetAt: '2026-11-04T10:15:05.900Z' },
+      },
+    },
+    {
+      name: 'a session end time moved',
+      rows: [
+        [
+          'session_facts_changed',
+          {
+            facts: {
+              ...session,
+              lifecycle: 'completed',
+              endedAt: '2026-11-04T10:14:00.000Z',
+              endReason: 'complete',
+            },
+          },
+        ],
+        [
+          'session_facts_changed',
+          {
+            facts: {
+              ...session,
+              lifecycle: 'completed',
+              endedAt: '2026-11-04T10:15:59.000Z',
+              endReason: 'complete',
+            },
+          },
+        ],
+      ],
+      summary: 'Session worker-1: ended at 2026-11-04 10:14 → 2026-11-04 10:15',
+      times: {
+        before: { endedAt: '2026-11-04T10:14:00.000Z' },
+        after: { endedAt: '2026-11-04T10:15:59.000Z' },
+      },
+    },
+    {
+      name: 'a facts change without a time',
+      rows: [
+        ['session_facts_changed', { facts: session }],
+        ['session_facts_changed', { facts: { ...session, branch: 'b' } }],
+      ],
+      summary: 'Session worker-1: branch a → b',
+      times: undefined,
+    },
+  ])('keeps the exact stored time behind $name in times', async ({ rows, summary, times }) => {
+    const event = (await history(rows)).at(-1);
+    expect(event?.summary).toBe(summary);
+    expect(event?.times).toEqual(times);
+    if (times === undefined) expect(event).not.toHaveProperty('times');
   });
 
   it('shows an unreadable facts row with its fixed text', async () => {

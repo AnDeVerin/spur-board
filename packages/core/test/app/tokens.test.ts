@@ -1,5 +1,5 @@
 import { scanTransaction } from '../../src/app/secrets.ts';
-import { RESERVED_PROJECT } from '@spur-board/contracts';
+import { formatInstant, RESERVED_PROJECT } from '@spur-board/contracts';
 import { createHash } from 'node:crypto';
 import { createFakeGateway } from '@spur-board/gateway-testkit';
 import { sql } from 'kysely';
@@ -769,7 +769,7 @@ describe('token request input', () => {
       .select('text')
       .executeTakeFirstOrThrow();
     expect(item.text).toBe(
-      `Approve operator token desk (request ${HASH.slice(0, 10)}) for workspace/desk on local, requested ${AT.toISOString()}?`,
+      `Approve operator token desk (request ${HASH.slice(0, 10)}) for workspace/desk on local, requested ${formatInstant(AT, 'UTC')}?`,
     );
   });
 

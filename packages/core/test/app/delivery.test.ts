@@ -2549,7 +2549,9 @@ describe('transport health', () => {
     ]);
     const promoted = await activeTransportItems(ctx);
     expect(promoted).toHaveLength(1);
-    expect(promoted[0]?.text).toContain('(token_revoked)');
+    expect(promoted[0]?.text).toMatch(
+      /delivery down since \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(token_revoked\)$/,
+    );
     await ctx.sender.recordConnection('up', ctx.fake.platform.now());
     expect((await healthRows(ctx)).map((h) => [h.space, h.reason])).toEqual([
       ['orchestrators', 'token_revoked'],
