@@ -10,7 +10,11 @@
   an `outbox` row, and the sender does the IO after commit. So a rollback has nothing to undo.
 - Write outbox rows only through the producers in `packages/core/src/app/outbox.ts`, with the
   caller's `trx`. A new kind gets its payload schema, `KIND_SPACE` and `KIND_PRIORITY` entries
-  there; the space comes from the kind, never from the payload.
+  there; the space comes from the kind, never from the payload. The one exception is the
+  stored `outbox.space`, set at insert (`rowSpace` in `packages/core/src/app/outbox.ts`): a
+  `feed.line` of a reviews-flow task goes to `reviews` while `slack.channels.reviews` is set, a
+  `feed.line.edit` copies its line's space, and a start without the channel moves unsent
+  reviews lines back to the feed (`rehomeReviewsRows` in `packages/core/src/app/sender.ts`).
 - A row that must follow another (reply, close, edit) sets `parent_outbox_id` to the thread's
   latest row; none is written under a dead one. A conversation row retired as `slack off` by a
   start without Slack (`retireGatewayRows` in `packages/core/src/app/sender.ts`) is not the
