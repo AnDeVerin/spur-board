@@ -673,7 +673,7 @@ async function unhandledFeedback(
   return [...recalled, ...fromSnapshot].filter((entry) => {
     const edited = entry.editedAt === undefined ? -Infinity : Date.parse(entry.editedAt);
     const last = Math.max(Date.parse(entry.postedAt), edited);
-    const cutoff = threadsSettled(entry, last, pr, project.operatorGithubLogin)
+    const cutoff = threadsSettled(entry, last, newestSettled, pr, project.operatorGithubLogin)
       ? newestSettled
       : newest;
     return (
@@ -686,16 +686,25 @@ async function unhandledFeedback(
 /**
  * Whether `entry` is a review whose every inline comment sits in a thread `pr` reads resolved and
  * that `agentLogin` (the worker's account) answered in a review posted after `last`, the entry's
- * post or last edit. A comment without a thread id, or in a thread the snapshot does not list,
- * keeps it unsettled; so does a later reply or edit by anyone else, which needs its own answer.
+ * post or last edit, and at or before `settledAt`, the submit that would handle it. A comment
+ * without a thread id, or in a thread the snapshot does not list, keeps it unsettled; so does a
+ * later reply or edit by anyone else, which needs its own answer, and an answer posted only after
+ * that submit, which the submit did not see: the next Dev submit settles it.
  */
-function threadsSettled(entry: Handed, last: number, pr: PrFacts, agentLogin: string): boolean {
+function threadsSettled(
+  entry: Handed,
+  last: number,
+  settledAt: number,
+  pr: PrFacts,
+  agentLogin: string,
+): boolean {
   const comments = entry.kind === 'review' ? (entry.comments ?? []) : [];
   const answers = (pr.feedback ?? []).filter(
     (own) =>
       own.kind === 'review' &&
       own.author?.login.toLowerCase() === agentLogin.toLowerCase() &&
-      Date.parse(own.postedAt) > last,
+      Date.parse(own.postedAt) > last &&
+      Date.parse(own.postedAt) <= settledAt,
   );
   return (
     comments.length > 0 &&

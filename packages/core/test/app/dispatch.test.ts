@@ -16002,8 +16002,10 @@ describe('a review thread the worker answered', () => {
   /**
    * The cutoff of a review whose threads the worker settled: a turned submit in Dev handles it, a
    * turned submit in another handling column (QA with `orchestrator: none`, held by the operator)
-   * does not, and a shadow submit handles it in any handling column. The review and the answer
-   * are posted before that submit and read by the first poll after it.
+   * does not, and a shadow submit handles it in any handling column. The review is posted before
+   * that submit and read, with the answer, by the first poll after it. An answer posted after
+   * the submit settles nothing for it: the review goes to the next Dev turn, whose submit of the
+   * same head then handles it (`resubmit`).
    */
   it.each([
     { name: 'a turned Dev submit', mode: 'on', column: 'dev', at: 'review', rehanded: [] },
@@ -16015,8 +16017,25 @@ describe('a review thread the worker answered', () => {
       at: 'ready-to-merge',
       rehanded: [],
     },
+    {
+      name: 'a turned Dev submit, answered only after it',
+      mode: 'on',
+      column: 'dev',
+      answer: 'after',
+      at: 'dev',
+      rehanded: ['r-notes'],
+    },
+    {
+      name: 'a turned Dev submit, answered only after it, then a Dev submit',
+      mode: 'on',
+      column: 'dev',
+      answer: 'after',
+      resubmit: true,
+      at: 'review',
+      rehanded: ['r-notes'],
+    },
   ] as const)(
-    'a review answered and resolved before $name, read after it: $at, Dev hands $rehanded',
+    'a review posted before $name, read after it: $at, Dev hands $rehanded',
     async (row) => {
       const ctx = await started({ mode: row.mode, qa: true, qaOrchestrator: 'none' });
       const shadow = row.mode === 'shadow';
@@ -16033,10 +16052,18 @@ describe('a review thread the worker answered', () => {
       if (!shadow && row.column === 'qa') await ctx.ack('operator', turn);
       const review = inThread('r-notes', EXTERNAL, ctx.at());
       ctx.wait(1_000);
+      const after = 'answer' in row;
+      if (after) await ctx.submit(WORKER, turn, A);
+      ctx.wait(1_000);
       const answer = inThread('r-reply', 'agent-bot', ctx.at());
-      await ctx.submit(row.column === 'qa' && !shadow ? 'operator' : WORKER, turn, A);
+      if (!after) await ctx.submit(row.column === 'qa' && !shadow ? 'operator' : WORKER, turn, A);
 
       await ctx.pr({ feedback: [review, answer], ...threads(true) });
+      if ('resubmit' in row) {
+        const next = (await ctx.openTurn())?.id ?? '';
+        await ctx.ack(WORKER, next);
+        await ctx.submit(WORKER, next, A);
+      }
 
       const task = await ctx.task();
       expect(shadow ? task.shadow_column : task.column).toBe(row.at);
