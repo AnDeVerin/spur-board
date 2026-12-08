@@ -667,9 +667,12 @@ async function unhandledFeedback(
   const baseline = await editBaselines(trx, { kind: 'pr', repo: pr.repo, number: pr.number });
   return [...recalled, ...fromSnapshot].filter((entry) => {
     const edited = entry.editedAt === undefined ? -Infinity : Date.parse(entry.editedAt);
-    const cutoff = threadsSettled(entry, pr, project.operatorGithubLogin) ? newestAny : newest;
+    const last = Math.max(Date.parse(entry.postedAt), edited);
+    const cutoff = threadsSettled(entry, last, pr, project.operatorGithubLogin)
+      ? newestAny
+      : newest;
     return (
-      !(Math.max(Date.parse(entry.postedAt), edited) <= cutoff) &&
+      !(last <= cutoff) &&
       (cursor === undefined || isNewer(entry, cursor) || edited > baseline(entry))
     );
   });
@@ -677,16 +680,12 @@ async function unhandledFeedback(
 
 /**
  * Whether `entry` is a review whose every inline comment sits in a thread `pr` reads resolved and
- * that `agentLogin` (the worker's account) answered in a review posted after the entry and its
- * last edit. A comment without a thread id, or in a thread the snapshot does not list, keeps it
- * unsettled; so does a later reply or edit by anyone else, which needs its own answer.
+ * that `agentLogin` (the worker's account) answered in a review posted after `last`, the entry's
+ * post or last edit. A comment without a thread id, or in a thread the snapshot does not list,
+ * keeps it unsettled; so does a later reply or edit by anyone else, which needs its own answer.
  */
-function threadsSettled(entry: Handed, pr: PrFacts, agentLogin: string): boolean {
+function threadsSettled(entry: Handed, last: number, pr: PrFacts, agentLogin: string): boolean {
   const comments = entry.kind === 'review' ? (entry.comments ?? []) : [];
-  const last = Math.max(
-    Date.parse(entry.postedAt),
-    entry.editedAt === undefined ? -Infinity : Date.parse(entry.editedAt),
-  );
   const answers = (pr.feedback ?? []).filter(
     (own) =>
       own.kind === 'review' &&
