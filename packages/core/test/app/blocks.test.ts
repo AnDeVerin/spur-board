@@ -1366,6 +1366,55 @@ describe('curator delivery', () => {
     },
   );
 
+  it.each([true, false])(
+    'with slack.feedLines.curatorAnswer %s closes the block and stores the answer',
+    async (on) => {
+      const board = configSchema.parse({
+        ...used,
+        slack: { ...used.slack, feedLines: { curatorAnswer: on } },
+      });
+      const { store, apply, ops: curated } = await curatorBoard('qa', board);
+      const { block } = await apply(curated.ask, { task: KEY, text: 'Q?' }, author, 'ask');
+      const answered = await apply(curated.answer, { block: block.id, text: 'A.' }, curator, 'a');
+      expect(answered.block).toMatchObject({ state: 'unblocked', outcome: 'done' });
+      const comment = await store.db
+        .selectFrom('comment')
+        .select('text')
+        .where('id', '=', Number(answered.comment.id.slice(1)))
+        .executeTakeFirst();
+      expect(comment?.text).toBe('A.');
+      expect((await feedLines(store)).map((line) => line.dedupeKey)).toEqual(
+        on ? [`feed.line:curator-answer:comment:${answered.comment.id.slice(1)}`] : [],
+      );
+    },
+  );
+
+  it('keeps operator item lines with every slack.feedLines line false', async () => {
+    const off = { live: false, reviewReport: false, reviewEnded: false, reviewNewCommit: false };
+    const board = configSchema.parse({
+      ...used,
+      slack: { ...used.slack, feedLines: { ...off, curatorAnswer: false } },
+    });
+    const { store, apply, ops: curated } = await curatorBoard('qa', board);
+    const { block } = await apply(curated.ask, { task: KEY, text: 'Q?' }, author, 'ask');
+    await apply(curated.answer, { block: block.id, text: 'A.' }, curator, 'a');
+    await scanTransaction(store, board, (trx) =>
+      raiseItem(trx, {
+        itemKey: 'gap',
+        kind: 'inbound_gap',
+        text: 'Needs attention',
+        url: 'https://example.com',
+        taskId: null,
+        blockId: null,
+        at: new Date(NOW),
+      }),
+    );
+    const lines = await feedLines(store);
+    expect(lines.map((line) => line.payload)).toEqual([
+      expect.objectContaining({ itemKey: 'gap', actions: expect.any(Array) as unknown }),
+    ]);
+  });
+
   it('writes no second curator line on a replay', async () => {
     const { store, apply, ops: curated } = await curatorBoard('qa', used);
     const { block } = await apply(curated.ask, { task: KEY, text: 'Q?' }, author, 'ask');

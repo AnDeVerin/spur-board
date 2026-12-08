@@ -111,7 +111,9 @@ export async function orchestratorSessions(db: Trx, config: Config) {
 /**
  * Called from an accepted observation's transaction after board and item reconciliation.
  * The version marker and feed row share that transaction with the source-state update. With
- * Slack off it writes neither, so the first poll after Slack is set posts the line.
+ * Slack off it writes neither, so the first poll after Slack is set posts the line. With
+ * `slack.feedLines.live` false it writes the marker and no row, so switching the line on later
+ * does not announce the running version.
  */
 export async function enqueueLiveAfterFirstPoll(
   trx: Trx,

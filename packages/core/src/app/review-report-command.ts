@@ -92,7 +92,8 @@ function reportLine(line: {
  * is not archived and the sha is the board's head of the pull request; then the turn closes
  * `submitted` and the round rules place the task with it. Any other is late and moves nothing. The
  * same content again adds nothing, unless the stored one is late and this one is accepted. Each
- * stored report writes one feed line, late or not, without its note or the turn id (`reportLine`).
+ * stored report writes one feed line, late or not, without its note or the turn id (`reportLine`),
+ * unless `slack.feedLines.reviewReport` is false.
  */
 export function createReviewReportMutation(deps: {
   config: Config;
@@ -199,6 +200,7 @@ export function createReviewReportMutation(deps: {
       );
       await enqueueReviewsLine(trx, {
         task,
+        line: 'reviewReport',
         anchor: `report:${String(report.id)}`,
         text: reportLine({
           round: await roundOf(trx, turn),

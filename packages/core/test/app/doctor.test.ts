@@ -241,6 +241,21 @@ describe('live feed announcement', () => {
     expect((await liveRows(store)).map((row) => row.dedupe_key)).toEqual(['doctor:live:1.2.3']);
   });
 
+  it('slack.feedLines.live false writes the marker and no line, so a later switch-on posts none', async () => {
+    const { store, core } = setup();
+    const slack = { ...SLACK_ON, feedLines: { live: false } };
+    const off = core('1.2.3', configSchema.parse({ ...config, slack }));
+    for (const source of sources) await poll(off, source);
+    const marker = store.db
+      .selectFrom('meta')
+      .select('value')
+      .where('key', '=', 'doctor_live_version');
+    expect((await marker.executeTakeFirst())?.value).toBe('"1.2.3"');
+    const on = core('1.2.3');
+    for (const source of sources) await poll(on, source);
+    expect(await liveRows(store)).toEqual([]);
+  });
+
   it('rolls back the marker and feed row with the observation transaction', async () => {
     const { store } = setup();
     await expect(
