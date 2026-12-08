@@ -9,6 +9,12 @@
 # they took gates 21.4, dispatch 18.0, health 11.7 and rest 21.9 min: about 45 min here for the
 # longest. Give a file its own shard when a shard nears the timeout. The last shard takes every domain file the others do not name,
 # so a new file is mutated without a workflow change.
+# Stryker's initial test run executes a shard's related tests in full on every run; the
+# incremental cache does not shorten it. On 2026-12-08 it took 3.3-5.2 min per shard.
+# `dryRunTimeoutMinutes` in stryker.config.json is 20 (Stryker's default is 5): about 3.8x
+# the longest measured initial run. The longest mutant phase is now rest's (about 40 min warm on
+# 2026-12-08), so an initial run that uses most of the 20 minutes can push rest past
+# `timeout-minutes: 60`.
 name: weekly-mutation
 
 on:
