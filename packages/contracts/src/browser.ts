@@ -348,6 +348,30 @@ export const taskGetOutputSchema = z.strictObject({
 });
 
 export const taskHistoryInputSchema = z.strictObject({ task: taskKeyInputSchema });
+/** The time facts a facts event changed, by name, as the facts store them. */
+const historyTimeFactsSchema = z.strictObject({
+  rateLimitResetAt: z.iso
+    .datetime()
+    .optional()
+    .describe('The session rate limit reset time; absent when unset.'),
+  endedAt: z.iso
+    .datetime()
+    .nullable()
+    .optional()
+    .describe('The session end time, or null when unset.'),
+});
+const historyTimesSchema = z.strictObject({
+  until: z
+    .string()
+    .optional()
+    .describe('When the turn wait ends, as stored (turn_wait_started); ISO 8601 UTC.'),
+  before: historyTimeFactsSchema
+    .optional()
+    .describe('The changed time facts before the facts event.'),
+  after: historyTimeFactsSchema
+    .optional()
+    .describe('The changed time facts after the facts event.'),
+});
 const taskHistoryEventSchema = z
   .strictObject({
     at: z.iso.datetime().describe('When it happened, ISO 8601 UTC.'),
@@ -360,6 +384,11 @@ const taskHistoryEventSchema = z
         'Channel the write arrived through, whoever the actor: web or slack, or cli or mcp as the board client reported it; absent for scheduled and board writes and older clients.',
       ),
     summary: z.string().describe('What happened, in one line.'),
+    times: historyTimesSchema
+      .optional()
+      .describe(
+        'The exact stored values behind the times the summary shows to the minute, by the field it names. Present only when the summary shows such a time.',
+      ),
   })
   .describe('One journal event.');
 export const taskHistoryOutputSchema = z.strictObject({
@@ -376,6 +405,7 @@ const taskHistoryReadSchema = taskHistoryOutputSchema.extend({
     taskHistoryEventSchema.extend({
       kind: z.string().min(1),
       via: z.string().min(1).optional(),
+      times: historyTimesSchema.loose().optional(),
     }),
   ),
 });

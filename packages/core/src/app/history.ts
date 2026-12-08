@@ -254,12 +254,41 @@ function changeText(field: string, before: unknown, after: unknown, tz: string):
   return `${name} ${shown(before)} → ${shown(after)}`;
 }
 
+/** Exact stored times behind a summary (`times` of a `task.history` event). */
+interface TimeFacts {
+  rateLimitResetAt?: string;
+  endedAt?: string | null;
+}
+interface Times {
+  until?: string;
+  before?: TimeFacts;
+  after?: TimeFacts;
+}
+
+/** Fact fields whose changes a summary shows as times. */
+const TIME_FIELDS = ['rateLimitResetAt', 'endedAt'] as const;
+
+/** The time facts `fields` of `facts`, as stored: a set value or null; an unset one is left out. */
+function timeFacts(facts: Facts, fields: readonly (typeof TIME_FIELDS)[number][]): TimeFacts {
+  const picked: TimeFacts = {};
+  for (const field of fields) {
+    const value = facts[field];
+    if (typeof value === 'string') picked[field] = value;
+    else if (value === null && field === 'endedAt') picked.endedAt = null;
+  }
+  return picked;
+}
+
 /**
- * The summary of a facts row against the entity's previous facts on this task, or null when it
- * changes nothing a row names.
+ * The summary of a facts row against the entity's previous facts on this task, with the exact
+ * values of the times it shows, or null when it changes nothing a row names.
  */
-function factsSummary(entity: Entity, previous: Facts | undefined, tz: string): string | null {
-  if (previous === undefined) return `${entity.prefix}: first observed`;
+function factsSummary(
+  entity: Entity,
+  previous: Facts | undefined,
+  tz: string,
+): { text: string; times?: Times } | null {
+  if (previous === undefined) return { text: `${entity.prefix}: first observed` };
   const unnamed = UNNAMED[entity.kind];
   const changed = FIELDS[entity.kind].filter(
     (field) =>
@@ -270,10 +299,17 @@ function factsSummary(entity: Entity, previous: Facts | undefined, tz: string): 
     ? changed.filter((field) => field !== 'endedAt')
     : changed;
   if (named.length === 0) return null;
-  const texts = named
-    .slice(0, NAMED_CHANGES)
-    .map((field) => changeText(field, previous[field], entity.facts[field], tz));
-  return `${entity.prefix}: ${texts.join(', ')}${more(named.length)}`;
+  const shownFields = named.slice(0, NAMED_CHANGES);
+  const texts = shownFields.map((field) =>
+    changeText(field, previous[field], entity.facts[field], tz),
+  );
+  const text = `${entity.prefix}: ${texts.join(', ')}${more(named.length)}`;
+  const timed = TIME_FIELDS.filter((field) => shownFields.includes(field));
+  if (timed.length === 0) return { text };
+  return {
+    text,
+    times: { before: timeFacts(previous, timed), after: timeFacts(entity.facts, timed) },
+  };
 }
 
 /**
@@ -417,6 +453,17 @@ function summaryOf<K extends EventKind>(
   return SUMMARIES[kind];
 }
 
+/** The exact stored times behind a payload summary, by the kind that shows them. */
+const PAYLOAD_TIMES: { [K in EventKind]?: (payload: Payload<K>) => Times } = {
+  turn_wait_started: (p) => ({ until: p.until }),
+};
+
+function payloadTimes(kind: EventKind, payloadText: string): Times | undefined {
+  const times = PAYLOAD_TIMES[kind] as ((payload: unknown) => Times) | undefined;
+  const payload = times === undefined ? null : payloadOf(kind, payloadText);
+  return times === undefined || payload === null ? undefined : times(payload);
+}
+
 /** The summary built from a row's payload, or null to fall back to the fixed text. */
 function payloadSummary(kind: EventKind, payloadText: string, tz: string): string | null {
   const summarize = summaryOf(kind);
@@ -439,14 +486,16 @@ export function historyEvents(rows: readonly Selectable<EventTable>[], tz: strin
     if (kind === undefined || kind === 'task_reordered') return [];
     const entity = factsEntity(kind, row.payload);
     let summary: string | null;
+    let times: Times | undefined;
     if (entity !== null && kind !== 'link_added') {
-      const text = factsSummary(entity, previous.get(entity.key), tz);
+      const facts = factsSummary(entity, previous.get(entity.key), tz);
       previous.set(entity.key, entity.facts);
-      if (text === null) return [];
-      summary = text;
+      if (facts === null) return [];
+      ({ text: summary, times } = facts);
     } else {
       if (entity !== null) previous.set(entity.key, entity.facts);
       summary = payloadSummary(kind, row.payload, tz);
+      times = summary === null ? undefined : payloadTimes(kind, row.payload);
     }
     const via = VIAS.find((value) => value === row.via);
     return [
@@ -459,6 +508,7 @@ export function historyEvents(rows: readonly Selectable<EventTable>[], tz: strin
           actor: eventActor(row),
           ...(via === undefined ? {} : { via }),
           summary: (summary ?? EVENT_SUMMARIES[kind]).replace(/\s+/g, ' ').trim(),
+          ...(times === undefined ? {} : { times }),
         },
       },
     ];

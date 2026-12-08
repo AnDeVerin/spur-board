@@ -1399,8 +1399,9 @@ describe('snapshot', () => {
     // #1020 adds the required bindings.curators of status.get and rewords the inbox.operator
     // description: _board entries also reach an operator every board project lists.
     // #1040 adds the reviews space to status.get transport[].spaces.
+    // #1044 adds the optional times of task.history events, the exact values behind the summary.
     expect(await catalogVersion(baseline)).toBe(
-      '42793f49fa88372b45f75f2742b0ef6a44cb605bad30975f15c6489b9f4707dd',
+      '2a22cea47014474499f9f64bee252d25417985a24f934eb70a3574e3575c1b2c',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
