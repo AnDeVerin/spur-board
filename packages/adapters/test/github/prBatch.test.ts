@@ -3796,6 +3796,29 @@ describe('PR index cache', () => {
     await run.poll();
     expect(run.details()).toEqual([7]);
   });
+  it('reads an open requested PR in full again when only a review thread resolves', async () => {
+    const run = scenario();
+    const first = await run.poll();
+    expect(run.details()).toEqual([7, 8]);
+    expect((factsFor(first, 8) as { reviewThreads: unknown }).reviewThreads).toEqual([
+      { resolved: false },
+    ]);
+    // updatedAt stays put: only the thread's isResolved moves.
+    run.state.index = (n) =>
+      indexPr(
+        n,
+        n === 7
+          ? { state: 'MERGED' }
+          : { reviewThreads: { totalCount: 1, nodes: [{ isResolved: true }] } },
+      );
+    run.state.detail = (n) =>
+      n === 7 ? merged(n) : { ...wire(n), reviewThreads: conn([{ isResolved: true }]) };
+    const second = await run.poll();
+    expect(run.details()).toEqual([8]);
+    expect((factsFor(second, 8) as { reviewThreads: unknown }).reviewThreads).toEqual([
+      { resolved: true },
+    ]);
+  });
   it.each(['PENDING', 'EXPECTED', 'ERROR', 'SOMETHING_NEW'])(
     'reads an open PR in full again while its rollup is %s',
     async (state) => {
