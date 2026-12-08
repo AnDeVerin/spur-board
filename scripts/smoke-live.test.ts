@@ -97,6 +97,20 @@ describe('live conformance process preflight', () => {
     );
   });
 
+  it('rejects the configured reviews channel as the test channel', async () => {
+    const testHome = home({
+      config: `${VALID_CONFIG_YAML}\nslack:\n  channels:\n    feed: CFEED00000\n    orchestrators: CORCH00000\n    reviews: CTEST00000`,
+      secrets: 'SLACK_BOT_TOKEN=bot-secret-canary\nSLACK_APP_TOKEN=app-secret-canary\n',
+    });
+    await expect(
+      liveSettings({
+        BOARD_HOME: testHome,
+        BOARD_LIVE_CHANNEL: 'CTEST00000',
+        BOARD_LIVE_CHANNEL_NAME: 'conformance-test',
+      }),
+    ).rejects.toThrow(/^The test channel must differ from configured destinations\.$/);
+  });
+
   it('requires operator.slack before any network call', async () => {
     const testHome = home({
       config: VALID_CONFIG_YAML.replace('operator:\n  slack: U0000000000\n', ''),
