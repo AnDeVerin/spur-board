@@ -12,8 +12,9 @@
 # Stryker's initial test run executes a shard's related tests in full on every run; the
 # incremental cache does not shorten it. On 2026-12-08 it took 3.3-5.2 min per shard.
 # `dryRunTimeoutMinutes` in stryker.config.json is 20 (Stryker's default is 5): about 3.8x
-# the longest measured initial run, and it still leaves the longest cold mutant phase (gates, about
-# 36 min) room inside `timeout-minutes: 60`.
+# the longest measured initial run. The longest mutant phase is now rest's (about 40 min warm on
+# 2026-12-08), so an initial run that uses most of the 20 minutes can push rest past
+# `timeout-minutes: 60`.
 name: weekly-mutation
 
 on:
