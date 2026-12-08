@@ -100,7 +100,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /An approval\s+hides its inline comments\./,
         /Bots \(GitHub Apps\) neither return a task, approve it nor block\s+an approval; their threads still count/,
         /Handled means handed by ID to a Dev turn; in shadow\s+mode, a later submit in Dev or an executor `none` column handles it/,
-        /A later Dev submit\s+handles a review whose threads that login all answered and resolved/,
+        /A later Dev submit\s+handles a review with threads, all answered and resolved by that login\./,
         /An edit after the hand makes it unhandled again, returning a task right of Dev/,
       ],
       keys: [

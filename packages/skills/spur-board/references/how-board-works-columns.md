@@ -86,7 +86,7 @@ that login: a PR comment is a change request; talk to agents in Slack
 hides its inline comments. Bots (GitHub Apps) neither return a task, approve it nor block
 an approval; their threads still count. Handled means handed by ID to a Dev turn; in shadow
 mode, a later submit in Dev or an executor `none` column handles it. A later Dev submit
-handles a review whose threads that login all answered and resolved.
+handles a review with threads, all answered and resolved by that login.
 An edit after the hand makes it unhandled again, returning a task right of Dev.
 A status comment whose last line is a hidden `board-reviewer-progress` or
 `board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count; `projects[].reposWithoutCi` waives absent ones
