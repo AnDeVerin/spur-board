@@ -5,6 +5,11 @@
   with `--bot`; keep bots off `stand-reviewer`, or its approvals stop counting. `review` with
   `--threads <n>` also opens n unresolved review threads; `fake github pr <n> resolve` resolves
   them all, or one with `--thread PRRT_<n>_<i>`.
+- `review --threads <n> --inline` gives each thread's first comment to the review, as GitHub
+  does; without `--inline` it belongs to no review and no feedback entry links the thread.
+  `fake github pr <n> reply --thread PRRT_<n>_<i>` adds a commented review by the author
+  holding a reply in that thread; `--author stand-agent` is the worker's reply. Scenario
+  `dispatch-answered-thread` plays both.
 - `fake github pr <n> request-review <login|org/team>` adds a pending review request and a
   `ReviewRequestedEvent`; `remove-review-request` drops it and adds a
   `ReviewRequestRemovedEvent` naming the removed entry. Each event takes the PR's new
