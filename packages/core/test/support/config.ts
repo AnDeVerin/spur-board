@@ -1,8 +1,10 @@
-import { configSchema } from '@spur-board/contracts';
-import { SLACK_ON_CONFIG } from '@spur-board/gateway-testkit/config';
+import { configSchema, type Config } from '@spur-board/contracts';
+import { SLACK_ON_CONFIG, SLACK_REVIEWS_CONFIG } from '@spur-board/gateway-testkit/config';
 
 /** The `slack` block that turns Slack on, so the board writes gateway rows. */
 export const SLACK_ON = SLACK_ON_CONFIG;
+/** `SLACK_ON` with the optional reviews space configured too. */
+export const SLACK_REVIEWS = SLACK_REVIEWS_CONFIG;
 
 /** A parsed one-project GitHub-issues config; parsing applies the schema defaults. */
 export const testConfig = configSchema.parse({
@@ -34,3 +36,9 @@ export const slackOffConfig = configSchema.parse({
   projects: testConfig.projects,
   digest: { tz: 'UTC' },
 });
+
+/** `testConfig` with the reviews space configured. */
+export const reviewsConfig: Config = {
+  ...testConfig,
+  slack: { ...testConfig.slack, ...SLACK_REVIEWS },
+};

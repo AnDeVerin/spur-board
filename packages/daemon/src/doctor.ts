@@ -1100,29 +1100,37 @@ export async function runDaemonDoctor(
           : 'Check the Slack bot token.',
       ),
     );
-    for (const [id, channel] of [
+    const members: [string, string | undefined][] = [
       ['slack.orchestrators_member', config.slack.channels.orchestrators],
       ['slack.feed_member', config.slack.channels.feed],
-    ] as const) {
-      const response =
-        botToken && channel
-          ? await request(
-              ctx,
-              fetcher,
-              deadlineMs,
-              id,
-              new URL(`conversations.info?channel=${encodeURIComponent(channel)}`, slackBase),
-              { headers: slackHeaders },
-            )
-          : null;
-      checks.push(
-        check(
+    ];
+    // The reviews channel is optional: checked only when it is configured.
+    if (config.slack.channels.reviews !== undefined) {
+      members.push(['slack.reviews_member', config.slack.channels.reviews]);
+    }
+    // Probed at once, each under its own deadline, so a third channel adds no wait; the checks
+    // keep the order of `members`.
+    const memberChecks = await Promise.all(
+      members.map(async ([id, channel]) => {
+        const response =
+          botToken && channel
+            ? await request(
+                ctx,
+                fetcher,
+                deadlineMs,
+                id,
+                new URL(`conversations.info?channel=${encodeURIComponent(channel)}`, slackBase),
+                { headers: slackHeaders },
+              )
+            : null;
+        return check(
           id,
           (await slackBody(response, slackMemberWire)) !== null,
           'Invite the bot to the configured channel ID.',
-        ),
-      );
-    }
+        );
+      }),
+    );
+    checks.push(...memberChecks);
 
     const configToken = secrets['SLACK_APP_CONFIG_TOKEN'];
     if (!configToken || !config.slack.appId) {

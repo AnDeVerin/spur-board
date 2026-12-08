@@ -32,7 +32,8 @@ Implement in small chunks, check each one, commit when green. The spec is a hypo
 
 ## Docs
 - A behaviour change ships its doc updates in the same commit, on every surface in
-  `## Doc surfaces` of the handoff page.
+  `## Doc surfaces` of the handoff page, except agent files, which go in their own commit
+  (`gitflow`).
 
 ## Reporting
 - Run `pnpm guardrails <sha>` before the PR; list every changed check as `## Changed checks` of

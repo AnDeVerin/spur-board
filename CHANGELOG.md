@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.28.0](https://github.com/AnDeVerin/spur-board/compare/v1.27.0...v1.28.0) (2026-12-08)
+
+### Features
+
+* **core:** [#1040](https://github.com/AnDeVerin/spur-board/issues/1040) post reviews-flow feed lines to an optional Slack channel ([#1048](https://github.com/AnDeVerin/spur-board/issues/1048)) ([221b6f0](https://github.com/AnDeVerin/spur-board/commit/221b6f05269e758bd71572892219e1177579f6ee))
+
 ## [1.27.0](https://github.com/AnDeVerin/spur-board/compare/v1.26.2...v1.27.0) (2026-12-08)
 
 ### Features

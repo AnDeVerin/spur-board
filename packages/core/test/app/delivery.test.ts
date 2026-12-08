@@ -10,7 +10,9 @@ import {
   userIdSchema,
   type ActorId,
   type AddresseeRole,
+  type Config,
   type DeliverRequest,
+  type FlowId,
   type Gateway,
   type Persona,
 } from '@spur-board/contracts';
@@ -29,7 +31,7 @@ import {
   type Store,
 } from '../../src/index.ts';
 import type { Trx } from '../../src/app/board-utils.ts';
-import { raiseItem } from '../../src/app/feed.ts';
+import { clearItem, raiseItem } from '../../src/app/feed.ts';
 import {
   enqueueBoardFeedLine,
   enqueueConversationNotice,
@@ -46,7 +48,7 @@ import {
   type ObservedGateway,
   type ObservedSpur,
 } from '../support/observe.ts';
-import { SLACK_ON, slackOffConfig, testConfig } from '../support/config.ts';
+import { SLACK_ON, reviewsConfig, slackOffConfig, testConfig } from '../support/config.ts';
 
 const PERSONA: Persona = { name: 'worker', role: 'worker' };
 
@@ -67,7 +69,11 @@ interface Ctx {
   sender: Sender;
 }
 
-function setup(profile: FakeProfile = 'slack-like', spaceIntervalMs?: number): Ctx {
+function setup(
+  profile: FakeProfile = 'slack-like',
+  spaceIntervalMs?: number,
+  config: Config = testConfig,
+): Ctx {
   const file = join(mkdtempSync(join(tmpdir(), 'core-delivery-')), 'board.db');
   const store = openStore(file);
   stores.push(store);
@@ -77,7 +83,7 @@ function setup(profile: FakeProfile = 'slack-like', spaceIntervalMs?: number): C
   registered.push(observed, spur);
   const sender = createSender({
     store,
-    config: testConfig,
+    config,
     gateway: observed.gateway,
     spur: spur.spur,
     now: () => fake.platform.now(),
@@ -97,7 +103,7 @@ interface Seed {
 
 async function seedBlock(
   ctx: Ctx,
-  block: { author?: ActorId; addressee?: AddresseeRole } = {},
+  block: { author?: ActorId; addressee?: AddresseeRole; flow?: FlowId } = {},
 ): Promise<Seed> {
   taskCount += 1;
   const key = `o/r#${String(100 + taskCount)}`;
@@ -115,6 +121,7 @@ async function seedBlock(
         column: 'todo',
         shadow_column: null,
         created_at: at,
+        ...(block.flow === undefined ? {} : { flow: block.flow }),
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -956,13 +963,17 @@ describe('limiter', () => {
 });
 
 /** Reopens the store and makes a new sender on it, as a daemon restart does. */
-async function restart(ctx: Ctx, spaceIntervalMs?: number): Promise<Ctx> {
+async function restart(
+  ctx: Ctx,
+  spaceIntervalMs?: number,
+  config: Config = testConfig,
+): Promise<Ctx> {
   await ctx.store.close();
   const store = openStore(ctx.file);
   stores.push(store);
   const sender = createSender({
     store,
-    config: testConfig,
+    config,
     gateway: ctx.observed.gateway,
     spur: ctx.spur.spur,
     now: () => ctx.fake.platform.now(),
@@ -1468,6 +1479,206 @@ describe('delivered records refs', () => {
     };
     await scanTransaction(ctx.store, testConfig, () => probe.gateway.deliver(req));
     expect(probe.violations).toHaveLength(1);
+  });
+});
+
+describe('reviews space', () => {
+  function raiseOn(ctx: Ctx, config: Config, seed: Seed, itemKey: string) {
+    return scanTransaction(ctx.store, config, (trx) =>
+      raiseItem(trx, {
+        itemKey,
+        kind: 'worker_not_reading',
+        text: `${itemKey} on ${seed.key}`,
+        url: 'https://github.com/o/r/pull/1',
+        taskId: seed.taskId,
+        blockId: null,
+        at: ctx.fake.platform.now(),
+      }),
+    );
+  }
+
+  async function clear(ctx: Ctx, config: Config, itemId: number): Promise<void> {
+    await scanTransaction(ctx.store, config, (trx) =>
+      clearItem(trx, itemId, ctx.fake.platform.now()),
+    );
+  }
+
+  async function stored(ctx: Ctx) {
+    const rows = await ctx.store.db
+      .selectFrom('outbox')
+      .select(['dedupe_key', 'space'])
+      .orderBy('id')
+      .execute();
+    return Object.fromEntries(rows.map((row) => [row.dedupe_key, row.space]));
+  }
+
+  async function slots(ctx: Ctx) {
+    const rows = await ctx.store.db.selectFrom('space_slot').select('space').execute();
+    return rows.map((row) => row.space).sort();
+  }
+
+  function targetSpaces(ctx: Ctx) {
+    return Object.fromEntries(
+      ctx.observed.requests.map((r) => [r.key, r.target.kind === 'open' ? r.target.space : null]),
+    );
+  }
+
+  function lineMessage(row: { external_ref: string | null }): string {
+    return (JSON.parse(row.external_ref ?? 'null') as { message: string }).message;
+  }
+
+  it.each([
+    ['set', reviewsConfig, 'reviews'],
+    ['unset', testConfig, null],
+  ] as const)(
+    'routes a feed line by its task flow with the reviews space %s',
+    async (_name, config, space) => {
+      const ctx = setup('slack-like', undefined, config);
+      const reviews = await seedBlock(ctx, { flow: 'reviews' });
+      const dev = await seedBlock(ctx);
+      await raiseOn(ctx, config, reviews, 'review-wait:1');
+      await raiseOn(ctx, config, dev, 'worker:dev');
+      await scanTransaction(ctx.store, config, async (trx) => {
+        const at = ctx.fake.platform.now();
+        await enqueueCuratorAnswerLine(trx, {
+          taskId: reviews.taskId,
+          key: reviews.key,
+          url: '',
+          blockId: reviews.blockId,
+          commentId: reviews.commentId,
+          asker: 'proj/sess-2',
+          question: 'which way?',
+          answer: 'left',
+          persona: PERSONA,
+          answeredBy: 'cur/sess-1',
+          at,
+        });
+        await enqueueBoardFeedLine(trx, {
+          dedupeKey: 'feed.line:board:live',
+          itemKey: 'board:live',
+          text: 'board line',
+          title: 'board',
+          at,
+        });
+      });
+      const curatorKey = `feed.line:curator-answer:comment:${String(reviews.commentId)}`;
+      expect(await stored(ctx)).toEqual({
+        'feed.line:review-wait:1:1': space,
+        'feed.line:worker:dev:1': null,
+        [curatorKey]: space,
+        'feed.line:board:live': null,
+      });
+
+      await ctx.sender.tick();
+      // The reviews lane has its own slot: its first line goes in the same tick as the feed's.
+      expect(
+        ctx.observed.requests.map((r) => (r.target.kind === 'open' ? r.target.space : null)).sort(),
+      ).toEqual(space === null ? ['feed'] : ['feed', 'reviews']);
+      for (let i = 0; i < 4; i++) await step(ctx);
+      expect(targetSpaces(ctx)).toEqual({
+        'feed.line:review-wait:1:1': space ?? 'feed',
+        'feed.line:worker:dev:1': 'feed',
+        [curatorKey]: space ?? 'feed',
+        'feed.line:board:live': 'feed',
+      });
+      expect(await slots(ctx)).toEqual(space === null ? ['feed'] : ['feed', 'reviews']);
+    },
+  );
+
+  it('records a reviews line conversation and edits its message in the reviews lane', async () => {
+    const ctx = setup('slack-like', undefined, reviewsConfig);
+    const seed = await seedBlock(ctx, { flow: 'reviews' });
+    const item = await raiseOn(ctx, reviewsConfig, seed, 'review-missing:1');
+    await ctx.sender.tick();
+    await clear(ctx, reviewsConfig, item.id);
+    await step(ctx);
+    const conversation = await ctx.store.db
+      .selectFrom('conversation')
+      .selectAll()
+      .executeTakeFirstOrThrow();
+    expect(conversation).toMatchObject({ purpose: 'feed_line', space: 'reviews' });
+    const line = await outboxRow(ctx, item.line_outbox_id ?? 0);
+    expect(request(ctx, 0).target).toMatchObject({ kind: 'open', space: 'reviews' });
+    expect(request(ctx, 1).target).toEqual({ kind: 'edit', message: lineMessage(line) });
+    expect(await stored(ctx)).toEqual({
+      'feed.line:review-missing:1:1': 'reviews',
+      'feed.line.edit:review-missing:1:1': 'reviews',
+    });
+    expect(await slots(ctx)).toEqual(['reviews']);
+  });
+
+  it('edits a line posted before the reviews space was set in the feed lane', async () => {
+    const before = setup('slack-like');
+    const seed = await seedBlock(before, { flow: 'reviews' });
+    const item = await raiseOn(before, testConfig, seed, 'review-wait:2');
+    await before.sender.tick();
+    const ctx = await restart(before, undefined, reviewsConfig);
+    await clear(ctx, reviewsConfig, item.id);
+    await step(ctx);
+    const line = await outboxRow(ctx, item.line_outbox_id ?? 0);
+    expect(request(ctx, 0).target).toMatchObject({ kind: 'open', space: 'feed' });
+    expect(request(ctx, 1).target).toEqual({ kind: 'edit', message: lineMessage(line) });
+    expect(await stored(ctx)).toEqual({
+      'feed.line:review-wait:2:1': null,
+      'feed.line.edit:review-wait:2:1': null,
+    });
+    expect(await slots(ctx)).toEqual(['feed']);
+  });
+
+  it('after the reviews space is removed, edits a reviews line there and sends unsent ones to the feed', async () => {
+    const before = setup('slack-like', undefined, reviewsConfig);
+    const seed = await seedBlock(before, { flow: 'reviews' });
+    const posted = await raiseOn(before, reviewsConfig, seed, 'review-wait:3');
+    await before.sender.tick();
+    const unsent = await raiseOn(before, reviewsConfig, seed, 'review-unreported:3');
+    const gateway = before.observed.gateway.kind;
+    await scanTransaction(before.store, reviewsConfig, async (trx) => {
+      const since = before.fake.platform.now().toISOString();
+      await trx
+        .insertInto('transport_health')
+        .values({
+          gateway,
+          space: 'reviews',
+          reason: 'space_not_configured',
+          since,
+          probe_at: since,
+        })
+        .execute();
+      await raiseItem(trx, {
+        itemKey: `transport:${gateway}`,
+        kind: 'transport_health',
+        text: `${gateway} delivery down since ${since} (space_not_configured)`,
+        url: '',
+        taskId: null,
+        blockId: null,
+        at: before.fake.platform.now(),
+      });
+    });
+    expect(await activeTransportItems(before)).toHaveLength(1);
+
+    const ctx = await restart(before, undefined, testConfig);
+    expect(await healthRows(ctx)).toEqual([]);
+    expect(await activeTransportItems(ctx)).toEqual([]);
+    await clear(ctx, testConfig, posted.id);
+    for (let i = 0; i < 3; i++) await step(ctx);
+
+    const line = await outboxRow(ctx, posted.line_outbox_id ?? 0);
+    expect(request(ctx, 0).target).toMatchObject({ kind: 'open', space: 'reviews' });
+    expect(targetSpaces(ctx)).toEqual({
+      'feed.line:review-wait:3:1': 'reviews',
+      'feed.line:review-unreported:3:1': 'feed',
+      'feed.line.edit:review-wait:3:1': null,
+    });
+    expect(
+      ctx.observed.requests.find((r) => r.key === 'feed.line.edit:review-wait:3:1')?.target,
+    ).toEqual({ kind: 'edit', message: lineMessage(line) });
+    expect(await stored(ctx)).toEqual({
+      'feed.line:review-wait:3:1': 'reviews',
+      'feed.line:review-unreported:3:1': null,
+      'feed.line.edit:review-wait:3:1': 'reviews',
+    });
+    expect((await outboxRow(ctx, unsent.line_outbox_id ?? 0)).state).toBe('done');
+    expect(await slots(ctx)).toEqual(['feed', 'reviews']);
   });
 });
 
@@ -2213,6 +2424,41 @@ describe('transport health', () => {
     expect(await outboxRow(ctx, id)).toMatchObject({ state: 'pending', first_attempt_at: null });
     expect(await activeTransportItems(ctx)).toHaveLength(1);
     expect(await eventCount(ctx, 'from_you_raised')).toBe(1);
+  });
+
+  it('gateway down over 5 min with a reviews space raises health in all three spaces', async () => {
+    const ctx = setup('slack-like', undefined, reviewsConfig);
+    const seed = await seedBlock(ctx, { flow: 'reviews' });
+    const item = await scanTransaction(ctx.store, reviewsConfig, (trx) =>
+      raiseItem(trx, {
+        itemKey: 'review-wait:health',
+        kind: 'worker_not_reading',
+        text: `review due on ${seed.key}`,
+        url: '',
+        taskId: seed.taskId,
+        blockId: null,
+        at: ctx.fake.platform.now(),
+      }),
+    );
+    const line = item.line_outbox_id ?? 0;
+    await ctx.sender.recordConnection('down', ctx.fake.platform.now());
+    ctx.fake.platform.timeoutNext({ visible: false });
+    await step(ctx, 5 * 60_000 + 1000);
+    expect((await healthRows(ctx)).map((h) => [h.space, h.reason])).toEqual([
+      ['feed', 'down'],
+      ['orchestrators', 'down'],
+      ['reviews', 'down'],
+    ]);
+    expect(request(ctx, 0).target).toMatchObject({ kind: 'open', space: 'reviews' });
+    expect(await outboxRow(ctx, line)).toMatchObject({ state: 'pending', first_attempt_at: null });
+    const waiting = (await outboxRow(ctx, line)).next_at;
+    const at = ctx.fake.platform.now().toISOString();
+    expect(waiting > at).toBe(true);
+    const gateway = ctx.observed.gateway.kind;
+    expect(
+      await scanTransaction(ctx.store, reviewsConfig, (trx) => retryTransport(trx, gateway, at)),
+    ).toBe(3);
+    expect((await outboxRow(ctx, line)).next_at).toBe(at);
   });
 
   it('up clears the down health and its item, then the next probe delivers', async () => {

@@ -28,6 +28,7 @@ function sourceUrl(channel: string, ts?: string): string {
 function sourceSpace(channel: string, channels: SlackChannels): SpaceId | null {
   if (channel === channels.feed) return 'feed';
   if (channel === channels.orchestrators) return 'orchestrators';
+  if (channels.reviews !== undefined && channel === channels.reviews) return 'reviews';
   return null;
 }
 

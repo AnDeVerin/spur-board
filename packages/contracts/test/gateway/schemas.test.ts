@@ -196,6 +196,14 @@ describe('inboundEventSchema', () => {
     expect(inboundEventSchema.safeParse(withoutSourceSpace).success).toBe(false);
   });
 
+  it('accepts an action from the reviews space and rejects an unknown space', () => {
+    const fromReviews = { ...events.action.valid, sourceSpace: 'reviews' };
+    expect(inboundEventSchema.safeParse(fromReviews).success).toBe(true);
+    expect(inboundEventSchema.safeParse({ ...fromReviews, sourceSpace: 'elsewhere' }).success).toBe(
+      false,
+    );
+  });
+
   it.each(['message', 'mention'] as const)(
     '%s: accepts the first message of a conversation with its source space',
     (kind) => {

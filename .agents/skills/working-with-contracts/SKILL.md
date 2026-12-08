@@ -71,13 +71,12 @@ Read references/breaking-changes.md for the user-visible break and rename rules.
 
 ## PR order
 
-- Contract-first for a new kind, value, port, port member or required field: the contracts PR
-  merges before consumers. It may carry enforcing tooling in `scripts/`, `eslint/` or
-  `packages/testkit/`. An optional field or config key may ship with its first writer and reader.
-  A new required port member is the exception once implementations exist: see
-  `.agents/skills/working-with-contracts/references/port-contract.md`.
-- This is the contracts exception to one issue, one PR; package boundaries are in
-  `working-in-the-monorepo`.
+- Contract-first for a new port, port member or required field: the contracts PR merges before
+  consumers. It may carry enforcing tooling in `scripts/`, `eslint/` or `packages/testkit/`. A
+  new required port member is the exception once implementations exist: see
+  `references/port-contract.md`.
+- A new kind, enum value or optional field ships in one PR with its first writer and
+  reader, the contracts change as its first commit; the squash merge lands them as one commit.
 - A rename is never contract-first. An internal rename is one PR with contracts and every
   consumer.
 - A user-visible rename of stored data or config is the expand PR, contracts and writers

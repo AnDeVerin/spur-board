@@ -132,7 +132,7 @@ export async function startFakeSlackApi(
     now?: () => number;
     port?: number;
     /** Channel IDs a message injected into a space is posted in; default `C_ORCH`/`C_FEED`. */
-    channels?: { orchestrators: string; feed: string };
+    channels?: { orchestrators: string; feed: string; reviews?: string };
   } = {},
 ): Promise<FakeSlackApi> {
   const pageSize = options.pageSize ?? 100;
@@ -473,7 +473,9 @@ export async function startFakeSlackApi(
         addressed?.channel ??
         ('space' in input && input.space === 'orchestrators'
           ? channels.orchestrators
-          : channels.feed);
+          : 'space' in input && input.space === 'reviews' && channels.reviews !== undefined
+            ? channels.reviews
+            : channels.feed);
       const messageTs = ts();
       const threadTs = addressed?.threadTs ?? messageTs;
       const message: StoredMessage = {

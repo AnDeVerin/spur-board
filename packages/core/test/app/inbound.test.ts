@@ -940,9 +940,21 @@ describe('inbound apply', () => {
       interaction: interactionRefSchema.parse('catalog-retry'),
       actionId: 'item:1:retry',
     });
+    // An item line posted in the reviews space carries the same buttons.
+    for (const action of ['close', 'retry']) {
+      await inbound.sink({
+        ...button,
+        dedupeKey: `catalog-reviews-${action}`,
+        interaction: interactionRefSchema.parse(`catalog-reviews-${action}`),
+        actionId: `item:1:${action}`,
+        sourceSpace: 'reviews',
+      });
+    }
     expect(responses).toEqual([
       'Board status: 0 tasks, 0 items needing attention.',
       'Closed I1.',
+      'Closed I1.',
+      'Retry started for I1.',
       'Closed I1.',
       'Retry started for I1.',
     ]);
@@ -950,6 +962,8 @@ describe('inbound apply', () => {
     expect(await store.db.selectFrom('command').select(['operation', 'key']).execute()).toEqual([
       { operation: 'item.close', key: 'catalog-close' },
       { operation: 'item.retry', key: 'catalog-retry' },
+      { operation: 'item.close', key: 'catalog-reviews-close' },
+      { operation: 'item.retry', key: 'catalog-reviews-retry' },
     ]);
   });
 

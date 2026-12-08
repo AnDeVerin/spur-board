@@ -16,7 +16,7 @@ Warnings never block readiness or an update. Blocking failures retain these gate
 | `service.installed`, `service.node`, `service.running`, `flock`, `http.port`, `daemon.available`                                                                                                      | Blocking: runtime, lock, API and service prerequisites.                                                       |
 | `database.private`, `secrets`                                                                                                                                                                         | Blocking: private storage and configured credentials.                                                         |
 | `jira.credentials`, `github.credentials`, `spur.api`, `spur.send`, `spur.version`                                                                                                                     | Blocking when configured: polling, enrichment or doorbell work fails; GitHub throttle warnings stay advisory. |
-| `slack.auth`, `slack.orchestrators_member`, `slack.feed_member`, known `slack.command` mismatch                                                                                                       | Blocking when configured: delivery and inbound commands; unknown or unconfigured results warn.                |
+| `slack.auth`, `slack.orchestrators_member`, `slack.feed_member`, `slack.reviews_member`, known `slack.command` mismatch                                                                               | Blocking when configured: delivery and inbound commands; unknown or unconfigured results warn.                |
 | `operator.path`                                                                                                                                                                                       | Blocking: no operator session or approved token for required operator work.                                   |
 | `web.listening`, `web.spurUiOrigin`, `path.current`, `path.spur`, `skills.codex_visibility`                                                                                                           | Warning: optional browser or agent tooling; the daemon continues.                                             |
 | `versions`                                                                                                                                                                                            | Blocking daemon/running CLI mismatch; warning auxiliary PATH binary or skill versions.                        |
@@ -359,6 +359,12 @@ Invite the bot to the private orchestrators channel whose ID is stored in
 Invite the bot to the private feed channel whose ID is stored in `slack.channels.feed`.
 `#board-feed` is only a default name.
 
+### slack.reviews_member
+
+Appears only when `slack.channels.reviews` is set. Invite the bot to the private reviews channel
+whose ID is stored there; the Board posts the feed lines of reviews-flow tasks in it. To post
+them in the feed again, remove the key and restart the service.
+
 ### slack.command
 
 Check that the installed Slack slash command matches `slack.command` in `config.yaml`.
@@ -369,7 +375,7 @@ the command answers from another app or Board, see
 
 ### slack.configured
 
-This check appears instead of the four Slack integration checks above when `slack.channels` is
+This check appears instead of the Slack integration checks above when `slack.channels` is
 not set. It passes, without blocking, when `operator.slack` is not set either: the Board runs
 without Slack. Questions addressed to the operator wait in `board inbox operator` and the web
 inbox. Approving a new token needs Slack, so outside Spur only tokens approved while Slack was on

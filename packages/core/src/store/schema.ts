@@ -340,6 +340,8 @@ export interface OutboxTable {
   first_delivery_at: string | null;
   /** Whether the current claimed attempt reached the send-start transaction. */
   attempt_started: Generated<Flag>;
+  /** The space the row is delivered in; NULL means the kind's space (`KIND_SPACE`). */
+  space: SpaceId | null;
 }
 
 /** A gateway conversation, keyed by `(gateway, ref)`. A block may have several. */

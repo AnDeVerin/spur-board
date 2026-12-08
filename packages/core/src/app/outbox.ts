@@ -6,6 +6,7 @@ import {
   conversationRefSchema,
   messageRefSchema,
   PERSONA_ROLES,
+  reviewsSpaceConfigured,
   slackConfigured,
   type ActorId,
   type BlockType,
@@ -36,7 +37,11 @@ export const OUTBOX_KINDS = [
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
-/** The space a kind is delivered into; doorbells go to Spur, not to a gateway space. */
+/**
+ * The space a kind is delivered into by default; doorbells go to Spur, not to a gateway space.
+ * A row's stored `outbox.space` overrides it: a reviews-flow task's feed lines and their edits
+ * go to `reviews` while that space is configured (`rowSpace`).
+ */
 export const KIND_SPACE = {
   'conversation.open': 'orchestrators',
   'conversation.reply': 'orchestrators',
@@ -782,6 +787,7 @@ async function insertOutbox(
     at: Date;
   },
 ): Promise<{ id: number | null; inserted: boolean }> {
+  let space: SpaceId | null = null;
   if (row.kind !== 'doorbell') {
     const payload = row.payload;
     if (payload === null || typeof payload !== 'object' || !('key' in payload)) {
@@ -801,6 +807,7 @@ async function insertOutbox(
       await blockPost(trx, row, payload, rule);
       return { id: null, inserted: false };
     }
+    space = await rowSpace(trx, row.kind, payload, row.parent, reviewsSpaceConfigured(config));
   }
   const inserted = await trx
     .insertInto('outbox')
@@ -815,6 +822,7 @@ async function insertOutbox(
       external_ref: null,
       parent_outbox_id: row.parent,
       first_attempt_at: null,
+      space,
     })
     .onConflict((oc) => oc.column('dedupe_key').doNothing())
     .returning('id')
@@ -826,6 +834,38 @@ async function insertOutbox(
     .where('dedupe_key', '=', row.dedupeKey)
     .executeTakeFirstOrThrow();
   return { id: existing.id, inserted: false };
+}
+
+/**
+ * The stored space of a new gateway row, NULL for its kind's space. A feed line of a
+ * reviews-flow task goes to `reviews` while that space is configured; an edit keeps its line's
+ * space, so it stays in the lane of the destination the line was posted in.
+ */
+async function rowSpace(
+  trx: Trx,
+  kind: OutboxKind,
+  payload: object,
+  parent: number | null,
+  reviewsOn: boolean,
+): Promise<SpaceId | null> {
+  if (kind === 'feed.line.edit') {
+    if (parent === null) return null;
+    const line = await trx
+      .selectFrom('outbox')
+      .select('space')
+      .where('id', '=', parent)
+      .executeTakeFirst();
+    return line?.space ?? null;
+  }
+  if (kind !== 'feed.line' || !reviewsOn) return null;
+  const taskId = 'taskId' in payload && typeof payload.taskId === 'number' ? payload.taskId : null;
+  if (taskId === null) return null;
+  const task = await trx
+    .selectFrom('task')
+    .select('flow')
+    .where('id', '=', taskId)
+    .executeTakeFirst();
+  return task?.flow === 'reviews' ? 'reviews' : null;
 }
 
 async function markCommentPending(trx: Trx, commentId: number): Promise<void> {

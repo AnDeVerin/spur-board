@@ -231,6 +231,9 @@ describe('fixtures', () => {
     expect(config.slack.channels).toEqual({});
     expect(slackConfigured(config)).toBe(false);
     expect(requiredSecretKeys(config)).toEqual(['GITHUB_TOKEN']);
+    expect(
+      slackConfigured({ slack: { ...config.slack, channels: { reviews: 'C0000000001' } } }),
+    ).toBe(true);
   });
 
   it('parses the github-issues project and fills the defaults', () => {
@@ -584,12 +587,16 @@ describe('fixtures', () => {
             appName: 'My Board',
             command: '/board-x',
             appId: 'A123ABC',
-            channels: { orchestrators: 'C_ORCH', feed: 'C_FEED' },
+            channels: { orchestrators: 'C_ORCH', feed: 'C_FEED', reviews: 'C_REVIEWS' },
           },
         },
       ),
     );
-    expect(config.slack.channels).toEqual({ orchestrators: 'C_ORCH', feed: 'C_FEED' });
+    expect(config.slack.channels).toEqual({
+      orchestrators: 'C_ORCH',
+      feed: 'C_FEED',
+      reviews: 'C_REVIEWS',
+    });
     expect(config.slack.command).toBe('/board-x');
     expect(config.slack.appName).toBe('My Board');
     expect(config.slack.appId).toBe('A123ABC');
@@ -1881,6 +1888,12 @@ describe('invalid configs', () => {
     [
       'slack.channels.feed without operator',
       { ...withoutOperator(), slack: { channels: { feed: 'C0000000001' } } },
+      "Set operator.slack, the operator's Slack user ID, when slack.channels is set",
+      'operator.slack',
+    ],
+    [
+      'slack.channels.reviews without operator',
+      { ...withoutOperator(), slack: { channels: { reviews: 'C0000000001' } } },
       "Set operator.slack, the operator's Slack user ID, when slack.channels is set",
       'operator.slack',
     ],

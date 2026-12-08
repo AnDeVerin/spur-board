@@ -52,7 +52,7 @@ import { taskSubject } from '../../src/app/subject.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { markTaskChanged } from '../../src/app/board-utils.ts';
 import { openTempStore, rawDatabase } from '../support/store.ts';
-import { SLACK_ON } from '../support/config.ts';
+import { SLACK_ON, SLACK_REVIEWS } from '../support/config.ts';
 
 // The dispatcher end to end through the observation core, the registry and the tick, on an
 // sb-like board: review by `rev`, product review by `coord`, ready to merge by the operator.
@@ -112,6 +112,8 @@ type Options = {
   unrelatedProject?: boolean;
   /** `slack.feedLines`; unset by default, so every line is on. */
   feedLines?: Partial<Record<FeedLine, boolean>>;
+  /** Configures the reviews space; unset by default, so the flow's lines go to the feed. */
+  reviewsSpace?: boolean;
   movingClock?: boolean;
   frozenClock?: boolean;
   /** Enables QA, run by `coord`, and hands Ready to Merge to `coord` instead of the operator. */
@@ -274,8 +276,11 @@ function boardConfig(options: Options = {}) {
         : []),
     ],
     operator: { slack: 'operator' },
-    slack:
-      options.feedLines === undefined ? SLACK_ON : { ...SLACK_ON, feedLines: options.feedLines },
+    slack: {
+      ...SLACK_ON,
+      ...(options.feedLines === undefined ? {} : { feedLines: options.feedLines }),
+      ...(options.reviewsSpace === true ? SLACK_REVIEWS : {}),
+    },
     digest: { tz: 'UTC' },
     ...(options.hostLoadSessions === undefined
       ? {}
@@ -10871,6 +10876,20 @@ describe('mode switch', () => {
             },
           );
 
+          it.each(ITEMS)(
+            'writes the line of $name in the reviews space when it is configured',
+            async (item) => {
+              const run = await raised(item, { reviewsSpace: true });
+              const [raisedItem] = await open(run.ctx);
+              const line = await run.ctx.store.db
+                .selectFrom('outbox')
+                .select(['kind', 'space'])
+                .where('dedupe_key', '=', `feed.line:${raisedItem?.item_key ?? ''}:1`)
+                .executeTakeFirst();
+              expect(line).toEqual({ kind: 'feed.line', space: 'reviews' });
+            },
+          );
+
           it.each(ITEMS)('raises no $name in shadow and clears an open one', async (item) => {
             const run = await raised(item);
             run.ctx.restart({ ...ON, reviewsMode: 'shadow' });
@@ -11327,6 +11346,23 @@ describe('mode switch', () => {
                 expect(await trail(ctx)).toEqual(await trail(on));
               },
             );
+
+            it('with the reviews space configured stores every line of the flow there', async () => {
+              const spaces = (ctx: Board) =>
+                ctx.store.db
+                  .selectFrom('outbox')
+                  .select('space')
+                  .where('dedupe_key', 'like', 'feed.line:reviews:%')
+                  .orderBy('id')
+                  .execute();
+              const on = await run(ON);
+              const ctx = await run({ ...ON, reviewsSpace: true });
+              const all = await lines(on);
+              expect(all.length).toBeGreaterThan(0);
+              expect(await lines(ctx)).toEqual(all);
+              expect(await spaces(on)).toEqual(all.map(() => ({ space: null })));
+              expect(await spaces(ctx)).toEqual(all.map(() => ({ space: 'reviews' })));
+            });
 
             it('with every line set true writes what the default writes', async () => {
               const on = await run(ON);

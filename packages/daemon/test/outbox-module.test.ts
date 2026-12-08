@@ -79,6 +79,28 @@ describe('outbox scheduler', () => {
       )?.command,
     ).toBe('/ops');
   });
+  it('passes an optional reviews channel and refuses a malformed or lone one', () => {
+    const loaded = loadConfig(resolvePaths({ BOARD_HOME: makeHome() }, ''));
+    const withChannels = (channels: typeof loaded.config.slack.channels) => ({
+      ...loaded.config,
+      slack: { ...loaded.config.slack, channels },
+    });
+    const secrets = { SLACK_BOT_TOKEN: 'xoxb-test' };
+    const both = { orchestrators: 'C000000001', feed: 'C000000002' };
+    expect(slackSettings(withChannels(both), secrets)?.channels).toEqual(both);
+    expect(
+      slackSettings(withChannels({ ...both, reviews: 'C000000003' }), secrets)?.channels,
+    ).toEqual({ ...both, reviews: 'C000000003' });
+    expect(() => slackSettings(withChannels({ ...both, reviews: 'reviews-x' }), secrets)).toThrow(
+      new ConfigError('slack.channels.reviews must be a Slack channel ID'),
+    );
+    expect(() => slackSettings(withChannels({ reviews: 'C000000003' }), {})).toThrow(
+      'SLACK_BOT_TOKEN is required for Slack delivery',
+    );
+    expect(() => slackSettings(withChannels({ reviews: 'C000000003' }), secrets)).toThrow(
+      new ConfigError('slack.channels.orchestrators is required'),
+    );
+  });
   it('refuses SLACK_API_URL over plain http to a non-loopback host', () => {
     const loaded = loadConfig(resolvePaths({ BOARD_HOME: makeHome() }, ''));
     const config = {
