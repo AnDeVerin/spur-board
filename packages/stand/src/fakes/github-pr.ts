@@ -22,6 +22,7 @@ import {
 } from './github-pr-requests.ts';
 import { branchCheckRun, rollupState } from './github-pr-rollup.ts';
 import { KNOWN_SHAPES } from './github-pr-shapes.ts';
+import { applyThreads, threadId, threadsView } from './github-pr-threads.ts';
 import { projectIssuesView, projectOwnerView } from './github-project.ts';
 import {
   canonicalize,
@@ -59,8 +60,6 @@ export function createGithubPrFake(options: {
   const requests = createRequestLog(now);
   const keyOf = (repo: string, number: number): string => `${repo.toLowerCase()}#${String(number)}`;
   const iso = (ms: number): string => new Date(ms).toISOString();
-
-  const threadId = (pr: Pr, i: number): string => `PRRT_${String(pr.number)}_${String(i)}`;
 
   /** Moves `updatedAt` strictly forward, so two verbs in one millisecond still differ. */
   function touch(pr: Pr): string {
@@ -177,43 +176,16 @@ export function createGithubPrFake(options: {
       case 'approve':
         addReview(pr, { __typename: 'User', login: REVIEWER }, 'APPROVED', at);
         break;
-      case 'review': {
+      case 'review':
         addReview(pr, authorOf(command), command.state, at);
-        const review = command.inline ? pr.reviews.length - 1 : undefined;
-        pr.reviewThreads = [
-          ...pr.reviewThreads,
-          ...Array.from({ length: command.threads }, () => ({
-            isResolved: false,
-            isOutdated: false,
-            comments: review === undefined ? [] : [{ review, lastEditedAt: null }],
-          })),
-        ];
+        applyThreads(pr, command);
         break;
-      }
-      case 'reply': {
+      case 'reply':
         addReview(pr, authorOf(command), 'COMMENTED', at);
-        const reply = { review: pr.reviews.length - 1, lastEditedAt: null };
-        pr.reviewThreads = pr.reviewThreads.map((thread, i) =>
-          threadId(pr, i) === command.thread
-            ? {
-                ...thread,
-                // A thread `review --threads` opened lists its root of no review; it stays first.
-                comments: [
-                  ...(thread.comments.length === 0 ? [{ review: null, lastEditedAt: null }] : []),
-                  ...thread.comments,
-                  reply,
-                ],
-              }
-            : thread,
-        );
+        applyThreads(pr, command);
         break;
-      }
       case 'resolve':
-        pr.reviewThreads = pr.reviewThreads.map((thread, i) =>
-          command.thread === undefined || command.thread === threadId(pr, i)
-            ? { ...thread, isResolved: true }
-            : thread,
-        );
+        applyThreads(pr, command);
         break;
       case 'comment':
         pr.comments = [
@@ -310,24 +282,7 @@ export function createGithubPrFake(options: {
         (a, b) => Date.parse(b.comment.updatedAt) - Date.parse(a.comment.updatedAt) || b.i - a.i,
       )
       .map(({ comment }) => comment);
-    // A thread links through its first comment, as on GitHub; one seeded without comments, as
-    // `review --threads` opens them, lists a root comment of no review.
-    const threads = pr.reviewThreads.map((thread, t) => {
-      const seeded = thread.comments.length > 0;
-      const listed = seeded ? thread.comments : [{ review: null, lastEditedAt: null }];
-      const inline = listed.map((comment, c) => ({
-        id: `PRRC_${n}_${String(t)}_${String(c)}`,
-        url: `${url}#discussion_r${String(t)}${seeded ? `_${String(c)}` : ''}`,
-        lastEditedAt: comment.lastEditedAt,
-        pullRequestReview: comment.review === null ? null : { id: reviewId(comment.review) },
-      }));
-      return {
-        id: threadId(pr, t),
-        isResolved: thread.isResolved,
-        isOutdated: thread.isOutdated,
-        comments: (args: Args) => pageBack('threadComments', inline, args),
-      };
-    });
+    const threads = threadsView(pr, url, reviewId);
     return {
       id: `PR_${String(pr.number)}`,
       number: pr.number,
