@@ -26,7 +26,7 @@ Reopening a ticket finished without a PR returns the task to To Do.
 ## Reviews tasks
 
 This page covers the dev flow, where Done is final. A reviews task's `done` is not final: see
-[Reviews flow](how-board-works-reviews.md).
+[Reviews flow](how-board-works-reviews-done.md).
 
 ## Merged PR alerts
 
