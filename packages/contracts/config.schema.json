@@ -680,6 +680,11 @@
           },
           "additionalProperties": false
         },
+        "closingLine": {
+          "default": true,
+          "description": "Post the `resolved: <outcome> (<actor>)` line in a block's thread when the board closes the block. Off, the board only adds the ✅ reaction to the thread's first message; this covers every block thread, operator conversations and system blocks included, and the block's history and task output stay the same. A thread first seen after its block closed still gets the line once. Applies to blocks closed after the next start. Remove the key before board rollback to a release without it.",
+          "type": "boolean"
+        },
         "defaultAddressee": {
           "description": "The shortName, top-level or under projects[].spurProjects, of the Spur project that gets a new orchestrators-channel message which does not start with a known @<shortName>. Without it, such a message goes to the top-level spurProjects operator; without one, when any shortName is set, to the operator of the first board project that lists one; otherwise it gets one reply listing the valid prefixes, or is skipped when no shortName is configured.",
           "type": "string"

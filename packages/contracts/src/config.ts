@@ -1183,6 +1183,12 @@ const configObject = z.strictObject({
         .describe(
           "Which feed lines the board posts to slack.channels.feed, or to slack.channels.reviews for reviews-flow tasks when it is set; all are posted by default. An informational line (curatorAnswer, live, reviewReport, reviewEnded, reviewNewCommit) set to false is not written to the outbox at all, and nothing else about the task, its history or the web UI changes. operatorBlock is the one operator item line that can be switched off; with it false, a close reply in the block's thread also closes the block, and the line still goes out without the thread link when the thread post fails for good. Other operator item lines, the ones with buttons, and token lines are always posted. Remove the key before board rollback to a release without it.",
         ),
+      closingLine: z
+        .boolean()
+        .default(true)
+        .describe(
+          "Post the `resolved: <outcome> (<actor>)` line in a block's thread when the board closes the block. Off, the board only adds the ✅ reaction to the thread's first message; this covers every block thread, operator conversations and system blocks included, and the block's history and task output stay the same. A thread first seen after its block closed still gets the line once. Applies to blocks closed after the next start. Remove the key before board rollback to a release without it.",
+        ),
       defaultAddressee: z
         .string()
         .optional()
