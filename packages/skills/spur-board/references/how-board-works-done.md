@@ -26,7 +26,7 @@ Reopening a ticket finished without a PR returns the task to To Do.
 ## Reviews tasks
 
 This page covers the dev flow, where Done is final. A reviews task's `done` is not final: see
-[Reviews flow](how-board-works-reviews.md).
+[Reviews flow](how-board-works-reviews-done.md).
 
 ## Merged PR alerts
 
@@ -38,7 +38,7 @@ Entering Done clears any worker idle alert, even while the wrap-up turn is open.
 recorded as merged at upgrade keep their prior idle alert timing.
 
 An agent holding the current open non-Done turn raises an `ended-turn:` item (`worker_ended`) when
-it ends, whatever its PRs; it has no `health:` item (see the [inbox](how-board-works-inbox.md)).
+it ends, whatever its PRs; it has no `health:` item (see the [inbox](how-board-works-observations.md)).
 Without a turn, a worker that completed, was killed or vanished raises its `health:` item
 (`anomaly`, `worker_ended` or `board_observation`) while the ticket is not done, no worker is live
 and no open or counting merged PR is linked, once a complete Spur poll and complete PR polls follow

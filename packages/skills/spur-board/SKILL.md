@@ -31,21 +31,7 @@ submit the head and stop; red checks or other needs bring a new Dev turn.
 If your next step needs it (you merge, or shadow mode), wait for it.
 Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.
 
-- Dev worker: ack, then keyed `board submit <turn> <sha>` for the PR head right after the push, not waiting for CI. Answer each external comment the turn hands you with a new head or a reasoned reply; a reply alone submits the same head.
-  Re-request review only from reviewers whose threads your push closed.
-  If returns repeat the same mechanism, fix the class once; one table test for variants.
-  Code a finding only if it breaks the task's goal in its target setup or regresses the release,
-  whatever its severity; else under PR Risk with a thread reply, no code. Unclear scope: keyed
-  `board ask <task> <text>` first.
-- Column orchestrator: ack, then keyed `board submit <turn> <sha>` for the reviewed head, or
-  `board return <turn> <reason>` with changes for Dev. Never push.
-  `agent-review`: [review flow](references/review-flow.md).
-- Done wrap-up: ack, wrap up, keyed `board submit <turn> <sha>` at its `head`
-  (null, no PR: `--reason <text>`).
-- Operator (token or project session): keyed `board inbox ack <entries>`
-  with a T<number> from `board inbox operator` or `board task <task>` takes
-  an operator or open orchestrator turn, taken or not (reviews: `takeover_required`);
-  then submit or return.
+Role duties: [turn roles](references/turn-roles.md); `agent-review`: [review flow](references/review-flow.md).
 
 ## Worker flow
 
@@ -54,7 +40,7 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
 - On doorbell, read `board inbox` and the addressed C<number>@<revision> comment or B<number>
   block. Once handled, ack its revision, ID or ring N<number>-<ring> with keyed
   `board inbox ack <entries>`. Keyed `board answer` handles its block; no ack follows.
-- A return: ack its Dev turn. Take each review finding by the Dev worker rule above. Always clear a
+- A return: ack its Dev turn. Take each review finding by the Dev worker rule in [turn roles](references/turn-roles.md). Always clear a
   failing gate that caused the return (red CI, draft, conflict), finding or not; then submit. Your
   confirmed submit closes its `code` block; no unblock. Keyed `board unblock <block> --done <ref>` after the fix only
   if `board task <task>` shows it open with `addressee` worker, after your submit if a Dev
@@ -80,9 +66,9 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
 - [`board escalate`](references/blocks.md#board-escalate)
 - [`board answer`](references/blocks.md#board-answer)
 - [`board unblock`](references/blocks.md#board-unblock)
-- [`board submit`](references/blocks.md#board-submit)
-- [`board return`](references/blocks.md#board-return)
-- [`board wait`](references/blocks.md#board-wait)
+- [`board submit`](references/turns.md#board-submit)
+- [`board return`](references/turns.md#board-return)
+- [`board wait`](references/turns.md#board-wait)
 - [`board report`](references/reviews.md#board-report) - orchestrator only
 - [`board review cancelled`](references/reviews.md#board-review-cancelled) - orchestrator only
 - [`board config get`](references/config.md#board-config-get)

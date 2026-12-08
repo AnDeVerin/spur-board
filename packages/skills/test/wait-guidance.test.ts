@@ -10,7 +10,7 @@ describe('board wait guidance', () => {
   // One wording of what a wait is for, in every place an agent reads about it (#826, #841).
   it.each([
     ['SKILL.md Turns', read('../spur-board/SKILL.md').split('\n## Turns\n')[1]?.split('\n## ')[0]],
-    ['blocks.md', waitSection(read('../spur-board/references/blocks.md'))],
+    ['turns.md', waitSection(read('../spur-board/references/turns.md'))],
     ['how-board-works-waits.md', read('../spur-board/references/how-board-works-waits.md')],
     ['docs/how-board-works-waits.md', read('../../../docs/how-board-works-waits.md')],
     ['docs/cli.md', waitSection(read('../../../docs/cli.md'))],
@@ -33,8 +33,8 @@ describe('board wait guidance', () => {
   // A Dev worker submits the pushed head at once; the Board watches CI (#841).
   it.each([
     [
-      'SKILL.md Dev worker',
-      read('../spur-board/SKILL.md').split('\n- Dev worker:')[1]?.split('\n- ')[0],
+      'turn-roles.md Dev worker',
+      read('../spur-board/references/turn-roles.md').split('\n- Dev worker:')[1]?.split('\n- ')[0],
     ],
     [
       'worker-flow.md return step',
