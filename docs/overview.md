@@ -47,7 +47,7 @@ gates move it, by default: for Dev an open non-draft pull request, passing check
 handled feedback and a submit; for Review and Product Review a current-head review mark; for
 External Review an external approval; for QA a submit; for Ready to Merge a merge. A failing gate
 usually sends the task back to the leftmost failing column; [Columns and
-executors](how-board-works-columns.md) has the exact rules.
+gates](how-board-works-columns.md) has the exact rules.
 
 Done has two routes: a merged pull request with a done ticket, or a done ticket with no open linked
 pull request and no live worker. A merged pull request alone holds the task until the ticket is done
@@ -68,7 +68,7 @@ Each Spur project the Board knows has a `role`:
   takes the turns of its columns, submits or returns them, and never pushes.
 - Curator (`curator`): at most one per project. It answers questions before you see them, and
   answers the course check, which the Board asks by default after three returns to Dev in one
-  column; [Turns and delivery](how-board-works-turns.md) says what counts as a return.
+  column; [Course checks and cycle limits](how-board-works-doorbells.md#course-checks-and-cycle-limits) says what counts as a return.
 - Operator: the human, you. You move tasks by hand, answer what escalates to you and merge pull
   requests. A Spur project with role `operator` is a session that works for you.
 
@@ -156,7 +156,7 @@ starts in `shadow`, where the Board only records where each task would go. See t
   worker sessions.
 - [Configuration reference](configuration.md): every `config.yaml` field and its default.
 - [How the Board works](how-board-works.md): the full rules for columns, turns, blocks, the inbox,
-  Slack and Done; [Columns and executors](how-board-works-columns.md) lists every gate.
+  Slack and Done; [Columns and gates](how-board-works-columns.md) lists every gate.
 - [Web UI](web-ui.md): the screens of the browser console.
 - [Troubleshooting](../TROUBLESHOOTING.md): `board doctor` and fixes for common problems.
 - [Security](../SECURITY.md): how to report a vulnerability and keep secrets out of commits.

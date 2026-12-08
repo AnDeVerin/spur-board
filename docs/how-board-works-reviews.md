@@ -4,6 +4,8 @@ The reviewer agent posts its reviews on GitHub by itself, approvals included, un
 account (`reviewerLogin`, by default `operatorGithubLogin`). Enable the flow only for repositories
 whose pull request authors you trust.
 
+Fields in `done` and returns from it: [Reviews flow: done is not final](how-board-works-reviews-done.md).
+
 ## Reviews tasks
 
 A pull request found for review (`projects[].flows.reviews`) becomes a reviews task in Review
@@ -32,11 +34,11 @@ rules place the task on each read of its PR:
   changes requested of ours since as `request_withdrawn`: a comment of ours does not keep it, a later
   take-over by the operator does.
 
-A task the operator reviews goes to `yours` instead of `agent-review`, in the returns from `done`
-below too, and gets no turn. Every task starts with the agent; `review.take` sets the operator and
+A task the operator reviews goes to `yours` instead of `agent-review`, in the returns from [`done`](how-board-works-reviews-done.md)
+too, and gets no turn. Every task starts with the agent; `review.take` sets the operator and
 `review.round` the agent again ([Take over](how-board-works-rounds.md#take-over-and-new-round)). A
 review of yours on GitHub counts on either task:
-[Your own review](how-board-works-rounds.md#your-own-review).
+[Your own review](how-board-works-late-reports.md#your-own-review).
 
 When no rule matches, the task stays where it is, but one the operator reviews leaves `agent-review`
 for `yours` (`no_verdict`), and `author` or `approved` too with no verdict of ours in the facts. A
@@ -55,41 +57,6 @@ column (`mode_changed`); a switch back to `shadow` closes the flow's turns (`mod
 is the emergency stop. Neither switch touches dev tasks, and a dev mode switch leaves reviews
 tasks alone. A blind GitHub source freezes the flow: nothing moves and no turn opens until it
 reads again. The first complete poll after a restart in `on` opens a turn for every due task.
-
-## Done is not final
-
-`board status` rows and `board task <task>` carry `flow: reviews` on a reviews task, and
-`doneReason` while it is in `done` (its shadow column in `shadow` mode) or archived by the Board,
-and `reviewPr`, the PR it is worked on, when its key names another.
-`board status --detail` adds `review` to a reviews row: owner, last taken round, due round and,
-once it waited `waitAfterMs`, since when, our newest verdict, whether the head moved since, the first
-request to us (`requestedAt`), our login (`reviewer`) and every reason `review.round` would be
-refused now (`roundRefusals`, empty when none).
-The reason comes from current facts: the rules' reason when they still give `done`,
-else the last move into `done`, else the PR state. So it can differ from the last history line:
-a reopen with the request withdrawn shows `request_withdrawn` and stays in `done`, while history
-ends with `closed`. In either mode, entering `done` or a read of its PR ended closes the task's
-open blocks with outcome `archived`; the PR's end stops its rings.
-
-Unless a dev task holds the PR ([below](#one-pull-request-one-task)), a task in `done` is placed
-anew whenever the rules give another column. A new request returns it to `agent-review`
-(`review_due`), and so does `review.round` while the PR is open; `review.take` takes it to
-`yours`, unless a verdict of ours places it; a reopen places it by the rules:
-`author` or `approved` after our verdict, `author` after our approval dismissed on the head,
-`agent-review` when a round is due, and `agent-review` with reason `no_verdict` (no turn) when the
-only review of ours is a comment. Without such a dev task it stays in `done` only when the rules
-give `done`, as after a request withdrawn since only a comment of ours. `board task <task> --why`
-reads `nothing: <repo>#<n> ended (<reason>)`, with `; a reopen returns it` after `closed`,
-`; a new review request returns it` after `request_withdrawn` or, for `skipped: trivial change`,
-`; a new head or a new review request returns it`.
-
-The weekly archive slot archives a task in `done`, after complete polls of its repos. With the same
-exception, a read of its open PR that the rules place outside `done` brings it back to the column
-its `task_added` names; history reads `Back in author: PR o/r#12 reopened (verdict)` or
-`Back in agent-review: PR o/r#12 requested for review again (review_due)`, with `has a new commit`
-after a new head. An unchanged read whose rules give `done` leaves it archived. A task you archived
-stays archived on a reopen or a request. A task archived at its PR's end before this version counts
-as in `done` for the return.
 
 ## One pull request, one task
 

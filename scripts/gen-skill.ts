@@ -187,8 +187,13 @@ const commandPages = [
   },
   {
     fileName: 'blocks.md',
-    title: '# Board block and turn commands',
-    commands: ['block', 'escalate', 'answer', 'unblock', 'submit', 'return', 'wait'],
+    title: '# Board block commands',
+    commands: ['block', 'escalate', 'answer', 'unblock'],
+  },
+  {
+    fileName: 'turns.md',
+    title: '# Board turn commands',
+    commands: ['submit', 'return', 'wait'],
   },
   {
     fileName: 'reviews.md',
@@ -285,7 +290,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(referencesDir, { recursive: true });
   for (const file of readdirSync(referencesDir)) {
     if (
-      /^(?:worker|orchestrator)-[1-9][0-9]*\.md$|^(?:commands|tasks|blocks|reviews|config|errors)\.md$/.test(
+      /^(?:worker|orchestrator)-[1-9][0-9]*\.md$|^(?:commands|tasks|blocks|turns|reviews|config|errors)\.md$/.test(
         file,
       )
     ) {

@@ -264,11 +264,11 @@ describe('generated public references', () => {
   });
 
   it('renders an optional positional as [arg] in cli.md and the product skill', () => {
-    const blocks = readFileSync(
-      new URL('../packages/skills/spur-board/references/blocks.md', import.meta.url),
+    const turns = readFileSync(
+      new URL('../packages/skills/spur-board/references/turns.md', import.meta.url),
       'utf8',
     );
-    expect(blocks).toContain('Arguments: `<turn>`, `[sha]`.');
+    expect(turns).toContain('Arguments: `<turn>`, `[sha]`.');
     expect(cli).toContain('Arguments: `<turn> [sha]`.');
   });
 
