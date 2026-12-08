@@ -11,6 +11,10 @@
   return (red CI, draft, conflict), finding or not. Then keyed `board submit <turn> <sha>`
   right after the push, not waiting for CI.
   The take reads the "back" code block; your confirmed submit closes it `done`, no unblock.
+- A resolved review thread reaches the Board on the next GitHub poll (`adapters.github.intervalMs`,
+  60 s by default; later while polls wait for the GitHub rate budget): if
+  `board task <task> --why` still lists `unresolved_threads` in its gates after you resolved every
+  thread, `board task <task> --refresh --why` re-reads the PR at once.
 - Close a "back" block by hand: keyed `board unblock <block> --done <commit/PR link>` once the
   fix is in, only if `board task <task>` shows it open with `addressee` worker, and that
   submit left it open or you have no Dev turn (an orchestrator or operator runs Dev). Ack it
