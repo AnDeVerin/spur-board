@@ -925,7 +925,7 @@ describe('board update', () => {
       (s) => {
         s.behaviour.pack = () => fail(1, TARBALL_404);
       },
-      'within 600 s',
+      'within 10 min',
     ],
     [
       'a pre-update doctor exit 2',
@@ -1513,7 +1513,7 @@ describe('board update', () => {
     ]);
     expect(result.stderr.match(/^update: tarball wait: /gm)).toHaveLength(2);
     expect(result.stderr).toContain(
-      'update: tarball wait: spur-board@1.1.0 is listed but its tarball is not served yet (E404); retrying in 5 s, waited 0 s of 600 s\n',
+      'update: tarball wait: spur-board@1.1.0 is listed but its tarball is not served yet (E404); retrying in 5 s, waited 0 s of 10 min\n',
     );
     expect(s.state()).toMatchObject({ status: 'succeeded', to: '1.1.0' });
   });
@@ -1526,7 +1526,7 @@ describe('board update', () => {
     expect(result.exit, result.stderr).toBe(4);
     const error = errorOf(result.stderr);
     expect(error.code).toBe('config');
-    expect(error.hint).toContain('within 600 s');
+    expect(error.hint).toContain('within 10 min');
     expect(error.hint).toContain('the service was not stopped');
     // Attempts at 0, 5, 15, 35 s and every 30 s from 65 to 575 s; a wait from 575 s would end
     // at 605 s, past the bound, so the 22nd 404 refuses.
@@ -1573,7 +1573,7 @@ describe('board update', () => {
     expect(result.exit, result.stderr).toBe(4);
     const error = errorOf(result.stderr);
     expect(error.code).toBe('config');
-    expect(error.hint).toContain('within 600 s');
+    expect(error.hint).toContain('within 10 min');
     expect(error.hint).toContain('the service was not stopped');
     const packs = s.calls.filter((call) => call.label === 'npm pack');
     expect(packs.map((call) => call.timeoutMs)).toEqual([600_000, 595_000, 585_000]);

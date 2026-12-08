@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   configSchema,
   eventPayloadSchemas,
+  formatInstant,
   OPERATIONS,
   RESERVED_PROJECT,
   unknownSessionHealthSchema,
@@ -41,6 +42,7 @@ import {
 import { closeTurns, openTurn, takeTurn } from '../../src/app/turns.ts';
 import { dismissItem, raiseItem } from '../../src/app/feed.ts';
 import { SLACK_ON } from '../support/config.ts';
+import { fingerprint } from '../../src/domain/fromYou.ts';
 
 const at = '2026-11-04T12:00:00.000Z';
 let now = Date.parse(at);
@@ -1540,7 +1542,8 @@ describe('accepted observation', () => {
   it.each(['complete', 'kill', 'vanished'] as const)(
     'keeps a held %s worker item open with its fact time until the window marks it not confirmed',
     async (reason) => {
-      const { store, core, apply, mutations } = setup();
+      const kolkata = configSchema.parse({ ...config, digest: { tz: 'Asia/Kolkata' } });
+      const { store, core, apply, mutations } = setup(kolkata);
       await apply(mutations.add, { task: 'o/r#9' }, 'operator');
       await observeSpur(core, [sessionFact('worker-1', workerLink)]);
       now += 1_000;
@@ -1562,11 +1565,20 @@ describe('accepted observation', () => {
       now += 60_000;
       await observeEnded(core, reason);
       expect(await open()).toEqual([item]);
-      const status = await getStatus({ store, config, clock, completeSince: core.completeSince });
-      expect(status.items.find((entry) => entry.key === item.item_key)).toMatchObject({
-        factAt: item.fact_at,
-        unconfirmed: true,
+      const status = await getStatus({
+        store,
+        config: kolkata,
+        clock,
+        completeSince: core.completeSince,
       });
+      const entry = status.items.find((candidate) => candidate.key === item.item_key);
+      expect(entry).toMatchObject({ factAt: item.fact_at, unconfirmed: true });
+      if (item.fact_at === null) throw new Error('Missing fact time');
+      expect(
+        entry?.summary.endsWith(
+          `fact from ${formatInstant(item.fact_at, 'Asia/Kolkata', { date: false })})`,
+        ),
+      ).toBe(true);
     },
   );
 
@@ -3164,7 +3176,7 @@ describe('anomaly blocks', () => {
   it.each(['needs_input', 'error', 'rate_limited', 'stopped'] as const)(
     'times an open-turn executor in %s from its health episode',
     async (health) => {
-      const b = await board();
+      const b = await board(configSchema.parse({ ...config, digest: { tz: 'Asia/Kolkata' } }));
       await spur(b, [
         session('worker-1', health, { lifecycle: health === 'stopped' ? 'stopped' : 'running' }),
       ]);
@@ -3185,8 +3197,12 @@ describe('anomaly blocks', () => {
         }),
       );
       expect(state.blocks[0]?.reason).toContain(`turn T${String(turn.id)}`);
-      expect(state.blocks[0]?.reason).toContain(`worker-1 remains ${health} since ${at}`);
-      expect(state.blocks[0]?.reason).toContain('600000 ms');
+      expect(state.blocks[0]?.reason).toContain(
+        `worker-1 remains ${health} since ${formatInstant(at, 'Asia/Kolkata')};`,
+      );
+      expect(state.blocks[0]?.reason).toContain('turn-relative elapsed 10 min');
+      expect(state.blocks[0]?.reason).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+      expect(state.blocks[0]?.reason).not.toMatch(/\d ms\b/);
       if (health === 'rate_limited')
         expect(state.blocks[0]?.reason).toContain('quota name unavailable');
       now += 60_000;
@@ -3300,7 +3316,9 @@ describe('anomaly blocks', () => {
     const opened = await surface(b);
     expect(opened.blocks).toHaveLength(1);
     expect(opened.blocks[0]?.state).toBe('open');
-    expect(opened.blocks[0]?.reason).toContain('elapsed 600000 ms');
+    expect(opened.blocks[0]?.reason).toContain(
+      `elapsed 10 min; continuous observation since ${formatInstant(now - config.health.turnStallAfterMs, 'UTC')}`,
+    );
     const holding = gap.startsWith('startup ')
       ? { ...resumed, core: createObservationCore({ store: b.store, config: b.config, clock }) }
       : resumed;
@@ -3510,6 +3528,42 @@ describe('anomaly blocks', () => {
     },
   );
 
+  it('keeps an open stall item raised with the old text: same row, same text, no new feed line', async () => {
+    const b = await board();
+    await spur(b, [session('worker-1', 'needs_input')]);
+    const turn = await heldTurn(b);
+    now += config.health.turnStallAfterMs;
+    await tick(b);
+    const [raised] = (await surface(b)).items.filter((item) =>
+      item.item_key.startsWith('turn-stall:'),
+    );
+    if (raised === undefined) throw new Error('Missing stall item');
+    // The text and fingerprint a release before formatted times stored for this item.
+    const oldText = `${b.task.key}: turn T${String(turn.id)} executor worker-1 remains needs_input since ${at}; turn-relative elapsed 600000 ms`;
+    await b.store.db
+      .updateTable('operator_item')
+      .set({
+        text: oldText,
+        fingerprint: fingerprint({ key: raised.item_key, summary: oldText, source: 'spur' }),
+      })
+      .where('id', '=', raised.id)
+      .execute();
+    await b.store.db
+      .updateTable('block')
+      .set({ reason: oldText })
+      .where('id', '=', raised.block_id ?? -1)
+      .execute();
+    const before = await surface(b);
+    now += 60_000;
+    await tick(b);
+    const after = await surface(b);
+    const [kept, ...rest] = after.items.filter((item) => item.item_key.startsWith('turn-stall:'));
+    expect(rest).toEqual([]);
+    expect(kept).toMatchObject({ id: raised.id, cleared_at: null, text: oldText });
+    expect(after.lines).toBe(before.lines);
+    expect(after.blocks).toEqual(before.blocks);
+  });
+
   it('freezes reset and question evidence across polls, restarts, and manual dismissal', async () => {
     const b = await board();
     const reset = '2099-01-01T00:00:00.000Z';
@@ -3544,7 +3598,7 @@ describe('anomaly blocks', () => {
     await tick(b);
     const first = (await surface(b)).blocks.find((block) => block.author === 'system');
     if (first === undefined) throw new Error('Missing stall block');
-    expect(first.reason).toContain(reset);
+    expect(first.reason).toContain(`reset ${formatInstant(reset, 'UTC')}`);
     expect(first.reason).toContain(`open executor questions: B${String(questions[0]?.id)}`);
     expect(first.reason).toContain(`B${String(questions[1]?.id)}`);
     expect(first.reason).not.toContain(`B${String(questions[2]?.id)}`);

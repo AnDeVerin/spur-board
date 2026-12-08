@@ -1284,9 +1284,14 @@ describe('curator scenarios', () => {
     expect(escalated.code, escalated.stderr).toBe(0);
     await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
     expect(await blockOf(task, id)).toMatchObject({ state: 'open', addressee: 'operator' });
-    expect((await slack()).some((message) => message.text.includes('remains needs_input'))).toBe(
-      true,
+    const stalls = (await slack()).filter((message) =>
+      message.text.includes('remains needs_input'),
     );
+    expect(stalls.length).toBeGreaterThan(0);
+    for (const message of stalls) {
+      expect(message.text).toMatch(/since \d{4}-\d{2}-\d{2} \d{2}:\d{2};/);
+      expect(message.text).not.toMatch(/T\d{2}:\d{2}:\d{2}|\d ms\b/);
+    }
     await ok(current(), '/fake', {
       system: 'spur',
       verb: 'session',

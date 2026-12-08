@@ -2,6 +2,8 @@ import {
   columnOrchestrator,
   columnTurnTimings,
   entityRefSchema,
+  formatDuration,
+  formatInstant,
   parseActorId,
   prFactsSchema,
   prSourceId,
@@ -916,7 +918,7 @@ export async function reconcileItems(
       .map((block) => `B${String(block.id)}`);
     const quota =
       fact.health === 'rate_limited'
-        ? `; quota name unavailable; reset ${fact.rateLimitResetAt ?? 'unknown'}`
+        ? `; quota name unavailable; reset ${fact.rateLimitResetAt === undefined ? 'unknown' : formatInstant(fact.rateLimitResetAt, config.digest.tz)}`
         : '';
     // Opening evidence remains frozen across later polls and observation gaps.
     candidates.push({
@@ -925,7 +927,7 @@ export async function reconcileItems(
       taskId: task.id,
       summary:
         previous?.text ??
-        `${task.key}: turn T${String(turn.id)} executor ${fact.id} remains ${fact.health} since ${episodeSince}; turn-relative elapsed ${String(now - since)} ms${since > healthStart ? `; continuous observation since ${new Date(since).toISOString()}` : ''}${quota}${questions.length === 0 ? '' : `; open executor questions: ${questions.join(', ')}`}`,
+        `${task.key}: turn T${String(turn.id)} executor ${fact.id} remains ${fact.health} since ${formatInstant(episodeSince, config.digest.tz)}; turn-relative elapsed ${formatDuration(now - since)}${since > healthStart ? `; continuous observation since ${formatInstant(since, config.digest.tz)}` : ''}${quota}${questions.length === 0 ? '' : `; open executor questions: ${questions.join(', ')}`}`,
       factAt: episodeSince,
       source: 'spur',
       priority: 4,

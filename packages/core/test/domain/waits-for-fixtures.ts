@@ -47,6 +47,7 @@ export const facts = (changes: Partial<Read> = {}): Read => ({
   waiting: [],
   pr: open,
   work: work(),
+  tz: 'UTC',
   ...changes,
 });
 

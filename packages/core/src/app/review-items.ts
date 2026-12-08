@@ -1,4 +1,4 @@
-import { prSourceId, type Config } from '@spur-board/contracts';
+import { formatInstant, prSourceId, type Config } from '@spur-board/contracts';
 import type { Selectable } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
 import {
@@ -183,7 +183,7 @@ export async function reviewItems(
         put(waited(since, waitAfterMs), {
           key: `${prefix}${since}`,
           taskId: task.id,
-          summary: `${task.key}: a review round is due and ${none} for ${clock.minutes(since)} min, since ${since}`,
+          summary: `${task.key}: a review round is due and ${none} for ${clock.minutes(since)} min, since ${formatInstant(since, config.digest.tz)}`,
           hashedSummary: `${task.key}: a review round is due since ${since}`,
           factAt,
           source,
@@ -207,7 +207,7 @@ export async function reviewItems(
         put(clock.waited([source], submittedAt, waitAfterMs), {
           key,
           taskId: task.id,
-          summary: `${task.key}: our review on ${commitSha.slice(0, 7).toLowerCase()} (${state.replaceAll('_', ' ')}, ${submittedAt}) has no report from ${turnRef(running.id)} for ${clock.minutes(submittedAt)} min`,
+          summary: `${task.key}: our review on ${commitSha.slice(0, 7).toLowerCase()} (${state.replaceAll('_', ' ')}, ${formatInstant(submittedAt, config.digest.tz)}) has no report from ${turnRef(running.id)} for ${clock.minutes(submittedAt)} min`,
           hashedSummary: `${task.key}: a review of ${turnRef(running.id)} has no report`,
           factAt,
           source,

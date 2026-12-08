@@ -248,6 +248,7 @@ export function createTaskQueries(deps: {
       pr: read.prRef,
       flow: task.flow,
       work: read.input,
+      tz: config.digest.tz,
       turn: shared.turn && {
         ...shared.turn,
         byOperator:
@@ -368,7 +369,7 @@ export function createTaskQueries(deps: {
         .where('task_id', '=', task.id)
         .orderBy('id')
         .execute();
-      return { task: taskView(task), events: historyEvents(rows) };
+      return { task: taskView(task), events: historyEvents(rows, config.digest.tz) };
     },
   };
   /**

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   RESERVED_PROJECT,
   TOKEN_REQUEST_LIMITS,
+  formatInstant,
   requestHashOf,
   tokenRequestResultSchema,
   tokenRequestSchema,
@@ -188,7 +189,7 @@ export async function requestToken(
     const item = await raiseItem(trx, {
       itemKey: `token:${input.name}`,
       kind: 'token_request',
-      text: `Approve operator token ${input.name} (request ${requestHashOf(input.hash)}) for ${input.folder} on ${input.host}, requested ${at.toISOString()}?`,
+      text: `Approve operator token ${input.name} (request ${requestHashOf(input.hash)}) for ${input.folder} on ${input.host}, requested ${formatInstant(at, config.digest.tz)}?`,
       url: '',
       taskId: null,
       blockId: null,

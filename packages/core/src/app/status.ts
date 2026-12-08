@@ -1,5 +1,6 @@
 import {
   configBindings,
+  formatInstant,
   mirrorSourceId,
   prFactsSchema,
   prSourceId,
@@ -463,7 +464,9 @@ export async function getStatus(
         item.text.includes('no_access') ||
         (source !== null && source !== undefined && source.blind_reason !== null);
       const time =
-        item.fact_at === null ? null : new Date(item.fact_at).toISOString().slice(11, 16);
+        item.fact_at === null
+          ? null
+          : formatInstant(item.fact_at, config.digest.tz, { date: false });
       return {
         id: `I${String(item.id)}`,
         key: item.item_key,

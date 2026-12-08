@@ -1,5 +1,6 @@
 import {
   EVENT_KINDS,
+  formatInstant,
   OPERATIONS,
   configSchema,
   type ActorId,
@@ -1911,6 +1912,31 @@ describe('task history summaries', () => {
       ],
       summary:
         'Session worker-1: PR none → o/r#7, lifecycle running → completed, ended (completed)',
+    },
+    {
+      name: 'a rate limit reset in facts',
+      rows: [
+        ['session_facts_changed', { facts: session }],
+        [
+          'session_facts_changed',
+          { facts: { ...session, health: 'rate_limited', rateLimitResetAt: LATER } },
+        ],
+      ],
+      summary: `Session worker-1: health working → rate_limited, rate limit reset at none → ${formatInstant(LATER, 'UTC')}`,
+    },
+    {
+      name: 'a new session end time with the same end reason',
+      rows: [
+        [
+          'session_facts_changed',
+          { facts: { ...session, lifecycle: 'completed', endedAt: AT, endReason: 'complete' } },
+        ],
+        [
+          'session_facts_changed',
+          { facts: { ...session, lifecycle: 'completed', endedAt: LATER, endReason: 'complete' } },
+        ],
+      ],
+      summary: `Session worker-1: ended at ${formatInstant(AT, 'UTC')} → ${formatInstant(LATER, 'UTC')}`,
     },
     {
       name: 'ticket facts',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   configSchema,
   err,
+  formatInstant,
   ok,
   type ActorId,
   type ColumnId,
@@ -3605,9 +3606,9 @@ describe('task.wait', () => {
     const kinds = ['turn_wait_started', 'turn_wait_ended', 'turn_closed'];
     const history = (await ctx.history()).filter((event) => kinds.includes(event.kind));
     expect(history.map((event) => event.summary)).toEqual([
-      `Turn T1 waits until ${WAKES}: ${REASON}`,
+      `Turn T1 waits until ${formatInstant(WAKES, 'UTC')}: ${REASON}`,
       'Turn T1 wait ended: ended',
-      `Turn T1 waits until ${WAKES}: ${REASON}`,
+      `Turn T1 waits until ${formatInstant(WAKES, 'UTC')}: ${REASON}`,
       'Turn T1 wait ended: submitted',
       'Turn T1 closed: submitted',
     ]);

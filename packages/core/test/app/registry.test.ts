@@ -508,7 +508,7 @@ it('uses effective bindings, project session selection, routing and configured t
     operatorItemAfterReminderReadMs: 12345,
     unhealthyAfterMs: 23456,
   });
-  expect(byId('dev').escalation.silent?.text).toContain('1000, then 2000');
+  expect(byId('dev').escalation.silent?.text).toContain('1 s, then 2 s');
   expect(byId('dev').escalation.silent?.text).toContain('shadow');
   await store.db
     .updateTable('session_snapshot')

@@ -29,6 +29,7 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
+      'UTC',
     );
     expect(reply.body).toContainEqual({
       kind: 'quote',
@@ -58,6 +59,7 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why },
+      'UTC',
     );
     expect(reply.body).toContainEqual({
       kind: 'quote',
@@ -82,7 +84,7 @@ describe('commandReply', () => {
       throw new Error('Missing M1 slash operation');
     }
 
-    const status = commandReply('status.get', statusOperation.examples[0].output, {});
+    const status = commandReply('status.get', statusOperation.examples[0].output, {}, 'UTC');
     expect(status.cliHint).toBe('board status');
     expect(status.body[0]).toEqual({
       kind: 'paragraph',
@@ -94,6 +96,7 @@ describe('commandReply', () => {
       'status.get',
       { ...statusOperation.examples[0].output, hiddenUnlinkedPrs: 3, hiddenUnlinkedSessions: 200 },
       {},
+      'UTC',
     );
     expect(hidden.body).toContainEqual(
       unlinked(
@@ -111,6 +114,7 @@ describe('commandReply', () => {
         })),
       },
       { task: 'PROJ-123' },
+      'UTC',
     );
     expect(task.cliHint).toBe('board task PROJ-123');
     expect(task.body.slice(0, 2)).toEqual([
@@ -123,7 +127,7 @@ describe('commandReply', () => {
         children: [
           {
             kind: 'text',
-            text: 'Turn T3 (dev, worker), opened 2026-01-05T09:30:00.000Z: not acked.',
+            text: 'Turn T3 (dev, worker), opened 2026-01-05 09:30: not acked.',
           },
         ],
       },
@@ -133,6 +137,7 @@ describe('commandReply', () => {
         'task.get',
         { ...taskOperation.examples[0].output, turn: null },
         { task: 'PROJ-123' },
+        'UTC',
       ).body[1],
     ).toEqual({ kind: 'paragraph', children: [{ kind: 'text', text: 'No open turn.' }] });
     expect(task.body).toContainEqual({
@@ -148,15 +153,49 @@ describe('commandReply', () => {
       children: [{ kind: 'text', text: 'Target v2.' }],
     });
 
-    const history = commandReply('task.history', historyOperation.examples[0].output, {
-      task: 'acme/web#42',
-    });
+    const history = commandReply(
+      'task.history',
+      historyOperation.examples[0].output,
+      {
+        task: 'acme/web#42',
+      },
+      'UTC',
+    );
     expect(history.cliHint).toBe('board task history acme/web#42');
     expect(history.body).toContainEqual({
       kind: 'paragraph',
       children: [{ kind: 'text', text: 'Task acme/web#42 history:' }],
     });
     expect(JSON.stringify(history.body)).toContain('Added to Dev.');
+  });
+
+  it('shows the times of a reply in the given time zone', () => {
+    const taskOperation = OPERATIONS.find((entry) => entry.id === 'task.get');
+    const historyOperation = OPERATIONS.find((entry) => entry.id === 'task.history');
+    if (!taskOperation || !historyOperation) throw new Error('Missing M1 slash operation');
+    const task = commandReply(
+      'task.get',
+      taskOperation.examples[0].output,
+      { task: 'PROJ-123' },
+      'Asia/Kolkata',
+    );
+    expect(task.body[1]).toEqual({
+      kind: 'paragraph',
+      children: [
+        { kind: 'text', text: 'Turn T3 (dev, worker), opened 2026-01-05 15:00: not acked.' },
+      ],
+    });
+    const history = commandReply(
+      'task.history',
+      historyOperation.examples[0].output,
+      { task: 'acme/web#42' },
+      'Asia/Kolkata',
+    );
+    expect(history.body).toContainEqual({
+      kind: 'paragraph',
+      children: [{ kind: 'text', text: '2026-01-05 15:00: Added to Dev. (task_added)' }],
+    });
+    expect(JSON.stringify([task.body, history.body])).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 
   it('lists every linked pull request with its state in the task reply', () => {
@@ -174,6 +213,7 @@ describe('commandReply', () => {
         ],
       },
       { task: 'o/r#9' },
+      'UTC',
     );
     const text = (value: string) => ({
       kind: 'paragraph',
@@ -204,6 +244,7 @@ describe('commandReply', () => {
         ],
       },
       {},
+      'UTC',
     );
     const paragraph = (text: string) => ({ kind: 'paragraph', children: [{ kind: 'text', text }] });
     expect(reply.body.slice(1, 4)).toEqual([
@@ -216,7 +257,7 @@ describe('commandReply', () => {
   it('renders the status reply without shadow marks when rows have no shadow fields', () => {
     const operation = OPERATIONS.find((entry) => entry.id === 'status.get');
     if (!operation) throw new Error('Missing status.get');
-    expect(commandReply('status.get', operation.examples[0].output, {}).body)
+    expect(commandReply('status.get', operation.examples[0].output, {}, 'UTC').body)
       .toMatchInlineSnapshot(`
         [
           {
@@ -266,7 +307,9 @@ describe('commandReply', () => {
     const example = operation?.output.parse(explained.output);
     const alsoOn = [{ task: 'o/r#9', text: 'PR o/r#12 is also on the dev task o/r#9' }];
     const value = { ...example, why: { ...example?.why, alsoOn } };
-    expect(commandReply('task.get', value, { task: 'o/r#12', why: true }).body).toContainEqual({
+    expect(
+      commandReply('task.get', value, { task: 'o/r#12', why: true }, 'UTC').body,
+    ).toContainEqual({
       kind: 'paragraph',
       children: [{ kind: 'text', text: 'PR o/r#12 is also on the dev task o/r#9.' }],
     });
@@ -322,6 +365,7 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
+      'UTC',
     );
     expect(reply.cliHint).toBe('board task PROJ-123 --why');
     const text = (value: string) => ({
@@ -339,14 +383,14 @@ describe('commandReply', () => {
       text('Gates passing: todo, dev, done.'),
       text('The review gate is blocked at review.'),
       text(
-        'Turn T4 (review, orchestrator:review), opened 2026-01-05T09:30:00.000Z: acked by agent:rev/rev-1 at 2026-01-05T09:30:00.000Z.',
+        'Turn T4 (review, orchestrator:review), opened 2026-01-05 09:30: acked by agent:rev/rev-1 at 2026-01-05 09:30.',
       ),
       text('Open block B12 (needs_input):'),
       quoted('Which API version?'),
-      text('2026-01-05T09:30:00.000Z: dev to review (gate_passed)'),
-      text('2026-01-05T09:31:00.000Z: review to dev (corrected)'),
+      text('2026-01-05 09:30: dev to review (gate_passed)'),
+      text('2026-01-05 09:31: review to dev (corrected)'),
       quoted(correction),
-      text('2026-01-05T09:31:00.000Z: review to dev (returned B13)'),
+      text('2026-01-05 09:31: review to dev (returned B13)'),
     ]);
   });
 
@@ -378,6 +422,7 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
+      'UTC',
     );
     const text = (value: string) => ({
       kind: 'paragraph',
@@ -442,6 +487,7 @@ describe('commandReply', () => {
         },
       },
       { task: 'PROJ-123', why: true },
+      'UTC',
     );
     const text = (value: string) => ({
       kind: 'paragraph',
@@ -484,6 +530,7 @@ describe('commandReply', () => {
         items: [item('I1', 'Worker ended without a PR'), item('I2', 'Inbound gap on C_ORCH')],
       },
       {},
+      'UTC',
     );
     const paragraph = (text: string) => ({ kind: 'paragraph', children: [{ kind: 'text', text }] });
     expect(status.body.slice(1, 3)).toEqual([

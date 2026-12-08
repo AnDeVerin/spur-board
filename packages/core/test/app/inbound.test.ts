@@ -1071,7 +1071,7 @@ describe('inbound apply', () => {
       kind: 'quote',
       children: [{ kind: 'text', text: 'Target v2.' }],
     });
-    expect(JSON.stringify(replies[1]?.body)).toContain('2026-01-05T09:30:00.000Z');
+    expect(JSON.stringify(replies[1]?.body)).toContain('2026-01-05 09:30: Added to Dev.');
     expect(JSON.stringify(replies[1]?.body)).toContain('Added to Dev.');
   });
 

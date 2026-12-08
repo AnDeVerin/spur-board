@@ -3,6 +3,7 @@ import {
   configSchema,
   err,
   eventPayloadSchemas,
+  formatInstant,
   ok,
   type ActorId,
   type AnyColumnId,
@@ -39,6 +40,7 @@ import {
   ringStillCurrent,
 } from '../../src/app/doorbells.ts';
 import { ringDue } from '../../src/app/quiet-turns.ts';
+import { fingerprint } from '../../src/domain/fromYou.ts';
 import { archiveTask } from '../../src/app/archive.ts';
 import { returnCounts } from '../../src/app/course-check.ts';
 import { dispatchTasks, moveLeft } from '../../src/app/dispatch.ts';
@@ -10888,7 +10890,16 @@ describe('mode switch', () => {
             const [item] = await open(run.ctx);
             expect(item?.item_key).toBe(`review-wait:${String(item?.task_id)}:${run.since}`);
             expect(item?.text).toBe(
-              `o/r#12: a review round is due and nobody has taken ${run.id} for 17 min, since ${run.since}`,
+              `o/r#12: a review round is due and nobody has taken ${run.id} for 17 min, since ${formatInstant(run.since, 'UTC')}`,
+            );
+            // The fingerprint hashes the text as it was before times were formatted.
+            expect(item?.fingerprint).toBe(
+              fingerprint({
+                key: item?.item_key ?? '',
+                summary: '',
+                source: item?.source ?? null,
+                hashedSummary: `o/r#12: a review round is due since ${run.since}`,
+              }),
             );
             await wait.change(run);
             await run.ctx.spur();
@@ -10896,12 +10907,41 @@ describe('mode switch', () => {
             expect(next).not.toBe(run.id);
             const [kept] = await open(run.ctx);
             expect(kept?.id).toBe(item?.id);
-            expect(kept?.text).toContain(`nobody has taken ${next} for 19 min, since ${run.since}`);
+            expect(kept?.text).toContain(
+              `nobody has taken ${next} for 19 min, since ${formatInstant(run.since, 'UTC')}`,
+            );
+            const lines = await run.ctx.store.db
+              .selectFrom('outbox')
+              .select('payload')
+              .where('kind', '=', 'feed.line')
+              .execute();
+            expect(
+              lines.filter((line) => line.payload.includes('a review round is due')),
+            ).toHaveLength(1);
             // What the Board itself knows clears the item even while GitHub is blind.
             await run.ctx.blind(GITHUB, true);
             await run.ctx.ack(REV, next);
             await run.ctx.tick();
             expect(await names(run.ctx)).toEqual([]);
+          });
+
+          it('shows the review time of a review-unreported item and keeps its fingerprint', async () => {
+            const unreported = ITEMS.find((entry) => entry.item === 'review-unreported');
+            if (unreported === undefined) throw new Error('no item');
+            const run = await raised(unreported);
+            const [item] = await open(run.ctx);
+            expect(item?.text).toContain(
+              `(changes requested, ${formatInstant(run.since, 'UTC')}) has no report from ${run.id}`,
+            );
+            expect(item?.text).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+            expect(item?.fingerprint).toBe(
+              fingerprint({
+                key: item?.item_key ?? '',
+                summary: '',
+                source: item?.source ?? null,
+                hashedSummary: `o/r#12: a review of ${run.id} has no report`,
+              }),
+            );
           });
 
           it('shows the unreported review in task.get from its first read, before the item and with waitAfterMs 0', async () => {
@@ -10925,7 +10965,9 @@ describe('mode switch', () => {
               await both(run);
               expect(await unreported(ctx)).toEqual([entry]);
               expect((await open(ctx)).map((row) => row.text)).toEqual(
-                reviewsWaitAfterMs === 0 ? [] : [expect.stringContaining(`, ${first})`)],
+                reviewsWaitAfterMs === 0
+                  ? []
+                  : [expect.stringContaining(`, ${formatInstant(first, 'UTC')})`)],
               );
               // Reported, the later one is left.
               await ctx.report(REV, { turn: run.id, ...said('request_changes', B) });
@@ -10960,7 +11002,7 @@ describe('mode switch', () => {
             run.ctx.wait(15 * MIN);
             await both(run);
             expect((await open(run.ctx)).map((row) => row.text)).toEqual([
-              `o/r#12: a review round is due and none has started for 17 min, since ${closed}`,
+              `o/r#12: a review round is due and none has started for 17 min, since ${formatInstant(closed, 'UTC')}`,
             ]);
           });
 
@@ -15618,7 +15660,22 @@ describe('External Review quiet item', () => {
       cleared_at: null,
     });
     expect(item?.text).toBe(
-      `${KEY}: o/r#7 has had no new external review round for 10 min, since ${since}; no external review on ${A.slice(0, 7)}`,
+      `${KEY}: o/r#7 has had no new external review round for 10 min, since ${formatInstant(since, 'UTC')}; no external review on ${A.slice(0, 7)}`,
+    );
+    // The fingerprint hashes the text as it was before times were formatted, so an open or
+    // dismissed item is not raised again.
+    const stored = await ctx.store.db
+      .selectFrom('operator_item')
+      .select(['fingerprint', 'source'])
+      .where('id', '=', item?.id ?? 0)
+      .executeTakeFirstOrThrow();
+    expect(stored.fingerprint).toBe(
+      fingerprint({
+        key: item?.item_key ?? '',
+        summary: '',
+        source: stored.source,
+        hashedSummary: `${KEY}: o/r#7 has had no new external review round, since ${since}; no external review on ${A.slice(0, 7)}`,
+      }),
     );
     expect((await ctx.task()).column).toBe('external-review');
     expect(await ctx.moves()).toEqual(moves);
@@ -15630,6 +15687,14 @@ describe('External Review quiet item', () => {
     expect(more).toEqual([]);
     expect(kept?.id).toBe(item?.id);
     expect(kept?.text).toContain('for 12 min, since');
+    const lines = await ctx.store.db
+      .selectFrom('outbox')
+      .select('payload')
+      .where('kind', '=', 'feed.line')
+      .execute();
+    expect(
+      lines.filter((line) => line.payload.includes('has had no new external review round')),
+    ).toHaveLength(1);
   });
 
   it('a head waiting for required reviewers raises the quiet item, not the review-rule item', async () => {
@@ -15667,7 +15732,7 @@ describe('External Review quiet item', () => {
     expect(items[1]?.item_key).toBe(first?.item_key);
     expect(
       items[1]?.text.endsWith(
-        `since ${reviewed}; latest external review on ${A.slice(0, 7)}: approved by ${EXTERNAL} at ${reviewed}`,
+        `since ${formatInstant(reviewed, 'UTC')}; latest external review on ${A.slice(0, 7)}: approved by ${EXTERNAL} at ${formatInstant(reviewed, 'UTC')}`,
       ),
     ).toBe(true);
   });
@@ -15690,9 +15755,11 @@ describe('External Review quiet item', () => {
     expect((await ctx.task()).column).toBe('external-review');
     const [item, ...rest] = await quietItems(ctx);
     expect(rest).toEqual([]);
-    expect(item?.text.endsWith(`since ${arrived}; no external review on ${B.slice(0, 7)}`)).toBe(
-      true,
-    );
+    expect(
+      item?.text.endsWith(
+        `since ${formatInstant(arrived, 'UTC')}; no external review on ${B.slice(0, 7)}`,
+      ),
+    ).toBe(true);
     expect(item?.text).not.toContain('latest external review');
   });
 
@@ -15759,7 +15826,7 @@ describe('External Review quiet item', () => {
     expect(rest).toEqual([]);
     expect(item?.cleared_at).toBeNull();
     expect(item?.text).toContain(`${KEY}: ${pr} has had no new external review round for 10 min`);
-    expect(item?.text).toContain(`since ${since};`);
+    expect(item?.text).toContain(`since ${formatInstant(since, 'UTC')};`);
   });
 
   it('a new PR head clears the item while the task stays in External Review', async () => {

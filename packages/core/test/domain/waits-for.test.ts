@@ -121,7 +121,25 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
     }),
     {
       kind: 'turn',
-      text: 'Dev turn T4 (worker), waiting until 2026-01-05T10:15Z for CI on the head',
+      text: 'Dev turn T4 (worker), waiting until 2026-01-05 10:15 for CI on the head',
+      actor: 'worker',
+    },
+  ],
+  [
+    'an open turn whose holder waits, in the digest time zone',
+    facts({
+      tz: 'Asia/Kolkata',
+      turn: {
+        id: 'T4',
+        column: 'dev',
+        addressee: 'worker',
+        byOperator: false,
+        wait: { reason: 'CI on the head', wakesAt: '2026-01-05T10:15:30.000Z' },
+      },
+    }),
+    {
+      kind: 'turn',
+      text: 'Dev turn T4 (worker), waiting until 2026-01-05 15:45 for CI on the head',
       actor: 'worker',
     },
   ],
