@@ -1,10 +1,13 @@
 // Unresolved review threads on PR #1 send the flow task from Ready to Merge back to Dev, and the
-// worker's Dev turn lists each thread.
+// worker's Dev turn lists each thread; a thread the worker answered and resolved needs no second
+// Dev turn.
 import {
   awaitTurn,
+  begin,
   check,
   entities,
   flow,
+  openPr,
   REPO,
   STEP_MS,
   take,
@@ -79,4 +82,39 @@ export const dispatchApprovalWithNotes: Scenario = {
     return entities(board);
   },
   settled: async ({ board }) => settledUnless(await threadsListed(board, 2)),
+};
+
+const THREAD = 'PRRT_1_0';
+
+export const dispatchAnsweredThread: Scenario = {
+  name: 'dispatch-answered-thread',
+  summary: `A reviewer's inline note on PR #1 arrives while the worker holds the Dev turn of ${ISSUE}; the worker replies in its thread, resolves it and submits A: Review, with no second Dev turn.`,
+  config: flow(),
+  async seed(board, fakes) {
+    const pr = { repo: REPO, number: 1 };
+    const dev = await begin(board, fakes);
+    await take(board, 'worker', dev.id);
+    await openPr(board, fakes);
+    await fakes.github('review', { ...pr, state: 'COMMENTED', threads: 1, inline: true });
+    await board.poll();
+    const listed = (await turnOf(board, 'worker'))?.threads?.map(({ id }) => id);
+    if (listed?.join() !== THREAD)
+      throw new Error(`the held Dev turn lists ${JSON.stringify(listed)}, not ${THREAD}`);
+    await fakes.github('reply', { ...pr, thread: THREAD, author: 'stand-agent' });
+    await fakes.github('resolve', { ...pr, thread: THREAD });
+    await board.poll();
+    await submit(board, 'worker', dev.id, A);
+    await awaitTurn(board, 'orchestrator', 'review: no_review_on_head');
+    return entities(board);
+  },
+  async settled({ board }) {
+    const problems = await check(board, { column: 'review' });
+    const worker = await turnOf(board, 'worker');
+    if (worker !== undefined) problems.push(`worker turn ${worker.reason} is open`);
+    const { turns } = await board.call('operator', 'task.get', { task: ISSUE, detail: true });
+    const dev = (turns ?? []).filter(({ column }) => column === 'dev');
+    if (dev.length !== 1 || dev.some(({ handed }) => handed.length > 0))
+      problems.push(`Dev turns ${JSON.stringify(dev)}, not one that handed nothing`);
+    return settledUnless(problems);
+  },
 };

@@ -351,6 +351,7 @@ describe('scenarios', () => {
       'dispatch-reviewer-status-comment',
       'dispatch-unresolved-thread',
       'dispatch-approval-with-notes',
+      'dispatch-answered-thread',
       'dispatch-unbound-review',
       'external-review-quiet',
       'qa-carried',
@@ -2512,6 +2513,25 @@ describe('dispatcher scenarios', () => {
         return (JSON.parse(row.detail) as { reviews: unknown[] }).reviews;
       });
       expect(reviews).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'dispatch-answered-thread: a thread answered and resolved in the held Dev turn needs no second Dev turn; a reviewer reply returns it',
+    async () => {
+      await up();
+      await seed('dispatch-answered-thread');
+      expect((await fromTo()).at(-1)).toEqual(['dev', 'review', 'gate_passed']);
+      const [dev, ...more] = await turnsIn('dev');
+      expect(more).toEqual([]);
+      expect(dev).toMatchObject({ closed_reason: 'submitted', handed: '[]' });
+
+      await github('reply', { thread: 'PRRT_1_0' });
+      await poll();
+      expect((await fromTo()).at(-1)).toEqual(['review', 'dev', 'gate_broken']);
+      const back = await mustTurn(as('worker'));
+      expect(back.handed.map(({ id }) => id)).toEqual(['PRR_1_2']);
     },
     TIMEOUT,
   );

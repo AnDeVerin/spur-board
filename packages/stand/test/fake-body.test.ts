@@ -103,6 +103,16 @@ describe('fakeBody', () => {
       { thread: 'PRRT_7_0' },
       pr('resolve', { thread: 'PRRT_7_0' }),
     ],
+    [
+      ['github', 'pr', '7', 'review', 'commented'],
+      { threads: '1', inline: true },
+      pr('review', { state: 'COMMENTED', threads: 1, inline: true }),
+    ],
+    [
+      ['github', 'pr', '7', 'reply'],
+      { thread: 'PRRT_7_0', author: 'stand-agent' },
+      pr('reply', { thread: 'PRRT_7_0', author: 'stand-agent' }),
+    ],
     [['github', 'issue', '7', 'open'], {}, pr('issue-open')],
     [
       ['github', 'issue', '7', 'open'],
@@ -179,6 +189,10 @@ describe('fakeBody', () => {
     [['github', 'pr', '7', 'comment'], { threads: '1' }],
     [['github', 'pr', '7', 'review', 'commented'], { thread: 'PRRT_7_0' }],
     [['github', 'pr', '7', 'resolve', 'PRRT_7_0']],
+    [['github', 'pr', '7', 'reply']],
+    [['github', 'pr', '7', 'reply', 'PRRT_7_0']],
+    [['github', 'pr', '7', 'resolve'], { inline: true }],
+    [['github', 'issue', '7', 'open'], { inline: true }],
     [['github', 'issue', '7', 'open'], { thread: 'PRRT_7_0' }],
     [['github', 'pr', '7', 'approve'], { bot: true }],
     [['github', 'pr', '7', 'push', SHA], { author: 'x' }],

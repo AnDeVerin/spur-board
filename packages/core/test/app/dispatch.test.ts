@@ -15852,3 +15852,222 @@ describe('task.get why waitsFor', () => {
     });
   });
 });
+
+describe('a review thread the worker answered', () => {
+  const THREAD = 'PRRT_1';
+  const PR_URL = 'https://github.com/o/r/pull/7';
+  const threads = (resolved: boolean) => ({
+    reviewThreads: [{ resolved, id: THREAD, url: `${PR_URL}#discussion_r1` }],
+  });
+  /** A commented review by `login` with one inline comment in the thread. */
+  const inThread = (id: string, login: string, postedAt: string, editedAt?: string) => ({
+    kind: 'review' as const,
+    id,
+    author: { login, type: 'user' as const },
+    postedAt,
+    state: 'commented' as const,
+    url: `${PR_URL}#pullrequestreview-${id}`,
+    ...(editedAt === undefined ? {} : { editedAt }),
+    comments: [{ id: `c-${id}`, url: `${PR_URL}#discussion_${id}`, threadId: THREAD }],
+  });
+  type Feedback = NonNullable<PrFacts['feedback']>;
+  /** Each turn's handed entry ids, oldest turn first, for the Dev turns that handed any. */
+  const devHanded = async (ctx: Board) =>
+    (await ctx.turns())
+      .filter((turn) => turn.column === 'dev')
+      .map((turn) => (JSON.parse(turn.handed) as { id: string }[]).map((entry) => entry.id))
+      .filter((ids) => ids.length > 0);
+
+  /**
+   * The external review `r-notes` with one thread is posted while the worker holds Dev turn T1.
+   * `handed`: T1 is submitted first, so Dev turn T2 hands the review by id and is taken. Returns
+   * the held turn and the review's feedback list.
+   */
+  async function posted(base: 'held' | 'handed') {
+    const ctx = await inDev({ rtmThreads: true });
+    const feedback: Feedback = [inThread('r-notes', EXTERNAL, ctx.at())];
+    await ctx.pr({ feedback, ...threads(false) });
+    expect((await ctx.why()).turn?.threads?.map((thread) => thread.id)).toEqual([THREAD]);
+    if (base === 'held') return { ctx, turn: 'T1', feedback };
+    await ctx.submit(WORKER, 'T1', A);
+    expect(await ctx.openTurn()).toMatchObject({ id: 'T2', column: 'dev' });
+    await ctx.ack(WORKER, 'T2');
+    return { ctx, turn: 'T2', feedback };
+  }
+
+  const reply = (ctx: Board) => inThread('r-reply', 'agent-bot', ctx.at());
+
+  it('a review posted during the held Dev turn, answered and resolved, closes the turn on submit with no second Dev turn', async () => {
+    const { ctx, feedback } = await posted('held');
+    await ctx.pr({ feedback: [...feedback, reply(ctx)], ...threads(true) });
+
+    await ctx.submit(WORKER, 'T1', A);
+
+    expect((await ctx.task()).column).toBe('review');
+    expect((await ctx.turns()).filter((turn) => turn.column === 'dev')).toHaveLength(1);
+    const dev = (await ctx.why()).gates.find((gate) => gate.column === 'dev');
+    expect(dev?.conditions).toContainEqual(
+      expect.objectContaining({ condition: 'external_comments_handled', state: 'met' }),
+    );
+  });
+
+  it('a submit the board judges before a poll reads the answer gets one more Dev turn, closed by a submit of the same head', async () => {
+    const { ctx, feedback } = await posted('held');
+    const answered = reply(ctx);
+    await ctx.submit(WORKER, 'T1', A);
+    const t2 = await ctx.openTurn();
+    expect(t2).toEqual(turnOf('dev', 'worker', 'dev: external_comments, unresolved_threads'));
+    expect(await devHanded(ctx)).toEqual([['r-notes']]);
+
+    await ctx.pr({ feedback: [...feedback, answered], ...threads(true) });
+    expect(await ctx.openTurn()).toMatchObject({ id: t2?.id, column: 'dev' });
+    await ctx.ack(WORKER, t2?.id ?? '');
+    await ctx.submit(WORKER, t2?.id ?? '', A);
+
+    expect((await ctx.task()).column).toBe('review');
+    expect(await devHanded(ctx)).toEqual([['r-notes']]);
+  });
+
+  it.each([
+    { base: 'handed', name: 'worker reply only', reply: true, resolve: false, rehanded: [] },
+    { base: 'handed', name: 'worker resolve only', reply: false, resolve: true, rehanded: [] },
+    {
+      base: 'handed',
+      name: 'reviewer reply after the handoff',
+      reply: true,
+      resolve: true,
+      reviewer: 'reply',
+      rehanded: ['r-again'],
+    },
+    {
+      base: 'handed',
+      name: 'reviewer edit after the handoff',
+      reply: true,
+      resolve: true,
+      reviewer: 'edit',
+      rehanded: ['r-notes'],
+    },
+    { base: 'held', name: 'worker reply and resolve', reply: true, resolve: true, rehanded: [] },
+    { base: 'held', name: 'worker reply only', reply: true, resolve: false, rehanded: ['r-notes'] },
+    {
+      base: 'held',
+      name: 'worker resolve only',
+      reply: false,
+      resolve: true,
+      rehanded: ['r-notes'],
+    },
+    {
+      base: 'held',
+      name: 'reviewer reply after the answer',
+      reply: true,
+      resolve: true,
+      reviewer: 'reply',
+      rehanded: ['r-again'],
+    },
+    {
+      base: 'held',
+      name: 'reviewer edit after the answer',
+      reply: true,
+      resolve: true,
+      reviewer: 'edit',
+      rehanded: ['r-notes'],
+    },
+  ] as const)(
+    'thread $base by a Dev turn, then $name: the next Dev turn hands $rehanded',
+    async (row) => {
+      const { ctx, turn, feedback } = await posted(row.base);
+      const before = await devHanded(ctx);
+      let now: Feedback = row.reply ? [...feedback, reply(ctx)] : feedback;
+      await ctx.pr({ feedback: now, ...threads(row.resolve) });
+      if ('reviewer' in row) {
+        now =
+          row.reviewer === 'reply'
+            ? [...now, inThread('r-again', EXTERNAL, ctx.at())]
+            : now.map((entry) =>
+                entry.id === 'r-notes'
+                  ? inThread('r-notes', EXTERNAL, entry.postedAt, ctx.at())
+                  : entry,
+              );
+        await ctx.pr({ feedback: now, ...threads(row.resolve) });
+      }
+
+      await ctx.submit(WORKER, turn, A);
+
+      const after = (await devHanded(ctx)).slice(before.length);
+      expect(after).toEqual(row.rehanded.length === 0 ? [] : [row.rehanded]);
+      expect((await ctx.task()).column).toBe(row.rehanded.length === 0 ? 'review' : 'dev');
+    },
+  );
+
+  /**
+   * The cutoff of a review whose threads the worker settled: a turned submit in Dev handles it, a
+   * turned submit in another handling column (QA with `orchestrator: none`, held by the operator)
+   * does not, and a shadow submit handles it in any handling column. The review is posted before
+   * that submit and read, with the answer, by the first poll after it. An answer posted after
+   * the submit settles nothing for it: the review goes to the next Dev turn, whose submit of the
+   * same head then handles it (`resubmit`).
+   */
+  it.each([
+    { name: 'a turned Dev submit', mode: 'on', column: 'dev', at: 'review', rehanded: [] },
+    { name: 'a turned QA submit', mode: 'on', column: 'qa', at: 'dev', rehanded: ['r-notes'] },
+    {
+      name: 'a shadow QA submit',
+      mode: 'shadow',
+      column: 'qa',
+      at: 'ready-to-merge',
+      rehanded: [],
+    },
+    {
+      name: 'a turned Dev submit, answered only after it',
+      mode: 'on',
+      column: 'dev',
+      answer: 'after',
+      at: 'dev',
+      rehanded: ['r-notes'],
+    },
+    {
+      name: 'a turned Dev submit, answered only after it, then a Dev submit',
+      mode: 'on',
+      column: 'dev',
+      answer: 'after',
+      resubmit: true,
+      at: 'review',
+      rehanded: ['r-notes'],
+    },
+  ] as const)(
+    'a review posted before $name, read after it: $at, Dev hands $rehanded',
+    async (row) => {
+      const ctx = await started({ mode: row.mode, qa: true, qaOrchestrator: 'none' });
+      const shadow = row.mode === 'shadow';
+      if (!shadow) await ctx.ack(WORKER, 'T1');
+      await ctx.pr();
+      if (row.column === 'qa')
+        for (const actor of [WORKER, REV, COORD]) {
+          const turn = shadow ? KEY : ((await ctx.openTurn())?.id ?? '');
+          if (!shadow && actor !== WORKER) await ctx.ack(actor, turn);
+          await ctx.submit(actor, turn, A);
+        }
+      // On: Dev's worker or QA's operator holds the turn. Shadow: the worker executes QA.
+      const turn = shadow ? KEY : ((await ctx.openTurn())?.id ?? '');
+      if (!shadow && row.column === 'qa') await ctx.ack('operator', turn);
+      const review = inThread('r-notes', EXTERNAL, ctx.at());
+      ctx.wait(1_000);
+      const after = 'answer' in row;
+      if (after) await ctx.submit(WORKER, turn, A);
+      ctx.wait(1_000);
+      const answer = inThread('r-reply', 'agent-bot', ctx.at());
+      if (!after) await ctx.submit(row.column === 'qa' && !shadow ? 'operator' : WORKER, turn, A);
+
+      await ctx.pr({ feedback: [review, answer], ...threads(true) });
+      if ('resubmit' in row) {
+        const next = (await ctx.openTurn())?.id ?? '';
+        await ctx.ack(WORKER, next);
+        await ctx.submit(WORKER, next, A);
+      }
+
+      const task = await ctx.task();
+      expect(shadow ? task.shadow_column : task.column).toBe(row.at);
+      expect(await devHanded(ctx)).toEqual(row.rehanded.length === 0 ? [] : [row.rehanded]);
+    },
+  );
+});

@@ -83,14 +83,15 @@ thread replies never count; others' posts do.
 The repo owner's and the human operator's own accounts count too, unless one is
 that login: a PR comment is a change request; talk to agents in Slack
 (`@shortName`) or the Board. A review-thread reply is a new review. An approval
-hides its inline comments; thread resolution and the head a comment was left on
-change nothing for feedback. Bots (GitHub Apps) neither return a task, approve it nor block
-an approval; their threads still count. Handled means handed by ID to a Dev turn, not answered; in shadow
-mode, a later submit in Dev or an executor `none` column handles it.
+hides its inline comments. Bots (GitHub Apps) neither return a task, approve it nor block
+an approval; their threads still count. Handled means handed by ID to a Dev turn; in shadow
+mode, a later submit in Dev or an executor `none` column handles it. A Dev submit handles
+a review whose threads are resolved, each with that login's reply between the review's
+last change and the submit.
 An edit after the hand makes it unhandled again, returning a task right of Dev.
 A status comment whose last line is a hidden `board-reviewer-progress` or
-`board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count; `projects[].reposWithoutCi` waives absent ones
-for listed repos, never failed/skipped required ones.
+`board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count; `projects[].reposWithoutCi` waives absent ones,
+never failed/skipped required ones.
 
 Review and Product Review need current-head internal review marks, separate from
 External Review's external approval. QA: current-head submit; Ready to Merge: merge. A submit counts only in its own column. After a submit, an operator Ready to Merge waits for the merge with no new turn unless the submit fails. Gate rules have no switch
@@ -100,8 +101,8 @@ except enabled columns, per-repo CI keys, checks gate, resolved threads and revi
 
 `projects[].checksGate` (default `dev`; `review`, `product-review` or
 `external-review`, enabled) moves the pending-CI wait to that column's exit. Red
-checks return the task to Dev from any column, after the submit of a taken turn;
-Ready to Merge needs green. If a check still reads cancelled after workflow run
+checks return the task to Dev from any column, after the submit of a taken turn.
+If a check still reads cancelled after workflow run
 selection, `dev` treats it as red immediately. A gate right of Dev treats it as
 running until two complete GitHub polls after the one that saw the cancellation,
 then treats it as red. Changes to the gate take effect after a restart.
