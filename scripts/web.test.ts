@@ -28,15 +28,37 @@ function luminance(color: string | number[]): number {
     .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
   return (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722;
 }
-// A CSS comment is not code: `(#1025)` there cites an issue, not a colour. A comment separates
-// tokens, so it becomes a space: `#abc/* x */solid` stays two words.
+// A CSS comment is not code: `(#1025)` there cites an issue, not a colour. Each comment becomes
+// one space, so `#abc/* x */solid` stays two words; quoted strings, escapes included, stay as
+// they are, so `"/*"` opens no comment; an unclosed comment runs to the end.
+function cssCode(css: string): string {
+  let code = '';
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i] ?? '';
+    if (c === '"' || c === "'") {
+      let end = i + 1;
+      while (end < css.length && css[end] !== c) end += css[end] === '\\' ? 2 : 1;
+      code += css.slice(i, end + 1);
+      i = end;
+    } else if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      code += ' ';
+      i = end === -1 ? css.length : end + 1;
+    } else code += c;
+  }
+  return code;
+}
 function rawColor(source: string, file = ''): boolean {
-  const code = file.endsWith('.css') ? source.replace(/\/\*[\s\S]*?\*\//g, ' ') : source;
+  const code = file.endsWith('.css') ? cssCode(source) : source;
   return /#[\da-f]{3,8}\b|\brgba?\s*\(/i.test(code);
 }
 // Prototypes may declare a proposed token with a raw value before it joins tokens.css.
 function withoutProposed(source: string): string {
   return source.replace(/--proposed-[\w-]+:[^;]+;/g, '');
+}
+/** A raw colour in prototype CSS outside --proposed-* declarations. */
+function prototypeColor(css: string): boolean {
+  return rawColor(withoutProposed(cssCode(css)));
 }
 /** Every `@media <query> { ... }` block, braces matched, for one exact query. */
 function mediaBlocks(css: string, query: string): string[] {
@@ -234,13 +256,25 @@ describe('web design assets and policy', () => {
         part,
       ).toBe(true);
   });
+  // `proto` runs the prototype path: comments out first, then the --proposed-* declarations.
+  it.each([
+    ['a { color: var(--x); } /* (#1025) */', 'x.css', false],
+    ['/* note */ a { color: #abc; }', 'x.css', true],
+    ['border: #abc/* fallback */solid 1px', 'x.css', true],
+    ['.marker::before { content: "/*"; color: #abc; } /* marker */', 'x.css', true],
+    ["a { content: '/*'; color: #abc; content: '*/'; }", 'x.css', true],
+    ['a { content: "\\"/*"; color: #abc; }', 'x.css', true],
+    ['a { color: var(--x); } /* #abc', 'x.css', false],
+    ['// (#1025)', 'x.ts', true],
+    [':root { --proposed-accent: #ff00aa; }', 'proto', false],
+    [':root { --proposed-accent: #ff00aa; } a { color: #abc; }', 'proto', true],
+    [':root { /* --proposed-a: x */ padding: 0; color: #abc; /* fallback */ }', 'proto', true],
+  ])('reads %s in %s as a raw colour: %s', (source, file, raw) => {
+    expect(file === 'proto' ? prototypeColor(source) : rawColor(source, file)).toBe(raw);
+  });
   it('rejects raw color literals outside the token file, including negative fixtures', () => {
     for (const invalid of ['color: #abc;', 'color: #123456;', 'rgb(0, 0, 0)', 'rgba(1,2,3,.5)'])
       expect(rawColor(invalid)).toBe(true);
-    expect(rawColor('a { color: var(--x); } /* (#1025) */', 'x.css')).toBe(false);
-    expect(rawColor('/* note */ a { color: #abc; }', 'x.css')).toBe(true);
-    expect(rawColor('border: #abc/* fallback */solid 1px', 'x.css')).toBe(true);
-    expect(rawColor('// (#1025)', 'x.ts')).toBe(true);
     for (const file of readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).filter(
       (file) => /\.(?:css|ts|tsx)$/.test(file) && file !== 'ds/tokens.css',
     ))
@@ -488,16 +522,11 @@ describe('web design assets and policy', () => {
     expect(widths).toBeGreaterThan(0);
   });
   it('rejects raw color literals in prototype styles outside --proposed-* declarations', () => {
-    expect(rawColor(withoutProposed(':root { --proposed-accent: #ff00aa; }'))).toBe(false);
-    expect(
-      rawColor(withoutProposed(':root { --proposed-accent: #ff00aa; } a { color: #abc; }')),
-    ).toBe(true);
     const prototypes = join(import.meta.dirname, '../design/prototypes');
     const sheets = readdirSync(prototypes)
       .map((slice) => join(prototypes, slice, 'proto.css'))
       .filter((file) => existsSync(file));
     expect(sheets.length).toBeGreaterThan(0);
-    for (const file of sheets)
-      expect(rawColor(withoutProposed(readFileSync(file, 'utf8')), file), file).toBe(false);
+    for (const file of sheets) expect(prototypeColor(readFileSync(file, 'utf8')), file).toBe(false);
   });
 });
