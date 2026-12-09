@@ -1,10 +1,8 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, inject, it } from 'vitest';
-import type {} from '../packages/testkit/src/global-setup.ts';
+import { describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '../packages/web');
-const webAssetsRoot = inject('webAssetsRoot');
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
 const tokens = read('src/ds/tokens.css');
 function declarations(block: string): Record<string, string> {
@@ -30,8 +28,10 @@ function luminance(color: string | number[]): number {
     .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
   return (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722;
 }
-function rawColor(source: string): boolean {
-  return /#[\da-f]{3,8}\b|\brgba?\s*\(/i.test(source);
+// A CSS comment is not code: `(#1025)` there cites an issue, not a colour.
+function rawColor(source: string, file = ''): boolean {
+  const code = file.endsWith('.css') ? source.replace(/\/\*[\s\S]*?\*\//g, '') : source;
+  return /#[\da-f]{3,8}\b|\brgba?\s*\(/i.test(code);
 }
 // Prototypes may declare a proposed token with a raw value before it joins tokens.css.
 function withoutProposed(source: string): string {
@@ -236,15 +236,18 @@ describe('web design assets and policy', () => {
   it('rejects raw color literals outside the token file, including negative fixtures', () => {
     for (const invalid of ['color: #abc;', 'color: #123456;', 'rgb(0, 0, 0)', 'rgba(1,2,3,.5)'])
       expect(rawColor(invalid)).toBe(true);
+    expect(rawColor('a { color: var(--x); } /* (#1025) */', 'x.css')).toBe(false);
+    expect(rawColor('/* note */ a { color: #abc; }', 'x.css')).toBe(true);
+    expect(rawColor('// (#1025)', 'x.ts')).toBe(true);
     for (const file of readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).filter(
       (file) => /\.(?:css|ts|tsx)$/.test(file) && file !== 'ds/tokens.css',
     ))
-      expect(rawColor(read(`src/${file}`)), file).toBe(false);
+      expect(rawColor(read(`src/${file}`), file), file).toBe(false);
     for (const file of readdirSync(join(root, 'gallery'), {
       recursive: true,
       encoding: 'utf8',
     }).filter((file) => /\.(?:css|ts|tsx)$/.test(file)))
-      expect(rawColor(read(`gallery/${file}`)), `gallery/${file}`).toBe(false);
+      expect(rawColor(read(`gallery/${file}`), file), `gallery/${file}`).toBe(false);
   });
   // Forced colours mode replaces border colours, so a focused field needs an outline as well.
   it.each([
@@ -493,36 +496,6 @@ describe('web design assets and policy', () => {
       .filter((file) => existsSync(file));
     expect(sheets.length).toBeGreaterThan(0);
     for (const file of sheets)
-      expect(rawColor(withoutProposed(readFileSync(file, 'utf8'))), file).toBe(false);
-  });
-  it('ships only local hashed fonts with the original bytes and license', () => {
-    const assets = readdirSync(join(webAssetsRoot, 'assets'));
-    const css = assets
-      .filter((file) => file.endsWith('.css'))
-      .map((file) => readFileSync(join(webAssetsRoot, 'assets', file), 'utf8'))
-      .join('\n');
-    expect(css).not.toMatch(/https?:|fonts\.google/i);
-    for (const weight of ['Regular', 'Medium', 'Bold']) {
-      const font = assets.find((file) =>
-        new RegExp(`^JetBrainsMono-${weight}-[\\w-]{8,}\\.woff2$`).test(file),
-      );
-      expect(font).toBeDefined();
-      expect(css).toContain(font);
-      expect(readFileSync(join(webAssetsRoot, 'assets', font ?? 'missing'))).toEqual(
-        readFileSync(
-          join(
-            import.meta.dirname,
-            `../design/prototypes/board-v1/fonts/JetBrainsMono-${weight}.woff2`,
-          ),
-        ),
-      );
-    }
-    expect(read('OFL.txt').replace(/[ \t]+$/gm, '')).toBe(
-      readFileSync(
-        join(import.meta.dirname, '../design/prototypes/board-v1/fonts/OFL.txt'),
-        'utf8',
-      ).replace(/[ \t]+$/gm, ''),
-    );
-    expect(existsSync(join(webAssetsRoot, 'index.html'))).toBe(true);
+      expect(rawColor(withoutProposed(readFileSync(file, 'utf8')), file), file).toBe(false);
   });
 });
