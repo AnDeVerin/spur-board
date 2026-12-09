@@ -15,6 +15,11 @@
   `feed.line` of a reviews-flow task goes to `reviews` while `slack.channels.reviews` is set, a
   `feed.line.edit` copies its line's space, and a start without the channel moves unsent
   reviews lines back to the feed (`rehomeReviewsRows` in `packages/core/src/app/sender.ts`).
+  With `slack.systemBlocksInFeed`, a system block's `conversation.open` goes to `feed`, or to
+  `reviews` for a reviews-flow task while that channel is set; its reply and close copy the
+  open row's space, found by the dedupe key `conversation.open:block:<id>`, so a thread keeps
+  the space it was opened in. A start without the reviews channel moves unsent reviews threads
+  to `feed` and keeps those already posted.
 - A row that must follow another (reply, close, edit) sets `parent_outbox_id` to the thread's
   latest row; none is written under a dead one. A conversation row retired as `slack off` by a
   start without Slack (`retireGatewayRows` in `packages/core/src/app/sender.ts`) is not the
