@@ -19,9 +19,13 @@ type Conversation = Row<'conversation'>;
  */
 export async function insertConversation(
   trx: Trx,
-  input: { gateway: string; ref: ConversationRef; rootMessage: MessageRef; at: string } & (
-    { blockId: number; space?: SpaceId } | { taskId: number | null; space?: SpaceId }
-  ),
+  input: {
+    gateway: string;
+    ref: ConversationRef;
+    rootMessage: MessageRef;
+    at: string;
+    space?: SpaceId;
+  } & ({ blockId: number } | { taskId: number | null }),
 ): Promise<Conversation | undefined> {
   const common = {
     gateway: input.gateway,
