@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.32.0](https://github.com/AnDeVerin/spur-board/compare/v1.31.0...v1.32.0) (2026-12-09)
+
+### Features
+
+* **core:** [#1043](https://github.com/AnDeVerin/spur-board/issues/1043) route system block threads to the feed channel ([#1053](https://github.com/AnDeVerin/spur-board/issues/1053)) ([96e9b3d](https://github.com/AnDeVerin/spur-board/commit/96e9b3dc67dfa3f647c584ed1edc273c8cdca32d))
+
 ## [1.31.0](https://github.com/AnDeVerin/spur-board/compare/v1.30.0...v1.31.0) (2026-12-09)
 
 ### Features
