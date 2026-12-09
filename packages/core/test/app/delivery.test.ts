@@ -2091,17 +2091,35 @@ describe('system block threads in the feed space', () => {
     const used = new Set(sent.map((s) => (s.kind === 'open' ? s.space : s.thread)));
     expect(threads.map((t) => t.space)).toEqual([...used].sort());
     const ref = (space: string) => threads.find((t) => t.space === space)?.ref;
-    const targets = ctx.observed.requests.slice(sentBefore).map((r) => r.target);
-    expect(targets).toEqual(
-      expect.arrayContaining(
-        sent.map((s): unknown =>
-          s.kind === 'open'
-            ? expect.objectContaining(s)
-            : { kind: s.kind, conversation: ref(s.thread) },
+    // Spaces send in no fixed order, so both lists sort by where each delivery goes; then every
+    // expected delivery is matched to its own request, and two equal ones need two requests.
+    const where = (kind: string, to: string | undefined) => `${kind} ${to ?? ''}`;
+    const targets = ctx.observed.requests
+      .slice(sentBefore)
+      .map((r) => ({
+        at: where(
+          r.target.kind,
+          'space' in r.target
+            ? r.target.space
+            : 'conversation' in r.target
+              ? r.target.conversation
+              : r.target.message,
         ),
-      ),
-    );
-    expect(targets).toHaveLength(sent.length);
+        target: r.target,
+      }))
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .map((t) => t.target);
+    const expected = sent
+      .map((s): { at: string; target: unknown } =>
+        s.kind === 'open'
+          ? { at: where(s.kind, s.space), target: expect.objectContaining(s) }
+          : {
+              at: where(s.kind, ref(s.thread)),
+              target: { kind: s.kind, conversation: ref(s.thread) },
+            },
+      )
+      .sort((a, b) => a.at.localeCompare(b.at));
+    expect(targets).toEqual(expected.map((e) => e.target));
   });
 
   /** An uncertain reviews open with a reviews thread registered, after a start without reviews. */

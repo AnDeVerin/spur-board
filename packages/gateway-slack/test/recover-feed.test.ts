@@ -1,5 +1,5 @@
 import { userIdSchema, type InboundEvent, type RichText } from '@spur-board/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { createSlackGateway } from '../src/index.ts';
 import { parseRef } from '../src/ref.ts';
 import { startFakeSlackApi } from '@spur-board/gateway-slack/testing';
@@ -17,6 +17,8 @@ async function collect(events: AsyncIterable<InboundEvent>): Promise<InboundEven
 /** Opens a board thread in `space`, as the sender does for a system block with systemBlocksInFeed. */
 async function setup(space: keyof typeof channelOf) {
   const fake = await startFakeSlackApi();
+  // Registered now, so a failed open below does not leave the server listening.
+  onTestFinished(() => fake.close());
   const gateway = createSlackGateway({
     token: 'xoxb-test',
     now: () => Date.now(),
@@ -72,7 +74,6 @@ describe('Slack thread recovery outside orchestrators', () => {
         }
       } finally {
         await gateway.stop();
-        await fake.close();
       }
     },
   );
