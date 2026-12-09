@@ -238,6 +238,7 @@ export function buildSteps(plan: Plan, prePush: boolean, workers = 2): Step[] {
         ...(!prePush ? ['--project', 'integration', '--project', 'process'] : []),
         ...(plan.mode === 'full' ? [] : plan.packageDirs.map((dir) => `${dir}/`)),
         ...(checkGenerated ? GENERATED_FILE_TESTS : []),
+        ...(plan.tests ?? []),
       ],
     },
     ...(checkStartup
@@ -288,7 +289,7 @@ export function buildSteps(plan: Plan, prePush: boolean, workers = 2): Step[] {
     plan.agents
       ? { name: 'agents', commands: [{ cmd: 'node', args: ['scripts/agents.ts', 'lint'] }] }
       : { name: 'agents', skip: 'no agent files changed' },
-    plan.mode === 'full' || plan.packageDirs.length > 0
+    plan.mode === 'full' || plan.packageDirs.length > 0 || (plan.tests ?? []).length > 0
       ? { name: 'test', commands: testCommands }
       : { name: 'test', ...noPackages },
     prePush

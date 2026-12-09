@@ -290,6 +290,12 @@ describe('ordinary and full process selection', () => {
     ]);
   });
 
+  it('runs the packages/skills tests for a root Markdown change', () => {
+    const { plan, args } = firstTestArgs(['README.md'], false, []);
+    expect(plan.packageDirs).toEqual([]);
+    expect(args).toContain('packages/skills/');
+  });
+
   it('lists each generated-file test once when cli and contracts are affected', () => {
     const { plan, args } = firstTestArgs(
       ['packages/contracts/src/config.ts', 'packages/cli/src/cli.ts'],

@@ -115,6 +115,9 @@ const GLOBAL_FILES = new Set([
 ]);
 const GLOBAL_DIRS = ['eslint/', 'scripts/', 'packages/testkit/', 'packages/skills/'];
 const LINT_EXTENSIONS = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
+// Markdown the packages/skills doc tests read; a change to it runs those tests in changed mode.
+const SKILL_DOCS = /^(?:[^/]+\.md|docs\/.+\.md|examples\/.+\.md|design\/README\.md)$/;
+const SKILL_TESTS = 'packages/skills/';
 // A change to any of these runs the agents step (`node scripts/agents.ts lint`).
 const AGENT_DIRS = ['.agents/', '.claude/', '.codex/'];
 const AGENT_FILES = new Set(['AGENTS.md', 'scripts/agents.ts']);
@@ -137,6 +140,8 @@ export interface Plan {
   formatFiles: string[];
   lintFiles: string[];
   packageDirs: string[];
+  /** Test paths run besides the package directories (changed mode only). */
+  tests?: string[];
   agents: boolean;
 }
 
@@ -181,6 +186,9 @@ export function planCheck(input: {
     formatFiles: present,
     lintFiles: present.filter((path) => LINT_EXTENSIONS.test(path)),
     packageDirs,
+    ...(!input.prePush && input.changed.some((file) => SKILL_DOCS.test(file.path))
+      ? { tests: [SKILL_TESTS] }
+      : {}),
     agents: input.changed.some((file) => isAgentPath(file.path)),
   };
 }

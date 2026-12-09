@@ -149,7 +149,7 @@ describe('planCheck', () => {
     });
   });
 
-  it('only formats a root Markdown change', () => {
+  it('selects the packages/skills tests for a root Markdown change', () => {
     expect(
       planCheck({ full: false, changed: [{ path: 'README.md', deleted: false }], packageDirs }),
     ).toMatchObject({
@@ -157,7 +157,24 @@ describe('planCheck', () => {
       formatFiles: ['README.md'],
       lintFiles: [],
       packageDirs: [],
+      tests: ['packages/skills/'],
     });
+  });
+
+  it.each([
+    ['examples/minimal/README.md', false],
+    ['SETUP.md', false],
+    ['docs/runbook.md', false],
+    ['design/README.md', false],
+    ['docs/old-guide.md', true],
+  ])('selects the packages/skills tests for %s (deleted: %s)', (path, deleted) => {
+    const plan = planCheck({ full: false, changed: [{ path, deleted }], packageDirs });
+    expect(plan).toMatchObject({ mode: 'changed', packageDirs: [], tests: ['packages/skills/'] });
+  });
+
+  it('selects no doc tests for a root Markdown change in pre-push', () => {
+    const changed = [{ path: 'README.md', deleted: false }];
+    expect(planCheck({ full: false, prePush: true, changed, packageDirs }).tests).toBeUndefined();
   });
 
   it('keeps global files in changed mode for pre-push', () => {
