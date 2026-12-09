@@ -768,6 +768,8 @@ describe('inbound apply', () => {
         at: new Date(now),
       });
       await trx.updateTable('outbox').set({ state: 'done' }).execute();
+      // The delivered open registers its thread in the space it was sent to.
+      await trx.updateTable('conversation').set({ space: 'feed' }).execute();
       await trx
         .updateTable('block')
         .set({ state: 'unblocked', outcome: 'done', unblocked_by: 'operator', unblocked_at: at })

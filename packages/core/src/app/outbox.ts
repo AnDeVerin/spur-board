@@ -846,8 +846,11 @@ async function insertOutbox(
  * reviews-flow task goes to `reviews` while that space is configured; an edit keeps its line's
  * space, so it stays in the lane of the destination the line was posted in. With
  * `slack.systemBlocksInFeed`, the open of a block the system raised goes to `feed`, or to
- * `reviews` for a reviews-flow task while that space is configured. A reply or close copies the
- * space of its block's open row, so the whole thread keeps the lane it was opened in.
+ * `reviews` for a reviews-flow task while that space is configured. A reply or close takes the
+ * lane of the thread it posts to, as the sender aims it: a `targetConversation` registered as a
+ * block thread gives that thread's space (`orchestrators` stays NULL, so operator conversations
+ * keep NULL); otherwise the parent's space, since the row posts in its parent's thread; with
+ * neither, the space of its block's open row.
  */
 async function rowSpace(
   trx: Trx,
@@ -858,6 +861,17 @@ async function rowSpace(
 ): Promise<SpaceId | null> {
   const reviewsOn = reviewsSpaceConfigured(config);
   if (kind === 'conversation.reply' || kind === 'conversation.close') {
+    const ref: unknown = Reflect.get(payload, 'targetConversation');
+    if (typeof ref === 'string') {
+      const thread = await trx
+        .selectFrom('conversation')
+        .select('space')
+        .where('ref', '=', ref)
+        .where('purpose', '=', 'block')
+        .executeTakeFirst();
+      if (thread !== undefined) return thread.space === KIND_SPACE[kind] ? null : thread.space;
+    }
+    if (parent !== null) return parentSpace(trx, parent);
     const blockId = numberField(payload, 'blockId');
     if (blockId === null) return null;
     const opened = await trx
@@ -879,15 +893,7 @@ async function rowSpace(
     if (block?.author !== 'system') return null;
     return block.flow === 'reviews' && reviewsOn ? 'reviews' : 'feed';
   }
-  if (kind === 'feed.line.edit') {
-    if (parent === null) return null;
-    const line = await trx
-      .selectFrom('outbox')
-      .select('space')
-      .where('id', '=', parent)
-      .executeTakeFirst();
-    return line?.space ?? null;
-  }
+  if (kind === 'feed.line.edit') return parent === null ? null : parentSpace(trx, parent);
   if (kind !== 'feed.line' || !reviewsOn) return null;
   const taskId = numberField(payload, 'taskId');
   if (taskId === null) return null;
@@ -897,6 +903,15 @@ async function rowSpace(
     .where('id', '=', taskId)
     .executeTakeFirst();
   return task?.flow === 'reviews' ? 'reviews' : null;
+}
+
+async function parentSpace(trx: Trx, parent: number): Promise<SpaceId | null> {
+  const row = await trx
+    .selectFrom('outbox')
+    .select('space')
+    .where('id', '=', parent)
+    .executeTakeFirst();
+  return row?.space ?? null;
 }
 
 function numberField(payload: object, field: 'blockId' | 'taskId'): number | null {
