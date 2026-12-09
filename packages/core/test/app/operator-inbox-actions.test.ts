@@ -1,4 +1,4 @@
-import { ITEM_KINDS } from '@spur-board/contracts';
+import { ITEM_KINDS, type ActorId } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createOperationRegistry, createQuery, type Store } from '../../src/index.ts';
 import {
@@ -208,6 +208,16 @@ describe('inbox.operator actions', () => {
       const raise = (key: string, kind: string, blockId: number | null = null) =>
         item(trx, { key, kind, taskId: first, text: `${kind} text`, blockId });
       const health = `health:${String(first)}:s9`;
+      // One open turn per task: each turn-wait item gets a task of its own.
+      const turnWait = async (ackedBy?: ActorId) => {
+        const taskId = await task(trx, { project: 'first', key: `o/first#${ackedBy ?? 'none'}` });
+        const ref = await turn(trx, {
+          taskId,
+          role: 'worker',
+          ...(ackedBy === undefined ? {} : { ackedBy }),
+        });
+        return raise(`turn-wait:${ref.slice(1)}`, 'board_observation');
+      };
       const rows: [string, string][] = [
         [
           await raise(`conversation:${String(conversation)}`, 'conversation_waiting'),
@@ -259,10 +269,10 @@ describe('inbox.operator actions', () => {
           'check that the reviewer stopped; its orchestrator confirms with board review cancelled T4',
         ],
         [await raise('misc:1', 'board_observation'), 'check the task, then close the item'],
-        [
-          await raise('turn-wait:1', 'board_observation'),
-          'check the holder session, then close the item',
-        ],
+        [await turnWait('agent:first/s9'), 'check the holder session, then close the item'],
+        [await turnWait('operator'), 'check the task, then close the item'],
+        [await turnWait(), 'check the task, then close the item'],
+        [await raise('turn-wait:999', 'board_observation'), 'check the task, then close the item'],
         [
           await raise('no-session:first:review', 'board_observation'),
           'start a session in Spur project first-orch, or take over its turns with board inbox ack',

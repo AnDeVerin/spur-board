@@ -43,6 +43,7 @@ import {
 } from './operator-inbox-no-session.ts';
 import { deliveredRefSchema } from './outbox.ts';
 import type { Query } from './queries.ts';
+import { agentHeldTurnWaits } from './turn-waits.ts';
 
 /** How far back `handled` reaches, and how many entries it keeps. */
 const HANDLED_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -88,13 +89,14 @@ type Referenced = Pick<
   Joined;
 
 /**
- * What the item names: the block it refers to, the task it is about and, for an ended holder of
- * an operator or a reviews turn, that turn.
+ * What the item names: the block it refers to, the task it is about, for an ended holder of an
+ * operator or a reviews turn, that turn, and whether an agent session holds a `turn-wait:` turn.
  */
 interface ActionContext {
   block: Referenced | undefined;
   task: Owner | null;
   endedTurn?: EndedTurn | undefined;
+  agentHeld?: boolean;
 }
 
 /** `B<n>` of the block an item refers to, else "its block". */
@@ -108,7 +110,7 @@ const WORKER_ENDED = 'start a new worker for the task, or archive the task';
 const OBSERVATION_FALLBACK = 'check the task, then close the item';
 
 /** The action of a `board_observation` item, chosen by its key prefix. */
-function observationAction(item: Item): string {
+function observationAction(item: Item, { agentHeld }: ActionContext): string {
   const key = item.item_key;
   if (key.startsWith('pr-outcome:'))
     return 'check the pull request, then close the item or archive the task';
@@ -119,7 +121,9 @@ function observationAction(item: Item): string {
   if (key.startsWith(OPERATOR_BLOCK_KEY)) return `answer ${blockName(item)}`;
   if (key.startsWith(BLOCK_KEY))
     return `answer ${blockName(item)} if it is a question, or close it with a reason`;
-  if (key.startsWith('turn-wait:')) return 'check the holder session, then close the item';
+  // A turn the operator token holds has no holder session to check.
+  if (key.startsWith('turn-wait:') && agentHeld === true)
+    return 'check the holder session, then close the item';
   if (key.startsWith('filter:'))
     return 'return the ticket to the tracker filter, or finish or unlink the linked work';
   if (key.startsWith(HEALTH_KEY)) {
@@ -372,8 +376,8 @@ export function createOperatorInbox(deps: {
       const sourceIds = items.flatMap((item) =>
         item.item_key.startsWith(SOURCE_KEY) ? [item.item_key.slice(SOURCE_KEY.length)] : [],
       );
-      const [referenced, subjects, sources, deliveries, waiting, endedTurnRefs] = await Promise.all(
-        [
+      const [referenced, subjects, sources, deliveries, waiting, endedTurnRefs, heldTurnWaits] =
+        await Promise.all([
           blockIds.length === 0
             ? Promise.resolve([])
             : trx
@@ -399,8 +403,8 @@ export function createOperatorInbox(deps: {
           deliveryUrls(trx, items),
           waitingTurns(trx, openItems),
           endedTurns(trx, items, config),
-        ],
-      );
+          agentHeldTurnWaits(trx, items),
+        ]);
       const blockById = new Map(referenced.map((block) => [block.id, block]));
       const sourceById = new Map(sources.map((state) => [state.source, state]));
 
@@ -431,7 +435,12 @@ export function createOperatorInbox(deps: {
             ? noSessionText(item, config, waiting, clock.now())
             : {
                 condition: item.text,
-                action: ACTIONS[kind](item, { block, task, endedTurn: endedTurnOf(item) }),
+                action: ACTIONS[kind](item, {
+                  block,
+                  task,
+                  endedTurn: endedTurnOf(item),
+                  agentHeld: heldTurnWaits.has(item.item_key),
+                }),
               };
         const url = itemUrl(item, deliveries);
         const stalledReview =

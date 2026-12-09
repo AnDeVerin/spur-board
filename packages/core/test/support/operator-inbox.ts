@@ -167,6 +167,7 @@ export async function turn(
     createdAt?: string;
     closedAt?: string | null;
     seq?: number;
+    ackedBy?: ActorId;
   },
 ): Promise<string> {
   const closedAt = input.closedAt ?? null;
@@ -180,8 +181,8 @@ export async function turn(
       role: input.role ?? 'operator',
       reason: input.reason ?? 'The pull request is ready to merge.',
       handed: '[]',
-      acked_by: null,
-      acked_at: null,
+      acked_by: input.ackedBy ?? null,
+      acked_at: input.ackedBy === undefined ? null : ago(HOUR),
       closed_at: closedAt,
       closed_reason: closedAt === null ? null : 'moved',
       created_at: input.createdAt ?? ago(4 * HOUR),
