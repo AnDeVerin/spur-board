@@ -757,6 +757,62 @@ describe('inbound apply', () => {
     },
   );
 
+  it('registers a late thread of a feed system block in the feed space', async () => {
+    const feedOn: Config = { ...config, slack: { ...config.slack, systemBlocksInFeed: true } };
+    const { store, gateway } = await setup('system', undefined, { config: feedOn });
+    await scanTransaction(store, feedOn, async (trx) => {
+      await enqueueConversationOpen(trx, {
+        blockId: 1,
+        commentId: null,
+        persona: { name: 'board', role: 'board' },
+        at: new Date(now),
+      });
+      await trx.updateTable('outbox').set({ state: 'done' }).execute();
+      await trx
+        .updateTable('block')
+        .set({ state: 'unblocked', outcome: 'done', unblocked_by: 'operator', unblocked_at: at })
+        .execute();
+      await enqueueConversationClose(trx, {
+        blockId: 1,
+        outcome: 'done',
+        actor: 'operator',
+        at: new Date(now),
+      });
+    });
+    const open = await store.db
+      .selectFrom('outbox')
+      .select(['dedupe_key', 'space'])
+      .where('kind', '=', 'conversation.open')
+      .executeTakeFirstOrThrow();
+    expect(open.space).toBe('feed');
+    // A restart switched the key off: the late thread still follows its open row.
+    const inbound = createInbound({ store, gateway, config, clock: { now: () => now } });
+    const late = message({ conversation: 'thread-2', root: 'root-2', key: 'late-1' });
+    await inbound.sink({ ...late, originKey: open.dedupe_key });
+    expect(
+      await store.db
+        .selectFrom('conversation')
+        .select(['ref', 'space'])
+        .where('ref', '=', 'thread-2')
+        .execute(),
+    ).toEqual([{ ref: 'thread-2', space: 'feed' }]);
+    const closes = await store.db
+      .selectFrom('outbox')
+      .select(['space', 'payload'])
+      .where('kind', '=', 'conversation.close')
+      .orderBy('id')
+      .execute();
+    expect(
+      closes.map((row) => [
+        (JSON.parse(row.payload) as { targetConversation?: string }).targetConversation,
+        row.space,
+      ]),
+    ).toEqual([
+      ['thread-1', 'feed'],
+      ['thread-2', 'feed'],
+    ]);
+  });
+
   it('records operator edits and journal-only deletion', async () => {
     const { store, inbound } = await setup();
     await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
@@ -3282,9 +3338,15 @@ describe('operator conversation', () => {
     expect((await blocks(store))[1]).toEqual(open('hq', 'worker', 'o/r#101 hi', 1));
   });
 
+  const feedBase = conversationConfig();
+  const feedBlocks: Config = {
+    ...feedBase,
+    slack: { ...feedBase.slack, systemBlocksInFeed: true },
+  };
   it.each([
     ['no short name configured', conversationConfig({ shortNames: false }), 'orchestrators'],
     ['a message in the feed', conversationConfig(), 'feed'],
+    ['a message in the feed with system blocks there', feedBlocks, 'feed'],
     ['a message from outside the board spaces', conversationConfig(), null],
   ] as const)('skips %s as an unknown conversation', async (_name, used, space) => {
     const { store, inbound } = await board(used);

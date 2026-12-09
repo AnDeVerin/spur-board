@@ -855,7 +855,8 @@ export function createSender(options: SenderOptions): Sender {
             at: nowIso,
             ...(isBlock
               ? { blockId: body.payload.blockId }
-              : { taskId: body.payload.taskId ?? null, ...(space === null ? {} : { space }) }),
+              : { taskId: body.payload.taskId ?? null }),
+            ...(space === null ? {} : { space }),
           });
           if (isBlock) {
             const explicit = await trx
@@ -1036,12 +1037,39 @@ export function createSender(options: SenderOptions): Sender {
   }
 
   /**
-   * The reviews space removed from the config: unsent reviews lines, and the edits waiting for
-   * them, go to the feed, and the space's health row goes. An edit of a line already posted in
-   * the reviews space keeps it: its target is the message posted there.
+   * The reviews space removed from the config: unsent reviews lines and block threads, and the
+   * edits, replies and closes waiting for them, go to the feed, and the space's health row goes.
+   * An edit, reply or close under a row already posted in the reviews space keeps it: its target
+   * is the message posted there. Replies and closes move first: they find their unsent open in
+   * `reviews`, which the next statement moves.
    */
   async function rehomeReviewsRows(trx: Trx, at: Date): Promise<void> {
     const unsent = ['pending', 'post_failed'] as const;
+    await trx
+      .updateTable('outbox')
+      .set({ space: 'feed' })
+      .where('kind', 'in', ['conversation.reply', 'conversation.close'])
+      .where('space', '=', 'reviews')
+      .where('state', 'in', unsent)
+      .where(payloadField<number>('$.blockId'), 'in', (eb) =>
+        eb
+          .selectFrom('block')
+          .innerJoin('outbox as opened', (join) =>
+            join.on('opened.dedupe_key', '=', sql<string>`'conversation.open:block:' || block.id`),
+          )
+          .select('block.id')
+          .where('opened.kind', '=', 'conversation.open')
+          .where('opened.space', '=', 'reviews')
+          .where('opened.state', 'in', unsent),
+      )
+      .execute();
+    await trx
+      .updateTable('outbox')
+      .set({ space: 'feed' })
+      .where('kind', '=', 'conversation.open')
+      .where('space', '=', 'reviews')
+      .where('state', 'in', unsent)
+      .execute();
     await trx
       .updateTable('outbox')
       .set({ space: null })
