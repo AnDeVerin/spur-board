@@ -119,6 +119,7 @@ function observationAction(item: Item): string {
   if (key.startsWith(OPERATOR_BLOCK_KEY)) return `answer ${blockName(item)}`;
   if (key.startsWith(BLOCK_KEY))
     return `answer ${blockName(item)} if it is a question, or close it with a reason`;
+  if (key.startsWith('turn-wait:')) return 'check the holder session, then close the item';
   if (key.startsWith('filter:'))
     return 'return the ticket to the tracker filter, or finish or unlink the linked work';
   if (key.startsWith(HEALTH_KEY)) {

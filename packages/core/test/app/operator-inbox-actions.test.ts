@@ -260,6 +260,10 @@ describe('inbox.operator actions', () => {
         ],
         [await raise('misc:1', 'board_observation'), 'check the task, then close the item'],
         [
+          await raise('turn-wait:1', 'board_observation'),
+          'check the holder session, then close the item',
+        ],
+        [
           await raise('no-session:first:review', 'board_observation'),
           'start a session in Spur project first-orch, or take over its turns with board inbox ack',
         ],
