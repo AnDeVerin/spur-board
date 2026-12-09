@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.31.0](https://github.com/AnDeVerin/spur-board/compare/v1.30.0...v1.31.0) (2026-12-09)
+
+### Features
+
+* **core:** [#1042](https://github.com/AnDeVerin/spur-board/issues/1042) switch off the closing line of a block thread ([#1052](https://github.com/AnDeVerin/spur-board/issues/1052)) ([e33f6cb](https://github.com/AnDeVerin/spur-board/commit/e33f6cb6bbcd1a7d9ee5ec7043b0912b57fc2621))
+
 ## [1.30.0](https://github.com/AnDeVerin/spur-board/compare/v1.29.0...v1.30.0) (2026-12-08)
 
 ### Features
