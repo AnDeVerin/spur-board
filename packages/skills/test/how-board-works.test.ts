@@ -240,6 +240,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /reply of only `close`, `✅` or `:white_check_mark:`[\s\S]*`closed by the operator in the thread`/,
         /`slack\.closingLine` set to `false` it drops/,
         /Board's mark,\s*not the `✅` close reply/,
+        /`slack\.systemBlocksInFeed` set to `true`, Board posts the threads/,
       ],
       keys: [
         'slack.channels.feed',
@@ -248,6 +249,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         'slack.feedLines',
         'slack.feedLines.operatorBlock',
         'slack.closingLine',
+        'slack.systemBlocksInFeed',
       ],
     },
     {
