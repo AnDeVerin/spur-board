@@ -1007,10 +1007,21 @@ export async function enqueueConversationReply(
   return row.id;
 }
 
-/** Queues a close for every registered thread and for an open whose result is still unknown. */
+/**
+ * Queues a close for every registered thread and for an open whose result is still unknown. With
+ * `slack.closingLine` off a close carries no text, so it only marks the thread done.
+ * `lateThread`, a thread first seen after its block closed, gets the only close, always with text:
+ * the block's other threads were closed when it closed.
+ */
 export async function enqueueConversationClose(
   trx: Trx,
-  input: { blockId: number; outcome: string; actor: ActorId; at: Date },
+  input: {
+    blockId: number;
+    outcome: string;
+    actor: ActorId;
+    at: Date;
+    lateThread?: ConversationRef;
+  },
 ): Promise<void> {
   const block = await trx
     .selectFrom('block')
@@ -1032,21 +1043,32 @@ export async function enqueueConversationClose(
     .where(payloadField<number>('$.blockId'), '=', input.blockId)
     .executeTakeFirst();
   const parent = tail?.state === 'dead' ? null : (tail?.id ?? null);
-  const conversations = await trx
-    .selectFrom('conversation')
-    .select('ref')
-    .where('block_id', '=', input.blockId)
-    .execute();
+  const late = input.lateThread;
+  const refs =
+    late === undefined
+      ? (
+          await trx
+            .selectFrom('conversation')
+            .select('ref')
+            .where('block_id', '=', input.blockId)
+            .execute()
+        ).map((conversation) => conversationRefSchema.parse(conversation.ref))
+      : [late];
+  const pendingOpen =
+    late === undefined && open !== undefined && open.state !== 'done' && open.state !== 'dead';
+  const line = `resolved: ${input.outcome === 'archived' ? 'task archived' : input.outcome} (${input.actor})`;
+  // The config is read only to decide a written row; a caller with nothing to close needs no scan.
+  const lineOn =
+    late !== undefined || ((refs.length > 0 || pendingOpen) && scanConfig().slack.closingLine);
   const payload = {
     key: (await blockSubject(trx, block)).key,
-    text: `resolved: ${input.outcome === 'archived' ? 'task archived' : input.outcome} (${input.actor})`,
+    text: lineOn ? line : '',
     persona: { name: 'board', role: 'board' } as const,
     taskId: block.task_id,
     blockId: block.id,
     commentId: null,
   };
-  for (const conversation of conversations) {
-    const ref = conversationRefSchema.parse(conversation.ref);
+  for (const ref of refs) {
     const hash = createHash('sha256').update(ref).digest('hex');
     await insertOutbox(trx, {
       kind: 'conversation.close',
@@ -1056,7 +1078,7 @@ export async function enqueueConversationClose(
       at: input.at,
     });
   }
-  if (open !== undefined && open.state !== 'done' && open.state !== 'dead') {
+  if (pendingOpen) {
     await insertOutbox(trx, {
       kind: 'conversation.close',
       dedupeKey: `conversation.close:block:${String(block.id)}:pending:${String(open.id)}`,

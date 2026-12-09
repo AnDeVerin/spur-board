@@ -55,7 +55,8 @@ export type DeliveryTargetKind = (typeof DELIVERY_TARGET_KINDS)[number];
  * Where a delivery goes. `open` starts a conversation in a space; `reply` posts into one;
  * `edit` replaces a message's text with the request body and its actions with the request's
  * `actions`, removing them when there are none (G16);
- * `close` posts the body as the closing line and marks the conversation done.
+ * `close` posts the body as the closing line and marks the conversation done; with an empty body
+ * it posts nothing and only marks the conversation done (G5).
  */
 export type DeliveryTarget =
   | { kind: 'open'; space: SpaceId; title: string }
@@ -124,7 +125,8 @@ export type RespondResult = 'sent' | 'dropped';
  *   a gateway with marker search sends only the missing parts; one without it repeats each part
  *   with a repeat mark, as it does for a single message under G3.
  * - G5: `close` posts the closing line and sets a done mark; a mark already present counts as
- *   success.
+ *   success. A `close` with an empty body posts no line, only sets the done mark, and returns the
+ *   conversation root as its `message`; `delivered` still comes after the mark (G6).
  * - G6: `delivered` is returned only after every step is confirmed; it carries `conversation`
  *   for target `open`.
  * - G7: Every conversation root carries a marker of its delivery key; events from such a

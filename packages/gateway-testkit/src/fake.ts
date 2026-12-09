@@ -360,18 +360,20 @@ export function createFakeGateway(options: FakeGatewayOptions): FakeGateway {
             reason: 'unknown conversation',
           };
         }
-        const posted = postParts(conversation, parts, markers, mode, [], actions);
+        // A close with an empty body posts no line and only sets the done mark (G5).
+        const lineless = target.kind === 'close' && request.body.length === 0;
+        const posted = lineless ? [] : postParts(conversation, parts, markers, mode, [], actions);
         if (target.kind === 'close' && !conversation.done) {
           step(() => {
             conversation.done = true;
           });
         }
-        const first = posted[0];
+        const first = lineless ? rootMessage(conversation) : posted[0]?.message;
         if (first === undefined) throw new Error('fake: a delivery has at least one part');
         return {
           status: 'delivered',
-          message: first.message,
-          permalink: permalink(conversation, first.message),
+          message: first,
+          permalink: permalink(conversation, first),
         };
       }
       case 'edit': {

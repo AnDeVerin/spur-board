@@ -759,7 +759,9 @@ export function createSender(options: SenderOptions): Sender {
                   ? exchangeBody({ ...c.body.payload, exchange: c.body.payload.exchange })
                   : c.body.kind === 'feed.line'
                     ? feedLineBody(c.body.payload, c.parent)
-                    : renderBody(c.body.payload.key, c.body.payload.text),
+                    : c.body.kind === 'conversation.close' && c.body.payload.text === ''
+                      ? []
+                      : renderBody(c.body.payload.key, c.body.payload.text),
         ...((body.kind === 'feed.line' || body.kind === 'feed.line.edit') &&
         body.payload.actions !== undefined
           ? { actions: body.payload.actions }

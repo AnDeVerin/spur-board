@@ -1413,6 +1413,56 @@ describe('operator block feed line', () => {
     await check(ctx, broken.blockId, { blockId: Number(block.id.slice(1)), item: healthy.id });
   });
 
+  it('posts the closing line only when it is on', async () => {
+    const lineOff: Config = { ...config, slack: { ...config.slack, closingLine: false } };
+    const runs: unknown[] = [];
+    for (const boardConfig of [config, lineOff]) {
+      const ctx = await setup({ config: boardConfig });
+      const { block } = await asked(ctx);
+      await ctx.gateway.start((event) => ctx.inbound.sink(event));
+      await ctx.sender.tick();
+      await ctx.apply(blocks.unblock, { block, mode: 'reason', reason: 'Not now.' }, 'operator');
+      await ctx.tick();
+      ctx.advance(60_000);
+      await ctx.sender.tick();
+      const [thread] = ctx.gateway.platform.conversations();
+      expect(thread?.done).toBe(true);
+      const lines = ctx.gateway.platform
+        .messages()
+        .filter((m) => m.text.includes('resolved: reason (operator)'));
+      expect(lines).toHaveLength(boardConfig === config ? 1 : 0);
+      // A later operator reply in the closed thread gets no board message in either mode.
+      if (thread === undefined) throw new Error('no thread');
+      const inThread = () =>
+        ctx.gateway.platform.messages().filter((m) => m.conversation === thread.ref);
+      const before = inThread().length;
+      await ctx.gateway.platform.inject({
+        kind: 'message',
+        conversation: thread.ref,
+        author: userIdSchema.parse('operator'),
+        text: 'Thanks.',
+      });
+      await ctx.gateway.platform.settle();
+      await ctx.tick();
+      ctx.advance(60_000);
+      await ctx.sender.tick();
+      await ctx.gateway.stop();
+      expect(inThread()).toHaveLength(before + 1);
+      const deps = {
+        store: ctx.store,
+        clock: ctx.clock,
+        config: boardConfig,
+        registry: ctx.registry,
+      };
+      runs.push({
+        unblocked: (await unblocked(ctx)).map((event) => ({ ...event, request_id: null })),
+        task: await dispatchOperation(deps, 'task.get', { task: KEY }, 'operator'),
+        history: await dispatchOperation(deps, 'task.history', { task: KEY }, 'operator'),
+      });
+    }
+    expect(runs[1]).toEqual(runs[0]);
+  });
+
   it('leaves the block of an archived task open', async () => {
     const ctx = await setup();
     const { blockId, item: itemId } = await asked(ctx);

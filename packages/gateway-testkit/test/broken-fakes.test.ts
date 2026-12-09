@@ -79,6 +79,23 @@ function closeWithoutDone(profile: FakeProfile): ConformanceTarget {
   }));
 }
 
+/** For a close with an empty body, posts a line under another key, then closes. */
+function lineOnEmptyClose(profile: FakeProfile): ConformanceTarget {
+  return broken('lineOnEmptyClose', profile, (fake) => ({
+    async deliver(request) {
+      const { target } = request;
+      if (target.kind !== 'close' || request.body.length > 0) return fake.deliver(request);
+      const line = await fake.deliver({
+        ...request,
+        key: `${request.key}-line`,
+        target: { kind: 'reply', conversation: target.conversation },
+        body: [{ kind: 'paragraph', children: [{ kind: 'text', text: 'closing' }] }],
+      });
+      return line.status === 'delivered' ? fake.deliver(request) : line;
+    },
+  }));
+}
+
 /** Acknowledges each event to the platform before the sink resolves. */
 function ackFirst(profile: FakeProfile): ConformanceTarget {
   return broken('ackFirst', profile, (fake) => ({
@@ -179,6 +196,12 @@ describe('broken fakes fail the suite', () => {
     it(`closeWithoutDone fails close-steps with G5 or G6 (${profile})`, async () => {
       await expect(runConformanceCase(closeWithoutDone(profile), 'close-steps')).rejects.toThrow(
         /G[56]/,
+      );
+    });
+
+    it(`lineOnEmptyClose fails close-steps with G5 (${profile})`, async () => {
+      await expect(runConformanceCase(lineOnEmptyClose(profile), 'close-steps')).rejects.toThrow(
+        /G5: an empty close posts no line/,
       );
     });
 

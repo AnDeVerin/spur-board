@@ -581,6 +581,27 @@ const closeSteps: ConformanceCase = {
     if (markerSearch) {
       expect(await closingLines(h, c2, 'L2'), 'G5: exactly one closing line').toBe(1);
     }
+
+    // 5c: a close with an empty body times out on its done mark, then sets only the mark.
+    const c3 = await openConversation(h, 'O3');
+    const inC3 = async () => (await h.platform.messages()).filter((m) => m.conversation === c3);
+    const before3 = await inC3();
+    await h.platform.timeoutNext({ step: 1, visible: false });
+    const target3 = { kind: 'close', conversation: c3 } as const;
+    const lineless = await h.deliver({ key: 'L3', target: target3, body: [] });
+    expect(lineless.status, 'G6: close is not delivered before the done mark is set').not.toBe(
+      'delivered',
+    );
+    uncertain(lineless, 'G2: a timeout returns retry {uncertain: true}');
+    expect(await doneOf(h, c3), 'G6: the done mark is not set').toBe(false);
+    const closed = delivered(
+      await h.deliver({ key: 'L3', target: target3, body: [], maybeSent: true }),
+      'G5: the maybeSent retry of an empty close returns delivered',
+    );
+    expect(await doneOf(h, c3), 'G5: the retry sets the done mark').toBe(true);
+    expect(await inC3(), 'G5: an empty close posts no line').toEqual(before3);
+    const root3 = (await h.platform.messages()).find((m) => m.root && m.conversation === c3);
+    expect(closed.message, 'G5: an empty close returns the root').toBe(root3?.message);
   },
 };
 

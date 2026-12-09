@@ -30,6 +30,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createInbound,
   createSender,
+  enqueueConversationClose,
   enqueueConversationOpen,
   getOperatorItem,
   openStore,
@@ -56,6 +57,7 @@ import {
   topLevel,
 } from '../support/conversation.ts';
 import { SLACK_ON } from '../support/config.ts';
+import { insertConversation } from '../../src/app/conversations.ts';
 
 const DAY_MS = 86_400_000;
 const now = Date.parse('2026-11-03T10:00:00.000Z');
@@ -657,6 +659,103 @@ describe('inbound apply', () => {
         .executeTakeFirst(),
     ).toEqual({ state: 'unblocked', outcome: 'done' });
   });
+
+  const lineOff: Config = { ...config, slack: { ...config.slack, closingLine: false } };
+  it.each([
+    ['plain', 'on', 'on'],
+    ['plain', 'off', 'off'],
+    ['pending', 'on', 'on'],
+    ['pending', 'off', 'off'],
+    ['pending', 'off', 'on'],
+  ] as const)(
+    'closes only a thread first seen after its %s block closed, with the line (line %s, then %s)',
+    async (shape, atClose, atReply) => {
+      const closeConfig = atClose === 'on' ? config : lineOff;
+      const { store, gateway } = await setup('system', undefined, { config: closeConfig });
+      const closedAt = new Date(now);
+      await scanTransaction(store, closeConfig, async (trx) => {
+        // A pending open has no known thread yet.
+        if (shape === 'pending') await trx.deleteFrom('conversation').execute();
+        await trx
+          .insertInto('comment')
+          .values({
+            task_id: 1,
+            block_id: 1,
+            author: 'system',
+            text: 'Which way?',
+            conversation_ref: null,
+            message_ref: null,
+            acked_revision: null,
+            created_at: at,
+            delivery_state: null,
+          })
+          .execute();
+        await enqueueConversationOpen(trx, {
+          blockId: 1,
+          commentId: 1,
+          persona: { name: 'board', role: 'board' },
+          at: closedAt,
+        });
+        if (shape === 'plain') await trx.updateTable('outbox').set({ state: 'done' }).execute();
+        await trx
+          .updateTable('block')
+          .set({ state: 'unblocked', outcome: 'done', unblocked_by: 'operator', unblocked_at: at })
+          .execute();
+        await enqueueConversationClose(trx, {
+          blockId: 1,
+          outcome: 'done',
+          actor: 'operator',
+          at: closedAt,
+        });
+        if (shape === 'pending') {
+          // The open resolves and registers its thread; the pending close is sent.
+          await trx.updateTable('outbox').set({ state: 'done' }).execute();
+          await insertConversation(trx, {
+            gateway: gateway.kind,
+            ref: conversationRefSchema.parse('thread-1'),
+            rootMessage: messageRefSchema.parse('root-1'),
+            at,
+            blockId: 1,
+          });
+        }
+      });
+      const closes = async () =>
+        (
+          await store.db
+            .selectFrom('outbox')
+            .select('payload')
+            .where('kind', '=', 'conversation.close')
+            .orderBy('id')
+            .execute()
+        ).map((row) => {
+          const payload = JSON.parse(row.payload) as { text: string; targetConversation?: string };
+          return [payload.targetConversation ?? 'pending', payload.text];
+        });
+      const line = 'resolved: done (operator)';
+      const original = [[shape === 'plain' ? 'thread-1' : 'pending', atClose === 'on' ? line : '']];
+      expect(await closes()).toEqual(original);
+      const open = await store.db
+        .selectFrom('outbox')
+        .select('dedupe_key')
+        .where('kind', '=', 'conversation.open')
+        .executeTakeFirstOrThrow();
+      // A restart may change the key before the late reply.
+      const replyConfig = atReply === 'on' ? config : lineOff;
+      const inbound = createInbound({
+        store,
+        gateway,
+        config: replyConfig,
+        clock: { now: () => now },
+      });
+      const late = message({ conversation: 'thread-2', root: 'root-2', key: 'late-1' });
+      await inbound.sink({ ...late, originKey: open.dedupe_key });
+      await inbound.sink({
+        ...message({ conversation: 'thread-2', root: 'root-2', key: 'late-2', ref: 'reply-3' }),
+        originKey: open.dedupe_key,
+      });
+      expect(await closes()).toEqual([...original, ['thread-2', line]]);
+    },
+  );
 
   it('records operator edits and journal-only deletion', async () => {
     const { store, inbound } = await setup();

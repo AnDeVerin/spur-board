@@ -16,6 +16,10 @@ outbox row per call.
   actions removes them (G16). Conformance case `deliver-targets` checks both.
 - Return `delivered` with `message` and `permalink` only after every step (G6); core stores them
   (`deliveredRefSchema` in `packages/core/src/app/outbox.ts`) and hands them back as targets.
+- A `close` sets the done mark on the conversation root after its line. A `close` with an empty
+  body posts nothing, only sets the mark, then returns `delivered` with the root as `message`
+  (G5, G6; `deliver` in `packages/gateway-slack/src/deliver.ts`, conformance case
+  `close-steps` step 5c).
 - A `transport` failure, or a connection down for over 5 min, raises one health item per gateway
   (`syncTransportItem` in `packages/core/src/app/sender.ts`; "transport outage" in
   `packages/daemon/test/transport-health.integration.test.ts`).
