@@ -28,9 +28,10 @@ function luminance(color: string | number[]): number {
     .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
   return (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722;
 }
-// A CSS comment is not code: `(#1025)` there cites an issue, not a colour.
+// A CSS comment is not code: `(#1025)` there cites an issue, not a colour. A comment separates
+// tokens, so it becomes a space: `#abc/* x */solid` stays two words.
 function rawColor(source: string, file = ''): boolean {
-  const code = file.endsWith('.css') ? source.replace(/\/\*[\s\S]*?\*\//g, '') : source;
+  const code = file.endsWith('.css') ? source.replace(/\/\*[\s\S]*?\*\//g, ' ') : source;
   return /#[\da-f]{3,8}\b|\brgba?\s*\(/i.test(code);
 }
 // Prototypes may declare a proposed token with a raw value before it joins tokens.css.
@@ -238,6 +239,7 @@ describe('web design assets and policy', () => {
       expect(rawColor(invalid)).toBe(true);
     expect(rawColor('a { color: var(--x); } /* (#1025) */', 'x.css')).toBe(false);
     expect(rawColor('/* note */ a { color: #abc; }', 'x.css')).toBe(true);
+    expect(rawColor('border: #abc/* fallback */solid 1px', 'x.css')).toBe(true);
     expect(rawColor('// (#1025)', 'x.ts')).toBe(true);
     for (const file of readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).filter(
       (file) => /\.(?:css|ts|tsx)$/.test(file) && file !== 'ds/tokens.css',
