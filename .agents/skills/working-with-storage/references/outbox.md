@@ -18,8 +18,10 @@
   With `slack.systemBlocksInFeed`, a system block's `conversation.open` goes to `feed`, or to
   `reviews` for a reviews-flow task while that channel is set; its reply and close copy the
   open row's space, found by the dedupe key `conversation.open:block:<id>`, so a thread keeps
-  the space it was opened in. A start without the reviews channel moves unsent reviews threads
-  to `feed` and keeps those already posted.
+  the space it was opened in. A start without the reviews channel moves an unsent reviews open
+  to `feed` with the unsent replies and closes chained under it that name no
+  `targetConversation`; a row aimed at a registered thread, or under a posted or aimed row,
+  keeps `reviews`.
 - A row that must follow another (reply, close, edit) sets `parent_outbox_id` to the thread's
   latest row; none is written under a dead one. A conversation row retired as `slack off` by a
   start without Slack (`retireGatewayRows` in `packages/core/src/app/sender.ts`) is not the
