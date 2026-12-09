@@ -186,7 +186,7 @@ const feedLineWithLinkPayload = feedLinePayload
     segments: z.array(segment).optional(),
   })
   .refine((line) => line.segments === undefined || line.text === feedText(line.segments), {
-    message: 'text does not match segments',
+    error: 'text does not match segments',
     path: ['text'],
   });
 export type FeedLinePayload = z.output<typeof feedLineWithLinkPayload>;

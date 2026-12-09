@@ -674,7 +674,7 @@ const projectSchema = z
     id: z
       .string()
       .refine((id) => id !== RESERVED_PROJECT, {
-        message: `"${RESERVED_PROJECT}" is reserved for board-wide journal events; choose another project id`,
+        error: `"${RESERVED_PROJECT}" is reserved for board-wide journal events; choose another project id`,
         abort: true,
       })
       .regex(/^[a-z][a-z0-9-]*$/, 'Expected lowercase letters, digits and dashes')
