@@ -19,9 +19,13 @@ type Conversation = Row<'conversation'>;
  */
 export async function insertConversation(
   trx: Trx,
-  input: { gateway: string; ref: ConversationRef; rootMessage: MessageRef; at: string } & (
-    { blockId: number } | { taskId: number | null; space?: SpaceId }
-  ),
+  input: {
+    gateway: string;
+    ref: ConversationRef;
+    rootMessage: MessageRef;
+    at: string;
+    space?: SpaceId;
+  } & ({ blockId: number } | { taskId: number | null }),
 ): Promise<Conversation | undefined> {
   const common = {
     gateway: input.gateway,
@@ -39,7 +43,7 @@ export async function insertConversation(
     if (block === undefined) return undefined;
     values = {
       ...common,
-      space: 'orchestrators' as const,
+      space: input.space ?? 'orchestrators',
       task_id: block.task_id,
       block_id: block.id,
       purpose: 'block' as const,
@@ -94,7 +98,7 @@ export async function resolveBlockConversation(
   if (input.originKey === undefined) return undefined;
   const opened = await trx
     .selectFrom('outbox')
-    .select(['id', 'payload'])
+    .select(['id', 'payload', 'space'])
     .where('kind', '=', 'conversation.open')
     .where('dedupe_key', '=', input.originKey)
     .executeTakeFirst();
@@ -112,6 +116,7 @@ export async function resolveBlockConversation(
     rootMessage: input.rootMessage,
     at: input.at,
     blockId: parsed.data.payload.blockId,
+    ...(opened.space === null ? {} : { space: opened.space }),
   });
   if (row !== undefined) return { conversation: row, registered: true };
   const raced = await trx

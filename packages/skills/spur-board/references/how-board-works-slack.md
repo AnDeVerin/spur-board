@@ -44,6 +44,14 @@ lines go to the feed. Remove the key before a rollback to a release without it.
 `slack.channels.orchestrators`: block threads addressed to the operator by
 others. Answer in the existing block thread. A later reply on an answered
 block is a follow-up, the same as `board followup`.
+With `slack.systemBlocksInFeed` set to `true`, Board posts the threads of blocks it raises
+itself for you (anomaly, cycle limit, course check) in the feed instead, or in `slack.channels.reviews`
+for a reviews task when that key is set: first message, replies and close. Answer in
+that thread as in orchestrators; a new feed message still starts nothing. Blocks raised by
+an agent and conversations stay in orchestrators. A thread stays in the channel it was
+opened in; with `slack.channels.reviews` removed, a thread not yet posted there goes to
+the feed. It applies from the next start; remove the key before a rollback to a release
+without it.
 Board closes a block thread with a ✅ reaction on its first message and a
 `resolved: <outcome> (<actor>)` line. With `slack.closingLine` set to `false` it drops the
 line in every block thread, conversations and anomaly, cycle limit and course check blocks

@@ -31,6 +31,7 @@ import {
   type Store,
 } from '../../src/index.ts';
 import type { Trx } from '../../src/app/board-utils.ts';
+import { insertConversation } from '../../src/app/conversations.ts';
 import { clearItem, raiseItem } from '../../src/app/feed.ts';
 import {
   enqueueBoardFeedLine,
@@ -181,8 +182,8 @@ async function addComment(ctx: Ctx, seed: Seed, text: string): Promise<number> {
   );
 }
 
-async function enqueueOpen(ctx: Ctx, seed: Seed): Promise<number> {
-  const id = await scanTransaction(ctx.store, testConfig, (trx) =>
+async function enqueueOpen(ctx: Ctx, seed: Seed, config: Config = testConfig): Promise<number> {
+  const id = await scanTransaction(ctx.store, config, (trx) =>
     enqueueConversationOpen(trx, {
       blockId: seed.blockId,
       commentId: seed.commentId,
@@ -194,8 +195,12 @@ async function enqueueOpen(ctx: Ctx, seed: Seed): Promise<number> {
   return id;
 }
 
-async function enqueueReply(ctx: Ctx, commentId: number): Promise<number> {
-  const id = await scanTransaction(ctx.store, testConfig, (trx) =>
+async function enqueueReply(
+  ctx: Ctx,
+  commentId: number,
+  config: Config = testConfig,
+): Promise<number> {
+  const id = await scanTransaction(ctx.store, config, (trx) =>
     enqueueConversationReply(trx, { commentId, persona: PERSONA, at: ctx.fake.platform.now() }),
   );
   if (id === null) throw new Error('no reply row');
@@ -505,44 +510,44 @@ describe('producers', () => {
   });
 });
 
-describe('operator conversation threads', () => {
-  /** A seeded block made an operator conversation in a thread a user started on the fake. */
-  async function started(ctx: Ctx) {
-    const seed = await seedBlock(ctx, { author: 'operator', addressee: 'curator' });
-    const root = await ctx.fake.platform.inject({
-      kind: 'message',
-      space: 'orchestrators',
-      author: userIdSchema.parse('operator'),
-      text: '@cur hello',
-    });
-    if (root.conversation === undefined || root.message === undefined) throw new Error('no root');
-    const conversation = root.conversation;
-    const at = ctx.fake.platform.now().toISOString();
-    await ctx.store.transaction(async (trx) => {
-      await trx
-        .updateTable('block')
-        .set({ addressee_spur_project: 'cur' })
-        .where('id', '=', seed.blockId)
-        .execute();
-      await trx
-        .insertInto('conversation')
-        .values({
-          gateway: ctx.fake.kind,
-          ref: conversation,
-          space: 'orchestrators',
-          task_id: seed.taskId,
-          block_id: seed.blockId,
-          purpose: 'block',
-          state: 'open',
-          root_message_ref: root.message ?? '',
-          after_message_ref: null,
-          created_at: at,
-        })
-        .execute();
-    });
-    return { seed, conversation };
-  }
+/** A seeded block made an operator conversation in a thread a user started on the fake. */
+async function started(ctx: Ctx) {
+  const seed = await seedBlock(ctx, { author: 'operator', addressee: 'curator' });
+  const root = await ctx.fake.platform.inject({
+    kind: 'message',
+    space: 'orchestrators',
+    author: userIdSchema.parse('operator'),
+    text: '@cur hello',
+  });
+  if (root.conversation === undefined || root.message === undefined) throw new Error('no root');
+  const conversation = root.conversation;
+  const at = ctx.fake.platform.now().toISOString();
+  await ctx.store.transaction(async (trx) => {
+    await trx
+      .updateTable('block')
+      .set({ addressee_spur_project: 'cur' })
+      .where('id', '=', seed.blockId)
+      .execute();
+    await trx
+      .insertInto('conversation')
+      .values({
+        gateway: ctx.fake.kind,
+        ref: conversation,
+        space: 'orchestrators',
+        task_id: seed.taskId,
+        block_id: seed.blockId,
+        purpose: 'block',
+        state: 'open',
+        root_message_ref: root.message ?? '',
+        after_message_ref: null,
+        created_at: at,
+      })
+      .execute();
+  });
+  return { seed, conversation };
+}
 
+describe('operator conversation threads', () => {
   it('replies in the thread the operator started, with no open row as parent', async () => {
     const ctx = setup('slack-like', 0);
     const { seed, conversation } = await started(ctx);
@@ -1707,6 +1712,539 @@ describe('reviews space', () => {
     expect((await outboxRow(ctx, unsent.line_outbox_id ?? 0)).state).toBe('done');
     expect(await slots(ctx)).toEqual(['feed', 'reviews']);
   });
+});
+
+describe('system block threads in the feed space', () => {
+  const feedBlocks: Config = {
+    ...testConfig,
+    slack: { ...testConfig.slack, systemBlocksInFeed: true },
+  };
+  const feedBlocksReviews: Config = {
+    ...reviewsConfig,
+    slack: { ...reviewsConfig.slack, systemBlocksInFeed: true },
+  };
+  const system = { author: 'system', addressee: 'operator' } as const;
+
+  async function closeBlock(ctx: Ctx, config: Config, seed: Seed): Promise<void> {
+    const at = ctx.fake.platform.now();
+    await scanTransaction(ctx.store, config, async (trx) => {
+      await trx
+        .updateTable('block')
+        .set({
+          state: 'unblocked',
+          outcome: 'done',
+          unblocked_by: 'operator',
+          unblocked_at: at.toISOString(),
+        })
+        .where('id', '=', seed.blockId)
+        .execute();
+      await enqueueConversationClose(trx, {
+        blockId: seed.blockId,
+        outcome: 'done',
+        actor: 'operator',
+        at,
+      });
+    });
+  }
+
+  /** The stored space of every thread row of `seed`, by kind, in id order. */
+  async function threadSpaces(ctx: Ctx, seed: Seed) {
+    const rows = await ctx.store.db
+      .selectFrom('outbox')
+      .select(['kind', 'space', 'payload'])
+      .where('kind', 'like', 'conversation.%')
+      .orderBy('id')
+      .execute();
+    return rows
+      .filter((row) => (JSON.parse(row.payload) as { blockId?: number }).blockId === seed.blockId)
+      .map((row) => [row.kind, row.space]);
+  }
+
+  async function blockConversation(ctx: Ctx, seed: Seed) {
+    return ctx.store.db
+      .selectFrom('conversation')
+      .selectAll()
+      .where('block_id', '=', seed.blockId)
+      .executeTakeFirstOrThrow();
+  }
+
+  async function slots(ctx: Ctx) {
+    const rows = await ctx.store.db.selectFrom('space_slot').select('space').execute();
+    return rows.map((row) => row.space).sort();
+  }
+
+  it.each([
+    ['on, dev task', feedBlocks, system, 'feed'],
+    ['on, reviews task, reviews set', feedBlocksReviews, { ...system, flow: 'reviews' }, 'reviews'],
+    ['on, reviews task, no reviews', feedBlocks, { ...system, flow: 'reviews' }, 'feed'],
+    ['off, reviews set', reviewsConfig, { ...system, flow: 'reviews' }, null],
+    ['on, agent author', feedBlocks, { flow: 'reviews' }, null],
+  ] as const)(
+    'routes a system block thread by author and flow: %s',
+    async (_name, config, block, space) => {
+      const ctx = setup('slack-like', undefined, config);
+      const seed = await seedBlock(ctx, block);
+      await enqueueOpen(ctx, seed, config);
+      await ctx.sender.tick();
+      expect(request(ctx, 0).target).toMatchObject({
+        kind: 'open',
+        space: space ?? 'orchestrators',
+      });
+      expect(await blockConversation(ctx, seed)).toMatchObject({
+        purpose: 'block',
+        space: space ?? 'orchestrators',
+      });
+      await enqueueReply(ctx, await addComment(ctx, seed, 'more'), config);
+      await closeBlock(ctx, config, seed);
+      expect(await threadSpaces(ctx, seed)).toEqual([
+        ['conversation.open', space],
+        ['conversation.reply', space],
+        ['conversation.close', space],
+      ]);
+    },
+  );
+
+  it('writes no open for a block the operator raised', async () => {
+    const ctx = setup('slack-like', undefined, feedBlocks);
+    const seed = await seedBlock(ctx, { author: 'operator' });
+    const id = await scanTransaction(ctx.store, feedBlocks, (trx) =>
+      enqueueConversationOpen(trx, {
+        blockId: seed.blockId,
+        commentId: null,
+        persona: PERSONA,
+        at: ctx.fake.platform.now(),
+      }),
+    );
+    expect(id).toBeNull();
+    expect(await ctx.store.db.selectFrom('outbox').selectAll().execute()).toEqual([]);
+  });
+
+  it('posts the reply and close of a system block in its feed thread', async () => {
+    const ctx = setup('slack-like', undefined, feedBlocks);
+    const seed = await seedBlock(ctx, system);
+    await enqueueOpen(ctx, seed, feedBlocks);
+    await ctx.sender.tick();
+    await enqueueReply(ctx, await addComment(ctx, seed, 'option A'), feedBlocks);
+    await closeBlock(ctx, feedBlocks, seed);
+    for (let i = 0; i < 2; i++) await step(ctx);
+
+    const conversation = await blockConversation(ctx, seed);
+    expect(conversation).toMatchObject({ purpose: 'block', space: 'feed', state: 'closed' });
+    expect(ctx.observed.requests.map((r) => r.target)).toEqual([
+      expect.objectContaining({ kind: 'open', space: 'feed' }),
+      { kind: 'reply', conversation: conversation.ref },
+      { kind: 'close', conversation: conversation.ref },
+    ]);
+    expect(await threadSpaces(ctx, seed)).toEqual([
+      ['conversation.open', 'feed'],
+      ['conversation.reply', 'feed'],
+      ['conversation.close', 'feed'],
+    ]);
+    expect(await slots(ctx)).toEqual(['feed']);
+    expect(ctx.fake.platform.conversations()).toEqual([
+      expect.objectContaining({ ref: conversation.ref, done: true }),
+    ]);
+  });
+
+  it('answers and recovers a system block in its feed thread', async () => {
+    const ctx = setup('slack-like', undefined, feedBlocks);
+    const seed = await seedBlock(ctx, system);
+    await scanTransaction(ctx.store, feedBlocks, (trx) =>
+      trx
+        .updateTable('block')
+        .set({ type: 'needs_input' })
+        .where('id', '=', seed.blockId)
+        .execute(),
+    );
+    await enqueueOpen(ctx, seed, feedBlocks);
+    await ctx.sender.tick();
+    const conversation = await blockConversation(ctx, seed);
+    expect(conversation.space).toBe('feed');
+    // No inbound sink is live: the answer is only found by recovery.
+    ctx.fake.platform.advance(1000);
+    await ctx.fake.platform.inject({
+      kind: 'message',
+      conversation: conversationRefSchema.parse(conversation.ref),
+      author: userIdSchema.parse('operator'),
+      text: 'Answer in the feed',
+    });
+    const inbound = createInbound({
+      store: ctx.store,
+      gateway: ctx.fake,
+      config: feedBlocks,
+      clock: { now: () => ctx.fake.platform.now().getTime() },
+    });
+    await inbound.recover();
+
+    expect(
+      await ctx.store.db
+        .selectFrom('comment')
+        .select(['author', 'conversation_ref'])
+        .where('text', '=', 'Answer in the feed')
+        .execute(),
+    ).toEqual([{ author: 'operator', conversation_ref: conversation.ref }]);
+    expect(
+      await ctx.store.db
+        .selectFrom('block')
+        .select('state')
+        .where('id', '=', seed.blockId)
+        .executeTakeFirst(),
+    ).toEqual({ state: 'unblocked' });
+    await step(ctx);
+    const close = ctx.observed.requests.find((r) => r.target.kind === 'close');
+    expect(close?.target).toEqual({ kind: 'close', conversation: conversation.ref });
+    expect((await threadSpaces(ctx, seed)).at(-1)).toEqual(['conversation.close', 'feed']);
+  });
+
+  it.each([
+    ['off then on', testConfig, feedBlocks, null],
+    ['on then off', feedBlocks, testConfig, 'feed'],
+  ] as const)(
+    'keeps a thread in the space its open row was written with (%s)',
+    async (_name, first, second, space) => {
+      const before = setup('slack-like', undefined, first);
+      const seed = await seedBlock(before, system);
+      await enqueueOpen(before, seed, first);
+      await before.sender.tick();
+      const ctx = await restart(before, undefined, second);
+      await enqueueReply(ctx, await addComment(ctx, seed, 'later'), second);
+      await closeBlock(ctx, second, seed);
+      for (let i = 0; i < 2; i++) await step(ctx);
+
+      const conversation = await blockConversation(ctx, seed);
+      expect(conversation.space).toBe(space ?? 'orchestrators');
+      expect(ctx.observed.requests.slice(1).map((r) => r.target)).toEqual([
+        { kind: 'reply', conversation: conversation.ref },
+        { kind: 'close', conversation: conversation.ref },
+      ]);
+      expect(await threadSpaces(ctx, seed)).toEqual([
+        ['conversation.open', space],
+        ['conversation.reply', space],
+        ['conversation.close', space],
+      ]);
+      expect(await slots(ctx)).toEqual([space ?? 'orchestrators']);
+    },
+  );
+
+  /**
+   * A reviews thread an operator reply registered while its open row was still unsent, as after a
+   * permalink timeout; the thread is posted straight to the fake, past the sender.
+   */
+  async function registerThread(ctx: Ctx, seed: Seed): Promise<string> {
+    const result = await ctx.fake.deliver({
+      key: `registered:${String(seed.blockId)}`,
+      maybeSent: false,
+      target: { kind: 'open', space: 'reviews', title: 'registered' },
+      persona: PERSONA,
+      body: [],
+    });
+    if (result.status !== 'delivered' || result.conversation === undefined) {
+      throw new Error('no registered thread');
+    }
+    const ref = result.conversation;
+    await scanTransaction(ctx.store, feedBlocksReviews, (trx) =>
+      insertConversation(trx, {
+        gateway: ctx.fake.kind,
+        ref,
+        rootMessage: result.message,
+        at: ctx.fake.platform.now().toISOString(),
+        blockId: seed.blockId,
+        space: 'reviews',
+      }),
+    );
+    return ref;
+  }
+
+  type Kind = 'conversation.open' | 'conversation.reply' | 'conversation.close';
+  type Sent =
+    { kind: 'open'; space: 'feed' } | { kind: 'reply' | 'close'; thread: 'feed' | 'reviews' };
+
+  it.each<[string, (ctx: Ctx, seed: Seed) => Promise<void>, [Kind, 'feed' | 'reviews'][], Sent[]]>([
+    [
+      'an unsent open and its reply move to the feed',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await enqueueReply(ctx, await addComment(ctx, seed, 'unsent'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.reply', 'feed'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'reply', thread: 'feed' },
+      ],
+    ],
+    [
+      'an unsent open and two chained replies move to the feed',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await enqueueReply(ctx, await addComment(ctx, seed, 'first'), feedBlocksReviews);
+        await enqueueReply(ctx, await addComment(ctx, seed, 'second'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.reply', 'feed'],
+        ['conversation.reply', 'feed'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'reply', thread: 'feed' },
+        { kind: 'reply', thread: 'feed' },
+      ],
+    ],
+    [
+      'a reply under an open posted in reviews stays',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await ctx.sender.tick();
+        await enqueueReply(ctx, await addComment(ctx, seed, 'posted'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'reviews'],
+        ['conversation.reply', 'reviews'],
+      ],
+      [{ kind: 'reply', thread: 'reviews' }],
+    ],
+    [
+      'a close under an open posted in reviews stays',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await ctx.sender.tick();
+        await closeBlock(ctx, feedBlocksReviews, seed);
+      },
+      [
+        ['conversation.open', 'reviews'],
+        ['conversation.close', 'reviews'],
+      ],
+      [{ kind: 'close', thread: 'reviews' }],
+    ],
+    [
+      'a close of a thread registered while the open is unsent stays',
+      async (ctx, seed) => {
+        const open = await enqueueOpen(ctx, seed, feedBlocksReviews);
+        // A timed-out open may have been posted, so closing its block does not cancel it.
+        await ctx.store.db
+          .updateTable('outbox')
+          .set({ uncertain: 1 })
+          .where('id', '=', open)
+          .execute();
+        await registerThread(ctx, seed);
+        await closeBlock(ctx, feedBlocksReviews, seed);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.close', 'reviews'],
+        ['conversation.close', 'feed'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'close', thread: 'reviews' },
+        { kind: 'close', thread: 'feed' },
+      ],
+    ],
+    [
+      'a reply under the close of a registered thread stays',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        const lateThread = conversationRefSchema.parse(await registerThread(ctx, seed));
+        await scanTransaction(ctx.store, feedBlocksReviews, (trx) =>
+          enqueueConversationClose(trx, {
+            blockId: seed.blockId,
+            outcome: 'done',
+            actor: 'operator',
+            at: ctx.fake.platform.now(),
+            lateThread,
+          }),
+        );
+        await enqueueReply(ctx, await addComment(ctx, seed, 'after'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.close', 'reviews'],
+        ['conversation.reply', 'reviews'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'close', thread: 'reviews' },
+        { kind: 'reply', thread: 'reviews' },
+      ],
+    ],
+  ])('after the reviews space is removed: %s', async (_name, arrange, spaces, sent) => {
+    const before = setup('slack-like', undefined, feedBlocksReviews);
+    const seed = await seedBlock(before, { ...system, flow: 'reviews' });
+    await arrange(before, seed);
+    const sentBefore = before.observed.requests.length;
+    expect(await threadSpaces(before, seed)).toEqual(spaces.map(([kind]) => [kind, 'reviews']));
+
+    const ctx = await restart(before, undefined, feedBlocks);
+    expect(await threadSpaces(ctx, seed)).toEqual(spaces);
+    for (let i = 0; i < 4; i++) await step(ctx);
+
+    // One thread per space: the one posted or registered in reviews, the one opened in the feed.
+    const threads = await ctx.store.db
+      .selectFrom('conversation')
+      .select(['ref', 'space'])
+      .where('block_id', '=', seed.blockId)
+      .orderBy('space')
+      .execute();
+    const used = new Set(sent.map((s) => (s.kind === 'open' ? s.space : s.thread)));
+    expect(threads.map((t) => t.space)).toEqual([...used].sort());
+    const ref = (space: string) => threads.find((t) => t.space === space)?.ref;
+    // Spaces send in no fixed order, so both lists sort by where each delivery goes; then every
+    // expected delivery is matched to its own request, and two equal ones need two requests.
+    const where = (kind: string, to: string | undefined) => `${kind} ${to ?? ''}`;
+    const targets = ctx.observed.requests
+      .slice(sentBefore)
+      .map((r) => ({
+        at: where(
+          r.target.kind,
+          'space' in r.target
+            ? r.target.space
+            : 'conversation' in r.target
+              ? r.target.conversation
+              : r.target.message,
+        ),
+        target: r.target,
+      }))
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .map((t) => t.target);
+    const expected = sent
+      .map((s): { at: string; target: unknown } =>
+        s.kind === 'open'
+          ? { at: where(s.kind, s.space), target: expect.objectContaining(s) }
+          : {
+              at: where(s.kind, ref(s.thread)),
+              target: { kind: s.kind, conversation: ref(s.thread) },
+            },
+      )
+      .sort((a, b) => a.at.localeCompare(b.at));
+    expect(targets).toEqual(expected.map((e) => e.target));
+  });
+
+  /** An uncertain reviews open with a reviews thread registered, after a start without reviews. */
+  async function rehomedOpen() {
+    const before = setup('slack-like', undefined, feedBlocksReviews);
+    const seed = await seedBlock(before, { ...system, flow: 'reviews' });
+    const open = await enqueueOpen(before, seed, feedBlocksReviews);
+    await before.store.db
+      .updateTable('outbox')
+      .set({ uncertain: 1 })
+      .where('id', '=', open)
+      .execute();
+    const thread = await registerThread(before, seed);
+    return { before, seed, thread };
+  }
+
+  /** The close row of `seed` aimed at `thread`. */
+  async function closeOf(ctx: Ctx, seed: Seed, thread: string): Promise<number> {
+    const rows = await ctx.store.db
+      .selectFrom('outbox')
+      .select(['id', 'payload'])
+      .where('kind', '=', 'conversation.close')
+      .execute();
+    const row = rows.find((r) => {
+      const payload = JSON.parse(r.payload) as { blockId?: number; targetConversation?: string };
+      return payload.blockId === seed.blockId && payload.targetConversation === thread;
+    });
+    if (row === undefined) throw new Error('no close row');
+    return row.id;
+  }
+
+  /** A posted block thread of `seed` under `config`, as a delivered open leaves it. */
+  async function posted(config: Config, block: Parameters<typeof seedBlock>[1]) {
+    const ctx = setup('slack-like', undefined, config);
+    const seed = await seedBlock(ctx, block);
+    await enqueueOpen(ctx, seed, config);
+    await ctx.sender.tick();
+    return { ctx, seed, thread: (await blockConversation(ctx, seed)).ref };
+  }
+
+  it.each<
+    [string, () => Promise<{ ctx: Ctx; id: number; thread: string }>, 'feed' | 'reviews' | null]
+  >([
+    [
+      'a reply under a feed open',
+      async () => {
+        const { ctx, seed, thread } = await posted(feedBlocks, system);
+        const id = await enqueueReply(ctx, await addComment(ctx, seed, 'more'), feedBlocks);
+        return { ctx, id, thread };
+      },
+      'feed',
+    ],
+    [
+      'a reply queued after a start without reviews under a close kept in reviews',
+      async () => {
+        const { before, seed, thread } = await rehomedOpen();
+        await scanTransaction(before.store, feedBlocksReviews, (trx) =>
+          enqueueConversationClose(trx, {
+            blockId: seed.blockId,
+            outcome: 'done',
+            actor: 'operator',
+            at: before.fake.platform.now(),
+            lateThread: conversationRefSchema.parse(thread),
+          }),
+        );
+        const ctx = await restart(before, undefined, feedBlocks);
+        const id = await enqueueReply(ctx, await addComment(ctx, seed, 'followup'), feedBlocks);
+        return { ctx, id, thread };
+      },
+      'reviews',
+    ],
+    [
+      'a close aimed at a thread registered in reviews',
+      async () => {
+        const { before, seed, thread } = await rehomedOpen();
+        const ctx = await restart(before, undefined, feedBlocks);
+        await closeBlock(ctx, feedBlocks, seed);
+        return { ctx, id: await closeOf(ctx, seed, thread), thread };
+      },
+      'reviews',
+    ],
+    [
+      'a close aimed at a feed thread',
+      async () => {
+        const { ctx, seed, thread } = await posted(feedBlocks, system);
+        await closeBlock(ctx, feedBlocks, seed);
+        return { ctx, id: await closeOf(ctx, seed, thread), thread };
+      },
+      'feed',
+    ],
+    [
+      'a reply with the key off',
+      async () => {
+        const { ctx, seed, thread } = await posted(testConfig, system);
+        const id = await enqueueReply(ctx, await addComment(ctx, seed, 'more'), testConfig);
+        return { ctx, id, thread };
+      },
+      null,
+    ],
+    [
+      'an operator conversation reply',
+      async () => {
+        const ctx = setup('slack-like', undefined, feedBlocks);
+        const { seed, conversation } = await started(ctx);
+        return {
+          ctx,
+          id: await enqueueReply(ctx, seed.commentId, feedBlocks),
+          thread: conversation,
+        };
+      },
+      null,
+    ],
+  ])(
+    'a reply or close takes the lane of the thread it posts to: %s',
+    async (_name, arrange, space) => {
+      const { ctx, id, thread } = await arrange();
+      const row = await outboxRow(ctx, id);
+      expect(row.space).toBe(space);
+      for (let i = 0; i < 4; i++) await step(ctx);
+      const sent = ctx.observed.requests.filter((r) => r.key === row.dedupe_key);
+      expect(sent.map((r) => r.target)).toEqual([
+        { kind: row.kind === 'conversation.close' ? 'close' : 'reply', conversation: thread },
+      ]);
+    },
+  );
 });
 
 describe('feed line segments', () => {

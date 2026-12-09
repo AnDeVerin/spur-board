@@ -855,7 +855,8 @@ export function createSender(options: SenderOptions): Sender {
             at: nowIso,
             ...(isBlock
               ? { blockId: body.payload.blockId }
-              : { taskId: body.payload.taskId ?? null, ...(space === null ? {} : { space }) }),
+              : { taskId: body.payload.taskId ?? null }),
+            ...(space === null ? {} : { space }),
           });
           if (isBlock) {
             const explicit = await trx
@@ -1036,12 +1037,51 @@ export function createSender(options: SenderOptions): Sender {
   }
 
   /**
-   * The reviews space removed from the config: unsent reviews lines, and the edits waiting for
-   * them, go to the feed, and the space's health row goes. An edit of a line already posted in
-   * the reviews space keeps it: its target is the message posted there.
+   * The reviews space removed from the config: unsent reviews lines and block threads, and the
+   * edits, replies and closes waiting for them, go to the feed, and the space's health row goes.
+   * A reply or close moves only when it posts where its moved open will: it names no
+   * `targetConversation` and its parent is that unsent open or a row already moved after it. One
+   * aimed at a thread registered in the reviews space, or under a row posted or aimed there, keeps
+   * the space: its target is a message there. Replies and closes move first, one link of the chain
+   * per pass, while their open is still in `reviews`; the next statement moves the open.
    */
   async function rehomeReviewsRows(trx: Trx, at: Date): Promise<void> {
     const unsent = ['pending', 'post_failed'] as const;
+    const followers = ['conversation.reply', 'conversation.close'] as const;
+    for (;;) {
+      const moved = await trx
+        .updateTable('outbox')
+        .set({ space: 'feed' })
+        .where('kind', 'in', followers)
+        .where('space', '=', 'reviews')
+        .where('state', 'in', unsent)
+        .where(payloadField<string>('$.targetConversation'), 'is', null)
+        .where('parent_outbox_id', 'in', (eb) =>
+          eb
+            .selectFrom('outbox as parent')
+            .select('parent.id')
+            .where('parent.state', 'in', unsent)
+            .where((p) =>
+              p.or([
+                p.and([
+                  p('parent.kind', '=', 'conversation.open'),
+                  p('parent.space', '=', 'reviews'),
+                ]),
+                p.and([p('parent.kind', 'in', followers), p('parent.space', '=', 'feed')]),
+              ]),
+            ),
+        )
+        .returning('id')
+        .execute();
+      if (moved.length === 0) break;
+    }
+    await trx
+      .updateTable('outbox')
+      .set({ space: 'feed' })
+      .where('kind', '=', 'conversation.open')
+      .where('space', '=', 'reviews')
+      .where('state', 'in', unsent)
+      .execute();
     await trx
       .updateTable('outbox')
       .set({ space: null })

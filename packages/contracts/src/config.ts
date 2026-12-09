@@ -1128,17 +1128,17 @@ const configObject = z.strictObject({
           orchestrators: nonEmpty
             .optional()
             .describe(
-              'Slack channel ID, such as C0123456789, where the board opens a thread for each block addressed to the operator by someone else. Once either channel is set, the daemon does not start without the other channel and SLACK_BOT_TOKEN, and without SLACK_APP_TOKEN it reads nothing from Slack.',
+              'Slack channel ID, such as C0123456789, where the board opens a thread for each block addressed to the operator by someone else, except system block threads that slack.systemBlocksInFeed moves to the feed (or to slack.channels.reviews for a reviews-flow task when that key is set). Once either channel is set, the daemon does not start without the other channel and SLACK_BOT_TOKEN, and without SLACK_APP_TOKEN it reads nothing from Slack.',
             ),
           feed: nonEmpty
             .optional()
             .describe(
-              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off, and slack.feedLines.operatorBlock the line of each block addressed to the operator by someone else while its slack.channels.orchestrators thread is out. slack.channels.reviews, when set, takes the lines of reviews-flow tasks. Set it together with orchestrators.',
+              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With slack.systemBlocksInFeed it also takes the threads of system blocks, except those of reviews-flow tasks when slack.channels.reviews is set. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off, and slack.feedLines.operatorBlock the line of each block addressed to the operator by someone else while its slack.channels.orchestrators thread is out. slack.channels.reviews, when set, takes the lines of reviews-flow tasks. Set it together with orchestrators.',
             ),
           reviews: nonEmpty
             .optional()
             .describe(
-              'Slack channel ID, such as C0123456789, that takes every feed line and feed-line edit of a reviews-flow task instead of slack.channels.feed, such as round reports, ended lines, new-commit lines, curator answers and operator item lines like review-wait, review-unreported, review-missing and review-cancel. Close and Retry on an item line work there as in the feed. Lines without a task and lines of dev-flow tasks stay in the feed, and block threads stay in orchestrators. It applies from the next start to the lines written after it; a line posted earlier is still edited in the channel it was posted to, and unsent lines go back to the feed when the key is removed. Use a separate private channel and invite the bot; it needs feed and orchestrators set too. Remove the key before board rollback to a release without it.',
+              'Slack channel ID, such as C0123456789, that takes every feed line and feed-line edit of a reviews-flow task instead of slack.channels.feed, such as round reports, ended lines, new-commit lines, curator answers and operator item lines like review-wait, review-unreported, review-missing and review-cancel. Close and Retry on an item line work there as in the feed. Lines without a task and lines of dev-flow tasks stay in the feed, and block threads stay in orchestrators, except system block threads of reviews-flow tasks with slack.systemBlocksInFeed. It applies from the next start to the lines written after it; a line posted earlier is still edited in the channel it was posted to, and unsent lines go back to the feed when the key is removed. Use a separate private channel and invite the bot; it needs feed and orchestrators set too. Remove the key before board rollback to a release without it.',
             ),
         })
         .prefault({}),
@@ -1188,6 +1188,12 @@ const configObject = z.strictObject({
         .default(true)
         .describe(
           "Post the `resolved: <outcome> (<actor>)` line in a block's thread when the board closes the block. Off, the board only adds the ✅ reaction to the thread's first message; this covers every block thread, operator conversations and system blocks included, and the block's history and task output stay the same. A thread first seen after its block closed still gets the line once. Applies to blocks closed after the next start. Remove the key before board rollback to a release without it.",
+        ),
+      systemBlocksInFeed: z
+        .boolean()
+        .default(false)
+        .describe(
+          'Post the thread of each block the board raises itself (anomaly, cycle limit, course check) in slack.channels.feed instead of slack.channels.orchestrators, or in slack.channels.reviews for a reviews-flow task when that key is set: the first message, replies and close. An operator reply in that thread answers the block; a new top-level feed message still starts nothing. Blocks raised by an agent and operator conversations stay in orchestrators, and a thread keeps the channel it was opened in. Applies from the next start. Remove the key before board rollback to a release without it.',
         ),
       defaultAddressee: z
         .string()
