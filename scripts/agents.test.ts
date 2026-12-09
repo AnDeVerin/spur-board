@@ -278,7 +278,7 @@ describe('agents.ts CLI', () => {
     fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- See `knip.json`.\n'));
     fx.git('add', '-A');
     const line =
-      'lint:agents: .agents/skills/a/SKILL.md:9: skill a: missing file knip.json - no tracked file with this name is on disk\n';
+      'lint:agents: .agents/skills/a/SKILL.md:9: skill a: missing file knip.json - no tracked file with this name is on disk; for a file outside the repo write its directory (`<dir>/knip.json`) or add the name to NOT_REPO_FILES in scripts/agents.ts\n';
     renameSync(fx.path('knip.json'), fx.path('knip.jsonc'));
     const moved = fx.run('lint');
     expect(moved.status).toBe(1);
@@ -300,7 +300,7 @@ describe('agents.ts CLI', () => {
     const lint = fx.run('lint');
     expect(lint.status).toBe(1);
     expect(lint.stdout).toContain(
-      'lint:agents: .agents/skills/a/SKILL.md:9: skill a: missing file knip.json - no tracked file with this name is on disk\n',
+      'lint:agents: .agents/skills/a/SKILL.md:9: skill a: missing file knip.json - no tracked file with this name is on disk; for a file outside the repo write its directory (`<dir>/knip.json`) or add the name to NOT_REPO_FILES in scripts/agents.ts\n',
     );
     expect(lint.stdout).toContain('FAIL - 1 finding(s)');
   });
@@ -639,7 +639,42 @@ describe('agents.ts CLI', () => {
       (fx) => {
         fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Run `/nope`.\n'));
       },
-      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `nope`',
+      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `nope` - name a tracked skill, or end a URL or file path with a slash (`/nope/`)',
+    ],
+    [
+      'a /v1 span',
+      (fx) => {
+        fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Call `/v1`.\n'));
+      },
+      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `v1` - name a tracked skill, or end a URL or file path with a slash (`/v1/`)',
+    ],
+    [
+      'a $login span',
+      (fx) => {
+        fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Pass `$login`.\n'));
+      },
+      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `login` - name a tracked skill, or write a variable in braces (`${login}`)',
+    ],
+    [
+      'a $nope span',
+      (fx) => {
+        fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Run `$nope <x>`.\n'));
+      },
+      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `nope` - name a tracked skill, or write a variable in braces (`${nope}`)',
+    ],
+    [
+      '/tmp in a skill description',
+      (fx) => {
+        fx.write('.agents/skills/a/SKILL.md', skillA("Do a in /tmp. Use when b. Don't use for c."));
+      },
+      '.agents/skills/a/SKILL.md:3: skill a: unregistered skill `tmp` - name a tracked skill, or end a URL or file path with a slash (`/tmp/`)',
+    ],
+    [
+      'a bare file name with no tracked file',
+      (fx) => {
+        fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Read `owner.json`.\n'));
+      },
+      '.agents/skills/a/SKILL.md:9: skill a: missing file owner.json - no tracked file with this name is on disk; for a file outside the repo write its directory (`<dir>/owner.json`) or add the name to NOT_REPO_FILES in scripts/agents.ts',
     ],
     [
       '(use name) in a skill description',
@@ -726,6 +761,19 @@ describe('agents.ts CLI', () => {
         "- Ask `nope`; keep `describe('missing')`.\n- See `scripts/foo.test.ts`,\n  `describe('foo')`.\n",
       ),
     );
+    expect(fx.run('lint')).toEqual({ status: 0, stdout: 'lint:agents: OK - 2 skills, 2 roles\n' });
+  });
+
+  it('accepts the rewrites the path, variable and file hints name', () => {
+    const fx = fixture();
+    fx.write(
+      '.agents/skills/a/SKILL.md',
+      skillA(
+        "Do a in /tmp/. Use when b. Don't use for c.",
+        '- Call `/v1/`, pass `${login}`, read `<dir>/owner.json`.\n',
+      ),
+    );
+    expect(fx.run('sync').status).toBe(0);
     expect(fx.run('lint')).toEqual({ status: 0, stdout: 'lint:agents: OK - 2 skills, 2 roles\n' });
   });
 
