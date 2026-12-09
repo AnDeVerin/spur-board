@@ -41,13 +41,16 @@ const NOT_REPO_FILES = new Set(['config.yaml']);
 const BARE_FILE =
   /^\.?[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:json|jsonc|ya?ml|toml|[cm]?[jt]sx?|md|sh|lock)$/;
 
-/** A `/name` or `$name` that names no skill; the hint names the fix for a path or a variable. */
+/**
+ * A `/name` or `$name` that names no skill. Each hint names a rewrite that lints clean in a body
+ * span and in a description and keeps the path or variable as written.
+ */
 function unregisteredCommand(sigil: string, name: string): string {
   const fix =
     sigil === '/'
-      ? `end a URL or file path with a slash (\`/${name}/\`)`
-      : `write a variable in braces (\`\${${name}}\`)`;
-  return `unregistered skill \`${name}\` - name a tracked skill, or ${fix}`;
+      ? `write a URL with its host (\`https://<host>/${name}\`), or end a directory with a slash (\`/${name}/\`)`
+      : `or write a variable in braces (\`\${${name}}\`)`;
+  return `unregistered skill \`${name}\` - name a tracked skill, ${fix}`;
 }
 
 /** Output directories; each must be a real directory, so sync never writes through a link. */

@@ -639,14 +639,14 @@ describe('agents.ts CLI', () => {
       (fx) => {
         fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Run `/nope`.\n'));
       },
-      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `nope` - name a tracked skill, or end a URL or file path with a slash (`/nope/`)',
+      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `nope` - name a tracked skill, write a URL with its host (`https://<host>/nope`), or end a directory with a slash (`/nope/`)',
     ],
     [
       'a /v1 span',
       (fx) => {
         fx.write('.agents/skills/a/SKILL.md', skillA(undefined, '- Call `/v1`.\n'));
       },
-      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `v1` - name a tracked skill, or end a URL or file path with a slash (`/v1/`)',
+      '.agents/skills/a/SKILL.md:9: skill a: unregistered skill `v1` - name a tracked skill, write a URL with its host (`https://<host>/v1`), or end a directory with a slash (`/v1/`)',
     ],
     [
       'a $login span',
@@ -667,7 +667,7 @@ describe('agents.ts CLI', () => {
       (fx) => {
         fx.write('.agents/skills/a/SKILL.md', skillA("Do a in /tmp. Use when b. Don't use for c."));
       },
-      '.agents/skills/a/SKILL.md:3: skill a: unregistered skill `tmp` - name a tracked skill, or end a URL or file path with a slash (`/tmp/`)',
+      '.agents/skills/a/SKILL.md:3: skill a: unregistered skill `tmp` - name a tracked skill, write a URL with its host (`https://<host>/tmp`), or end a directory with a slash (`/tmp/`)',
     ],
     [
       'a bare file name with no tracked file',
@@ -769,8 +769,8 @@ describe('agents.ts CLI', () => {
     fx.write(
       '.agents/skills/a/SKILL.md',
       skillA(
-        "Do a in /tmp/. Use when b. Don't use for c.",
-        '- Call `/v1/`, pass `${login}`, read `<dir>/owner.json`.\n',
+        "Do a in /tmp/ with https://<host>/v1. Use when b. Don't use for c.",
+        '- Call `https://<host>/v1` in `/v1/`, pass `${login}`, read `<dir>/owner.json`.\n',
       ),
     );
     expect(fx.run('sync').status).toBe(0);
