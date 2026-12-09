@@ -775,8 +775,8 @@ describe('inbound apply', () => {
         await trx.updateTable('outbox').set({ state: 'done' }).execute();
         await insertConversation(trx, {
           gateway: gateway.kind,
-          ref: 'thread-1',
-          rootMessage: 'root-1',
+          ref: conversationRefSchema.parse('thread-1'),
+          rootMessage: messageRefSchema.parse('root-1'),
           at,
           blockId: 1,
         });
