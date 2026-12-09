@@ -660,82 +660,22 @@ describe('inbound apply', () => {
     ).toEqual({ state: 'unblocked', outcome: 'done' });
   });
 
+  const lineOff: Config = { ...config, slack: { ...config.slack, closingLine: false } };
   it.each([
-    ['on', config],
-    ['off', { ...config, slack: { ...config.slack, closingLine: false } }],
-  ])(
-    're-closes a thread first seen after its block closed with one line (closing line %s)',
-    async (mode, boardConfig) => {
-      const { store, inbound } = await setup('system', undefined, { config: boardConfig });
-      await scanTransaction(store, boardConfig, async (trx) => {
-        await trx
-          .insertInto('comment')
-          .values({
-            task_id: 1,
-            block_id: 1,
-            author: 'system',
-            text: 'Which way?',
-            conversation_ref: null,
-            message_ref: null,
-            acked_revision: null,
-            created_at: at,
-            delivery_state: null,
-          })
-          .execute();
-        await enqueueConversationOpen(trx, {
-          blockId: 1,
-          commentId: 1,
-          persona: { name: 'board', role: 'board' },
-          at: new Date(now),
-        });
-      });
-      const open = await store.db
-        .selectFrom('outbox')
-        .select('dedupe_key')
-        .where('kind', '=', 'conversation.open')
-        .executeTakeFirstOrThrow();
-      await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
-      const late = message({ conversation: 'thread-2', root: 'root-2', key: 'late-1' });
-      await inbound.sink({ ...late, originKey: open.dedupe_key });
-      await inbound.sink({
-        ...message({ conversation: 'thread-2', root: 'root-2', key: 'late-2', ref: 'reply-3' }),
-        originKey: open.dedupe_key,
-      });
-
-      const closes = await store.db
-        .selectFrom('outbox')
-        .select('payload')
-        .where('kind', '=', 'conversation.close')
-        .orderBy('id')
-        .execute();
-      const line = 'resolved: done (operator)';
-      const closed = mode === 'on' ? line : '';
-      expect(
-        closes.map((row) => {
-          const payload = JSON.parse(row.payload) as { text: string; targetConversation?: string };
-          return [payload.targetConversation ?? 'pending', payload.text];
-        }),
-      ).toEqual([
-        ['thread-1', closed],
-        ['pending', closed],
-        ['thread-2', line],
-      ]);
-    },
-  );
-
-  it.each([
-    ['on', config],
-    ['off', { ...config, slack: { ...config.slack, closingLine: false } }],
-  ])(
-    'keeps the line only for the late thread after a pending open resolves (closing line %s)',
-    async (mode, boardConfig) => {
-      const { store, gateway, inbound } = await setup('system', undefined, {
-        config: boardConfig,
-      });
+    ['plain', 'on', 'on'],
+    ['plain', 'off', 'off'],
+    ['pending', 'on', 'on'],
+    ['pending', 'off', 'off'],
+    ['pending', 'off', 'on'],
+  ] as const)(
+    'closes only a thread first seen after its %s block closed, with the line (line %s, then %s)',
+    async (shape, atClose, atReply) => {
+      const closeConfig = atClose === 'on' ? config : lineOff;
+      const { store, gateway } = await setup('system', undefined, { config: closeConfig });
       const closedAt = new Date(now);
-      await scanTransaction(store, boardConfig, async (trx) => {
-        // The open is still pending: its thread is not known yet.
-        await trx.deleteFrom('conversation').execute();
+      await scanTransaction(store, closeConfig, async (trx) => {
+        // A pending open has no known thread yet.
+        if (shape === 'pending') await trx.deleteFrom('conversation').execute();
         await trx
           .insertInto('comment')
           .values({
@@ -756,14 +696,10 @@ describe('inbound apply', () => {
           persona: { name: 'board', role: 'board' },
           at: closedAt,
         });
+        if (shape === 'plain') await trx.updateTable('outbox').set({ state: 'done' }).execute();
         await trx
           .updateTable('block')
-          .set({
-            state: 'unblocked',
-            outcome: 'done',
-            unblocked_by: 'operator',
-            unblocked_at: at,
-          })
+          .set({ state: 'unblocked', outcome: 'done', unblocked_by: 'operator', unblocked_at: at })
           .execute();
         await enqueueConversationClose(trx, {
           blockId: 1,
@@ -771,42 +707,53 @@ describe('inbound apply', () => {
           actor: 'operator',
           at: closedAt,
         });
-        // The open resolves and registers its thread; the pending close is sent.
-        await trx.updateTable('outbox').set({ state: 'done' }).execute();
-        await insertConversation(trx, {
-          gateway: gateway.kind,
-          ref: conversationRefSchema.parse('thread-1'),
-          rootMessage: messageRefSchema.parse('root-1'),
-          at,
-          blockId: 1,
-        });
+        if (shape === 'pending') {
+          // The open resolves and registers its thread; the pending close is sent.
+          await trx.updateTable('outbox').set({ state: 'done' }).execute();
+          await insertConversation(trx, {
+            gateway: gateway.kind,
+            ref: conversationRefSchema.parse('thread-1'),
+            rootMessage: messageRefSchema.parse('root-1'),
+            at,
+            blockId: 1,
+          });
+        }
       });
+      const closes = async () =>
+        (
+          await store.db
+            .selectFrom('outbox')
+            .select('payload')
+            .where('kind', '=', 'conversation.close')
+            .orderBy('id')
+            .execute()
+        ).map((row) => {
+          const payload = JSON.parse(row.payload) as { text: string; targetConversation?: string };
+          return [payload.targetConversation ?? 'pending', payload.text];
+        });
+      const line = 'resolved: done (operator)';
+      const original = [[shape === 'plain' ? 'thread-1' : 'pending', atClose === 'on' ? line : '']];
+      expect(await closes()).toEqual(original);
       const open = await store.db
         .selectFrom('outbox')
         .select('dedupe_key')
         .where('kind', '=', 'conversation.open')
         .executeTakeFirstOrThrow();
+      // A restart may change the key before the late reply.
+      const replyConfig = atReply === 'on' ? config : lineOff;
+      const inbound = createInbound({
+        store,
+        gateway,
+        config: replyConfig,
+        clock: { now: () => now },
+      });
       const late = message({ conversation: 'thread-2', root: 'root-2', key: 'late-1' });
       await inbound.sink({ ...late, originKey: open.dedupe_key });
-
-      const closes = await store.db
-        .selectFrom('outbox')
-        .select('payload')
-        .where('kind', '=', 'conversation.close')
-        .orderBy('id')
-        .execute();
-      const line = 'resolved: done (operator)';
-      const closed = mode === 'on' ? line : '';
-      expect(
-        closes.map((row) => {
-          const payload = JSON.parse(row.payload) as { text: string; targetConversation?: string };
-          return [payload.targetConversation ?? 'pending', payload.text];
-        }),
-      ).toEqual([
-        ['pending', closed],
-        ['thread-1', closed],
-        ['thread-2', line],
-      ]);
+      await inbound.sink({
+        ...message({ conversation: 'thread-2', root: 'root-2', key: 'late-2', ref: 'reply-3' }),
+        originKey: open.dedupe_key,
+      });
+      expect(await closes()).toEqual([...original, ['thread-2', line]]);
     },
   );
 

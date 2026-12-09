@@ -1009,8 +1009,9 @@ export async function enqueueConversationReply(
 
 /**
  * Queues a close for every registered thread and for an open whose result is still unknown. With
- * `slack.closingLine` off a close carries no text, so it only marks the thread done; the close of
- * `keepLineFor`, a thread first seen after its block closed, keeps the text.
+ * `slack.closingLine` off a close carries no text, so it only marks the thread done.
+ * `lateThread`, a thread first seen after its block closed, gets the only close, always with text:
+ * the block's other threads were closed when it closed.
  */
 export async function enqueueConversationClose(
   trx: Trx,
@@ -1019,7 +1020,7 @@ export async function enqueueConversationClose(
     outcome: string;
     actor: ActorId;
     at: Date;
-    keepLineFor?: ConversationRef;
+    lateThread?: ConversationRef;
   },
 ): Promise<void> {
   const block = await trx
@@ -1042,15 +1043,23 @@ export async function enqueueConversationClose(
     .where(payloadField<number>('$.blockId'), '=', input.blockId)
     .executeTakeFirst();
   const parent = tail?.state === 'dead' ? null : (tail?.id ?? null);
-  const conversations = await trx
-    .selectFrom('conversation')
-    .select('ref')
-    .where('block_id', '=', input.blockId)
-    .execute();
-  const pendingOpen = open !== undefined && open.state !== 'done' && open.state !== 'dead';
+  const late = input.lateThread;
+  const refs =
+    late === undefined
+      ? (
+          await trx
+            .selectFrom('conversation')
+            .select('ref')
+            .where('block_id', '=', input.blockId)
+            .execute()
+        ).map((conversation) => conversationRefSchema.parse(conversation.ref))
+      : [late];
+  const pendingOpen =
+    late === undefined && open !== undefined && open.state !== 'done' && open.state !== 'dead';
   const line = `resolved: ${input.outcome === 'archived' ? 'task archived' : input.outcome} (${input.actor})`;
-  // The config is read only when a row is written: callers with nothing to close need no scan.
-  const lineOn = (conversations.length > 0 || pendingOpen) && scanConfig().slack.closingLine;
+  // The config is read only to decide a written row; a caller with nothing to close needs no scan.
+  const lineOn =
+    late !== undefined || ((refs.length > 0 || pendingOpen) && scanConfig().slack.closingLine);
   const payload = {
     key: (await blockSubject(trx, block)).key,
     text: lineOn ? line : '',
@@ -1059,17 +1068,12 @@ export async function enqueueConversationClose(
     blockId: block.id,
     commentId: null,
   };
-  for (const conversation of conversations) {
-    const ref = conversationRefSchema.parse(conversation.ref);
+  for (const ref of refs) {
     const hash = createHash('sha256').update(ref).digest('hex');
     await insertOutbox(trx, {
       kind: 'conversation.close',
       dedupeKey: `conversation.close:block:${String(block.id)}:ref:${hash}`,
-      payload: {
-        ...payload,
-        text: lineOn || ref === input.keepLineFor ? line : '',
-        targetConversation: ref,
-      },
+      payload: { ...payload, targetConversation: ref },
       parent,
       at: input.at,
     });

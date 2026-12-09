@@ -394,7 +394,7 @@ export function createInbound(input: {
           outcome: block.outcome,
           actor: block.unblocked_by ?? 'system',
           at: new Date(at),
-          keepLineFor: event.conversation,
+          lateThread: event.conversation,
         });
       }
     }
