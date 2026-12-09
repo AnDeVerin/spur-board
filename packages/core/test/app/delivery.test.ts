@@ -31,6 +31,7 @@ import {
   type Store,
 } from '../../src/index.ts';
 import type { Trx } from '../../src/app/board-utils.ts';
+import { insertConversation } from '../../src/app/conversations.ts';
 import { clearItem, raiseItem } from '../../src/app/feed.ts';
 import {
   enqueueBoardFeedLine,
@@ -1925,43 +1926,164 @@ describe('system block threads in the feed space', () => {
     },
   );
 
-  it('after the reviews space is removed, moves unsent system threads to the feed and keeps posted ones', async () => {
+  /**
+   * A reviews thread an operator reply registered while its open row was still unsent, as after a
+   * permalink timeout; the thread is posted straight to the fake, past the sender.
+   */
+  async function registerThread(ctx: Ctx, seed: Seed): Promise<string> {
+    const result = await ctx.fake.deliver({
+      key: `registered:${String(seed.blockId)}`,
+      maybeSent: false,
+      target: { kind: 'open', space: 'reviews', title: 'registered' },
+      persona: PERSONA,
+      body: [],
+    });
+    if (result.status !== 'delivered' || result.conversation === undefined) {
+      throw new Error('no registered thread');
+    }
+    const ref = result.conversation;
+    await scanTransaction(ctx.store, feedBlocksReviews, (trx) =>
+      insertConversation(trx, {
+        gateway: ctx.fake.kind,
+        ref,
+        rootMessage: result.message,
+        at: ctx.fake.platform.now().toISOString(),
+        blockId: seed.blockId,
+        space: 'reviews',
+      }),
+    );
+    return ref;
+  }
+
+  type Kind = 'conversation.open' | 'conversation.reply' | 'conversation.close';
+  type Sent =
+    { kind: 'open'; space: 'feed' } | { kind: 'reply' | 'close'; thread: 'feed' | 'reviews' };
+
+  it.each<[string, (ctx: Ctx, seed: Seed) => Promise<void>, [Kind, 'feed' | 'reviews'][], Sent[]]>([
+    [
+      'an unsent open and its reply move to the feed',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await enqueueReply(ctx, await addComment(ctx, seed, 'unsent'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.reply', 'feed'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'reply', thread: 'feed' },
+      ],
+    ],
+    [
+      'a reply under an open posted in reviews stays',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await ctx.sender.tick();
+        await enqueueReply(ctx, await addComment(ctx, seed, 'posted'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'reviews'],
+        ['conversation.reply', 'reviews'],
+      ],
+      [{ kind: 'reply', thread: 'reviews' }],
+    ],
+    [
+      'a close under an open posted in reviews stays',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await ctx.sender.tick();
+        await closeBlock(ctx, feedBlocksReviews, seed);
+      },
+      [
+        ['conversation.open', 'reviews'],
+        ['conversation.close', 'reviews'],
+      ],
+      [{ kind: 'close', thread: 'reviews' }],
+    ],
+    [
+      'a close of a thread registered while the open is unsent stays',
+      async (ctx, seed) => {
+        const open = await enqueueOpen(ctx, seed, feedBlocksReviews);
+        // A timed-out open may have been posted, so closing its block does not cancel it.
+        await ctx.store.db
+          .updateTable('outbox')
+          .set({ uncertain: 1 })
+          .where('id', '=', open)
+          .execute();
+        await registerThread(ctx, seed);
+        await closeBlock(ctx, feedBlocksReviews, seed);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.close', 'reviews'],
+        ['conversation.close', 'feed'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'close', thread: 'reviews' },
+        { kind: 'close', thread: 'feed' },
+      ],
+    ],
+    [
+      'a reply under the close of a registered thread stays',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        const lateThread = conversationRefSchema.parse(await registerThread(ctx, seed));
+        await scanTransaction(ctx.store, feedBlocksReviews, (trx) =>
+          enqueueConversationClose(trx, {
+            blockId: seed.blockId,
+            outcome: 'done',
+            actor: 'operator',
+            at: ctx.fake.platform.now(),
+            lateThread,
+          }),
+        );
+        await enqueueReply(ctx, await addComment(ctx, seed, 'after'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.close', 'reviews'],
+        ['conversation.reply', 'reviews'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'close', thread: 'reviews' },
+        { kind: 'reply', thread: 'reviews' },
+      ],
+    ],
+  ])('after the reviews space is removed: %s', async (_name, arrange, spaces, sent) => {
     const before = setup('slack-like', undefined, feedBlocksReviews);
-    const posted = await seedBlock(before, { ...system, flow: 'reviews' });
-    await enqueueOpen(before, posted, feedBlocksReviews);
-    await before.sender.tick();
-    const unsent = await seedBlock(before, { ...system, flow: 'reviews' });
-    await enqueueOpen(before, unsent, feedBlocksReviews);
-    await enqueueReply(before, await addComment(before, unsent, 'unsent'), feedBlocksReviews);
-    await enqueueReply(before, await addComment(before, posted, 'posted'), feedBlocksReviews);
-    expect(await threadSpaces(before, unsent)).toEqual([
-      ['conversation.open', 'reviews'],
-      ['conversation.reply', 'reviews'],
-    ]);
+    const seed = await seedBlock(before, { ...system, flow: 'reviews' });
+    await arrange(before, seed);
+    const sentBefore = before.observed.requests.length;
+    expect(await threadSpaces(before, seed)).toEqual(spaces.map(([kind]) => [kind, 'reviews']));
 
     const ctx = await restart(before, undefined, feedBlocks);
-    expect(await threadSpaces(ctx, posted)).toEqual([
-      ['conversation.open', 'reviews'],
-      ['conversation.reply', 'reviews'],
-    ]);
-    expect(await threadSpaces(ctx, unsent)).toEqual([
-      ['conversation.open', 'feed'],
-      ['conversation.reply', 'feed'],
-    ]);
-    for (let i = 0; i < 3; i++) await step(ctx);
+    expect(await threadSpaces(ctx, seed)).toEqual(spaces);
+    for (let i = 0; i < 4; i++) await step(ctx);
 
-    const postedThread = await blockConversation(ctx, posted);
-    const unsentThread = await blockConversation(ctx, unsent);
-    expect(postedThread.space).toBe('reviews');
-    expect(unsentThread.space).toBe('feed');
-    expect(ctx.observed.requests.slice(1).map((r) => r.target)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: 'open', space: 'feed' }),
-        { kind: 'reply', conversation: postedThread.ref },
-        { kind: 'reply', conversation: unsentThread.ref },
-      ]),
+    // One thread per space: the one posted or registered in reviews, the one opened in the feed.
+    const threads = await ctx.store.db
+      .selectFrom('conversation')
+      .select(['ref', 'space'])
+      .where('block_id', '=', seed.blockId)
+      .orderBy('space')
+      .execute();
+    const used = new Set(sent.map((s) => (s.kind === 'open' ? s.space : s.thread)));
+    expect(threads.map((t) => t.space)).toEqual([...used].sort());
+    const ref = (space: string) => threads.find((t) => t.space === space)?.ref;
+    const targets = ctx.observed.requests.slice(sentBefore).map((r) => r.target);
+    expect(targets).toEqual(
+      expect.arrayContaining(
+        sent.map((s): unknown =>
+          s.kind === 'open'
+            ? expect.objectContaining(s)
+            : { kind: s.kind, conversation: ref(s.thread) },
+        ),
+      ),
     );
-    expect(ctx.observed.requests).toHaveLength(4);
+    expect(targets).toHaveLength(sent.length);
   });
 });
 
