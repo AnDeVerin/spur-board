@@ -1976,6 +1976,24 @@ describe('system block threads in the feed space', () => {
       ],
     ],
     [
+      'an unsent open and two chained replies move to the feed',
+      async (ctx, seed) => {
+        await enqueueOpen(ctx, seed, feedBlocksReviews);
+        await enqueueReply(ctx, await addComment(ctx, seed, 'first'), feedBlocksReviews);
+        await enqueueReply(ctx, await addComment(ctx, seed, 'second'), feedBlocksReviews);
+      },
+      [
+        ['conversation.open', 'feed'],
+        ['conversation.reply', 'feed'],
+        ['conversation.reply', 'feed'],
+      ],
+      [
+        { kind: 'open', space: 'feed' },
+        { kind: 'reply', thread: 'feed' },
+        { kind: 'reply', thread: 'feed' },
+      ],
+    ],
+    [
       'a reply under an open posted in reviews stays',
       async (ctx, seed) => {
         await enqueueOpen(ctx, seed, feedBlocksReviews);
