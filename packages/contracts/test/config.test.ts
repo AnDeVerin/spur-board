@@ -211,6 +211,7 @@ describe('fixtures', () => {
       operatorBlock: true,
     });
     expect(config.slack.closingLine).toBe(true);
+    expect(config.slack.systemBlocksInFeed).toBe(false);
     expect(adapterKeys(config)).toEqual(adapterDefaults);
     const project = config.projects[0];
     expect(project?.tracker.type === 'jira' && project.tracker.projectKeys).toEqual([]);
@@ -630,6 +631,12 @@ describe('fixtures', () => {
     const config = configSchema.parse(validConfig({}, { slack: { closingLine: false } }));
     expect(config.slack.closingLine).toBe(false);
     expect(config.slack.feedLines.operatorBlock).toBe(true);
+  });
+
+  it('accepts system block threads in the feed', () => {
+    const config = configSchema.parse(validConfig({}, { slack: { systemBlocksInFeed: true } }));
+    expect(config.slack.systemBlocksInFeed).toBe(true);
+    expect(config.slack.closingLine).toBe(true);
   });
 
   it.each(['orchestrator', 'curator'] as const)('accepts named %s column executors', (role) => {
@@ -1214,6 +1221,12 @@ describe('invalid configs', () => {
       validConfig({}, { slack: { closingLine: 'off' } }),
       'expected boolean',
       'slack.closingLine',
+    ],
+    [
+      'non-boolean system blocks in feed',
+      validConfig({}, { slack: { systemBlocksInFeed: 'on' } }),
+      'expected boolean',
+      'slack.systemBlocksInFeed',
     ],
     [
       'plain-http Jira URL on a remote host',
