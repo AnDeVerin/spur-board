@@ -29,7 +29,7 @@ turn instead. The holder keeps the turn, and the operator gets one item:
 <!-- prettier-ignore-start -->
 | Kind | Condition | Action | Severity | Clears when | URL |
 | --- | --- | --- | --- | --- | --- |
-| `board_observation` `turn-wait:` | an open turn that is not waiting has used its waits; the text reads `<KEY>: turn T<n> has waited <total> for <reason>` | check the holder session, then close the item | attention | the turn closes or you close the item | stored target |
+| `board_observation` `turn-wait:` | an open turn that is not waiting has used its waits; the text reads `<KEY>: turn T<n> has waited <total> for <reason>` | check the holder session, then close the item; for a turn the operator token holds, check the task, then close the item | attention | the turn closes or you close the item | stored target |
 <!-- prettier-ignore-end -->
 
 ## Spur blind during a wait

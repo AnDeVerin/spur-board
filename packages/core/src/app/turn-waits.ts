@@ -23,6 +23,8 @@ type WaitingTurn = Pick<
 
 const turnRef = (turnId: number) => `T${String(turnId)}`;
 
+const TURN_WAIT_KEY = 'turn-wait:';
+
 /**
  * Ends the active wait of `turn` as `outcome` at `at`: the time it lasted, up to its wake, joins
  * the turn's total. Nothing for a turn that is not waiting. Returns the new total.
@@ -249,7 +251,7 @@ export async function turnWaitItems(
     if (task === undefined || !waitsUsed(config, turn)) return [];
     return [
       {
-        key: `turn-wait:${String(turn.id)}`,
+        key: `${TURN_WAIT_KEY}${String(turn.id)}`,
         kind: 'board_observation' as const,
         taskId: task.id,
         summary: `${task.key}: turn ${turnRef(turn.id)} has waited ${waitDuration(turn.waited_ms)} for ${(turn.wait_reason ?? '').replace(/\s+/g, ' ').trim()}`,
@@ -259,6 +261,29 @@ export async function turnWaitItems(
       },
     ];
   });
+}
+
+/**
+ * The keys of the `turn-wait:` items whose turn an agent session holds: one batched read. A turn
+ * the operator token holds, an untaken one and an unknown id are left out.
+ */
+export async function agentHeldTurnWaits(
+  trx: Trx,
+  items: readonly Pick<Row<'operator_item'>, 'item_key'>[],
+): Promise<Set<string>> {
+  const ids = items.flatMap((item) => {
+    if (!item.item_key.startsWith(TURN_WAIT_KEY)) return [];
+    const id = Number(item.item_key.slice(TURN_WAIT_KEY.length));
+    return Number.isSafeInteger(id) ? [id] : [];
+  });
+  if (ids.length === 0) return new Set();
+  const rows = await trx
+    .selectFrom('turn')
+    .select(['id', 'acked_by'])
+    .where('id', 'in', ids)
+    .execute();
+  const held = rows.filter((row) => holderSession(row) !== null);
+  return new Set(held.map((row) => `${TURN_WAIT_KEY}${String(row.id)}`));
 }
 
 /** The active wait a turn view shows; nothing while the turn is not waiting. */
