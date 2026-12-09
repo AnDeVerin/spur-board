@@ -6,7 +6,9 @@
   `integration` and `process` projects for changed packages plus their dependents
   (`withDependents`, `buildSteps` in `scripts/check.ts`). `startup` and package smoke run only when
   `packages/cli` is affected, `stand` only when `packages/stand` is. `scripts/gen-docs.test.ts`
-  and `packages/skills/test/skill-sync.test.ts` also run when contracts or cli is affected.
+  and `packages/skills/test/skill-sync.test.ts` also run when contracts or cli is affected. The
+  `packages/skills/` tests also run outside pre-push when a root `*.md`, `docs/**/*.md`,
+  `examples/**/*.md` or `design/README.md` changes (`SKILL_DOCS` in `scripts/check-plan.ts`).
 - A change to a file in `GLOBAL_FILES` or `GLOBAL_DIRS` (`scripts/check-plan.ts`), or to a
   root `tsconfig*.json`, switches to full mode; a package's own `tsconfig.json` does not.
 - `pnpm run check --pre-push` (the pre-push hook): changed-file format and lint, types and `unit`

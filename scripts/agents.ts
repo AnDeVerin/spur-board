@@ -41,6 +41,18 @@ const NOT_REPO_FILES = new Set(['config.yaml']);
 const BARE_FILE =
   /^\.?[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:json|jsonc|ya?ml|toml|[cm]?[jt]sx?|md|sh|lock)$/;
 
+/**
+ * A `/name` or `$name` that names no skill. Each hint names a rewrite that lints clean in a body
+ * span and in a description and keeps the path or variable as written.
+ */
+function unregisteredCommand(sigil: string, name: string): string {
+  const fix =
+    sigil === '/'
+      ? `write a URL with its host (\`https://<host>/${name}\`), or end a directory with a slash (\`/${name}/\`)`
+      : `or write a variable in braces (\`\${${name}}\`)`;
+  return `unregistered skill \`${name}\` - name a tracked skill, ${fix}`;
+}
+
 /** Output directories; each must be a real directory, so sync never writes through a link. */
 const OUTPUT_DIRS = ['.claude', '.claude/agents', '.codex', '.codex/agents'];
 
@@ -460,9 +472,9 @@ function analyze(root: string): State {
     if (description === undefined) continue;
     const d = description.value;
     const isRole = path.startsWith('.agents/agents/');
-    for (const match of d.matchAll(new RegExp(`(?:^|[\\s(])[/$](${NAME})(?=[\\s.,;)]|$)`, 'g'))) {
-      if (!skillSet.has(match[1] ?? ''))
-        add(path, description.line, `unregistered skill \`${match[1] ?? ''}\``);
+    for (const match of d.matchAll(new RegExp(`(?:^|[\\s(])([/$])(${NAME})(?=[\\s.,;)]|$)`, 'g'))) {
+      if (!skillSet.has(match[2] ?? ''))
+        add(path, description.line, unregisteredCommand(match[1] ?? '', match[2] ?? ''));
     }
     if (!isRole) {
       for (const match of d.matchAll(new RegExp(`\\(use (${NAME})\\)`, 'g'))) {
@@ -512,12 +524,12 @@ function analyze(root: string): State {
             add(
               path,
               item.line,
-              `missing file ${cite} - no tracked file with this name is on disk`,
+              `missing file ${cite} - no tracked file with this name is on disk; for a file outside the repo write its directory (\`<dir>/${cite}\`) or add the name to NOT_REPO_FILES in scripts/agents.ts`,
             );
         }
-        const command = new RegExp(`^[/$](${NAME})(?: <[^>]+>)?$`).exec(span);
-        if (command && !skillSet.has(command[1] ?? ''))
-          add(path, item.line, `unregistered skill \`${command[1] ?? ''}\``);
+        const command = new RegExp(`^([/$])(${NAME})(?: <[^>]+>)?$`).exec(span);
+        if (command && !skillSet.has(command[2] ?? ''))
+          add(path, item.line, unregisteredCommand(command[1] ?? '', command[2] ?? ''));
         const describe = /^describe\((['"])(.+?)\1(,|\))?$/.exec(span);
         if (describe) describes.push(describe[2] ?? '');
         if (

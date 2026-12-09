@@ -92,6 +92,9 @@ function operationFor(command: string) {
   );
 }
 
+const UNFORMATTED =
+  'unformatted board invocation - prose "board <word>" reads as a command: write "Board", describe the action or backtick a leaf command; a code span broken across lines counts as prose: keep each code span on one line';
+
 function invocations(text: string): { command: string; example: boolean }[] {
   const found: { command: string; example: boolean }[] = [];
   const fenced = /```([^\n]*)\n([\s\S]*?)```/g;
@@ -122,7 +125,7 @@ function invocations(text: string): { command: string; example: boolean }[] {
     .replace(/\bfor board data\b/g, 'for Board data')
     .replace(/\bthe board again\b/g, 'the Board again');
   if (/\bboard[ \t]+[a-z]/.test(withoutNouns)) {
-    found.push({ command: 'unformatted board invocation', example: false });
+    found.push({ command: UNFORMATTED, example: false });
   }
   return found;
 }
@@ -131,7 +134,7 @@ function validateInvocations(text: string): string[] {
   const errors: string[] = [];
   const keys = new Set<string>();
   for (const { command, example } of invocations(text)) {
-    if (command === 'unformatted board invocation') {
+    if (command === UNFORMATTED) {
       errors.push(command);
       continue;
     }
@@ -191,7 +194,7 @@ function validateSetupInvocations(text: string, dispatcher = binarySource): stri
   const errors: string[] = [];
   const directCommands = binaryCommands(dispatcher);
   for (const { command } of invocations(text)) {
-    if (command === 'unformatted board invocation') {
+    if (command === UNFORMATTED) {
       errors.push(command);
       continue;
     }
@@ -444,12 +447,13 @@ describe('product skill sync', () => {
     expect(validateInvocations(`${fullText}\n\`board no-such-command\`\n`)).toEqual(
       expect.arrayContaining([expect.stringMatching(/^unknown command:/)]),
     );
-    expect(validateInvocations(`${fullText}\nRun board no-such-command today.\n`)).toContain(
-      'unformatted board invocation',
-    );
-    expect(validateInvocations(`${fullText}\nDo board no-such-command today.\n`)).toContain(
-      'unformatted board invocation',
-    );
+    const hint = /write "Board"[\s\S]*keep each code span on one line/;
+    for (const p of ['Do board x now.', 'The board holds.', '`Open board view\nnow`.'])
+      for (const errors of [
+        validateInvocations(`${fullText}\n${p}\n`),
+        validateSetupInvocations(p),
+      ])
+        expect(errors).toContainEqual(expect.stringMatching(hint));
     expect(
       validateInvocations(`${fullText}\n\`\`\`sh\nboard schema --roel worker\n\`\`\`\n`),
     ).toContain('unknown flag: --roel');
