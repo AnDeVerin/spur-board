@@ -15,7 +15,7 @@ export const skillReloadFileSchema = z
 export const skillReloadFilesSchema = z
   .record(skillReloadFileSchema, z.iso.datetime())
   .refine((files) => Object.keys(files).length <= SKILL_RELOAD_FILES_MAX, {
-    message: `At most ${String(SKILL_RELOAD_FILES_MAX)} files.`,
+    error: `At most ${String(SKILL_RELOAD_FILES_MAX)} files.`,
   });
 
 /** Skill file names in the order a reload names them: `SKILL.md` first, then by code unit. */

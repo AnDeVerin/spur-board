@@ -52,7 +52,7 @@ export const recoverySchema = z
     outcomeCheck: z.string().min(1).optional(),
   })
   .refine((value) => value.sideEffects !== 'unknown' || Boolean(value.outcomeCheck), {
-    message: 'Unknown outcomes require an outcome check before retry.',
+    error: 'Unknown outcomes require an outcome check before retry.',
   });
 
 const noRetry = (action: string) => ({
