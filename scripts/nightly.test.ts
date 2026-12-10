@@ -219,7 +219,7 @@ describe('scheduled workflows', () => {
     expect(workflows.map(({ name }) => name)).toContain('nightly.yml');
   });
 
-  describe.each(workflows)('$name', ({ text }) => {
+  describe.each(workflows)('$name', ({ name, text }) => {
     const blocks = jobBlocks(text);
 
     it('grants no permissions at the top level', () => {
@@ -242,9 +242,14 @@ describe('scheduled workflows', () => {
 
     it('gives every job a timeout and its own permissions', () => {
       expect(blocks.size).toBeGreaterThan(0);
-      for (const block of blocks.values()) {
-        // mutation-summary.test.ts pins the shard timeouts behind the one matrix expression.
-        expect(block).toMatch(/^ {4}timeout-minutes: (?:\d+|\$\{\{ matrix\.shard\.timeout \}\})$/m);
+      for (const [id, block] of blocks) {
+        // Only the mutation job reads its timeout from the matrix; mutation-summary.test.ts pins
+        // the shard values behind that expression.
+        const timeout =
+          name === 'mutation.yml' && id === 'mutation'
+            ? /^ {4}timeout-minutes: \$\{\{ matrix\.shard\.timeout \}\}$/m
+            : /^ {4}timeout-minutes: \d+$/m;
+        expect(block).toMatch(timeout);
         expect(block).toMatch(/^ {4}permissions:$/m);
       }
     });
