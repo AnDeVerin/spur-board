@@ -21,8 +21,11 @@ function parentProcess(): string {
 function pinRunDirs(): void {
   const root = inject('harnessRoot') as string | undefined;
   if (root === undefined) {
+    // Vitest marks a global setup done before it runs, so a long-lived Vitest (watch mode, each
+    // Stryker test runner) never retries one that threw: its first run's error is the cause.
     throw new Error(
-      'run tests through the root vitest config; global setup did not provide harnessRoot',
+      'run tests through the root vitest config; global setup did not provide harnessRoot ' +
+        '(in a long-lived Vitest, an earlier run of its global setup failed; see that error)',
     );
   }
   const previousTmp = process.env['TMPDIR'];
