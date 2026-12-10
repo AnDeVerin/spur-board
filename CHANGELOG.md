@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.32.2](https://github.com/AnDeVerin/spur-board/compare/v1.32.1...v1.32.2) (2026-12-10)
+
+### Bug Fixes
+
+* **testkit:** [#1058](https://github.com/AnDeVerin/spur-board/issues/1058) bypass the Vite build lock so mutants run again ([#1059](https://github.com/AnDeVerin/spur-board/issues/1059)) ([2eaaaf8](https://github.com/AnDeVerin/spur-board/commit/2eaaaf8dac1817b1f2228de6b0196703fde474ba))
+
 ## [1.32.1](https://github.com/AnDeVerin/spur-board/compare/v1.32.0...v1.32.1) (2026-12-09)
 
 ### Bug Fixes
