@@ -243,7 +243,8 @@ describe('scheduled workflows', () => {
     it('gives every job a timeout and its own permissions', () => {
       expect(blocks.size).toBeGreaterThan(0);
       for (const block of blocks.values()) {
-        expect(block).toMatch(/^ {4}timeout-minutes: \d+$/m);
+        // mutation-summary.test.ts pins the shard timeouts behind the one matrix expression.
+        expect(block).toMatch(/^ {4}timeout-minutes: (?:\d+|\$\{\{ matrix\.shard\.timeout \}\})$/m);
         expect(block).toMatch(/^ {4}permissions:$/m);
       }
     });

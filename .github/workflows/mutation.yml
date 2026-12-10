@@ -2,25 +2,36 @@
 # threshold: a low score never fails it, so an issue from this workflow means the run itself broke.
 # Run it locally with `pnpm exec stryker run`; the HTML report lands in reports/mutation/.
 # The incremental file is cached between runs, per shard. GitHub evicts a cache unused for 7 days,
-# and a miss means a full run; a dispatch refreshes the cache.
-# A full run no longer fits one job: 55.6 min locally at concurrency 4 for 1871 mutants and 3853
-# tests, about 110 min on this 4-vCPU runner, which runs the same tests about 2x slower. Each
-# shard mutates its own files and runs only their related tests. Locally, two shards at a time,
-# they took gates 21.4, dispatch 18.0, health 11.7 and rest 21.9 min: about 45 min here for the
-# longest. Give a file its own shard when a shard nears the timeout. The last shard takes every domain file the others do not name,
+# so a weekly run is usually cold: a miss means a full run. Each shard mutates its own files and
+# runs only their related tests. The last shard takes every domain file the others do not name,
 # so a new file is mutated without a workflow change.
+# Shards are sized for a cold run: each finishes at least 15 min under its own job timeout, which
+# is 60 except for the shards at 75, whose reason sits at their entry. When a cold run breaks that
+# margin, give a file its own shard, or give a single-file shard 75 with a written reason.
+# Size from a measured cold dispatch, not a model: per-mutant cost drifts between runs, and a
+# Timeout mutant costs about 4 min. The measured durations are in the PR that last changed the
+# matrix and in its cold run.
+# `gh workflow run mutation.yml --ref <branch> -f cold=true` times a full run and neither restores
+# nor saves the cache; any other dispatch refreshes it.
+# A shard that hits its timeout saves no cache (actions/cache saves only on success), uploads no
+# report and skips summary; on main, report then opens the failure issue.
 # Stryker's initial test run executes a shard's related tests in full on every run; the
 # incremental cache does not shorten it. On 2026-12-08 it took 3.3-5.2 min per shard.
 # `dryRunTimeoutMinutes` in stryker.config.json is 20 (Stryker's default is 5): about 3.8x
-# the longest measured initial run. The longest mutant phase is now rest's (about 40 min warm on
-# 2026-12-08), so an initial run that uses most of the 20 minutes can push rest past
-# `timeout-minutes: 60`.
+# the longest measured initial run. An initial run that uses most of the 20 minutes can push a
+# shard past its own timeout.
 name: weekly-mutation
 
 on:
   schedule:
     - cron: '23 4 * * 0'
   workflow_dispatch:
+    inputs:
+      cold:
+        description: Skip the incremental cache to time a full run
+        type: boolean
+        required: false
+        default: false
 
 permissions: {}
 
@@ -32,21 +43,34 @@ jobs:
   mutation:
     name: mutation (${{ matrix.shard.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.shard.timeout }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         shard:
+          # 75, not 60: gates.ts is one file whose cold run exceeds the 45-min bound of the others.
+          # A line-range split needs a merge change in mutation-summary.ts plus ranges that go
+          # stale as the file grows; 75 keeps a cold run inside its timeout with a margin.
           - name: gates
             mutate: packages/core/src/domain/gates.ts
+            timeout: 75
           - name: dispatch
             mutate: packages/core/src/domain/dispatch.ts
+            timeout: 60
           - name: health
             mutate: packages/core/src/domain/health.ts
+            timeout: 60
+          - name: reviews-rules
+            mutate: packages/core/src/domain/reviews-rules.ts
+            timeout: 60
+          - name: waits-for
+            mutate: packages/core/src/domain/waits-for.ts
+            timeout: 60
           - name: rest
-            mutate: packages/core/src/domain/**/*.ts,!packages/core/src/domain/gates.ts,!packages/core/src/domain/dispatch.ts,!packages/core/src/domain/health.ts
+            mutate: packages/core/src/domain/**/*.ts,!packages/core/src/domain/gates.ts,!packages/core/src/domain/dispatch.ts,!packages/core/src/domain/health.ts,!packages/core/src/domain/reviews-rules.ts,!packages/core/src/domain/waits-for.ts
+            timeout: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,8 +83,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @spur-board/web build
       # Bump the key prefix whenever a Stryker option changes how mutants are planned: cached
-      # statuses win over such options (v2: ignoreStatic).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # statuses win over such options (v2: ignoreStatic). A cold dispatch skips restore and save.
+      - if: ${{ !inputs.cold }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
           key: stryker-incremental-v2-${{ matrix.shard.name }}-${{ github.run_id }}

@@ -276,7 +276,7 @@ describe('mutation-summary.ts CLI', () => {
   });
 });
 
-type Shard = { name: string; mutate: string };
+type Shard = { name: string; mutate: string; timeout?: number };
 
 const DOMAIN = 'packages/core/src/domain';
 
@@ -310,7 +310,14 @@ describe('mutation.yml shards', () => {
     'utf8',
   );
   const workflow = parse(source) as {
-    jobs: { mutation: { strategy: { matrix: { shard: Shard[] } } } };
+    on: { workflow_dispatch: { inputs: Record<string, { type: string; default: unknown }> } };
+    jobs: {
+      mutation: {
+        'timeout-minutes': string;
+        strategy: { matrix: { shard: Shard[] } };
+        steps: { if?: string; uses?: string }[];
+      };
+    };
   };
   const root = fileURLToPath(new URL('..', import.meta.url));
   const existing = new Set(
@@ -321,6 +328,21 @@ describe('mutation.yml shards', () => {
 
   it('mutates every domain file once: the last shard takes what the others do not name', () => {
     expect(shardProblems(workflow.jobs.mutation.strategy.matrix.shard, existing)).toEqual([]);
+  });
+
+  it('times each shard by its own timeout and lets a cold dispatch skip the cache', () => {
+    const job = workflow.jobs.mutation;
+    expect(workflow.on.workflow_dispatch.inputs.cold).toMatchObject({
+      type: 'boolean',
+      default: false,
+    });
+    const caches = job.steps.filter((step) => step.uses?.startsWith('actions/cache@'));
+    expect(caches.map((step) => step.if)).toEqual(['${{ !inputs.cold }}']);
+    expect(job['timeout-minutes']).toBe('${{ matrix.shard.timeout }}');
+    const longer = job.strategy.matrix.shard
+      .filter((shard) => shard.timeout !== 60)
+      .map(({ name, timeout }) => ({ name, timeout }));
+    expect(longer).toEqual([{ name: 'gates', timeout: 75 }]);
   });
 
   const gates = `${DOMAIN}/gates.ts`;
