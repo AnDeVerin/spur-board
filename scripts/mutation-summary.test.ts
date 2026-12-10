@@ -5,7 +5,12 @@ import { join, posix, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { mergeMutationReports, replaceHtmlReport, summarizeMutation } from './mutation-summary.ts';
+import {
+  mergeMutationReports,
+  replaceHtmlReport,
+  runtimeErrorProblem,
+  summarizeMutation,
+} from './mutation-summary.ts';
 
 function mutants(...statuses: string[]) {
   return statuses.map((status, index) => ({ id: String(index), mutatorName: 'X', status }));
@@ -29,6 +34,9 @@ describe('summarizeMutation', () => {
     expect(summarizeMutation(report).split('\n')).toEqual([
       '## Mutation score',
       '',
+      '> [!CAUTION]',
+      `> ${runtimeErrorProblem(report) ?? ''}`,
+      '',
       'Score only, no threshold: a low score does not fail this workflow.',
       '',
       'Total score: 57.14%',
@@ -50,6 +58,31 @@ describe('summarizeMutation', () => {
   it('rejects a report without a files object', () => {
     expect(() => summarizeMutation({ schemaVersion: '2' })).toThrow('missing a files object');
     expect(() => summarizeMutation(null)).toThrow('missing a files object');
+  });
+});
+
+describe('runtimeErrorProblem', () => {
+  const report = (...statuses: string[]) => ({
+    files: { 'a.ts': { mutants: mutants(...statuses) } },
+  });
+  const killed = (count: number) => Array.from({ length: count }, () => 'Killed');
+
+  it('passes at most 5% RuntimeError among tested mutants', () => {
+    // 1 of 20 tested is 5%.
+    const atLimit = report(...killed(19), 'RuntimeError');
+    expect(runtimeErrorProblem(atLimit)).toBeUndefined();
+    expect(summarizeMutation(atLimit)).not.toContain('[!CAUTION]');
+    expect(runtimeErrorProblem(report('CompileError', 'Killed'))).toBeUndefined();
+    expect(runtimeErrorProblem(report('Ignored'))).toBeUndefined();
+  });
+
+  it('names the share above the limit, ignored mutants left out', () => {
+    // 2 of 20 tested is 10%; counted as tested, the ignored ones would bring it to 4%.
+    const ignored = Array<string>(30).fill('Ignored');
+    const problem = runtimeErrorProblem(
+      report(...killed(18), 'RuntimeError', 'RuntimeError', ...ignored),
+    );
+    expect(problem).toContain('2 of 20 tested mutants ended as RuntimeError, above the 5% limit');
   });
 });
 
@@ -219,6 +252,21 @@ describe('mutation-summary.ts CLI', () => {
     const passed = run([valid]);
     expect(passed.status).toBe(0);
     expect(passed.stdout).toContain('Total score: 100.00%');
+  });
+
+  it('exits 3 after the summary and the merged report when too many mutants errored', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-summary-'));
+    const report = { files: { 'a.ts': { mutants: mutants('Killed', 'RuntimeError') } } };
+    writeFileSync(join(dir, 'mutation.json'), JSON.stringify(report));
+    writeFileSync(join(dir, 'mutation.html'), strykerHtml(JSON.stringify(report)));
+    const out = join(dir, 'out');
+
+    const result = run(['--out', out, join(dir, 'mutation.json')]);
+    expect(result.status).toBe(3);
+    expect(result.stdout).toContain('> [!CAUTION]\n> 1 of 2 tested mutants ended as RuntimeError');
+    expect(result.stdout).toContain('| a.ts | 1 |');
+    expect(result.stderr).toContain('above the 5% limit');
+    expect(JSON.parse(readFileSync(join(out, 'mutation.json'), 'utf8'))).toEqual(report);
   });
 
   it('summarizes the shard reports together', () => {
