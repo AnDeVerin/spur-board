@@ -43,6 +43,38 @@ function score(counts: Counts): string {
   return valid === 0 ? 'n/a' : `${((detected / valid) * 100).toFixed(2)}%`;
 }
 
+/**
+ * Highest share of tested (not ignored) mutants that may end as `RuntimeError`. Above it the
+ * harness, not the code, decided the run: in #1058 a broken test setup turned most mutants into
+ * runtime errors while the run stayed green. A guard against a broken run, not a score threshold.
+ */
+const RUNTIME_ERROR_LIMIT = 0.05;
+
+/**
+ * Why the run cannot be trusted: the share of `RuntimeError` mutants is above
+ * `RUNTIME_ERROR_LIMIT`; undefined when it is not. Expects a report `summarizeMutation` accepts.
+ */
+export function runtimeErrorProblem(report: unknown): string | undefined {
+  const files = isRecord(report) && isRecord(report['files']) ? report['files'] : {};
+  let tested = 0;
+  let errors = 0;
+  for (const entry of Object.values(files)) {
+    const mutants = isRecord(entry) && Array.isArray(entry['mutants']) ? entry['mutants'] : [];
+    for (const mutant of mutants) {
+      const status = isRecord(mutant) ? mutant['status'] : undefined;
+      if (status === 'Ignored') continue;
+      tested += 1;
+      if (status === 'RuntimeError') errors += 1;
+    }
+  }
+  if (tested === 0 || errors / tested <= RUNTIME_ERROR_LIMIT) return undefined;
+  return (
+    `${String(errors)} of ${String(tested)} tested mutants ended as RuntimeError, above the ` +
+    `${String(RUNTIME_ERROR_LIMIT * 100)}% limit: the test harness likely broke, so the score ` +
+    'means nothing. Read the statusReason of a RuntimeError mutant in mutation.json.'
+  );
+}
+
 /** The Markdown summary of a parsed Stryker JSON report; throws when it has no `files` object. */
 export function summarizeMutation(report: unknown): string {
   const files = isRecord(report) ? report['files'] : undefined;
@@ -55,9 +87,11 @@ export function summarizeMutation(report: unknown): string {
     for (const column of COLUMNS) total[column] += counts[column];
     rows.push(`| ${name} | ${COLUMNS.map((column) => String(counts[column])).join(' | ')} |`);
   }
+  const problem = runtimeErrorProblem(report);
   return [
     '## Mutation score',
     '',
+    ...(problem === undefined ? [] : ['> [!CAUTION]', `> ${problem}`, '']),
     'Score only, no threshold: a low score does not fail this workflow.',
     '',
     `Total score: ${score(total)}`,
@@ -202,7 +236,7 @@ const USAGE = 'usage: node scripts/mutation-summary.ts [--out <dir>] <report.jso
 /**
  * Prints the summary of the shard reports. With `--out`, also writes the merged `mutation.json`
  * and `mutation.html` to that directory; the page comes from the `mutation.html` next to the
- * first report.
+ * first report. Exits 3 after all of that when `runtimeErrorProblem` finds one.
  */
 function main(args: string[]): number {
   const outIndex = args.indexOf('--out');
@@ -225,7 +259,10 @@ function main(args: string[]): number {
       writeFileSync(join(out, 'mutation.html'), page);
     }
     process.stdout.write(summary);
-    return 0;
+    const problem = runtimeErrorProblem(merged);
+    if (problem === undefined) return 0;
+    console.error(`mutation-summary: ${problem}`);
+    return 3;
   } catch (error) {
     console.error(`mutation-summary: cannot summarize ${paths.join(' ')}`, error);
     return 1;

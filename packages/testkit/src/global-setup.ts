@@ -53,11 +53,16 @@ export default function setup(project: TestProject): () => void {
   const webAssetsRoot = join(root, 'web');
   // Vitest runs root global setup once, before any selected project's worker pool.
   // Always rebuild into this run's owned directory; never clean shared workspace assets.
+  // `--bypass-lock`: since Vite 8.4 a build refuses to start while another build of the same
+  // project runs ("Found another Vite build process"), and concurrent Vitest runs, such as
+  // Stryker's test runner processes, each build here at once. Each build writes only its own
+  // run's directory, so the lock guards nothing for them.
   const built = spawnSync(
     process.execPath,
     [
       join(webRoot, 'node_modules/vite/bin/vite.js'),
       'build',
+      '--bypass-lock',
       '--outDir',
       webAssetsRoot,
       '--emptyOutDir',

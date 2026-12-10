@@ -110,9 +110,10 @@ The kit test runs in the process project:
 The shared Vitest root setup builds fresh web assets once before any selected project's workers
 start, into the run's temporary harness directory. Asset tests consume that provided directory;
 they neither require nor clean `packages/web/dist`. This applies to direct Vitest, local checks,
-pre-push, CI and mutation runs. Existing workflow builds remain explicit build coverage; test
-preparation independently rebuilds fresh assets for isolation. A standalone build is still
-needed for serving or assembling output outside tests.
+pre-push, CI and mutation runs. Concurrent runs, such as Stryker's test runners, each build at
+once, so the build skips Vite's per-project build lock. Existing workflow builds remain explicit
+build coverage; test preparation independently rebuilds fresh assets for isolation. A standalone
+build is still needed for serving or assembling output outside tests.
 Components use CSS Modules and custom properties from `packages/web/src/ds/tokens.css`. Shared
 components live in `packages/web/src/ds/` and are imported through `ds/index.ts`. Keep prototype
 token names and values. Raw hex/RGB literals outside the token file fail the style policy test.
