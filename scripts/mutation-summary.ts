@@ -48,7 +48,7 @@ function score(counts: Counts): string {
  * harness, not the code, decided the run: in #1058 a broken test setup turned most mutants into
  * runtime errors while the run stayed green. A guard against a broken run, not a score threshold.
  */
-export const RUNTIME_ERROR_LIMIT = 0.05;
+const RUNTIME_ERROR_LIMIT = 0.05;
 
 /**
  * Why the run cannot be trusted: the share of `RuntimeError` mutants is above
