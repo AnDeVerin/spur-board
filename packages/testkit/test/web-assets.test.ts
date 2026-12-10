@@ -40,6 +40,7 @@ interface BuildTrace {
   hasSecret: boolean;
   hasBus: boolean;
   nodeEnv: string;
+  bypassLock: boolean;
 }
 
 describe('shared web asset lifecycle', () => {
@@ -91,7 +92,7 @@ describe('shared web asset lifecycle', () => {
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const outDir = process.argv[process.argv.indexOf('--outDir') + 1];
-appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ outDir, home: process.env.HOME, hasSecret: 'BOARD_TOKEN' in process.env, hasBus: 'DBUS_SESSION_BUS_ADDRESS' in process.env, nodeEnv: process.env.NODE_ENV }) + '\\n');
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ outDir, home: process.env.HOME, hasSecret: 'BOARD_TOKEN' in process.env, hasBus: 'DBUS_SESSION_BUS_ADDRESS' in process.env, nodeEnv: process.env.NODE_ENV, bypassLock: process.argv.includes('--bypass-lock') }) + '\\n');
 console.log('BUILD_OUTPUT_SENTINEL');
 if (process.env.TEST_ASSET_BUILD_FAIL === '1') process.exit(42);
 mkdirSync(outDir, { recursive: true });
@@ -146,6 +147,8 @@ it('has fresh assets at worker import', () => expect(readFileSync(join(assets, '
       expect(build.hasSecret).toBe(false);
       expect(build.hasBus).toBe(false);
       expect(build.nodeEnv).toBe('production');
+      // Concurrent runs (Stryker's test runners) each build; Vite 8.4's build lock fails all but one.
+      expect(build.bypassLock).toBe(true);
       if (!fails) expect(result.stdout).not.toContain('BUILD_OUTPUT_SENTINEL');
       expect(dirname(build.home)).toBe(dirname(build.outDir));
       expect(existsSync(dirname(build.outDir))).toBe(false);
