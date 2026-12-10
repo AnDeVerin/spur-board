@@ -395,7 +395,7 @@ describe('mutation.yml shards', () => {
       .map(({ name, timeout }) => ({ name, timeout }));
     expect(longer).toEqual([
       { name: 'gates', timeout: 75 },
-      { name: 'dispatch', timeout: 75 },
+      { name: 'dispatch', timeout: 90 },
     ]);
   });
 

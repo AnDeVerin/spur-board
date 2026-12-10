@@ -8,8 +8,9 @@
 # runs only their related tests. The last shard takes every domain file the others do not name,
 # so a new file is mutated without a workflow change.
 # Shards are sized for a cold run: each finishes at least 15 min under its own job timeout, which
-# is 60 except for the shards at 75, whose reason sits at their entry. When a cold run breaks that
-# margin, give a file its own shard, or give a single-file shard 75 with a written reason.
+# is 60 except for single-file shards with a longer timeout, whose reason sits at their entry. When
+# a cold run breaks that margin, give a file its own shard, or give a single-file shard a longer
+# timeout with a written reason.
 # Size from a measured cold dispatch, not a model: per-mutant cost drifts between runs, and a
 # Timeout mutant costs about 4 min. The measured durations are in the PR that last changed the
 # matrix and in its cold run.
@@ -52,16 +53,17 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # gates and dispatch get 75, not 60: each is one file whose cold run exceeds the 45-min
-          # bound of the 60-min shards. A line-range split needs a merge change in
-          # mutation-summary.ts plus ranges that go stale as the file grows; 75 keeps a cold run
-          # inside its timeout with a margin.
+          # gates and dispatch are single files with a longer timeout. Splitting one by line range
+          # needs a merge change in mutation-summary.ts plus ranges that go stale as the file grows.
+          # gates: 75, its cold run exceeds the 45-min bound of the 60-min shards.
           - name: gates
             mutate: packages/core/src/domain/gates.ts
             timeout: 75
+          # dispatch: 90, its cold run swings about 42-64 min between runs with its flaky Timeout
+          # mutants.
           - name: dispatch
             mutate: packages/core/src/domain/dispatch.ts
-            timeout: 75
+            timeout: 90
           - name: health
             mutate: packages/core/src/domain/health.ts
             timeout: 60
