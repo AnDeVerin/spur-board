@@ -393,7 +393,10 @@ describe('mutation.yml shards', () => {
     const longer = job.strategy.matrix.shard
       .filter((shard) => shard.timeout !== 60)
       .map(({ name, timeout }) => ({ name, timeout }));
-    expect(longer).toEqual([{ name: 'gates', timeout: 75 }]);
+    expect(longer).toEqual([
+      { name: 'gates', timeout: 75 },
+      { name: 'dispatch', timeout: 75 },
+    ]);
   });
 
   const gates = `${DOMAIN}/gates.ts`;

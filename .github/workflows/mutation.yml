@@ -52,15 +52,16 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # 75, not 60: gates.ts is one file whose cold run exceeds the 45-min bound of the others.
-          # A line-range split needs a merge change in mutation-summary.ts plus ranges that go
-          # stale as the file grows; 75 keeps a cold run inside its timeout with a margin.
+          # gates and dispatch get 75, not 60: each is one file whose cold run exceeds the 45-min
+          # bound of the 60-min shards. A line-range split needs a merge change in
+          # mutation-summary.ts plus ranges that go stale as the file grows; 75 keeps a cold run
+          # inside its timeout with a margin.
           - name: gates
             mutate: packages/core/src/domain/gates.ts
             timeout: 75
           - name: dispatch
             mutate: packages/core/src/domain/dispatch.ts
-            timeout: 60
+            timeout: 75
           - name: health
             mutate: packages/core/src/domain/health.ts
             timeout: 60
