@@ -71,8 +71,11 @@ jobs:
           - name: waits-for
             mutate: packages/core/src/domain/waits-for.ts
             timeout: 60
+          - name: slot
+            mutate: packages/core/src/domain/slot.ts
+            timeout: 60
           - name: rest
-            mutate: packages/core/src/domain/**/*.ts,!packages/core/src/domain/gates.ts,!packages/core/src/domain/dispatch.ts,!packages/core/src/domain/health.ts,!packages/core/src/domain/reviews-rules.ts,!packages/core/src/domain/waits-for.ts
+            mutate: packages/core/src/domain/**/*.ts,!packages/core/src/domain/gates.ts,!packages/core/src/domain/dispatch.ts,!packages/core/src/domain/health.ts,!packages/core/src/domain/reviews-rules.ts,!packages/core/src/domain/waits-for.ts,!packages/core/src/domain/slot.ts
             timeout: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
