@@ -61,9 +61,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @spur-board/web build
       # Bump the key prefix whenever a Stryker option changes how mutants are planned: cached
-      # statuses win over such options (v2: ignoreStatic). Bump it too after a run whose harness
-      # broke: Stryker reuses a cached RuntimeError while the mutant's tests stay the same
-      # (v3: the RuntimeErrors of #1058).
+      # statuses win over such options (v2: ignoreStatic). A cached RuntimeError would win too, so
+      # the step after the run drops those (v3: the RuntimeErrors of #1058).
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
@@ -77,6 +76,11 @@ jobs:
         env:
           MUTATE: ${{ matrix.shard.mutate }}
         run: GITHUB_ACTIONS=false pnpm exec stryker run --mutate "$MUTATE"
+      # The summary job checks the RuntimeError share only after the cache step above saves this
+      # file. Drop those mutants first, so a broken harness never reaches the next run, which tests
+      # them again. The cache saves only when every step passes, so a failed run saves nothing.
+      - name: Drop RuntimeError mutants from the incremental cache
+        run: node scripts/mutation-incremental.ts reports/stryker-incremental.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report-${{ matrix.shard.name }}
