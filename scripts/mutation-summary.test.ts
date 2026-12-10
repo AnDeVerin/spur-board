@@ -267,6 +267,9 @@ describe('mutation-summary.ts CLI', () => {
     expect(result.stdout).toContain('| a.ts | 1 |');
     expect(result.stderr).toContain('above the 5% limit');
     expect(JSON.parse(readFileSync(join(out, 'mutation.json'), 'utf8'))).toEqual(report);
+    expect(readFileSync(join(out, 'mutation.html'), 'utf8')).toBe(
+      strykerHtml(JSON.stringify(report)),
+    );
   });
 
   it('summarizes the shard reports together', () => {
