@@ -54,8 +54,9 @@
   merged report into a shard's page (`.github/workflows/mutation.yml`,
   `scripts/mutation-summary.test.ts`). Keep `ignoreStatic` (a static mutant reruns every related
   test) and the `progress-append-only` reporter, which tells a stall from a slow run in the log
-  (`stryker.config.json`). Bump the incremental cache key prefix when a Stryker option changes
-  how mutants are planned or a run broke: cached statuses win (`.github/workflows/mutation.yml`).
+  (`stryker.config.json`). Bump the incremental cache key when a Stryker option changes
+  how mutants are planned: cached statuses win; shards drop RuntimeErrors first
+  (`scripts/mutation-incremental.ts`).
 - Run Vitest locally with Vitest's default reporters plus the signal reporter. In CI, configure
   default, github-actions, junit (`reports/junit.xml`) and signal reporters; upload `reports/`
   on test failure so annotations and JUnit evidence survive (`vitest.config.ts`,
