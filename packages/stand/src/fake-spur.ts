@@ -297,12 +297,17 @@ export function createFakeSpur(options: {
   function answerSend(id: string, body: string): Response {
     const { json, message } = readSend(body);
     if (!json) return errorResponse(400, 'Invalid JSON in request body');
-    const session = sessions.get(id);
+    let session = sessions.get(id);
     if (session === undefined) return errorResponse(404, `Session not found: ${id}`);
     if (message === undefined) return errorResponse(500, 'message or attachments required');
     const { status } = session;
     if (ENDED.has(status)) return errorResponse(409, `Session has ended (${status}): ${id}`);
     if (!SENDABLE.has(status)) return errorResponse(500, `Unknown session status ${status}: ${id}`);
+    if (status === 'stopped' && session.stopReason === 'stale_timeout') {
+      // Spur relaunches a session it parked for silence and drops the stop reason.
+      delete session.stopReason;
+      session = upsert({ id, status: 'running', state: 'working' });
+    }
     pushBounded(sends, { at: iso(), session: id, message });
     if (session.holdQueue === true) {
       // Spur queues the trimmed text and drops a message identical to one already queued.
@@ -470,6 +475,7 @@ const FAKE_OPTIONS = {
   state: { type: 'string' },
   rateLimitResetAt: { type: 'string' },
   status: { type: 'string' },
+  stopReason: { type: 'string' },
   project: { type: 'string' },
   branch: { type: 'string' },
   retain: { type: 'boolean' },

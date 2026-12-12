@@ -44,3 +44,36 @@ export const questionToOperator: Scenario = {
     ]);
   },
 };
+
+/** The worker of `question-to-operator`, then parked by Spur's stale timeout before the answer. */
+export const questionToParkedWorker: Scenario = {
+  name: 'question-to-parked-worker',
+  summary:
+    'The question-to-operator question, with its worker stopped by the Spur stale timeout: an answer relaunches it.',
+  async seed(board, fakes, clock) {
+    const entities = await questionToOperator.seed(board, fakes, clock);
+    await fakes.spur('session', {
+      id: board.roles.worker,
+      status: 'stopped',
+      state: 'stale',
+      stopReason: 'stale_timeout',
+    });
+    await board.poll();
+    return entities;
+  },
+  async settled(context) {
+    const open = await questionToOperator.settled(context);
+    if (!open.ok) return open;
+    const worker = context.entities.sessions?.['asker'];
+    // The asking worker has no task link: the board lists it with the unlinked sessions.
+    const { unlinkedSessions } = await context.board.call('operator', 'status.get', {
+      detail: true,
+    });
+    const session = unlinkedSessions.find((candidate) => candidate.id === worker);
+    return settledUnless(
+      session?.lifecycle === 'stopped' && session.stopReason === 'stale_timeout'
+        ? []
+        : [`the worker session reads ${JSON.stringify(session ?? null)}`],
+    );
+  },
+};

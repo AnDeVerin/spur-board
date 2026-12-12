@@ -116,9 +116,10 @@ const USAGE = `Usage: pnpm stand <command>
   fake slack post --text <text>   post a new operator message in the orchestrators channel;
                                   prints its fake Slack message number, the <n> click takes
   fake spur session <id> [--state s] [--status s] [--project p] [--branch b] [--retain]
-                    [--queue hold|deliver]
+                    [--queue hold|deliver] [--stopReason r]
                                   create or update a session in the fake Spur; --queue hold keeps
-                                  later sends in its Spur queue, --queue deliver empties it
+                                  later sends in its Spur queue, --queue deliver empties it; a
+                                  send to a session stopped with stale_timeout relaunches it
   fake spur restart               change the Spur instance id
   fake spur fail <delay|refuse|hang|5xx> [--route list|detail|send|transitions|info|all] [--ms n] [--status 5xx]
                                   fail a route until clear; delay needs --ms (1-60000)
