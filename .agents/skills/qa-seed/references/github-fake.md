@@ -53,8 +53,8 @@
   verb changes it. A seeded check run's `checkSuite` also takes `id`, a node id string; `id` is
   null and `runNumber` and `runAttempt` are 1 by default. A non-null `workflowRun`, on a seeded
   check run's `checkSuite` or a seeded suite, needs a non-empty `event`; a seed with only
-  `workflow.id` is refused. A skipped, cancelled, failed or timed-out required check follows
-  the newest suite of its workflow and event, ordered by `createdAt`, then `runNumber` and
+  `workflow.id` is refused. A failed or timed-out check, required or not, and a skipped or
+  cancelled required check follow the newest suite of its workflow and event, ordered by `createdAt`, then `runNumber` and
   `runAttempt`. That suite's run of the check (matched by suite `id`) counts. With no matching
   check, it reads pending while the suite is active and reverts to the prior result when the
   suite is `COMPLETED`. A null suite in the list disables suite selection.
