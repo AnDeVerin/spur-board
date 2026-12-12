@@ -115,8 +115,8 @@ const STAND_CI = { event: 'pull_request', workflow: { id: 'W_stand_ci' } };
 type RequiredConclusion = 'SKIPPED' | 'CANCELLED' | 'FAILURE';
 const conclusionLabel = (conclusion: RequiredConclusion): string =>
   conclusion === 'FAILURE' ? 'failed' : conclusion.toLowerCase();
-/** PR #1's one required check has concluded in the older suite of `W_stand_ci`. */
-const requiredCheckSeed = (conclusion: RequiredConclusion) => ({
+/** PR #1's one check, required or not, has concluded in the older suite of `W_stand_ci`. */
+const requiredCheckSeed = (conclusion: RequiredConclusion, required = true) => ({
   contexts: [
     {
       __typename: 'CheckRun',
@@ -126,7 +126,7 @@ const requiredCheckSeed = (conclusion: RequiredConclusion) => ({
       startedAt: FIRST_RUN_AT,
       completedAt: FIRST_RUN_AT,
       checkSuite: { createdAt: FIRST_RUN_AT, id: 'CS_stand_1', workflowRun: STAND_CI },
-      isRequired: true,
+      isRequired: required,
     },
   ],
   checkSuites: [
@@ -151,9 +151,9 @@ async function waitsForCi(board: Board): Promise<string[]> {
   return problems;
 }
 
-const dispatchRequiredNewerRun = (conclusion: RequiredConclusion): Scenario => ({
-  name: `dispatch-${conclusionLabel(conclusion)}-required-newer-run`,
-  summary: `PR #1 of ${ISSUE} has a required check ${conclusionLabel(conclusion)} in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
+const dispatchRequiredNewerRun = (conclusion: RequiredConclusion, required = true): Scenario => ({
+  name: `dispatch-${conclusionLabel(conclusion)}-${required ? 'required' : 'optional'}-newer-run`,
+  summary: `PR #1 of ${ISSUE} has ${required ? 'a required' : 'only an optional'} check ${conclusionLabel(conclusion)} in one run while a newer run of its workflow is in progress: the worker's submit of A waits in Dev on CI, with no checks_red turn.`,
   // The cancellation regression shifts the clock between explicit polls. Keep the real PR
   // poll timer beyond its test timeout even after interval jitter.
   config:
@@ -163,7 +163,7 @@ const dispatchRequiredNewerRun = (conclusion: RequiredConclusion): Scenario => (
   async seed(board, fakes) {
     const dev = await begin(board, fakes);
     await take(board, 'worker', dev.id);
-    await openPr(board, fakes, { green: false, seed: requiredCheckSeed(conclusion) });
+    await openPr(board, fakes, { green: false, seed: requiredCheckSeed(conclusion, required) });
     const submitted = await submit(board, 'worker', dev.id, A);
     if (submitted.task.column !== 'dev')
       throw new Error(`the submit moved the task to ${submitted.task.column}`);
@@ -180,6 +180,7 @@ const dispatchRequiredNewerRun = (conclusion: RequiredConclusion): Scenario => (
 export const dispatchSkippedRequiredNewerRun = dispatchRequiredNewerRun('SKIPPED');
 export const dispatchCancelledRequiredNewerRun = dispatchRequiredNewerRun('CANCELLED');
 export const dispatchFailedRequiredNewerRun = dispatchRequiredNewerRun('FAILURE');
+export const dispatchFailedOptionalNewerRun = dispatchRequiredNewerRun('FAILURE', false);
 
 /** Throws unless the worker's submit of A on `turn` was accepted pending. */
 async function submitPending(board: Board, turn: string): Promise<void> {
