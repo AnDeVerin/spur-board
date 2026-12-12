@@ -211,8 +211,8 @@ export function closingRefs(wire: ClosingWire): ClosingRef[] {
   );
 }
 
-// A skipped, cancelled, failed or timed-out required check follows the newest suite of its
-// workflow and event.
+// A failed or timed-out check, required or not, and a skipped or cancelled required check follow
+// the newest suite of their workflow and event.
 function latestChecks(
   nodes: readonly ContextWire[],
   commit: SuiteListWire,
