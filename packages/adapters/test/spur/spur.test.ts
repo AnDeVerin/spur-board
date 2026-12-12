@@ -124,6 +124,30 @@ describe('Spur adapter', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['a stopped session with stale_timeout', 'stopped', 'stale_timeout', 'stale_timeout'],
+    ['a running session with manual_pause', 'running', 'manual_pause', undefined],
+    ['a stopped session without one', 'stopped', undefined, undefined],
+    ['a stopped session with null', 'stopped', null, undefined],
+  ] as const)(
+    'reports stopReason only for a stopped session: %s',
+    async (_, status, reason, expected) => {
+      const listed = { ...wire, status, ...(reason === undefined ? {} : { stopReason: reason }) };
+      const adapter = createSpurAdapter({
+        ...adapterOptions,
+        fetch: () => Promise.resolve(response([listed])),
+      });
+      const batch = await adapter.poll(context([wire.id]));
+
+      const item = batch.items[0];
+      expect(item?.kind).toBe('session');
+      const facts = item?.kind === 'session' ? item.facts : undefined;
+      expect(facts?.lifecycle).toBe(status);
+      expect(facts?.stopReason).toBe(expected);
+      expect(facts !== undefined && 'stopReason' in facts).toBe(expected !== undefined);
+    },
+  );
+
   it.each(['inventory', 'detail'] as const)(
     'retains web links and other session facts when %s contains local links',
     async (path) => {
