@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { repoSlugSchema } from './config.ts';
 import { PR_FOUND_BY, SESSION_END_REASONS } from './enums.ts';
 import { actorPartSchema, taskKeySchema } from './ids.ts';
+import { queuedRingSchema } from './ring-marker.ts';
 
 export const PR_STATES = ['open', 'closed', 'merged'] as const;
 export type PrState = (typeof PR_STATES)[number];
@@ -467,29 +468,6 @@ export function isKnownSessionStatus(
   value: SessionStatus | UnknownSessionStatus,
 ): value is SessionStatus {
   return knownStatus.safeParse(value).success;
-}
-
-const queuedRingSchema = z
-  .strictObject({
-    notification: z.int().positive().describe('Board notification the queued ring belongs to.'),
-    ring: z.int().positive().describe('Ring number within that notification series.'),
-  })
-  .describe('One board ring waiting in the session queue.');
-
-/** The marker that ends a board ring text: `(N<notification>-<ring>)`. */
-export function ringMarker(notification: number, ring: number): string {
-  return `(N${String(notification)}-${String(ring)})`;
-}
-
-/** The notification and ring a text ends with, or null when it ends with no valid marker. */
-export function parseRingMarker(text: string): { notification: number; ring: number } | null {
-  const match = /\(N([1-9]\d*)-([1-9]\d*)\)$/.exec(text);
-  if (!match) return null;
-  const parsed = queuedRingSchema.safeParse({
-    notification: Number(match[1]),
-    ring: Number(match[2]),
-  });
-  return parsed.success ? parsed.data : null;
 }
 
 export const sessionFactsSchema = z
