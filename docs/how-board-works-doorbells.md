@@ -21,6 +21,12 @@ questions fall back to operator. Operator conversations await their project.
 Exhaustion alerts the operator, except removals, quiet-turn reminders and operator rings;
 curator questions move to operator.
 
+A linked worker or orchestrator, or the asking session, that Spur stopped for silence
+(`stopReason: stale_timeout`, still listed, health not `error`) is rung when no live session is:
+Spur relaunches it on the send. A session stopped any other way, completed or killed is not.
+Spur refusing the send (a missing workspace too) is retried for 30 minutes, then the ring ends
+and the operator is alerted; a 4xx other than 408, 409, 425 or 429 ends it at once.
+
 A taken turn is reminded, then flagged stuck, after `health.idleInDevAfterMs` of quiet;
 a named column orchestrator's turn uses the column's
 `quietTurnAfterMs`. When the column's untaken turns have no live session to ring for

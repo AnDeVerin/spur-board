@@ -837,7 +837,8 @@ export async function reconcileItems(
               config,
             )
           : undefined;
-    if (executor === undefined && turn.acked_at === null) {
+    // A recipient parked for silence is a ring target, not a live executor: diagnose as before.
+    if ((executor === undefined || executor.state === 'stopped') && turn.acked_at === null) {
       const target = columnOrchestrator(config, task.project, turn.column);
       executor = await stoppedExecutor(
         trx,

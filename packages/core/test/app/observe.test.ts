@@ -3700,6 +3700,93 @@ describe('anomaly blocks', () => {
     expect((await surface(b)).blocks[0]?.outcome).toBe('withdrawn');
   });
 
+  describe('a session parked for silence', () => {
+    const parked = (id: string) =>
+      session(id, 'stale', { lifecycle: 'stopped', stopReason: 'stale_timeout' });
+
+    /** An untaken worker turn of the task, opened now. */
+    async function untakenTurn(b: Board) {
+      const turn = await heldTurn(b);
+      await b.store.db
+        .updateTable('turn')
+        .set({ acked_at: null, acked_by: null })
+        .where('id', '=', turn.id)
+        .execute();
+      return turn;
+    }
+
+    /** Adds `id` as a worker of the task in a later poll than the sessions in `before`. */
+    async function laterWorker(b: Board, before: SessionFacts[], added: SessionFacts) {
+      now += 1_000;
+      await spur(b, [...before, added]);
+      await b.store.db
+        .updateTable('link')
+        .set({ role: 'worker' })
+        .where('session_id', '=', added.id)
+        .execute();
+    }
+
+    async function stallKeys(b: Board) {
+      return (await surface(b)).items
+        .filter((item) => item.item_key.startsWith('turn-stall:') && item.cleared_at === null)
+        .map((item) => item.item_key);
+    }
+
+    it('raises no stall for an untaken turn whose only worker is parked', async () => {
+      const b = await board();
+      await spur(b, [parked('worker-1')]);
+      await untakenTurn(b);
+      now += config.health.turnStallAfterMs;
+      await tick(b);
+      expect(await openLedger(b)).toEqual([]);
+      expect(await stallKeys(b)).toEqual([]);
+    });
+
+    it('diagnoses a newer worker stopped by hand, not an older parked one', async () => {
+      const b = await board();
+      const first = parked('worker-1');
+      await spur(b, [first]);
+      await laterWorker(b, [first], session('worker-2', 'stopped', { lifecycle: 'stopped' }));
+      const turn = await untakenTurn(b);
+      now += config.health.turnStallAfterMs;
+      await tick(b);
+      const keys = await stallKeys(b);
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toMatch(new RegExp(`^turn-stall:${String(turn.id)}:worker-2:stopped:`));
+    });
+
+    it('diagnoses an older running worker before a newer parked one', async () => {
+      const b = await board();
+      const first = session('worker-1', 'needs_input');
+      await spur(b, [first]);
+      await laterWorker(b, [first], parked('worker-2'));
+      const turn = await untakenTurn(b);
+      now += config.health.turnStallAfterMs;
+      await tick(b);
+      const keys = await stallKeys(b);
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toMatch(new RegExp(`^turn-stall:${String(turn.id)}:worker-1:needs_input:`));
+    });
+
+    it.each([
+      ['parked', parked('worker-1'), false],
+      ['waiting', session('worker-1', 'waiting'), true],
+    ] as const)('reads liveWorker for a %s worker as %s', async (_, worker, live) => {
+      const b = await board();
+      await spur(b, [worker]);
+      const project = b.config.projects[0];
+      if (project === undefined) throw new Error('missing project');
+      const read = await b.store.transaction(async (trx) => {
+        const task = await trx.selectFrom('task').selectAll().executeTakeFirstOrThrow();
+        return readInput(trx, task, project, 'on', () => false, b.config, {
+          at: new Date(now),
+          complete: new Map(),
+        });
+      });
+      expect(read?.input.liveWorker).toBe(live);
+    });
+  });
+
   it('withdraws on state change and recovery, and waits for each new episode', async () => {
     const b = await board();
     await spur(b, [session('worker-1', 'error')]);

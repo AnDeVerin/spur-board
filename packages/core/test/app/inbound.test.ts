@@ -1888,6 +1888,69 @@ describe('inbound apply', () => {
     ]);
   });
 
+  it('rings a parked author without an unavailable item', async () => {
+    const { store, inbound, gateway } = await setup('agent:proj/sess-1');
+    const facts = {
+      id: 'sess-1',
+      spurProject: 'proj',
+      branch: null,
+      pr: null,
+      links: {},
+      lifecycle: 'stopped',
+      health: 'stale',
+      healthSince: at,
+      lastActivityAt: null,
+      endedAt: null,
+      endReason: null,
+      stopReason: 'stale_timeout',
+    };
+    await scanTransaction(store, config, (trx) =>
+      trx
+        .insertInto('session_snapshot')
+        .values({
+          ...sampleRows.session_snapshot,
+          id: 'sess-1',
+          state: 'stopped',
+          ended_at: null,
+          end_reason: null,
+          absent_since: null,
+          detail: JSON.stringify(facts),
+        })
+        .execute(),
+    );
+    await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
+    expect(
+      await store.db
+        .selectFrom('operator_item')
+        .select('item_key')
+        .where('item_key', 'like', 'doorbell:unavailable:%')
+        .execute(),
+    ).toEqual([]);
+    expect(
+      await store.db
+        .selectFrom('event')
+        .select('id')
+        .where('kind', '=', 'doorbell_undelivered')
+        .execute(),
+    ).toEqual([]);
+    const sends: string[] = [];
+    const sender = createSender({
+      store,
+      gateway,
+      config,
+      now: () => new Date(now),
+      spur: {
+        send: (session) => {
+          sends.push(session);
+          return Promise.resolve();
+        },
+      },
+    });
+    await reconcileDueDoorbells(store, config, new Date(now));
+    await sender.tick();
+    expect(sends).toEqual(['sess-1']);
+  });
+
   it('keeps an ended author answer pending until a replacement worker arrives', async () => {
     const { store, inbound, gateway } = await setup('agent:proj/sess-1');
     await scanTransaction(store, config, (trx) =>
