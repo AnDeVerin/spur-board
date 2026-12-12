@@ -35,8 +35,8 @@ export function deniedBranchRule(error: GraphError): boolean {
   );
 }
 // A denied head commit or check suite list (`statusCheckRollup.commit` and below) leaves the
-// PR's check runs readable. Skipped, cancelled, failed and timed-out required checks use the
-// latest context.
+// PR's check runs readable. Failed and timed-out checks, and skipped and cancelled required
+// checks, use the latest context.
 export function deniedSuites(error: GraphError): boolean {
   return (
     (error.type === 'FORBIDDEN' || error.type === 'NOT_FOUND') &&

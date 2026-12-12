@@ -701,7 +701,7 @@ describe('GitHub PR batch', () => {
       expect(facts.requiredChecks, name).toEqual(value['requiredChecks']);
     }
   });
-  it('lets only the newest suite of its workflow and event decide a skipped, cancelled, failed or timed-out required check', () => {
+  it('lets only the newest suite of its workflow and event decide a failed or timed-out check, and a skipped or cancelled required one', () => {
     const early = '2026-01-03T00:00:00.000Z';
     const late = '2026-01-04T00:00:00.000Z';
     // Suite n has node id `CS_kwDOH${n}` and run number n; null has neither id nor run fields.
@@ -797,6 +797,8 @@ describe('GitHub PR batch', () => {
       others?: Json[];
       commit?: { checkSuites: ReturnType<typeof suites>['checkSuites'] | null } | null;
       check: typeof red | typeof pending;
+      // Conclusions the case runs for; all four by default.
+      conclusions?: string[];
     }[] = [
       {
         name: 'newer suite already failed the job',
@@ -1049,10 +1051,17 @@ describe('GitHub PR batch', () => {
         check: red,
       },
       {
+        name: 'older suite still runs, newer suite queued',
+        node: originalRun(),
+        commit: suites([suite('IN_PROGRESS', early, 'W_1', 'pull_request', 1), suite('QUEUED')]),
+        check: pending,
+      },
+      {
         name: 'not required',
         node: originalRun(false),
         commit: suites([suite('IN_PROGRESS')]),
         check: red,
+        conclusions: ['SKIPPED', 'CANCELLED'],
       },
       {
         name: 'newer run waits',
@@ -1083,36 +1092,53 @@ describe('GitHub PR batch', () => {
         check: lateResult,
       },
     ];
-    for (const conclusion of ['SKIPPED', 'CANCELLED', 'FAILURE', 'TIMED_OUT']) {
-      for (const { name, node, others = [], commit, check } of cases) {
-        const contexts = [{ ...node, conclusion }, ...others];
-        const list = commit?.checkSuites;
-        const reversedCommit = list?.nodes
-          ? suites(list.nodes.toReversed(), list.pageInfo.hasNextPage)
-          : commit;
-        const expected = [
-          { ...check, state: check.state === 'original' ? conclusion.toLowerCase() : check.state },
-        ];
-        for (const [order, nodes, suiteCommit] of [
-          ['forward', contexts, commit],
-          ['reverse', contexts.toReversed(), reversedCommit],
-        ] as const) {
-          const statusCheckRollup = {
-            contexts: conn(nodes),
-            ...(suiteCommit === undefined ? {} : { commit: suiteCommit }),
-          };
-          const facts = normalizePr(
-            'demo/widgets',
-            { ...wire(), statusCheckRollup },
-            demoKeys,
-            true,
-          );
-          const label = `${conclusion} (${order}): ${name}`;
-          expect(facts.checks, label).toEqual(expected);
-          expect(facts.requiredChecks, label).toEqual(node.isRequired ? expected : []);
+    // A failed or timed-out check follows the newest suite whether or not it is required.
+    for (const [conclusion, flags] of [
+      ['SKIPPED', [true]],
+      ['CANCELLED', [true]],
+      ['FAILURE', [true, false]],
+      ['TIMED_OUT', [true, false]],
+    ] as const)
+      for (const required of flags)
+        for (const { name, node, others = [], commit, check, conclusions } of cases) {
+          if (conclusions !== undefined && !conclusions.includes(conclusion)) continue;
+          const isRequired = node.isRequired && required;
+          const contexts = [
+            { ...node, conclusion, isRequired },
+            ...others.map((other) => ({
+              ...(other as Record<string, Json>),
+              isRequired: required,
+            })),
+          ];
+          const list = commit?.checkSuites;
+          const reversedCommit = list?.nodes
+            ? suites(list.nodes.toReversed(), list.pageInfo.hasNextPage)
+            : commit;
+          const expected = [
+            {
+              ...check,
+              state: check.state === 'original' ? conclusion.toLowerCase() : check.state,
+            },
+          ];
+          for (const [order, nodes, suiteCommit] of [
+            ['forward', contexts, commit],
+            ['reverse', contexts.toReversed(), reversedCommit],
+          ] as const) {
+            const statusCheckRollup = {
+              contexts: conn(nodes),
+              ...(suiteCommit === undefined ? {} : { commit: suiteCommit }),
+            };
+            const facts = normalizePr(
+              'demo/widgets',
+              { ...wire(), statusCheckRollup },
+              demoKeys,
+              true,
+            );
+            const label = `${conclusion} ${required ? 'required' : 'optional'} (${order}): ${name}`;
+            expect(facts.checks, label).toEqual(expected);
+            expect(facts.requiredChecks, label).toEqual(isRequired ? expected : []);
+          }
         }
-      }
-    }
   });
   it('selects the head check suites in the detail query only', () => {
     const selection =

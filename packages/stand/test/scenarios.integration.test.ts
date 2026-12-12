@@ -341,6 +341,7 @@ describe('scenarios', () => {
       'dispatch-skipped-required-newer-run',
       'dispatch-cancelled-required-newer-run',
       'dispatch-failed-required-newer-run',
+      'dispatch-failed-optional-newer-run',
       'dispatch-submit-before-pr-linked',
       'dispatch-submit-head-moved',
       'dispatch-submit-no-pr',
@@ -2710,11 +2711,14 @@ describe('dispatcher scenarios', () => {
     TIMEOUT,
   );
 
-  it(
-    'dispatch-failed-required-newer-run: a failed required check waits for the newer run, then the same submit passes Dev',
-    async () => {
+  it.each([
+    ['dispatch-failed-required-newer-run', 'required'],
+    ['dispatch-failed-optional-newer-run', 'optional'],
+  ])(
+    '%s: a failed %s check waits for the newer run, then the same submit passes Dev',
+    async (name) => {
       await up();
-      await seed('dispatch-failed-required-newer-run');
+      await seed(name);
       expect(await turnOf(as('worker'))).toBeUndefined();
       expect((await turnsIn('dev')).map(({ closed_reason }) => closed_reason)).toEqual([
         'submitted',
