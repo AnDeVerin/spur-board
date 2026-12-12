@@ -49,6 +49,8 @@ verbs and scenario names; this card keeps the rules and traps.
 - `fake spur session <id> --queue hold` keeps later sends in the session's Spur queue, as a busy
   session does, so the board holds the next ring; `--queue deliver` empties it. Run
   `pnpm stand poll` after either so the board reads the queue.
+- `--status stopped --state stale --stopReason stale_timeout` parks a session; a send
+  relaunches it, `pnpm stand poll` shows it.
 - `fake slack post --text <t>` posts a new operator message in the orchestrators channel and
   prints its fake Slack message number `<n>`; follow up or `close` it with
   `fake slack click <n> answer --text`.
