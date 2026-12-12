@@ -1,5 +1,5 @@
 {
-  "version": "cfd0dfcdb7eb0f9885dfcf7578018b9c2be89a801719ccce93677c9db3b9546d",
+  "version": "f647c697108198c5ed4e37c00f4de9dd0b09fb0334a6b9633d6cff303e610c06",
   "grants": [
     "operator",
     "project-agent",
@@ -3154,6 +3154,11 @@
                         ],
                         "description": "Why the session ended, or null while it is live. Set together with endedAt."
                       },
+                      "stopReason": {
+                        "description": "Why Spur stopped the session, as Spur reports it, for example stale_timeout; present only while the lifecycle is stopped.",
+                        "type": "string",
+                        "minLength": 1
+                      },
                       "queuedRings": {
                         "description": "Board rings still waiting in the session queue, undelivered. Only board rings are listed, never other queued text; absent when none.",
                         "minItems": 1,
@@ -4507,6 +4512,11 @@
                     { "type": "null" }
                   ],
                   "description": "Why the session ended, or null while it is live. Set together with endedAt."
+                },
+                "stopReason": {
+                  "description": "Why Spur stopped the session, as Spur reports it, for example stale_timeout; present only while the lifecycle is stopped.",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "queuedRings": {
                   "description": "Board rings still waiting in the session queue, undelivered. Only board rings are listed, never other queued text; absent when none.",
@@ -6297,6 +6307,11 @@
                     { "type": "null" }
                   ],
                   "description": "Why the session ended, or null while it is live. Set together with endedAt."
+                },
+                "stopReason": {
+                  "description": "Why Spur stopped the session, as Spur reports it, for example stale_timeout; present only while the lifecycle is stopped.",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "queuedRings": {
                   "description": "Board rings still waiting in the session queue, undelivered. Only board rings are listed, never other queued text; absent when none.",

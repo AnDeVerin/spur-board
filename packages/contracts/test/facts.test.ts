@@ -284,6 +284,23 @@ describe('invalid facts', () => {
     expect(pathLines(error)).toContain('→ at endReason');
   });
 
+  it('parses a stop reason on a stopped session unchanged', () => {
+    const input = {
+      ...sessionFacts(),
+      lifecycle: 'stopped',
+      health: 'stale',
+      stopReason: 'stale_timeout',
+    };
+    expect(sessionFactsSchema.parse(input)).toEqual(input);
+  });
+
+  it('rejects a stop reason on a running session at its path', () => {
+    const input = { ...sessionFacts(), stopReason: 'stale_timeout' };
+    const error = errorFor(sessionFactsSchema, input);
+    expect(error).toContain('Stop reason requires lifecycle stopped');
+    expect(pathLines(error)).toContain('→ at stopReason');
+  });
+
   it('rejects a ticket without its stable id at its path', () => {
     const input = ticketFacts();
     delete input['id'];

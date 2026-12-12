@@ -521,6 +521,13 @@ export const sessionFactsSchema = z
       .enum(SESSION_END_REASONS)
       .nullable()
       .describe('Why the session ended, or null while it is live. Set together with endedAt.'),
+    stopReason: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Why Spur stopped the session, as Spur reports it, for example stale_timeout; present only while the lifecycle is stopped.',
+      ),
     queuedRings: z
       .array(queuedRingSchema)
       .min(1)
@@ -535,6 +542,13 @@ export const sessionFactsSchema = z
         code: 'custom',
         path: ['rateLimitResetAt'],
         message: 'Reset time requires rate_limited health',
+      });
+    }
+    if (session.stopReason !== undefined && session.lifecycle !== 'stopped') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['stopReason'],
+        message: 'Stop reason requires lifecycle stopped',
       });
     }
     if ((session.endedAt === null) !== (session.endReason === null)) {
