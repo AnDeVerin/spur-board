@@ -1593,6 +1593,40 @@ describe('flow tables', () => {
     expect(await ctx.openTurn()).toEqual(turnOf('dev', 'worker', 'dev: checks_red'));
   });
 
+  it('an optional check that turns red after an early submit opens one checks_red turn across repeated red reads', async () => {
+    const ctx = await inDev();
+    // No required checks: the optional check alone counts; the adapter folds it to pending while a
+    // newer run waits.
+    await ctx.pr({
+      requiredChecks: [],
+      checks: [{ name: 'ci', state: 'pending', completedAt: null }],
+    });
+    await ctx.submit(WORKER, 'T1', A);
+    expect((await ctx.task()).column).toBe('dev');
+    expect(await ctx.openTurn()).toBeNull();
+
+    const red = (completedAt: string) => ({
+      requiredChecks: [],
+      checks: [{ name: 'ci', state: 'failure' as const, completedAt }],
+    });
+    await ctx.pr(red(at(1)));
+    expect(await ctx.openTurn()).toEqual(turnOf('dev', 'worker', 'dev: checks_red'));
+    await ctx.pr(red(at(1)));
+    await ctx.pr(red(at(1)));
+    await ctx.pr(red(at(2)));
+    await ctx.pr({ ...red(at(2)), updatedAt: at(3) });
+
+    const redTurns = (await ctx.turns()).filter(
+      (turn) => turn.column === 'dev' && turn.reason.includes('checks_red'),
+    );
+    expect(redTurns).toEqual([expect.objectContaining({ closed_at: null })]);
+    expect((await ctx.turns()).map(({ closed_reason }) => closed_reason)).toEqual([
+      'submitted',
+      null,
+    ]);
+    expect((await ctx.task()).column).toBe('dev');
+  });
+
   it('red CI in a repo with ignoreChecks passes Dev and shows the note in why', async () => {
     const ctx = await inDev({ ignoreChecks: true });
     await ctx.pr({ requiredChecks: [{ name: 'ci', state: 'failure', completedAt: null }] });
