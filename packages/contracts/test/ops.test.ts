@@ -1403,8 +1403,9 @@ describe('snapshot', () => {
     // absent from an older daemon.
     // #1065 adds the optional stopReason of session facts in status.get and task.get, present
     // only for a stopped session.
+    // #1076 adds the update_source_too_old error code.
     expect(await catalogVersion(baseline)).toBe(
-      'e87d553344373458ce230c01748bb672f4edba8a7a9703d9cf8ce5335a58870f',
+      '19a41af26ffe7a4b80249fd2f9442370180f889605641403a63b2600207ddc7b',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

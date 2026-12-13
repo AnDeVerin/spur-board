@@ -77,6 +77,7 @@ describe('error catalog', () => {
       ['identity_missing', null, 4],
       ['service_start_failed', null, 4],
       ['update_rolled_back', null, 4],
+      ['update_source_too_old', null, 4],
       ['rollback_failed', null, 4],
       ['outcome_unknown', null, 5],
       ['unexpected', 500, 5],
@@ -162,6 +163,12 @@ describe('error catalog', () => {
     expect(rolledBack.exit).toBe(EXIT_CODES.config);
     expect(rolledBack.recovery).toMatchObject({ sideEffects: 'none', maxRetries: 0 });
     expect(rolledBack.hint).toContain('`board update`');
+
+    const tooOld = ERRORS.update_source_too_old;
+    expect(tooOld.status).toBeNull();
+    expect(tooOld.exit).toBe(EXIT_CODES.config);
+    expect(tooOld.recovery).toMatchObject({ sideEffects: 'none', maxRetries: 0 });
+    expect(tooOld.hint).toContain('`board update`');
 
     const failed = ERRORS.rollback_failed;
     expect(failed.status).toBeNull();
