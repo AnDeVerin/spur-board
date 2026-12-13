@@ -352,15 +352,14 @@ export async function refuseDirectUpdate(options: {
   packageRoot?: string | undefined;
 }): Promise<void> {
   const file = join(resolve(dataDirectory(options.env, options.home)), 'update', 'state.json');
-  let state: z.output<typeof guardStateSchema>;
+  let parsed: ReturnType<typeof guardStateSchema.safeParse>;
   try {
-    const parsed = guardStateSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    if (!parsed.success) return;
-    state = parsed.data;
+    parsed = guardStateSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
     return;
   }
-  const { status, from, to } = state;
+  if (!parsed.success) return;
+  const { status, from, to } = parsed.data;
   if (status !== 'in-progress') return;
   if (compareCore(from, MIN_SOURCE_VERSION) >= 0 || compareCore(to, MIN_SOURCE_VERSION) <= 0) {
     return;
