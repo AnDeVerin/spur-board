@@ -1,4 +1,4 @@
-import type { ActorId, AddresseeRole } from '@spur-board/contracts';
+import { parseActorId, type ActorId, type AddresseeRole } from '@spur-board/contracts';
 import { emit, type Trx } from './board-utils.ts';
 import { closeBlockNotification } from './doorbells.ts';
 
@@ -41,8 +41,15 @@ export async function readOpenHolds(
   return holds;
 }
 
-/** The tasks whose open turn has the role an open hold of the task is addressed to. */
-export async function silencedTasks(db: Trx): Promise<Set<number>> {
+export interface SilencedTurns {
+  /** Tasks whose one open turn has the role an open hold of the task is addressed to. */
+  tasks: Set<number>;
+  /** `taskId:sessionId` of the agent session that took each of those turns. */
+  executors: Set<string>;
+}
+
+/** The open turns an open hold of their task silences, and the sessions that took them. */
+export async function silencedTurns(db: Trx): Promise<SilencedTurns> {
   const rows = await db
     .selectFrom('block')
     .innerJoin('turn', (join) =>
@@ -50,12 +57,18 @@ export async function silencedTasks(db: Trx): Promise<Set<number>> {
         .onRef('turn.task_id', '=', 'block.task_id')
         .onRef('turn.role', '=', 'block.addressee_role'),
     )
-    .select('turn.task_id')
+    .select(['turn.task_id', 'turn.acked_by'])
     .where('block.type', '=', 'hold')
     .where('block.state', '=', 'open')
     .where('turn.closed_at', 'is', null)
     .execute();
-  return new Set(rows.map((row) => row.task_id));
+  const executors = new Set<string>();
+  for (const row of rows) {
+    const holder = row.acked_by === null ? null : parseActorId(row.acked_by);
+    if (holder?.actor === 'agent')
+      executors.add(`${String(row.task_id)}:${holder.actorRef.session}`);
+  }
+  return { tasks: new Set(rows.map((row) => row.task_id)), executors };
 }
 
 /** The task's open hold row, or undefined; the newest when a merge left two. */

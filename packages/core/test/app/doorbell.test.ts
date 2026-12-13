@@ -3944,6 +3944,55 @@ describe('turns', () => {
         ]);
       });
 
+      const QA_ORCHESTRATOR: ActorId = 'agent:qa/qa-1';
+      it.each([
+        {
+          name: 'no hold',
+          turn: 'worker',
+          hold: null,
+          idle: { 'worker-1': true, 'worker-2': true },
+        },
+        {
+          name: 'the worker holding its own turn',
+          turn: 'worker',
+          hold: worker,
+          idle: { 'worker-1': false, 'worker-2': true },
+        },
+        {
+          name: 'the orchestrator holding its Dev turn',
+          turn: 'orchestrator',
+          hold: QA_ORCHESTRATOR,
+          idle: { 'worker-1': true, 'worker-2': true },
+        },
+      ] as const)('silences worker idle of the held turn holder only: $name', async (row) => {
+        const ctx = await setup({
+          config: policyBoard(row.turn === 'worker' ? 'none' : 'qa'),
+          replacement: true,
+        });
+        if (row.turn === 'worker') await takenByWorker(ctx);
+        else {
+          await addSession(ctx, 'qa-1', 'qa');
+          await open(ctx);
+          await step(ctx);
+          await ctx.apply(ctx.ops.ack, T1, QA_ORCHESTRATOR, 'ack-orchestrator');
+        }
+        for (const session of ['worker-1', 'worker-2'])
+          await health(ctx, session, 'web', 'waiting', ctx.now());
+        await polled(ctx, ctx.now().getTime() + 1);
+        if (row.hold !== null) await holdOp(ctx, row.hold, 'hold-1');
+        ctx.advance(IDLE);
+        await boardTick(ctx);
+        const keys = await activeKeys(ctx);
+        expect(
+          Object.fromEntries(
+            ['worker-1', 'worker-2'].map((session) => [
+              session,
+              keys.includes(`health:1:${session}:worker_idle`),
+            ]),
+          ),
+        ).toEqual(row.idle);
+      });
+
       it('leaves the reminder to a hold of the holder addressed to another role', async () => {
         const ctx = await idleWorker();
         await insertHold(ctx, 'orchestrator:dev', worker);

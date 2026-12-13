@@ -82,7 +82,7 @@ import { reviewItems } from './review-items.ts';
 import { reviewRuleItems } from './review-rule.ts';
 import { projectSubject, taskSubject, type BlockSubject } from './subject.ts';
 import { quietTurns, stuckTurnAfterMs } from './quiet-turns.ts';
-import { silencedTasks } from './holds.ts';
+import { silencedTurns } from './holds.ts';
 import { restingHolders, turnWaitItems } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
 
@@ -446,7 +446,7 @@ export async function reconcileItems(
     });
   }
   // A hold asks no one on the Board: it raises no block item and counts as no open question.
-  const silenced = await silencedTasks(trx);
+  const silenced = await silencedTurns(trx);
   const blocks = await trx
     .selectFrom('block')
     .selectAll()
@@ -889,7 +889,7 @@ export async function reconcileItems(
     stalled.add(`${String(task.id)}:${fact.id}`);
     // A hold on the turn's role waits for an outside answer: no stall question, and `stalled`
     // above still keeps the health flags of the session down.
-    if (silenced.has(task.id)) continue;
+    if (silenced.tasks.has(task.id)) continue;
     const key = `turn-stall:${String(turn.id)}:${fact.id}:${fact.health}:${episodeSince}:${String(episode.revision)}`;
     stallHeld.add(key);
     const previous = await trx
@@ -993,13 +993,14 @@ export async function reconcileItems(
       oc.column('key').doUpdateSet({ value: toJson(episodeSchema, health.episode) }),
     )
     .execute();
-  // Done and holders resting on their turns raise or hold no idle item.
+  // Done, holders resting on their turns and the holder of a held turn raise or hold no idle
+  // item; another session of the task keeps its own.
   const resting = await restingHolders(trx, config, now);
   const skipIdle = (task: Row<'task'>, flag: SessionHealthFlag) =>
     flag.kind === 'worker_idle' &&
     (task.column === 'done' ||
       resting.has(`${flag.taskId}:${flag.sessionId}`) ||
-      silenced.has(task.id));
+      silenced.executors.has(`${flag.taskId}:${flag.sessionId}`));
   // A worker stopped without an end time on a Done task whose untaken wrap-up closed with no
   // recipient left (`closeUnaddressedDoneTurns`) has nothing left to answer: the retained Spur
   // health of its last state raises and holds no stuck or input flag. Before that close the
@@ -1182,7 +1183,7 @@ export async function reconcileItems(
   heldKeys.push(...stalledReviews.held);
   candidates.push(
     ...(await turnWaitItems(trx, config, taskById)).filter(
-      (item) => item.taskId === null || !silenced.has(item.taskId),
+      (item) => item.taskId === null || !silenced.tasks.has(item.taskId),
     ),
   );
   candidates.push(...(await hostDiskItems(trx)));
