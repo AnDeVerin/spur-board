@@ -30,7 +30,7 @@ Marks that apply:
   the agent does not start; left out in the Yours column. After a take-over during a round it stays
   in Review until the stop is confirmed.
 - `on hold`: an open [hold](how-board-works-holds.md), as on a dev card; tooltip:
-  `On hold since <time> by <author>: <reason>`.
+  `On hold since <time> by <author>: <reason>`. A Done row shows it too.
 - `draft`, with `no round until ready` in Review and Yours unless a round is running or being
   cancelled.
 

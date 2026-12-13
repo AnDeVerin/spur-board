@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { browserOperations } from '@spur-board/contracts/browser';
-import { act } from 'react';
+import { act, createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { holdMarker, markers } from '../src/board/card.ts';
+import { holdMark, markers } from '../src/board/card.ts';
+import { Chip, type ChipTone } from '../src/ds/index.ts';
 import { matchesFilter } from '../src/board/model.ts';
 import { cardMarks } from '../src/board/reviews.ts';
 import { whyRows, whySummary } from '../src/board/task-model.ts';
@@ -33,19 +35,93 @@ function parsedRow(extra: Record<string, unknown>) {
   return parsed;
 }
 
-describe('hold on the card', () => {
-  it('reads on hold, with the time, author and reason in the tooltip and label', () => {
-    expect(holdMarker(parsedRow({ hold: HOLD }).hold)).toEqual({
+/** The classes a ds chip of `tone` adds to a default one. */
+const toneClasses = (tone: ChipTone) => {
+  const classes = (value: ChipTone) =>
+    /class="([^"]*)"/
+      .exec(renderToStaticMarkup(createElement(Chip, { tone: value, children: 'x' })))?.[1]
+      ?.split(' ') ?? [];
+  const plain = classes('default');
+  return classes(tone).filter((name) => !plain.includes(name));
+};
+/** The text of `element` a screen reader hears: `aria-hidden` subtrees left out. */
+const heard = (element: Element): string =>
+  element.getAttribute('aria-hidden') === 'true'
+    ? ''
+    : [...element.childNodes]
+        .map((node) => (node instanceof Element ? heard(node) : (node.textContent ?? '')))
+        .join('');
+/** What the card link's description reads to a screen reader. */
+const described = (link: Element) =>
+  (link.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => {
+      const found = document.getElementById(id);
+      return found === null ? '' : heard(found);
+    })
+    .join(' ')
+    .replace(/\s+/g, ' ');
+const link = (number: number) => one(`main a[href="?open=ex%2Frepo%23${String(number)}"]`);
+
+describe('hold on every card', () => {
+  it('is one warn mark: on hold, with the time, author and reason in the title', () => {
+    expect(holdMark(parsedRow({ hold: HOLD }))).toEqual({
       tone: 'warn',
-      icon: 'clock',
       text: 'on hold',
       title: WORDS,
-      label: WORDS,
+      note: WORDS.slice('On hold '.length),
     });
-    expect(holdMarker(parsedRow({}).hold)).toBeNull();
+    expect(holdMark(parsedRow({}))).toBeNull();
   });
 
-  it('sits right after the block chips', () => {
+  // Each kind mounts ex/repo#7 with the hold and ex/repo#8 without it.
+  it.each([
+    {
+      kind: 'Dev card',
+      url: '/',
+      board: () => daemon([row('ex/repo#7', 'dev', { hold: HOLD }), row('ex/repo#8', 'dev')]),
+    },
+    {
+      kind: 'Reviews request card in an open column',
+      url: '/?flow=reviews',
+      board: () =>
+        reviewsDaemon({
+          rows: [request(7, 'agent-review', { row: { hold: HOLD } }), request(8, 'agent-review')],
+          figures: [2, 0],
+        }),
+    },
+    {
+      kind: 'Reviews request card in Done',
+      url: '/?flow=reviews',
+      board: () =>
+        reviewsDaemon({
+          rows: [
+            request(7, 'done', { row: { doneReason: 'merged', hold: HOLD } }),
+            request(8, 'done', { row: { doneReason: 'merged' } }),
+          ],
+          figures: [0, 0],
+        }),
+    },
+  ])('$kind: the on hold chip in warn with the hold in its title', async ({ url, board }) => {
+    history.replaceState(null, '', url);
+    mount(board(), {}, () => NOW);
+    await settle();
+    const titled = (number: number) =>
+      [...(link(number).parentElement?.querySelectorAll('[title]') ?? [])].filter((element) =>
+        element.getAttribute('title')?.startsWith('On hold'),
+      );
+    const [chip, ...more] = titled(7);
+    expect(more).toEqual([]);
+    expect(chip?.getAttribute('title')).toBe(WORDS);
+    // The visible text; the Dev card hides it from a screen reader, which reads its label.
+    expect((chip?.querySelector('span[aria-hidden="true"]') ?? chip)?.textContent).toBe('on hold');
+    expect(toneClasses('warn').every((name) => chip?.classList.contains(name))).toBe(true);
+    expect(described(link(7)).toLowerCase()).toContain(WORDS.toLowerCase());
+    expect(titled(8)).toEqual([]);
+    expect(link(8).parentElement?.textContent).not.toContain('on hold');
+  });
+
+  it('sits right after the block chips on a task card', () => {
     const value = parsedRow({
       hold: HOLD,
       blocks: [{ id: 'B12', addressee: 'operator', session: null }],
@@ -64,63 +140,31 @@ describe('hold on the card', () => {
     ]);
   });
 
+  it('sets the attention rail on a request card', () => {
+    const rail = (task: ReturnType<typeof request>) => {
+      const [parsed] = parsedRows([task]);
+      if (parsed === undefined) throw new Error('no row');
+      return cardMarks(parsed, NOW).rail;
+    };
+    expect(rail(request(7, 'agent-review', { row: { hold: HOLD } }))).toBe('attention');
+    expect(rail(request(7, 'agent-review'))).toBe('none');
+  });
+
   it('the filter finds the task by the hold block id', () => {
     expect(matchesFilter(parsedRow({ hold: HOLD }), 'b21')).toBe(true);
     expect(matchesFilter(parsedRow({}), 'B21')).toBe(false);
   });
 
-  it('mounted: the visible text is hidden from assistive technology, the label is not', async () => {
+  it('mounted: filtering by the hold block id keeps the card lit', async () => {
+    history.replaceState(null, '', '/');
     mount(daemon([row('ex/repo#7', 'dev', { hold: HOLD })]));
     await settle();
-    const link = one('main a[href="?open=ex%2Frepo%237"]');
-    const chip = [...(link.parentElement?.querySelectorAll('span') ?? [])].find(
-      (span) => span.textContent === 'on hold',
-    );
-    expect(chip?.getAttribute('aria-hidden')).toBe('true');
-    const label = chip?.nextElementSibling;
-    expect(label?.textContent).toBe(WORDS);
-    expect(label?.getAttribute('aria-hidden')).toBeNull();
     const input = one('input[aria-label="Filter tasks"]');
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'B21');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(link.parentElement?.dataset['dimmed']).toBeUndefined();
-  });
-});
-
-describe('hold on the Reviews request card', () => {
-  const held = request(7, 'agent-review', { row: { hold: HOLD } });
-  const holdChips = (task: typeof held) =>
-    cardMarks(requestRow(task), NOW).chips.filter(({ text }) => text === 'on hold');
-  /** The status row of `task`, parsed. */
-  function requestRow(task: typeof held) {
-    const [parsed] = parsedRows([task]);
-    if (parsed === undefined) throw new Error('no row');
-    return parsed;
-  }
-
-  it('reads on hold in warn, with the words of the Dev card in the tooltip', () => {
-    expect(holdChips(held)).toEqual([
-      { tone: 'warn', text: 'on hold', title: WORDS, note: WORDS.slice('On hold '.length) },
-    ]);
-    expect(cardMarks(requestRow(held), NOW).rail).toBe('attention');
-    expect(holdChips(request(7, 'agent-review'))).toEqual([]);
-  });
-
-  it('mounted: the chip shows the tooltip and the card description reads the hold', async () => {
-    history.replaceState(null, '', '/?flow=reviews');
-    mount(reviewsDaemon({ rows: [held], figures: [1, 0] }), {}, () => NOW);
-    await settle();
-    const link = one('main a[href="?open=ex%2Frepo%237"]');
-    const chip = [...link.querySelectorAll('span')].find((span) => span.textContent === 'on hold');
-    expect(chip?.getAttribute('title')).toBe(WORDS);
-    const described = (link.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent ?? '')
-      .join(' ')
-      .replace(/\s+/g, ' ');
-    expect(described).toContain(`on hold ${WORDS.slice('On hold '.length)}`);
+    expect(link(7).parentElement?.dataset['dimmed']).toBeUndefined();
   });
 });
 

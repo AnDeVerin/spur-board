@@ -1,7 +1,7 @@
 // The Reviews board as data: its rows, header figures, columns and card marks, before any markup.
 import { prSourceId } from '@spur-board/contracts/browser';
 import type { ChipTone, IconName } from '../ds/index.ts';
-import { age, holdSince } from './card.ts';
+import { age, holdMark } from './card.ts';
 import type { BoardColumns, ColumnsState } from './columns-data.ts';
 import { isBlind, isDevColumn, isReviewsTask, type BoardRow, type BoardSource } from './model.ts';
 
@@ -214,11 +214,9 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
       text: 'yours',
       title: 'You took this pull request over; the agent does not start',
     });
-  // The Dev card's hold words, without its icon; a screen reader hears the text, then the note.
-  if (row.hold !== undefined) {
-    const since = holdSince(row.hold);
-    chips.push({ tone: 'warn', text: 'on hold', title: `On hold ${since}`, note: since });
-  }
+  // A screen reader hears the text, then the note.
+  const hold = holdMark(row);
+  if (hold !== null) chips.push(hold);
   if (afterApproval)
     chips.push({
       tone: 'warn',

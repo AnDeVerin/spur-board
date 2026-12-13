@@ -192,15 +192,22 @@ export function blockMarkers(blocks: BoardRow['blocks']): Marker[] {
   ];
 }
 
-/** What the open hold adds to `on hold`: since when, by whom and why. */
-export const holdSince = ({ since, author, reason }: NonNullable<BoardRow['hold']>) =>
-  `since ${formatDataTime(Date.parse(since))} by ${actorName(author)}: ${reason}`;
-
-/** The open hold as a warn `on hold` chip; the tooltip and label name the time, author and reason. */
-export function holdMarker(hold: BoardRow['hold']): Marker | null {
+/**
+ * The open hold as the one mark every card draws: a warn `on hold` whose title names the time,
+ * author and reason; `note` is what the title adds to the text.
+ */
+export function holdMark({ hold }: Pick<BoardRow, 'hold'>) {
   if (hold === undefined) return null;
-  const words = `On hold ${holdSince(hold)}`;
-  return { tone: 'warn', icon: 'clock', text: 'on hold', title: words, label: words };
+  const note = `since ${formatDataTime(Date.parse(hold.since))} by ${actorName(hold.author)}: ${hold.reason}`;
+  return { tone: 'warn', text: 'on hold', title: `On hold ${note}`, note } as const;
+}
+
+/** The hold on a task card: the shared mark with a clock, its title as the label. */
+function holdMarker(row: BoardRow): Marker | null {
+  const mark = holdMark(row);
+  if (mark === null) return null;
+  const { tone, text, title } = mark;
+  return { tone, icon: 'clock', text, title, label: title };
 }
 
 /** `returned`, with ` · N findings` when the return counted them. */
@@ -315,7 +322,7 @@ export function markers(row: BoardRow, spurUiOrigin: string | null): Marker[] {
     awaitedMarker(row),
     qaMarker(row),
     ...blockMarkers(row.blocks),
-    holdMarker(row.hold),
+    holdMarker(row),
     returnedMarker(row.returned),
     draft,
     shadowMarker(row),
