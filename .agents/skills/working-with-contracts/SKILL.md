@@ -42,23 +42,25 @@ Read `.agents/skills/working-with-contracts/references/enum-value.md`.
   never as an error.
 - Envelope: `eventEnvelopeSchema` is a plain `z.object` and drops unknown keys. Add a new envelope
   field to it as optional; a required one makes stored lines `invalid`, a user-visible break.
-- An older release skips a new kind and keeps a new optional top-level payload field (payloads
-  are loose; a fact schema inside one stays strict): no migration. A new envelope field is a new
-  `event` column and brings its own migration.
-- An older release rejects a new `ACTORS`, payload or stored enum value: the row fails its schema,
-  or an operation output throws in `entry.output.parse` (`packages/core/src/app/queries.ts`).
-- Core reads stored JSON of strict schemas, such as the fact snapshots in
-  `packages/contracts/src/facts.ts` and `turnHandedSchema`, with a throwing `parseJson`
-  (`packages/core/src/store/json.ts`), so an older release rejects a new field in them. A `meta`
-  cache whose reader catches that throw and rebuilds the row on a later poll, such as
-  `cancelledChecksSchema`, needs no migration.
+- An older release skips a new kind and keeps a new optional top-level payload field (a fact
+  schema inside a loose payload stays strict): no migration. A new envelope field is an `event`
+  column with its own migration.
+- An older release rejects a new `ACTORS`, payload or stored enum value. Migrate when a read it
+  depends on throws or drops the row: an operation output (`entry.output.parse` in
+  `packages/core/src/app/queries.ts`) or a state read like the move view or review tasks. A value
+  only History summaries read falls back to fixed text (`payloadSummary` in
+  `packages/core/src/app/history.ts`): no migration.
+- Core reads strict stored JSON, such as the fact snapshots in `packages/contracts/src/facts.ts`
+  and `turnHandedSchema`, with a throwing `parseJson` (`packages/core/src/store/json.ts`), so an
+  older release rejects a new field. A `meta` cache whose reader catches the throw and rebuilds
+  the row on a later poll, such as `cancelledChecksSchema`, needs none.
 - Data the previous release rejects ships with a migration; a marker migration is enough.
-  `board rollback` restores the pre-update backup when the migration count changed
-  (`schemaChanged` in `packages/cli/src/update.ts`). Add a case to `describe('board rollback')` in
+  `board rollback` restores the pre-update backup on a migration count change (`schemaChanged` in
+  `packages/cli/src/update.ts`). Add a case to `describe('board rollback')` in
   `packages/cli/test/update.test.ts`: the update installs the real
   `packages/core/src/store/migrations` files, the snapshot holds them without this PR's file, and
-  rollback reports `database: 'restored'`. State in the PR Risk section and the squash commit body
-  that a rollback loses board activity made after the update. No `BREAKING CHANGE:` footer for it.
+  rollback reports `database: 'restored'`. The PR Risk section and squash commit body say a
+  rollback loses board activity since the update. No `BREAKING CHANGE:` footer.
 - Do not bump `EVENT_VERSION` for a new kind, a new optional field or a new enum value. Bump it
   only for an envelope change the current reader cannot read; that bump is a user-visible break,
   and the reader keeps parsing every earlier `v`.
