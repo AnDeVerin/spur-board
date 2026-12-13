@@ -1417,13 +1417,15 @@ describe('snapshot', () => {
     // #1040 adds the reviews space to status.get transport[].spaces.
     // #1044 adds the optional times of task.history events, the exact values behind the summary,
     // absent from an older daemon.
+    // #1065 adds the optional stopReason of session facts in status.get and task.get, present
+    // only for a stopped session.
     // #1064 adds block.hold, the hold block type, the on_hold task hold, the task-curator grant,
     // the optional hold of task.get why and status.get tasks, the hold unblock grants and the
     // block.escalate preconditions, rewords the holds, openBlocks and blocks descriptions, and
     // adds the grant rule flows that keep the block.hold worker grant to dev tasks, named in the
     // grant rule description.
     expect(await catalogVersion(baseline)).toBe(
-      'ca26ec0d1e9612b694d427bac76880f6a3444eb3f5ac818283a7b0965bbfd45c',
+      'c0df513a238b6f90da08a58410d549360dfe9e6b6614af945265115ed536a149',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

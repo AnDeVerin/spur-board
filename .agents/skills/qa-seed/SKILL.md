@@ -27,7 +27,9 @@ verbs and scenario names; this card keeps the rules and traps.
   the timeout is 0-600 s.
 - `pnpm stand wait scenario` with nothing seeded exits 1.
 - Follow `pnpm stand poll` with `wait sources-polled` or `wait outbox-drained`.
-- `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift.
+- `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift. A Spur health stall
+  check is the exception: it shifts under Spur's stale window (2,000,000 ms) and skips that poll
+  (`spurTurnStall`).
 - The web reads ages against the browser clock, not the stand clock, and shows a future time as
   `0m` (`age` in `packages/web/src/board/card.ts`). A seed that needs visible ages backdates rows
   with `board.direct`, as `readme-board` does.
@@ -49,6 +51,8 @@ verbs and scenario names; this card keeps the rules and traps.
 - `fake spur session <id> --queue hold` keeps later sends in the session's Spur queue, as a busy
   session does, so the board holds the next ring; `--queue deliver` empties it. Run
   `pnpm stand poll` after either so the board reads the queue.
+- `--status stopped --state stale --stopReason stale_timeout` parks a session; a send
+  relaunches it, `pnpm stand poll` shows it.
 - `fake slack post --text <t>` posts a new operator message in the orchestrators channel and
   prints its fake Slack message number `<n>`; follow up or `close` it with
   `fake slack click <n> answer --text`.

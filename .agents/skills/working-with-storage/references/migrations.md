@@ -15,8 +15,10 @@
 - New tables are `STRICT` and follow the header of
   `packages/core/src/store/migrations/0001_init.sql`: timestamps as ISO-8601 UTC text, JSON as
   text checked by zod, flags as `CHECK (x IN (0, 1))` because SQLite bindings reject JS booleans.
-  Enum columns are `TEXT` with no `CHECK`, so a new value needs no migration; a `CHECK` change
-  would need a rebuild.
+  Enum columns are `TEXT` with no `CHECK`, so a new value needs no schema change; a value the
+  previous release rejects still ships with a marker migration
+  (`.agents/skills/working-with-contracts/references/rollback-safety.md`). A `CHECK` change would
+  need a rebuild.
 - Pair nullable identity columns in a partial unique index with per-entity non-null `CHECK`s:
   SQLite treats NULL values as distinct (`packages/core/src/store/migrations/0001_init.sql`).
 - Store the token hash and approval metadata in `operator_token`, never the raw bearer value;

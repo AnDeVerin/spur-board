@@ -65,6 +65,7 @@ const sessionWire = z.object({
   branch: z.string().nullable().optional(),
   status: z.string().min(1),
   state: z.string().min(1),
+  stopReason: z.string().nullable().optional(),
   rateLimitResetAt: z.iso.datetime().optional(),
   lastActivityAt: z.iso.datetime().nullable().optional(),
   slots: z.object({ links: linksWire.optional() }).optional(),
@@ -308,6 +309,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
       lastActivityAt: wire.lastActivityAt ?? null,
       endedAt: endReason === null ? null : observedAt,
       endReason,
+      ...(wire.status === 'stopped' && wire.stopReason ? { stopReason: wire.stopReason } : {}),
       ...(queuedRings.length > 0 ? { queuedRings } : {}),
     });
   }

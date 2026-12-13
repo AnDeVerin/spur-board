@@ -21,9 +21,22 @@ questions fall back to operator. Operator conversations await their project.
 Exhaustion alerts the operator, except removals, quiet-turn reminders and operator rings;
 curator questions move to operator.
 
+A linked worker or orchestrator, the asking worker or operator-agent session, or the turn
+holder due a wait-wake ring, that Spur stopped for silence (`stopReason: stale_timeout`, still
+listed, health not `error`) is rung when no live session is: Spur relaunches it on the send. A
+quiet-turn reminder queued before its holder parked can still be sent while the holder's last
+reported health is `waiting` (health changes reach the Board only after health smoothing, so
+this can be some time after Spur parks it), and Spur relaunches the holder; once the reported
+health is no longer `waiting`, the reminder waits until the holder is back. A
+session stopped any other way, completed or killed is not rung. Spur refusing the send
+(a missing workspace too) is retried for 30 minutes, then the ring ends and the operator is
+alerted; a quiet-turn reminder or wait-wake ring ends with only a `doorbell_undelivered` event.
+A 4xx other than 408, 409, 425 or 429 ends the ring at once.
+
 A taken turn is reminded, then flagged stuck, after `health.idleInDevAfterMs` of quiet;
 a named column orchestrator's turn uses the column's
-`quietTurnAfterMs`. When the column's untaken turns have no live session to ring for
+`quietTurnAfterMs`. When the column's untaken turns have no session to ring (a linked
+orchestrator Spur parked for silence still counts) for
 its `noRecipientAfterMs` (default 10 minutes, from the later of the ring's creation and the
 loss of the last eligible recipient: its first end, absence or finished state), the operator gets one `no-session:` inbox item per column.
 An open hold addressed to the turn's role stops the reminder and the stuck flag.

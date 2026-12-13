@@ -33,6 +33,9 @@ retry and actor rules.
 - A schema change is the next numbered file under `packages/core/src/store/migrations/` plus its
   pin in `PINS` in `packages/core/test/store/migrations.test.ts`; a missing pin fails with the
   line to add (`packages/core/test/store/migrations.test.ts`, `describe('migrate')`).
+- A marker migration, a file with only a comment, is a valid migration with its pin: it makes
+  `board rollback` restore the pre-update backup; when one is needed:
+  `.agents/skills/working-with-contracts/references/rollback-safety.md`.
 - Never edit a committed migration file. Changing the pin of an existing file is a review
   blocker (`packages/core/test/store/migrations.test.ts`, `describe('migration pins')`).
 - In the same commit, update the row types in `packages/core/src/store/schema.ts`, `sampleRows`

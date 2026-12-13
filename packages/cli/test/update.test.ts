@@ -492,6 +492,38 @@ function addMigration(s: Stand) {
   writeFileSync(join(s.packageRoot, 'dist', 'migrations', '0003_new.sql'), 'SELECT 3;\n');
 }
 
+/** The migration files this release ships, as `pnpm package:build` copies them. */
+const REAL_MIGRATIONS = fileURLToPath(new URL('../../core/src/store/migrations/', import.meta.url));
+/** Added so a rollback across the release that adds session `stopReason` restores the backup. */
+const STOP_REASON_MARKER = '0038_session_stop_reason.sql';
+
+/** Fills the package's `dist/migrations` with the real files, `except` left out. */
+function realMigrations(s: Stand, except?: string) {
+  const dir = join(s.packageRoot, 'dist', 'migrations');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir);
+  for (const name of readdirSync(REAL_MIGRATIONS).filter((file) => file.endsWith('.sql'))) {
+    if (name !== except) {
+      writeFileSync(join(dir, name), readFileSync(join(REAL_MIGRATIONS, name)));
+    }
+  }
+}
+
+/**
+ * A stand on the release before the marker that updates to this one: the installed package
+ * has every real migration but the marker, and the install brings this release's files.
+ */
+async function acrossStopReasonMarker() {
+  const s = await stand();
+  realMigrations(s, STOP_REASON_MARKER);
+  const install = s.behaviour.install;
+  s.behaviour.install = () => {
+    realMigrations(s);
+    return install();
+  };
+  return s;
+}
+
 describe('board update', () => {
   it('U0: update and rollback refuse a plain-http non-loopback BOARD_DAEMON_URL before the lock', async () => {
     const s = await stand();
@@ -1111,6 +1143,19 @@ describe('board update', () => {
       expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     }
     expect(readdirSync(dirname(s.packageRoot))).toEqual(['spur-board']);
+  });
+
+  it('U4: a failed update across the session stopReason marker migration restores the database', async () => {
+    const s = await acrossStopReasonMarker();
+    const original = tree(s.packageRoot);
+    const service = s.behaviour.serviceInstall;
+    s.behaviour.serviceInstall = (run) => (run === 1 ? fail(4, 'start failed') : service(run));
+    const result = await s.run(['--json', 'update']);
+
+    expect(result.exit, result.stderr).toBe(4);
+    expect(errorOf(result.stderr).hint).toContain('restored from the backup');
+    expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
+    expect(tree(s.packageRoot)).toEqual(original);
   });
 
   it('U4: a check that blocks in only one doctor run does not roll back', async () => {
@@ -1754,6 +1799,24 @@ describe('board rollback', () => {
       `Board changes and journal events recorded after ${s.state().startedAt}.`,
     );
     expect(s.state().status).toBe('rolled-back');
+  });
+
+  it('R2: restores the database on a rollback across the session stopReason marker migration', async () => {
+    const s = await acrossStopReasonMarker();
+    const original = tree(s.packageRoot);
+    expect((await s.run(['--json', 'update'])).exit).toBe(0);
+    const before = s.calls.length;
+    const result = await s.run(['--json', 'rollback', '--yes']);
+
+    expect(result.exit, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ database: 'restored' });
+    expect(s.calls.slice(before).map((call) => call.args)).toContainEqual([
+      s.bin,
+      'copy-database',
+      s.backup,
+      s.dbFile,
+    ]);
+    expect(tree(s.packageRoot)).toEqual(original);
   });
 
   it('R2: keeps the database when the schema did not change', async () => {
