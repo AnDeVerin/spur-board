@@ -239,6 +239,8 @@ export function authorize(
       (rule) =>
         (rule.blockTypes === undefined ||
           (target.block !== null && rule.blockTypes.includes(target.block.type))) &&
+        (rule.flows === undefined ||
+          (target.task !== null && rule.flows.includes(target.task.flow))) &&
         matches(rule, actor, target, state.config),
     )
   ) {

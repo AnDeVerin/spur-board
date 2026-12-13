@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BLOCK_TYPES, type BlockType } from '../enums.ts';
+import { BLOCK_TYPES, FLOW_IDS, type BlockType } from '../enums.ts';
 import { ERRORS, type ServerErrorCode } from '../errors.ts';
 
 /** Who may call an operation. Core evaluates them (#34); the catalog only declares them. */
@@ -16,8 +16,8 @@ export type Grant = (typeof GRANTS)[number];
 
 /**
  * One way to be allowed to call an operation. `mode` limits the rule to one branch of the
- * input's `mode` discriminator; `blockTypes` limits it to blocks of those types. A caller that
- * matches no rule gets `forbidden`.
+ * input's `mode` discriminator; `blockTypes` limits it to blocks of those types; `flows` limits it
+ * to tasks of those flows. A caller that matches no rule gets `forbidden`.
  */
 export const grantRuleSchema = z
   .strictObject({
@@ -32,6 +32,11 @@ export const grantRuleSchema = z
       .min(1)
       .optional()
       .describe('Block types the rule applies to; absent means every type.'),
+    flows: z
+      .array(z.enum(FLOW_IDS))
+      .min(1)
+      .optional()
+      .describe('Task flows the rule applies to; absent means every flow.'),
   })
   .describe('A grant rule: who may call the operation, optionally for one mode or block type.');
 export type GrantRule = z.output<typeof grantRuleSchema>;

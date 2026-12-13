@@ -1154,7 +1154,7 @@ export const OPERATIONS = [
     }),
     output: blockOutput,
     grants: [
-      { grant: 'task-worker' },
+      { grant: 'task-worker', flows: ['dev'] },
       { grant: 'column-orchestrator' },
       { grant: 'task-curator' },
       { grant: 'operator' },

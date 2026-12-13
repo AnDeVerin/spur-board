@@ -10,7 +10,8 @@ keyed `board hold <task> --reason <text>` (MCP `block_hold`). The reason says wh
 for and for what.
 
 - The task's worker, the orchestrator of its column, its curator and the operator may hold it;
-  another agent gets `forbidden`, an archived task `task_archived`.
+  another agent gets `forbidden`, an archived task `task_archived`. A reviews task has no
+  curator, and its worker cannot hold it either.
 - The hold is a block of type `hold`, written by the caller. Its addressee is the role of the
   task's open turn; with no open turn, the caller's role (on a reviews task, as for its other
   blocks).

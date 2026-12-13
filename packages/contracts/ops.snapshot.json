@@ -1,5 +1,5 @@
 {
-  "version": "15da671d184f22b2dd8e094d81ef1d3005440d796cbaf42c589ef2b77f964854",
+  "version": "91bc4cf696a5951eb0acfd4d649ec70c5a78d5ab9944a765ba9cc7a64335b05b",
   "grants": [
     "operator",
     "project-agent",
@@ -7932,6 +7932,12 @@
                               "type": "string",
                               "enum": ["code", "needs_input", "dependency", "external", "hold"]
                             }
+                          },
+                          "flows": {
+                            "description": "Task flows the rule applies to; absent means every flow.",
+                            "minItems": 1,
+                            "type": "array",
+                            "items": { "type": "string", "enum": ["dev", "reviews"] }
                           }
                         },
                         "required": ["grant"],
@@ -11405,7 +11411,7 @@
       "kind": "mutation",
       "description": "Put a task on hold while it waits for an answer from outside the Board.",
       "grants": [
-        { "grant": "task-worker" },
+        { "grant": "task-worker", "flows": ["dev"] },
         { "grant": "column-orchestrator" },
         { "grant": "task-curator" },
         { "grant": "operator" }

@@ -554,6 +554,14 @@ describe('authorize catalog grants', () => {
       );
     });
 
+    it('denies the worker hold on a reviews task, not on a dev task', () => {
+      const hold = operation('block.hold');
+      expect(authorize(hold.grants, actors.worker, state('code')).status).toBe('allowed');
+      expect(authorize(hold.grants, actors.worker, state('code', undefined, true)).status).toBe(
+        'denied',
+      );
+    });
+
     it("lets a hold's author release it with a reason", () => {
       expect(authorize(unblock.grants, actors.author, state('hold', 'reason')).status).toBe(
         'allowed',
