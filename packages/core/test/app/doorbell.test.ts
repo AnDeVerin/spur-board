@@ -4229,48 +4229,105 @@ describe('turns', () => {
         },
       );
 
-      // A hold silences only the waiting health; a session failure keeps its own alert. Without
-      // a hold the stall question stands in for the health alert; `stopped` raises neither.
-      it.each([
-        { state: 'needs_input', hold: true, alert: null, stall: false },
-        { state: 'error', hold: true, alert: 'stuck_worker', stall: false },
-        { state: 'stopped', hold: true, alert: null, stall: false },
-        { state: 'needs_input', hold: false, alert: null, stall: true },
-        { state: 'error', hold: false, alert: null, stall: true },
-      ] as const)(
-        'a $state worker on a held turn: hold $hold, health alert $alert, stall question $stall',
-        async (row) => {
-          const ctx = await setup({ config: policyBoard('none') });
-          await takenByWorker(ctx);
-          await health(ctx, 'worker-1', 'web', row.state, ctx.now());
-          await ctx.store.db
-            .updateTable('session_snapshot')
-            .set({ absent_since: null })
-            .where('id', '=', 'worker-1')
-            .execute();
-          await polled(ctx, ctx.now().getTime() + 1);
-          if (row.hold) await holdOp(ctx, CURATOR, 'hold-1');
-          for (let round = 0; round < 3; round += 1) {
-            ctx.advance(
-              Math.max(
-                IDLE,
-                ctx.config.health.turnStallAfterMs,
-                ctx.config.health.errorAfterMs,
-                ctx.config.health.needsInputAfterMs,
-              ),
-            );
-            await boardTick(ctx);
-            await step(ctx);
-          }
-          const keys = await activeKeys(ctx);
-          expect(keys.filter((key) => key.startsWith('health:1:worker-1:'))).toEqual(
-            row.alert === null ? [] : [`health:1:worker-1:${row.alert}`],
+      const QA_ORCHESTRATOR: ActorId = 'agent:qa/qa-1';
+      /**
+       * The health and stall items of the recipient of a taken turn whose session sits in
+       * `state`: worker-1, linked to the task, or qa-1, the Dev orchestrator that took the turn
+       * through its project alone.
+       */
+      const recipientItems = async (
+        recipient: 'linked worker' | 'unlinked orchestrator',
+        state: string,
+        hold: boolean,
+      ) => {
+        const orchestrator = recipient === 'unlinked orchestrator';
+        const session = orchestrator ? 'qa-1' : 'worker-1';
+        const ctx = await setup({ config: policyBoard(orchestrator ? 'qa' : 'none') });
+        if (orchestrator) {
+          await addSession(ctx, 'qa-1', 'qa');
+          await open(ctx);
+          await step(ctx);
+          await ctx.apply(ctx.ops.ack, T1, QA_ORCHESTRATOR, 'ack-orchestrator');
+          // The linked worker of the task stays busy and out of the picture.
+          await health(ctx, 'worker-1', 'web', 'working', ctx.now());
+        } else await takenByWorker(ctx);
+        await health(ctx, session, orchestrator ? 'qa' : 'web', state, ctx.now());
+        await ctx.store.db
+          .updateTable('session_snapshot')
+          .set({ absent_since: null })
+          .where('id', '=', session)
+          .execute();
+        await polled(ctx, ctx.now().getTime() + 1);
+        if (hold) await holdOp(ctx, CURATOR, 'hold-1');
+        for (let round = 0; round < 3; round += 1) {
+          ctx.advance(
+            Math.max(
+              IDLE,
+              ctx.config.health.turnStallAfterMs,
+              ctx.config.health.errorAfterMs,
+              ctx.config.health.needsInputAfterMs,
+            ),
           );
-          expect(await SIGNALS['stall question'](ctx)).toBe(row.stall);
+          await boardTick(ctx);
+          await step(ctx);
+        }
+        const links = await ctx.store.db
+          .selectFrom('link')
+          .select('id')
+          .where('session_id', '=', session)
+          .execute();
+        expect(links.length > 0).toBe(!orchestrator);
+        return (await activeKeys(ctx)).flatMap((key) =>
+          key.startsWith(`turn-stall:1:${session}:`)
+            ? ['stall question']
+            : key.startsWith(`health:1:${session}:`)
+              ? [key.slice(`health:1:${session}:`.length)]
+              : [],
+        );
+      };
+      // A hold silences only the waiting health of the turn's recipient. Any other health gets
+      // the items it gets without a hold, whether the session is linked to the task or took the
+      // turn through its project alone; the stall question stands in for its health alert.
+      it.each([
+        { recipient: 'linked worker', state: 'needs_input', hold: true, items: [] },
+        {
+          recipient: 'linked worker',
+          state: 'needs_input',
+          hold: false,
+          items: ['stall question'],
+        },
+        { recipient: 'linked worker', state: 'error', hold: true, items: ['stall question'] },
+        { recipient: 'linked worker', state: 'error', hold: false, items: ['stall question'] },
+        { recipient: 'linked worker', state: 'stopped', hold: true, items: ['stall question'] },
+        { recipient: 'unlinked orchestrator', state: 'needs_input', hold: true, items: [] },
+        {
+          recipient: 'unlinked orchestrator',
+          state: 'needs_input',
+          hold: false,
+          items: ['stall question'],
+        },
+        {
+          recipient: 'unlinked orchestrator',
+          state: 'error',
+          hold: true,
+          items: ['stall question'],
+        },
+        {
+          recipient: 'unlinked orchestrator',
+          state: 'error',
+          hold: false,
+          items: ['stall question'],
+        },
+      ] as const)(
+        'a $state $recipient on a taken turn, hold $hold: $items',
+        async ({ recipient, state, hold, items }) => {
+          const got = await recipientItems(recipient, state, hold);
+          expect(got).toEqual(items);
+          if (hold && state !== 'needs_input')
+            expect(got).toEqual(await recipientItems(recipient, state, false));
         },
       );
 
-      const QA_ORCHESTRATOR: ActorId = 'agent:qa/qa-1';
       it.each([
         {
           name: 'no hold',

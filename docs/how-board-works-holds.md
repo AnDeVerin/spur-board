@@ -28,7 +28,7 @@ While it does, the turn gets:
 
 - no quiet-turn reminder, and a queued one waits;
 - no `stuck-turn:` item;
-- no `turn-stall:` question, taken or not;
+- no `turn-stall:` question of a recipient in `needs_input`, taken or not;
 - no `worker_idle` health item of the turn's recipient, taken or not: the session that took it,
   else the session its ring reaches; another session of the task keeps its own;
 - no `needs_input` health item of that recipient, since it waits for the outside answer;
@@ -41,9 +41,9 @@ until that turn closes.
 
 Everything else works as without a hold: dispatcher moves and returns, red-check and conflict
 turns, answers and course notes, the turn's own rings until acked, `worker_ended`, the
-`stuck_worker` or `stuck_orchestrator` item of a recipient session in `error`, and a
-`board wait` the holder starts, its wake ring included. A hold is not a wait: it adds nothing to
-the turn's wait count or wait time.
+`turn-stall:` question of a recipient session in `error`, `stopped` or `rate_limited`, linked to
+the task or not, and a `board wait` the holder starts, its wake ring included. A hold is not a
+wait: it adds nothing to the turn's wait count or wait time.
 
 ## How it ends
 
