@@ -1423,9 +1423,9 @@ describe('snapshot', () => {
     // the optional hold of task.get why and status.get tasks, the hold unblock grants and the
     // block.escalate preconditions, rewords the holds, openBlocks and blocks descriptions, and
     // adds the grant rule flows that keep the block.hold worker grant to dev tasks, named in the
-    // grant rule description.
+    // grant rule description, and names in block.hold the stall questions it stops.
     expect(await catalogVersion(baseline)).toBe(
-      'c0df513a238b6f90da08a58410d549360dfe9e6b6614af945265115ed536a149',
+      '12af7c0fe7b8c402c347c04c1c5a8a23558586b0140700458f5b61a732e24472',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
