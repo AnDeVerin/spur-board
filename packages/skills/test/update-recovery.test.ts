@@ -14,7 +14,7 @@ describe('rollback recovery copy docs', () => {
       const text = flat(read(path)).toLowerCase();
       expect(text, path).toContain('.recovery.sqlite');
       expect(text, path).toContain('does not merge it back');
-      expect(text, path).toContain('the next update removes it');
+      expect(text, path).toContain('the next successful update removes it');
     }
   });
 });

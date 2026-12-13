@@ -569,15 +569,21 @@ it starts; the lock ends when all of them have exited, and the file stays.
 Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
 the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the
 rollback leaves and the update's start time. It makes the copy first, before it restores the
-package. The automatic rollback after a failed update runs the release the update started from:
-when that release predates recovery copies, it restores the backup with no copy, and its hint
-names none. A copy exists only when the hint or the `board rollback` result names its path. Any changes made after the update are in the copy, not in the restored database. The
-Board does not merge it back. When the new version had already migrated the database, the
-restored version cannot open the copy: its schema is newer. A failed copy stops the rollback
-before the package and database restore. Do not delete the copy before the rollback finishes: a
-retry keeps the first copy, so changes made after that attempt are not in it, and the retry
-discards them; the consent text says so. The next update removes it with the previous
-backup; copy it elsewhere to keep it.
+package, with the installed `board`; when that binary is missing or fails, it uses the copy of
+the previous package in `update/package-<version>/`. Any changes made after the update are in
+the copy, not in the restored database. The Board does not merge it back. When the new version
+had already migrated the database, the restored version cannot open the copy: its schema is
+newer. A failed copy stops the rollback before the package and database restore.
+
+A copy exists only when the hint or the `board rollback` result names its path. A restored
+database with no path named means no copy was made: either there was no database to copy, or
+the update started from a release that predates recovery copies, since the automatic rollback
+after a failed update runs the release the update started from.
+
+Do not delete the copy before the rollback finishes: a retry keeps the first copy, so changes
+made after that attempt are not in it, and the retry discards them; the consent text, the hint
+and the result say so. A failed update keeps the copy. The next successful update removes it;
+copy it elsewhere to keep it.
 
 If `board` no longer runs, recover by hand, with `<data>` for the data directory above and
 `<prefix>` for the npm prefix the package was installed into:

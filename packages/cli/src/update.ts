@@ -95,11 +95,20 @@ const stateSchema = z.object({
 });
 type UpdateState = z.output<typeof stateSchema>;
 
+/** A copy of the live database a rollback keeps; `reused` when an earlier attempt made it. */
+interface Recovery {
+  path: string;
+  reused: boolean;
+}
+
 interface RollbackResult {
   database: 'restored' | 'kept';
   /** The copy of the live database taken before the restore, when one exists. */
-  recovery: string | null;
+  recovery: Recovery | null;
 }
+
+/** The suffix of the recovery copies in the backup dir, which only a successful update removes. */
+const RECOVERY_SUFFIX = '.recovery.sqlite';
 
 const doctorSchema = z.array(
   z.object({
@@ -273,17 +282,20 @@ function readState(file: string): UpdateState | undefined {
 
 /**
  * Where a database-restoring rollback keeps the live database first: next to the backup, so it
- * shares its permissions and the next update's cleanup. The update's start time makes the name
- * unique per update and the same for every retry of its rollback.
+ * shares its permissions; the next successful update removes it. The update's start time makes
+ * the name unique per update and the same for every retry of its rollback.
  */
 function recoveryFile(state: UpdateState): string | null {
   if (state.dbBackup === null) return null;
   const stamp = state.startedAt.replace(/[^0-9TZ]/g, '');
-  return join(dirname(state.dbBackup), `board-${state.to}.${stamp}.recovery.sqlite`);
+  return join(dirname(state.dbBackup), `board-${state.to}.${stamp}${RECOVERY_SUFFIX}`);
 }
 
-function recoveryNote(path: string): string {
-  return `The database as it was before the rollback is in ${path}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`;
+/** The sentence that names a recovery copy, in a hint or an operator line. */
+function recoveryNote({ path, reused }: Recovery): string {
+  return reused
+    ? `The copy from the earlier rollback attempt is in ${path}: changes made after the update and before that attempt are in it, not in the restored database; changes made after that attempt are not in it. The Board does not merge it back.`
+    : `The database as it was before the rollback is in ${path}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`;
 }
 
 /** What a database-restoring rollback will keep of the current database, for the consent text. */
@@ -683,6 +695,8 @@ class Updater {
     stopped?: { previous: string | undefined },
   ): Promise<RollbackResult> {
     const current = { ...state, ...(restoreDatabase ? { restoreDatabase } : {}) };
+    const recovery = recoveryFile(state);
+    const earlier = recovery !== null && existsSync(recovery);
     let step = 'stop';
     try {
       writeState(this.stateFile, current);
@@ -703,12 +717,12 @@ class Updater {
       } catch {
         // The error below still names the step; the state keeps its last status.
       }
-      const recovery = recoveryFile(state);
+      const kept = recovery !== null && existsSync(recovery);
       throw new CliError(
         'rollback_failed',
         undefined,
         undefined,
-        `Rolling back to ${state.from} failed at ${failed}: ${detail}. Fix it, then run \`board rollback --yes\`. The package snapshot is ${state.snapshot}${state.dbBackup === null ? '' : ` and the database backup is ${state.dbBackup}`}.${recovery !== null && existsSync(recovery) ? ` The database as it was before the rollback is in ${recovery}.` : ''}`,
+        `Rolling back to ${state.from} failed at ${failed}: ${detail}. Fix it, then run \`board rollback --yes\`. The package snapshot is ${state.snapshot}${state.dbBackup === null ? '' : ` and the database backup is ${state.dbBackup}`}.${kept ? ` ${earlier ? `The copy from the earlier rollback attempt is in ${recovery}; changes made after that attempt are not in it.` : `The database as it was before the rollback is in ${recovery}.`}` : ''}`,
       );
     }
   }
@@ -749,27 +763,37 @@ class Updater {
 
   /**
    * Copies the live database, which holds the changes made since the update, before a restore
-   * replaces it. A retry keeps the first copy: a restore may already have followed it. The copy
-   * runs the from-version binary in the snapshot, since the package is not restored yet.
+   * replaces it. A retry keeps the first copy: a restore may already have followed it. The
+   * package is not restored yet, so the copy runs the installed binary, which runs from the
+   * install volume, and falls back to the from-version binary in the snapshot when the installed
+   * one is missing or fails.
    */
-  private async recoveryCopy(state: UpdateState): Promise<string | null> {
-    const recovery = recoveryFile(state);
-    if (recovery === null) return null;
-    if (existsSync(recovery)) {
+  private async recoveryCopy(state: UpdateState): Promise<Recovery | null> {
+    const path = recoveryFile(state);
+    if (path === null) return null;
+    if (existsSync(path)) {
       this.progress('database recovery copy kept from the earlier attempt');
-      return recovery;
+      return { path, reused: true };
     }
     if (!existsSync(state.dbFile)) {
       this.progress(`database recovery copy skipped: no database at ${state.dbFile}`);
       return null;
     }
-    this.progress('database recovery copy');
-    await this.child(state.snapshot, 'database recovery copy', [
-      'copy-database',
-      state.dbFile,
-      recovery,
-    ]);
-    return recovery;
+    const roots = existsSync(this.bin(state.packageRoot))
+      ? [state.packageRoot, state.snapshot]
+      : [state.snapshot];
+    let failure: unknown;
+    for (const root of roots) {
+      this.progress(`database recovery copy with ${this.bin(root)}`);
+      try {
+        await this.child(root, 'database recovery copy', ['copy-database', state.dbFile, path]);
+        return { path, reused: false };
+      } catch (error) {
+        this.progress(`database recovery copy with ${this.bin(root)} failed (${detailOf(error)})`);
+        failure = error;
+      }
+    }
+    throw failure;
   }
 }
 
@@ -1086,8 +1110,11 @@ async function update(
         removeQuietly(join(updater.updateDir, name));
       }
     }
+    // Recovery copies stay until an update succeeds: a failed one may roll back again.
     for (const name of readdirSync(backupDir)) {
-      if (join(backupDir, name) !== backup) removeQuietly(join(backupDir, name));
+      if (join(backupDir, name) !== backup && !name.endsWith(RECOVERY_SUFFIX)) {
+        removeQuietly(join(backupDir, name));
+      }
     }
   } catch (error) {
     updater.progress(`cleanup skipped (${detailOf(error)})`);
@@ -1130,6 +1157,14 @@ async function update(
       }
     }
     updater.finish(state, 'succeeded', null);
+    // Best effort, as the cleanup above: no rollback can follow this update's success.
+    try {
+      for (const name of readdirSync(backupDir)) {
+        if (name.endsWith(RECOVERY_SUFFIX)) removeQuietly(join(backupDir, name));
+      }
+    } catch (error) {
+      updater.progress(`recovery copy cleanup skipped (${detailOf(error)})`);
+    }
     const stale = report.find((check) => check.id === 'sessions.stale');
     const operator = [
       MCP_LINE,
@@ -1231,7 +1266,7 @@ async function rollback(
     to: state.from,
     database,
     lost,
-    recovery,
+    recovery: recovery?.path ?? null,
     operator: [MCP_LINE, ...(recovery === null ? [] : [recoveryNote(recovery)])],
   };
 }

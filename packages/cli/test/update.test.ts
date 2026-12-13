@@ -1094,7 +1094,7 @@ describe('board update', () => {
     ],
   ];
 
-  it.each(triggers)('U4: rolls back when %s', async (_name, step, restored, arrange) => {
+  it.each(triggers)('U4: rolls back when %s', async (name, step, restored, arrange) => {
     const s = await stand();
     const original = tree(s.packageRoot);
     arrange(s);
@@ -1116,7 +1116,9 @@ describe('board update', () => {
         : ['service install', 'skills install'],
     );
     if (restored) {
-      expect(s.calls.at(-4)?.args).toEqual([s.snapshotBin, 'copy-database', s.dbFile, s.recovery]);
+      // Without the installed package, the from-version binary in the snapshot makes the copy.
+      const recoveryBin = name.startsWith("(a')") ? s.snapshotBin : s.bin;
+      expect(s.calls.at(-4)?.args).toEqual([recoveryBin, 'copy-database', s.dbFile, s.recovery]);
       expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
       expect(error.hint).toContain(
         `The database as it was before the rollback is in ${s.recovery}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
@@ -1660,7 +1662,7 @@ describe('board update', () => {
     });
     const restores = s.calls.slice(before).filter((call) => call.label === 'copy-database');
     expect(restores.map((call) => call.args)).toEqual([
-      [s.snapshotBin, 'copy-database', s.dbFile, s.recovery],
+      [s.bin, 'copy-database', s.dbFile, s.recovery],
       [s.bin, 'copy-database', s.backup, s.dbFile],
     ]);
     expect(tree(s.packageRoot)).toEqual(original);
@@ -1684,7 +1686,7 @@ describe('board update', () => {
     expect(readdirSync(join(s.updateDir, 'db'))).toEqual(['board-1.1.0.sqlite']);
   });
 
-  it('U9: the next update after a rollback removes its recovery copy with the old backup', async () => {
+  it('U9: a failed later update keeps the recovery copy and a successful one removes it', async () => {
     const s = await stand();
     const install = s.behaviour.install;
     s.behaviour.install = () => {
@@ -1694,12 +1696,18 @@ describe('board update', () => {
     expect((await s.run(['--json', 'update'])).exit).toBe(0);
     const back = await s.run(['--json', 'rollback', '--yes']);
     expect(back.exit, back.stderr).toBe(0);
-    expect(readdirSync(join(s.updateDir, 'db')).sort()).toEqual([
-      'board-1.0.0.sqlite',
-      basename(s.recovery),
-    ]);
+    const withCopy = ['board-1.0.0.sqlite', basename(s.recovery)];
+    expect(readdirSync(join(s.updateDir, 'db')).sort()).toEqual(withCopy);
 
     s.clock.t += 60_000;
+    s.behaviour.install = () => fail(1, 'npm error\n');
+    const failed = await s.run(['--json', 'update']);
+    expect(failed.exit).toBe(4);
+    expect(errorOf(failed.stderr).code).toBe('update_rolled_back');
+    expect(readdirSync(join(s.updateDir, 'db')).sort()).toEqual(withCopy);
+
+    s.clock.t += 60_000;
+    s.behaviour.install = install;
     const again = await s.run(['--json', 'update']);
     expect(again.exit, again.stderr).toBe(0);
     expect(readdirSync(join(s.updateDir, 'db'))).toEqual(['board-1.0.0.sqlite']);
@@ -1783,7 +1791,7 @@ describe('board rollback', () => {
       'service install',
       'skills install',
     ]);
-    expect(callsAfter()[2]?.args).toEqual([s.snapshotBin, 'copy-database', s.dbFile, s.recovery]);
+    expect(callsAfter()[2]?.args).toEqual([s.bin, 'copy-database', s.dbFile, s.recovery]);
     expect(callsAfter()[3]?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     expect(tree(s.packageRoot)).toEqual(original);
     const output = JSON.parse(result.stdout) as {
@@ -1874,7 +1882,7 @@ describe('board rollback', () => {
     const result = await s.run(['--json', 'rollback', '--yes']);
 
     expect(result.exit, result.stderr).toBe(0);
-    expect(callsAfter()[2]?.args).toEqual([s.snapshotBin, 'copy-database', s.dbFile, s.recovery]);
+    expect(callsAfter()[2]?.args).toEqual([s.bin, 'copy-database', s.dbFile, s.recovery]);
     expect(callsAfter()[2]?.lockFd).toBeTypeOf('number');
     expect(callsAfter()[3]?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     expect(dirname(s.recovery)).toBe(dirname(s.backup));
@@ -1894,15 +1902,18 @@ describe('board rollback', () => {
     const { s, original, callsAfter } = await updated(true);
     const installed = tree(s.packageRoot);
     const copy = s.behaviour.copy;
-    let recoveries = 0;
-    s.behaviour.copy = (args) => {
-      if (args[3] !== s.recovery) return copy(args);
-      recoveries += 1;
-      return recoveries === 1 ? fail(1, 'disk full\n') : copy(args);
-    };
+    let failing = true;
+    s.behaviour.copy = (args) =>
+      args[3] === s.recovery && failing ? fail(1, 'disk full\n') : copy(args);
     const result = await s.run(['--json', 'rollback', '--yes']);
 
     expect(result.exit).toBe(4);
+    // The installed binary failed, then the snapshot one.
+    expect(
+      callsAfter()
+        .filter((call) => call.args[3] === s.recovery)
+        .map((call) => call.args[0]),
+    ).toEqual([s.bin, s.snapshotBin]);
     const error = errorOf(result.stderr);
     expect(error.code).toBe('rollback_failed');
     expect(error.hint).toContain('failed at database recovery copy');
@@ -1914,6 +1925,7 @@ describe('board rollback', () => {
     // The installed package, whose CLI makes the copy, stays for the retry.
     expect(tree(s.packageRoot)).toEqual(installed);
 
+    failing = false;
     const again = await s.run(['--json', 'rollback', '--yes']);
     expect(again.exit, again.stderr).toBe(0);
     expect(JSON.parse(again.stdout)).toMatchObject({ database: 'restored', recovery: s.recovery });
@@ -1921,45 +1933,142 @@ describe('board rollback', () => {
     expect(tree(s.packageRoot)).toEqual(original);
   });
 
-  const consentCases: [string, (s: Stand) => void, (s: Stand) => string][] = [
+  interface RecoveryCase {
+    arrange: (s: Stand) => void;
+    consent: (s: Stand) => string;
+    /** The operator line and update_rolled_back sentence; null when no copy is named. */
+    note: ((s: Stand) => string) | null;
+    /** The rollback_failed sentence; null when no copy is named. */
+    failed: ((s: Stand) => string) | null;
+  }
+  const recoveryCases: [string, RecoveryCase][] = [
     [
-      'a live database',
-      () => {},
-      (s) => `A copy of the current database is kept in ${s.recovery}.`,
+      'a fresh copy',
+      {
+        arrange: () => {},
+        consent: (s) => `A copy of the current database is kept in ${s.recovery}.`,
+        note: (s) =>
+          `The database as it was before the rollback is in ${s.recovery}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
+        failed: (s) => `The database as it was before the rollback is in ${s.recovery}.`,
+      },
     ],
     [
-      'a copy from an earlier attempt',
-      (s) => {
-        writeFileSync(s.recovery, 'row before update\n');
+      'a copy reused from an earlier attempt',
+      {
+        arrange: (s) => {
+          writeFileSync(s.recovery, 'row from the earlier attempt\n');
+        },
+        consent: (s) =>
+          `The copy from the earlier rollback attempt stays in ${s.recovery}; changes made after that attempt are not in it, and this rollback discards them.`,
+        note: (s) =>
+          `The copy from the earlier rollback attempt is in ${s.recovery}: changes made after the update and before that attempt are in it, not in the restored database; changes made after that attempt are not in it. The Board does not merge it back.`,
+        failed: (s) =>
+          `The copy from the earlier rollback attempt is in ${s.recovery}; changes made after that attempt are not in it.`,
       },
-      (s) =>
-        `The copy from the earlier rollback attempt stays in ${s.recovery}; changes made after that attempt are not in it, and this rollback discards them.`,
     ],
     [
-      'no database',
-      (s) => {
-        rmSync(s.dbFile);
+      'no database to copy',
+      {
+        arrange: (s) => {
+          rmSync(s.dbFile);
+        },
+        consent: (s) => `There is no database at ${s.dbFile} to copy.`,
+        note: null,
+        failed: null,
       },
-      (s) => `There is no database at ${s.dbFile} to copy.`,
     ],
   ];
 
-  it.each(consentCases)(
-    'R8: the consent text says what is kept of the database with %s',
-    async (_name, arrange, text) => {
-      const { s, after } = await updated(true);
-      arrange(s);
-      const result = await s.run(['--json', 'rollback']);
+  it.each(recoveryCases)(
+    'R8: every message names the recovery copy as it is with %s',
+    async (_name, expected) => {
+      const others = recoveryCases.filter(([, other]) => other !== expected);
+      const named = (
+        text: string,
+        s: Stand,
+        pick: (c: RecoveryCase) => ((s: Stand) => string) | null,
+      ) => {
+        const own = pick(expected);
+        if (own === null) expect(text).not.toContain('.recovery.sqlite');
+        else expect(text).toContain(own(s));
+        for (const [, other] of others) {
+          const wrong = pick(other);
+          if (wrong !== null && wrong(s) !== own?.(s)) expect(text).not.toContain(wrong(s));
+        }
+      };
 
-      expect(result.exit).toBe(2);
-      expect(result.stderr).toContain(`Lost: Board changes and journal events recorded after`);
-      expect(result.stderr).toContain(text(s));
-      for (const [, , other] of consentCases) {
-        if (other !== text) expect(result.stderr).not.toContain(other(s));
-      }
+      // board rollback: the consent text, then the result and its operator lines.
+      const { s, after } = await updated(true);
+      expected.arrange(s);
+      const asked = await s.run(['--json', 'rollback']);
+      expect(asked.exit).toBe(2);
+      named(asked.stderr, s, (c) => c.consent);
       expect(after()).toEqual([]);
+      const done = await s.run(['--json', 'rollback', '--yes']);
+      expect(done.exit, done.stderr).toBe(0);
+      const output = JSON.parse(done.stdout) as { recovery: string | null; operator: string[] };
+      expect(output.recovery).toBe(expected.note === null ? null : s.recovery);
+      named(output.operator.join('\n'), s, (c) => c.note);
+
+      // A rollback that fails after the copy step: the rollback_failed hint.
+      const broken = await updated(true);
+      expected.arrange(broken.s);
+      broken.s.behaviour.skills = () => fail(4, 'skills failed\n');
+      const failed = await broken.s.run(['--json', 'rollback', '--yes']);
+      expect(failed.exit).toBe(4);
+      expect(errorOf(failed.stderr).code).toBe('rollback_failed');
+      named(errorOf(failed.stderr).hint, broken.s, (c) => c.failed);
+
+      // The automatic rollback of a failed update: the update_rolled_back hint.
+      const auto = await stand();
+      const install = auto.behaviour.install;
+      auto.behaviour.install = () => {
+        addMigration(auto);
+        expected.arrange(auto);
+        return install();
+      };
+      const service = auto.behaviour.serviceInstall;
+      auto.behaviour.serviceInstall = (run) => (run === 1 ? fail(4, 'start failed') : service(run));
+      const rolled = await auto.run(['--json', 'update']);
+      expect(rolled.exit).toBe(4);
+      expect(errorOf(rolled.stderr).code).toBe('update_rolled_back');
+      named(errorOf(rolled.stderr).hint, auto, (c) => c.note);
     },
   );
+
+  const binaryCases: [string, (s: Stand) => void, (s: Stand) => string[]][] = [
+    ['the installed binary is present', () => {}, (s) => [s.bin]],
+    [
+      'the installed binary is missing',
+      (s) => {
+        rmSync(s.bin);
+      },
+      (s) => [s.snapshotBin],
+    ],
+    [
+      'the installed binary fails',
+      (s) => {
+        const copy = s.behaviour.copy;
+        s.behaviour.copy = (args) =>
+          args[0] === s.bin && args[3] === s.recovery ? fail(1, 'cannot load\n') : copy(args);
+      },
+      (s) => [s.bin, s.snapshotBin],
+    ],
+  ];
+
+  it.each(binaryCases)('R9: the recovery copy runs when %s', async (_name, arrange, bins) => {
+    const { s, original, callsAfter } = await updated(true);
+    writeFileSync(s.dbFile, 'row after update\n');
+    arrange(s);
+    const result = await s.run(['--json', 'rollback', '--yes']);
+
+    expect(result.exit, result.stderr).toBe(0);
+    const copies = callsAfter().filter((call) => call.args[3] === s.recovery);
+    expect(copies.map((call) => call.args[0])).toEqual(bins(s));
+    expect(readFileSync(s.recovery, 'utf8')).toBe('row after update\n');
+    expect(readFileSync(s.dbFile, 'utf8')).toBe('row before update\n');
+    expect(tree(s.packageRoot)).toEqual(original);
+  });
 
   it('R7: restores without a recovery copy when there is no live database', async () => {
     const { s, after, callsAfter } = await updated(true);
