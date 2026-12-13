@@ -3853,6 +3853,18 @@ describe('turns', () => {
         });
       });
 
+      it('holds a task by the short key of its configured repo', async () => {
+        const ctx = await setup({ config: policyBoard() });
+        const { block } = await ctx.apply(
+          ctx.ops.hold,
+          { task: 'r#101', reason: HOLD },
+          worker,
+          'hold-short',
+        );
+        expect(block).toMatchObject({ type: 'hold', state: 'open' });
+        expect(await blockRow(ctx, block.id)).toMatchObject({ task_id: 1, type: 'hold' });
+      });
+
       it("addresses the open turn's role, else the caller's, and rings no one", async () => {
         const ctx = await setup({ config: policyBoard('none') });
         const operatorHold = await holdOp(ctx, 'operator', 'hold-1');

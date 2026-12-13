@@ -50,6 +50,7 @@ import {
 } from './doorbells.ts';
 import { clearItem, dismissItem } from './feed.ts';
 import { openHoldBlock } from './holds.ts';
+import { storedKey } from './membership.ts';
 import {
   blockSubject,
   projectSubject,
@@ -1080,9 +1081,9 @@ export function createBlockMutations(config: Config) {
    */
   const hold: Mutation<'block.hold'> = {
     id: 'block.hold',
-    resolveTargets: (trx, input) => taskTarget(trx, input.task),
+    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
     async run(trx, input, ctx) {
-      const task = found(await taskByKey(trx, input.task));
+      const task = found(await taskByKey(trx, storedKey(config, input.task)));
       active(task);
       const subject = taskSubject(task);
       const turn = await trx
