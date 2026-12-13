@@ -31,6 +31,7 @@ While it does, the turn gets:
 - no `turn-stall:` question, taken or not;
 - no `worker_idle` health item of the turn's recipient, taken or not: the session that took it,
   else the session its ring reaches; another session of the task keeps its own;
+- no `needs_input` health item of that recipient, since it waits for the outside answer;
 - no `turn-wait:` item.
 
 A hold opened with no open turn silences nothing until a turn of its addressee role opens. A
@@ -39,7 +40,8 @@ goes on; it does silence a later worker turn of the task, such as a `dev: checks
 until that turn closes.
 
 Everything else works as without a hold: dispatcher moves and returns, red-check and conflict
-turns, answers and course notes, the turn's own rings until acked, `worker_ended`, and a
+turns, answers and course notes, the turn's own rings until acked, `worker_ended`, the
+`stuck_worker` or `stuck_orchestrator` item of a recipient session in `error`, and a
 `board wait` the holder starts, its wake ring included. A hold is not a wait: it adds nothing to
 the turn's wait count or wait time.
 

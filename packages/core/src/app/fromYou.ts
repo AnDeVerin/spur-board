@@ -873,10 +873,13 @@ export async function reconcileItems(
     if (!['needs_input', 'error', 'rate_limited', 'stopped'].includes(fact.health)) continue;
     const healthStart = Math.max(Date.parse(turn.created_at), Date.parse(episodeSince));
     if (!Number.isFinite(healthStart)) continue;
+    // A hold on the turn's role waits for an outside answer: no stall question, and only the
+    // waiting health stays down; a session failure keeps its own health alert.
+    if (silenced.tasks.has(task.id)) {
+      if (fact.health === 'needs_input') stalled.add(`${String(task.id)}:${fact.id}`);
+      continue;
+    }
     stalled.add(`${String(task.id)}:${fact.id}`);
-    // A hold on the turn's role waits for an outside answer: no stall question, and `stalled`
-    // above still keeps the health flags of the session down.
-    if (silenced.tasks.has(task.id)) continue;
     const key = `turn-stall:${String(turn.id)}:${fact.id}:${fact.health}:${episodeSince}:${String(episode.revision)}`;
     stallHeld.add(key);
     const previous = await trx

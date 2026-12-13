@@ -3986,6 +3986,47 @@ describe('turns', () => {
         },
       );
 
+      // A hold silences only the waiting health; a session failure keeps its own alert. Without
+      // a hold the stall question stands in for the health alert; `stopped` raises neither.
+      it.each([
+        { state: 'needs_input', hold: true, alert: null, stall: false },
+        { state: 'error', hold: true, alert: 'stuck_worker', stall: false },
+        { state: 'stopped', hold: true, alert: null, stall: false },
+        { state: 'needs_input', hold: false, alert: null, stall: true },
+        { state: 'error', hold: false, alert: null, stall: true },
+      ] as const)(
+        'a $state worker on a held turn: hold $hold, health alert $alert, stall question $stall',
+        async (row) => {
+          const ctx = await setup({ config: policyBoard('none') });
+          await takenByWorker(ctx);
+          await health(ctx, 'worker-1', 'web', row.state, ctx.now());
+          await ctx.store.db
+            .updateTable('session_snapshot')
+            .set({ absent_since: null })
+            .where('id', '=', 'worker-1')
+            .execute();
+          await polled(ctx, ctx.now().getTime() + 1);
+          if (row.hold) await holdOp(ctx, CURATOR, 'hold-1');
+          for (let round = 0; round < 3; round += 1) {
+            ctx.advance(
+              Math.max(
+                IDLE,
+                ctx.config.health.turnStallAfterMs,
+                ctx.config.health.errorAfterMs,
+                ctx.config.health.needsInputAfterMs,
+              ),
+            );
+            await boardTick(ctx);
+            await step(ctx);
+          }
+          const keys = await activeKeys(ctx);
+          expect(keys.filter((key) => key.startsWith('health:1:worker-1:'))).toEqual(
+            row.alert === null ? [] : [`health:1:worker-1:${row.alert}`],
+          );
+          expect(await SIGNALS['stall question'](ctx)).toBe(row.stall);
+        },
+      );
+
       const QA_ORCHESTRATOR: ActorId = 'agent:qa/qa-1';
       it.each([
         {
