@@ -583,7 +583,10 @@ after a failed update runs the release the update started from.
 Do not delete the copy before the rollback finishes: a retry keeps the first copy, so changes
 made after that attempt are not in it, and the retry discards them; the consent text, the hint
 and the result say so. A failed update keeps the copy. The next successful update removes it;
-copy it elsewhere to keep it.
+copy it elsewhere to keep it. This holds for updates started by a release that keeps recovery
+copies. After a rollback to a release that predates them, that release's next update removes
+the copy as it starts, before `npm install`, even when the update then fails: copy the recovery
+file out of `update/db/` before you update again.
 
 If `board` no longer runs, recover by hand, with `<data>` for the data directory above and
 `<prefix>` for the npm prefix the package was installed into:

@@ -44,7 +44,9 @@ for review keeps that mark on later reads.
   Board changes recorded since the update started. When its hint or result names a recovery
   copy, `update/db/board-<version>.<time>.recovery.sqlite` under the data directory, that file
   holds the database as it was before the restore; the Board does not merge it back, and the
-  next successful update removes it. A hint that names none means no copy was made: either the
+  next successful update removes it. After a rollback to a release that predates recovery copies,
+  that release's next update removes the copy as it starts, even a failed one: copy it out of
+  `update/db/` before updating again. A hint that names none means no copy was made: either the
   update started from a release that predates recovery copies, or there was no database to copy
   ([Failed update or rollback](https://github.com/AnDeVerin/spur-board/blob/main/TROUBLESHOOTING.md#failed-update-or-rollback)).
 - A downgrade by any other means is unsupported: migrations are forward-only.
