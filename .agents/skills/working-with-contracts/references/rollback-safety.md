@@ -16,10 +16,6 @@ Sort each stored change by what the previous release does with it. When unsure, 
 - A new `ACTORS`, payload or stored enum value that only History summaries read: the summary
   falls back to the fixed text of the kind and the row stays (`payloadSummary` in
   `packages/core/src/app/history.ts`).
-- A `meta` cache whose reader catches the throw of `parseJson` and treats the row as absent, when
-  a later poll rebuilds everything the previous release needs from that row. Example:
-  `cancelledChecksSchema` in `packages/core/src/app/cancelled-checks.ts` reads a bad row as no
-  counts, and the next observation writes them again.
 
 ## Migration
 
@@ -30,15 +26,17 @@ Sort each stored change by what the previous release does with it. When unsure, 
   (`packages/core/src/app/queries.ts`), the move view checks each actor against `actorIdSchema`
   (`packages/contracts/src/ops/move-view-schema.ts`), and review tasks skip a move whose payload
   fails its schema (`packages/core/src/app/review-tasks.ts`).
-- A new field in strict stored JSON read with the throwing `parseJson`
-  (`packages/core/src/store/json.ts`) and no catch: the fact snapshots in
-  `packages/contracts/src/facts.ts`, and `turnHandedSchema` in
-  `packages/contracts/src/ops/turn-schemas.ts` read by `turnHanded` in
-  `packages/core/src/app/turns.ts`.
-- A `meta` row that keeps state a poll cannot rebuild, even when its reader catches the throw.
-  The review-rule row in `packages/core/src/app/review-rule.ts` holds the head's `decision` and
-  `undecidedSince`: read as absent, the next undecided poll loses the decision and restarts the
-  30-minute clock (`REVIEW_RULE_UNDECIDED_MS`), which can raise a spurious operator item.
+- A new field in strict stored JSON that the previous release rejects: its reader throws in
+  `parseJson` (`packages/core/src/store/json.ts`), or catches the throw and reads the row as
+  absent. It needs a migration even when a later poll rebuilds the row. Examples:
+  - the fact snapshots in `packages/contracts/src/facts.ts`, and `turnHandedSchema` in
+    `packages/contracts/src/ops/turn-schemas.ts` read by `turnHanded` in
+    `packages/core/src/app/turns.ts`: the read throws;
+  - the review-rule `meta` row in `packages/core/src/app/review-rule.ts`: read as absent, the next
+    undecided poll loses the head's `decision` and restarts `undecidedSince`, the 30-minute clock
+    (`REVIEW_RULE_UNDECIDED_MS`) that can raise a spurious operator item;
+  - the `cancelledChecksSchema` row in `packages/core/src/app/cancelled-checks.ts`: rebuilt with
+    each cancelled check's poll count reset.
 
 ## The PR
 
