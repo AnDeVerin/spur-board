@@ -798,9 +798,29 @@ describe('service install during an update', () => {
     expect(error.hint).toContain('older than 1.34.0');
     expect(error.hint).toContain('rollback keeps no copy');
     expect(error.hint).toContain('Run `board update 1.34.0` first, then `board update 1.35.0`.');
-    expect(error.hint).toContain('`board rollback --yes`');
+    expect(error.hint).toContain(
+      'run `board rollback` first, which prints what a rollback loses before it changes anything, and run `board rollback --yes` only after reading that.',
+    );
     expect(calls).toEqual([]);
     await expect(stat(paths.unitFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('installs when this release runs it as an update child, and keeps the marker out of the unit', async () => {
+    const { root, options, paths, calls } = await fixture();
+    const packageRoot = await updateInProgress(root, options, {}, '1.35.0');
+    const env = { ...options.env, BOARD_UPDATER_CHILD: '1' };
+    const result = await runService(['--json', 'service', 'install'], {
+      ...options,
+      env,
+      packageRoot,
+    });
+
+    expect(result.exit, result.stderr).toBe(0);
+    expect(calls).toEqual([
+      systemctl('daemon-reload'),
+      systemctl('enable', '--now', 'spur-board.service'),
+    ]);
+    expect(await readFile(paths.unitFile, 'utf8')).not.toContain('BOARD_UPDATER_CHILD');
   });
 
   it.each([

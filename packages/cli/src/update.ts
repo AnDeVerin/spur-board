@@ -339,6 +339,15 @@ function compareCore(left: string, right: string): number {
  */
 const MIN_SOURCE_VERSION = '1.34.0';
 
+/**
+ * Set to `1` in the env of every child this updater runs: it says the parent update or rollback
+ * is this code, whose rollback keeps the recovery copy, so the guard lets its own `service
+ * install` runs through (the restart after a failed stop, on a stale record too). Older
+ * updaters never set it. The unit gets only the env entries `servicePaths` picks, so the daemon
+ * never sees it.
+ */
+const UPDATER_CHILD_ENV = 'BOARD_UPDATER_CHILD';
+
 /** The fields of `state.json` the guard reads, so a later required field cannot turn it off. */
 const guardStateSchema = z.object({ status: z.string(), from: z.string(), to: z.string() });
 
@@ -351,6 +360,7 @@ export async function refuseDirectUpdate(options: {
   home: string;
   packageRoot?: string | undefined;
 }): Promise<void> {
+  if (options.env[UPDATER_CHILD_ENV] === '1') return;
   const file = join(resolve(dataDirectory(options.env, options.home)), 'update', 'state.json');
   let parsed: ReturnType<typeof guardStateSchema.safeParse>;
   try {
@@ -369,7 +379,7 @@ export async function refuseDirectUpdate(options: {
     'update_source_too_old',
     undefined,
     undefined,
-    `The update from ${from} to ${to} started on a release older than ${MIN_SOURCE_VERSION}, whose rollback keeps no copy of the changes the new version makes. Run \`board update ${MIN_SOURCE_VERSION}\` first, then \`board update ${to}\`. If you ran this by hand and no update is running, run \`board rollback --yes\` to clear the unfinished update first.`,
+    `The update from ${from} to ${to} started on a release older than ${MIN_SOURCE_VERSION}, whose rollback keeps no copy of the changes the new version makes. Run \`board update ${MIN_SOURCE_VERSION}\` first, then \`board update ${to}\`. If you ran this by hand and no update is running, an earlier update stopped part way: run \`board rollback\` first, which prints what a rollback loses before it changes anything, and run \`board rollback --yes\` only after reading that.`,
   );
 }
 
@@ -514,7 +524,10 @@ class Updater {
   /** This shell's data directory and config file, absolute even for a relative HOME. */
   readonly dataDir: string;
   readonly configFile: string;
-  /** The env of the package's own children: HOME and BOARD_HOME absolute, as this shell's. */
+  /**
+   * The env of the package's own children: HOME and BOARD_HOME absolute, as this shell's, and
+   * {@link UPDATER_CHILD_ENV} set.
+   */
   readonly childEnv: NodeJS.ProcessEnv;
   readonly updateDir: string;
   readonly stateFile: string;
@@ -539,6 +552,7 @@ class Updater {
       ...options.env,
       HOME: resolve(options.home),
       ...(boardHome ? { BOARD_HOME: resolve(boardHome) } : {}),
+      [UPDATER_CHILD_ENV]: '1',
     };
     this.updateDir = join(this.dataDir, 'update');
     this.stateFile = join(this.updateDir, 'state.json');

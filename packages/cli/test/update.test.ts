@@ -537,6 +537,51 @@ async function acrossStopReasonMarker() {
   return s;
 }
 
+/**
+ * Makes the stand's `service install` child number `run` the real `runCli` in-process, with the
+ * env the updater gave it and its own systemctl runner; returns every call that runner saw.
+ * `olderUpdater` drops `BOARD_UPDATER_CHILD`, as an updater older than 1.34.0 never sets it.
+ */
+function realServiceInstall(s: Stand, run: number, olderUpdater = false): string[][] {
+  const childCalls: string[][] = [];
+  const service = s.behaviour.serviceInstall;
+  s.behaviour.serviceInstall = async (count, given) => {
+    if (count !== run) return service(count, given);
+    const env = { ...given };
+    if (olderUpdater) delete env['BOARD_UPDATER_CHILD'];
+    const output = { stdout: '', stderr: '' };
+    const exitCode = await runCli(['--json', 'service', 'install'], {
+      env,
+      io: {
+        isTTY: false,
+        stdout: (text) => {
+          output.stdout += text;
+        },
+        stderr: (text) => {
+          output.stderr += text;
+        },
+      },
+      setup: {
+        home: env['HOME'] ?? '',
+        packageRoot: s.packageRoot,
+        nodePath: process.execPath,
+        daemonEntry: join(s.packageRoot, 'dist', 'daemon.mjs'),
+        runner: (command, args) => {
+          childCalls.push([command, ...args]);
+          return Promise.resolve(ok());
+        },
+        bind: () => Promise.resolve(null),
+      },
+    });
+    if (exitCode === 0) {
+      s.daemon.instance = randomUUID();
+      s.daemon.ready = true;
+    }
+    return { exitCode, ...output };
+  };
+  return childCalls;
+}
+
 describe('board update', () => {
   it('U0: update and rollback refuse a plain-http non-loopback BOARD_DAEMON_URL before the lock', async () => {
     const s = await stand();
@@ -1192,38 +1237,7 @@ describe('board update', () => {
       );
       return ok();
     };
-    // The new version's real `service install` runs in-process with the env the updater gave it
-    // and its own systemctl runner, so every call it makes is seen.
-    const childCalls: string[][] = [];
-    const service = s.behaviour.serviceInstall;
-    s.behaviour.serviceInstall = async (run, env) => {
-      if (run !== 1) return service(run);
-      const output = { stdout: '', stderr: '' };
-      const exitCode = await runCli(['--json', 'service', 'install'], {
-        env: env ?? {},
-        io: {
-          isTTY: false,
-          stdout: (text) => {
-            output.stdout += text;
-          },
-          stderr: (text) => {
-            output.stderr += text;
-          },
-        },
-        setup: {
-          home: env?.['HOME'] ?? '',
-          packageRoot: s.packageRoot,
-          nodePath: process.execPath,
-          daemonEntry: join(s.packageRoot, 'dist', 'daemon.mjs'),
-          runner: (command, args) => {
-            childCalls.push([command, ...args]);
-            return Promise.resolve(ok());
-          },
-          bind: () => Promise.resolve(null),
-        },
-      });
-      return { exitCode, ...output };
-    };
+    const childCalls = realServiceInstall(s, 1, true);
     const result = await s.run(['--json', 'update', '1.35.0']);
 
     expect(result.exit, result.stderr).toBe(4);
@@ -2001,6 +2015,48 @@ describe('board rollback', () => {
     expect(readFileSync(s.stateFile)).toEqual(stateBytes);
     expect(tree(s.packageRoot)).toEqual(installed);
     expect(after().filter((name) => name !== 'flock')).toEqual(['stop', 'service install']);
+  });
+
+  it('R4: a held lock on a stale update from a release older than 1.34.0 restarts the new package', async () => {
+    const s = await stand();
+    s.behaviour.view = () => ok('"1.35.0"\n');
+    s.behaviour.pack = () => ok('spur-board-1.35.0.tgz\n');
+    s.behaviour.install = () => {
+      writeFileSync(
+        join(s.packageRoot, 'package.json'),
+        '{"name":"spur-board","version":"1.35.0"}\n',
+      );
+      return ok();
+    };
+    expect((await s.run(['--json', 'update', '1.35.0'])).exit).toBe(0);
+    // An update whose updater died after npm replaced the package leaves the record in progress.
+    writeFileSync(
+      s.stateFile,
+      JSON.stringify({ ...s.state(), status: 'in-progress', finishedAt: null, reason: null }),
+    );
+    writeFileSync(join(dirname(s.dbFile), 'secrets.env'), '', { mode: 0o600 });
+    const childCalls = realServiceInstall(s, 2);
+    s.ports.lockWaitMs = 1_000;
+    writeFileSync(join(dirname(s.dbFile), 'board.lock'), '4242\n');
+    s.behaviour.flock = () => fail(75, '');
+    const result = await s.run(['--json', 'rollback', '--yes']);
+
+    expect(result.exit).toBe(4);
+    const error = errorOf(result.stderr);
+    expect(error.code).toBe('config');
+    expect(error.hint).toContain('lock wait');
+    expect(error.hint).not.toContain('update_source_too_old');
+    expect(error.hint).not.toContain('did not start again');
+    expect(s.counts.service).toBe(2);
+    expect(childCalls).toContainEqual([
+      'systemctl',
+      '--user',
+      'enable',
+      '--now',
+      'spur-board.service',
+    ]);
+    expect(readFileSync(s.unitPaths.unitFile, 'utf8')).not.toContain('BOARD_UPDATER_CHILD');
+    expect(s.state().status).toBe('in-progress');
   });
 
   it('R5: keeps the live database in a recovery copy before the restore', async () => {
