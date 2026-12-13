@@ -82,6 +82,20 @@ describe('hold on every card', () => {
       board: () => daemon([row('ex/repo#7', 'dev', { hold: HOLD }), row('ex/repo#8', 'dev')]),
     },
     {
+      kind: 'Dev Done row',
+      url: '/',
+      board: () => daemon([row('ex/repo#7', 'done', { hold: HOLD }), row('ex/repo#8', 'done')]),
+    },
+    {
+      kind: 'unknown-column row',
+      url: '/',
+      board: () =>
+        daemon([
+          row('ex/repo#7', 'product-review', { hold: HOLD }),
+          row('ex/repo#8', 'product-review'),
+        ]),
+    },
+    {
       kind: 'Reviews request card in an open column',
       url: '/?flow=reviews',
       board: () =>

@@ -290,6 +290,12 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* The hold chip of a compact row, never shrunk; positioned for its hidden note. */
+.hold {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
 .entered {
   flex: none;
   margin-left: auto;

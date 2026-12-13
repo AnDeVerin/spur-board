@@ -34,7 +34,8 @@ Columns follow configuration order:
   per project.
 - A Backlog card moves to another part of its band with a reason
   ([moving between Backlog parts](web-ui-board-move.md)).
-- `done` lists every done task, compact and scrolling, with its time in the column.
+- `done` lists every done task, compact and scrolling, with its time in the column. Its rows and
+  the rows of tasks in unknown columns show the `on hold` chip too.
 - A card opens the task view on click or Enter, a new tab on a modified click. It shows the short
   key (full key on hover) and its time in the column, the ticket title, then:
   - Ticket, first pull request and Spur session links open new tabs; Tab reaches them after the

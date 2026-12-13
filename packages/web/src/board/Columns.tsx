@@ -1,6 +1,15 @@
 import { useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { Button, focusRing, Icon, quiet, Skeleton, StatusDot, TextToggle } from '../ds/index.ts';
-import { age } from './card.ts';
+import {
+  Button,
+  Chip,
+  focusRing,
+  Icon,
+  quiet,
+  Skeleton,
+  StatusDot,
+  TextToggle,
+} from '../ds/index.ts';
+import { age, holdMark } from './card.ts';
 import { ColumnHead, MirrorNotice, type HeadSurface } from './ColumnHead.tsx';
 import type { HelpRequest } from './ColumnHelp.tsx';
 import type { ColumnsState } from './columns-data.ts';
@@ -48,7 +57,10 @@ export interface ColumnFolds {
   set: (group: string, folded: boolean) => void;
 }
 
-/** A done row: a link to `?open=<key>`, dimmed, never removed, when the filter misses. */
+/**
+ * A compact row: a link to `?open=<key>`, dimmed, never removed, when the filter misses. An open
+ * hold adds the shared `on hold` chip, with the rest of its words hidden in the description.
+ */
 function TaskLink({
   row,
   filter,
@@ -63,18 +75,29 @@ function TaskLink({
   children: ReactNode;
 }) {
   const title = row.ticket?.title;
+  const hold = holdMark(row);
+  const holdId = `${useId()}-hold`;
   return (
     <a
       className={classes(className, quiet, focusRing)}
       href={openHref(row.key)}
       title={row.key}
       aria-label={title === undefined ? row.key : `${row.key} ${title}`}
+      aria-describedby={hold === null ? undefined : holdId}
       data-dimmed={matchesFilter(row, filter) ? undefined : ''}
       onClick={(event) => {
         open(event, row.key, onOpen);
       }}
     >
       {children}
+      {hold && (
+        <span id={holdId} className={styles.hold}>
+          <Chip tone={hold.tone} title={hold.title}>
+            {hold.text}
+          </Chip>
+          <span className={styles.hidden}> {hold.note}</span>
+        </span>
+      )}
     </a>
   );
 }
