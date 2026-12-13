@@ -1139,6 +1139,46 @@ export const OPERATIONS = [
     ],
   }),
   defineOperation({
+    id: 'block.hold',
+    kind: 'mutation',
+    description: 'Put a task on hold while it waits for an answer from outside the Board.',
+    mcp: {
+      whenToUse:
+        'Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders and stall questions on the open turn of its addressee; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one.',
+      whenNotToUse:
+        'Use task_wait for a pause of up to two hours on what the Board cannot see, and block_ask for a question the Board can route.',
+    },
+    input: z.strictObject({
+      task: taskKeyInputSchema,
+      reason: text('Whom the task waits for outside the Board, and for what.', TEXT_MAX),
+    }),
+    output: blockOutput,
+    grants: [
+      { grant: 'task-worker' },
+      { grant: 'column-orchestrator' },
+      { grant: 'task-curator' },
+      { grant: 'operator' },
+    ],
+    errors: ['wrong_id_kind', 'not_found', 'task_archived'],
+    cli: { command: 'hold', args: ['task'] },
+    slack: null,
+    examples: [
+      {
+        summary: 'Wait for the reporter to answer in the ticket',
+        input: { task: 'PROJ-123', reason: 'Waiting for the reporter to answer in the ticket.' },
+        output: {
+          block: {
+            ...question,
+            id: 'B16',
+            type: 'hold',
+            addressee: 'worker',
+            reason: 'Waiting for the reporter to answer in the ticket.',
+          },
+        },
+      },
+    ],
+  }),
+  defineOperation({
     id: 'block.escalate',
     kind: 'mutation',
     description: 'Pass a block on to the next addressee up the chain.',
@@ -1157,7 +1197,8 @@ export const OPERATIONS = [
     }),
     output: blockOutput,
     grants: [{ grant: 'block-addressee' }],
-    errors: ['wrong_id_kind', 'not_found', 'block_not_open', 'task_archived'],
+    preconditions: { blockTypes: ['code', 'needs_input', 'dependency', 'external'] },
+    errors: ['wrong_id_kind', 'not_found', 'block_not_open', 'wrong_block_type', 'task_archived'],
     cli: { command: 'escalate', args: ['block'] },
     slack: null,
     examples: [
@@ -1329,6 +1370,8 @@ export const OPERATIONS = [
       { grant: 'column-orchestrator', mode: 'reason', blockTypes: ['code'] },
       { grant: 'operator', mode: 'reason' },
       { grant: 'block-author', mode: 'withdraw', blockTypes: ['needs_input'] },
+      { grant: 'block-author', mode: 'reason', blockTypes: ['hold'] },
+      { grant: 'task-curator', mode: 'reason', blockTypes: ['hold'] },
     ],
     errors: ['wrong_id_kind', 'not_found', 'block_not_open', 'task_archived'],
     cli: {

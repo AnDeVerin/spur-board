@@ -12,6 +12,16 @@ Avoid when: Use `board ask <task> <text>` for a question.
 Example: `board block PROJ-123 --type dependency --reason "Needs PROJ-120 merged first." --key block-PROJ-123-another-task-1432` — Wait for another task.
 Other errors: `wrong_id_kind`, `not_found`, `task_archived`, `idempotency_key_mismatch`.
 
+### `board hold`
+
+Purpose: Put a task on hold while it waits for an answer from outside the Board.
+Arguments: `<task>`.
+Flags: `--reason <value>`, `--key <key>`, `--json`.
+Use when: Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders and stall questions on the open turn of its addressee; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one.
+Avoid when: Use `board wait <turn>` for a pause of up to two hours on what the Board cannot see, and `board ask <task> <text>` for a question the Board can route.
+Example: `board hold PROJ-123 --reason "Waiting for the reporter to answer in the ticket." --key hold-PROJ-123-reporter-in-1432` — Wait for the reporter to answer in the ticket.
+Other errors: `wrong_id_kind`, `not_found`, `task_archived`, `idempotency_key_mismatch`.
+
 ### `board escalate`
 
 Purpose: Pass a block on to the next addressee up the chain.
@@ -20,7 +30,7 @@ Flags: `--note <value>`, `--key <key>`, `--json`.
 Use when: Escalate an open block.
 Avoid when: Use `board answer <block> <text>` to answer a question.
 Example: `board escalate B13 --key escalate-PROJ-123-failing-build-1432` — Escalate a failing build.
-Other errors: `wrong_id_kind`, `not_found`, `block_not_open`, `task_archived`, `idempotency_key_mismatch`.
+Other errors: `wrong_id_kind`, `not_found`, `block_not_open`, `wrong_block_type`, `task_archived`, `idempotency_key_mismatch`.
 
 ### `board answer`
 

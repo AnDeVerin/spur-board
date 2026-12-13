@@ -30,6 +30,7 @@ import {
   ticketFactsSchema,
 } from '../facts.ts';
 import { gateConditionSchema } from './gate-condition-schema.ts';
+import { holdField } from './hold-view-schema.ts';
 import { moveViewSchema } from './move-view-schema.ts';
 import * as turns from './turn-schemas.ts';
 
@@ -170,7 +171,10 @@ export const taskWhySchema = z
       .describe("The project's dispatcher mode; null when the project is not configured."),
     holds: z
       .array(z.enum(TASK_HOLDS))
-      .describe('What holds the dispatcher from acting on the task; empty when nothing does.'),
+      .describe(
+        'What holds the task; all but on_hold hold the dispatcher. Empty when nothing does.',
+      ),
+    hold: holdField,
     heldBy: z
       .array(blockIdSchema)
       .min(1)
@@ -372,7 +376,7 @@ export const statusTaskSchema = taskViewSchema
       ),
     prCount: count('Number of effective pull request links.'),
     sessionCount: count('Number of effective session links.'),
-    openBlocks: count('Number of open blocks on the task.'),
+    openBlocks: count('Number of open blocks on the task, not counting the hold.'),
     blocks: z
       .array(
         z
@@ -389,7 +393,8 @@ export const statusTaskSchema = taskViewSchema
           })
           .describe('One open block.'),
       )
-      .describe('Open blocks on the task, oldest first, without their text.'),
+      .describe('Open blocks on the task, oldest first, without text; not the hold.'),
+    hold: holdField,
     returned: turns.statusReturnedSchema
       .optional()
       .describe(

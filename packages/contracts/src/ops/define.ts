@@ -8,6 +8,7 @@ export const GRANTS = [
   'project-agent',
   'task-worker',
   'column-orchestrator',
+  'task-curator',
   'block-addressee',
   'block-author',
 ] as const;

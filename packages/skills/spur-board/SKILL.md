@@ -63,6 +63,7 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
 - [`board comment`](references/tasks.md#board-comment)
 - [`board comment edit`](references/tasks.md#board-comment-edit)
 - [`board block`](references/blocks.md#board-block) - orchestrator only
+- [`board hold`](references/blocks.md#board-hold)
 - [`board escalate`](references/blocks.md#board-escalate)
 - [`board answer`](references/blocks.md#board-answer)
 - [`board unblock`](references/blocks.md#board-unblock)
