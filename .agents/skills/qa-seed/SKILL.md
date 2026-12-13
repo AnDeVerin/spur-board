@@ -27,9 +27,9 @@ verbs and scenario names; this card keeps the rules and traps.
   the timeout is 0-600 s.
 - `pnpm stand wait scenario` with nothing seeded exits 1.
 - Follow `pnpm stand poll` with `wait sources-polled` or `wait outbox-drained`.
-- `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift. A stall check is
-  the exception: it shifts under the Spur stale window (2,000,000 ms) and skips that poll, as
-  `spurTurnStall` does.
+- `pnpm stand clock` moves forward only; run `pnpm stand poll` after a shift. A Spur health stall
+  check is the exception: it shifts under Spur's stale window (2,000,000 ms) and skips that poll
+  (`spurTurnStall`).
 - The web reads ages against the browser clock, not the stand clock, and shows a future time as
   `0m` (`age` in `packages/web/src/board/card.ts`). A seed that needs visible ages backdates rows
   with `board.direct`, as `readme-board` does.
