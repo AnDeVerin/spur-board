@@ -557,9 +557,10 @@ it starts; the lock ends when all of them have exited, and the file stays.
   refuses until a rollback finishes. Fix the step the hint names, then run
   `board rollback --yes` again; it repeats the whole rollback from the saved copy.
 - `board rollback` returns to the version before the last update. It keeps the current
-  database when the update did not change the schema, and loses nothing. When the schema
-  changed, it restores the backup and loses the Board changes and journal events recorded after
-  the update started. It prints which case applies before it acts. A release that stores data
+  database when the installed version has the same migration count as the version it returns
+  to, and loses nothing; so does the automatic rollback of a failed update that left the old
+  package in place. When the count differs, it restores the backup and loses the Board changes
+  and journal events recorded after the update started. It prints which case applies before it acts. A release that stores data
   its previous release cannot read adds a migration even with no schema change, so a rollback
   across it restores the backup: the release that added [holds](docs/how-board-works-holds.md)
   is one.

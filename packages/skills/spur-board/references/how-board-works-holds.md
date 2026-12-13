@@ -78,6 +78,9 @@ held task as plain task comments, which ring no one.
 ## Rollback
 
 The release that added holds adds a migration that changes no table, because the
-release before it cannot read a block of type `hold`. So a rollback from this release, and
-the automatic rollback of a failed update to it, restore the database backup taken before the
-update, and the Board changes and journal events recorded after the update started are lost.
+release before it cannot read a block of type `hold`. A rollback restores the database backup
+taken before the update only when the version it leaves has another migration count than the
+version it returns to. So a rollback from this release, and the automatic rollback of a failed
+update that installed it, restore the backup, and the Board changes and journal events recorded
+after the update started are lost. A failed update that leaves the old package in place, such
+as a failed npm install that changed nothing, keeps the database.
