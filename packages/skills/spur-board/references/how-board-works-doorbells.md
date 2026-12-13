@@ -24,9 +24,10 @@ curator questions move to operator.
 A linked worker or orchestrator, the asking worker or operator-agent session, or the turn
 holder due a wait-wake ring, that Spur stopped for silence (`stopReason: stale_timeout`, still
 listed, health not `error`) is rung when no live session is: Spur relaunches it on the send. A
-quiet-turn reminder queued before its holder parked can still be sent while the holder's health
-reads `waiting` (up to `health.flipSmoothingMs` after Spur parks it), and Spur relaunches the
-holder; once health stops reading `waiting`, the reminder waits until the holder is back. A
+quiet-turn reminder queued before its holder parked can still be sent while the holder's last
+reported health is `waiting` (health changes reach the Board only after health smoothing, so
+this can be some time after Spur parks it), and Spur relaunches the holder; once the reported
+health is no longer `waiting`, the reminder waits until the holder is back. A
 session stopped any other way, completed or killed is not rung. Spur refusing the send
 (a missing workspace too) is retried for 30 minutes, then the ring ends and the operator is
 alerted; a quiet-turn reminder or wait-wake ring ends with only a `doorbell_undelivered` event.
