@@ -147,6 +147,7 @@ export function createOperationRegistry(deps: {
                     grant: rule.grant,
                     ...(rule.mode === undefined ? {} : { mode: rule.mode }),
                     ...(rule.blockTypes === undefined ? {} : { blockTypes: [...rule.blockTypes] }),
+                    ...(rule.flows === undefined ? {} : { flows: [...rule.flows] }),
                   })),
             errors: [...operation.errors],
             ...(operation.explicitKeyModes === undefined

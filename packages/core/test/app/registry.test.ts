@@ -931,6 +931,10 @@ it('registers status and limits an agent to its configured project', async () =>
   );
   expect(catalog.operations.map(({ id }) => id)).toContain('comment.add');
   expect(catalog.operations.map(({ id }) => id)).not.toContain('task.add');
+  expect(catalog.operations.find(({ id }) => id === 'block.hold')?.grants).toContainEqual({
+    grant: 'task-worker',
+    flows: ['dev'],
+  });
   expect(
     JSON.stringify(catalog.operations.find(({ id }) => id === 'status.get')?.outputSchema),
   ).toContain('columnEnteredAt');
