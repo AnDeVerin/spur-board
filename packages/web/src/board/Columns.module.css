@@ -264,8 +264,10 @@
   gap: 0;
   list-style: none;
 }
+/* A row too narrow for its key, age and hold chip wraps the chip to its own line. */
 .doneRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1-5);
   min-width: 0;
@@ -284,7 +286,9 @@
   font-weight: var(--weight-medium);
   color: var(--color-text-primary);
 }
+/* Basis 0: a long title shrinks to an ellipsis and never wraps the row. */
 .doneTitle {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

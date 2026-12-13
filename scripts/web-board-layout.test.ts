@@ -309,3 +309,24 @@ it('keeps each visually hidden status line inside the scrollport of its column',
   expect(hidden).toMatchObject({ position: 'absolute', 'clip-path': 'inset(50%)' });
   expect(hidden).not.toHaveProperty('display');
 });
+
+it('wraps a narrow Done row so its hold chip stays inside the column', () => {
+  // A long key, the age and the never-shrunk chip outgrow a 248px column even with the title at
+  // zero: the row wraps the chip to its own line. A title of basis 0 never wraps it, so a row
+  // that fits stays one line with its title ellipsised (#1064).
+  expect(declarations('board/Columns.module.css', '.doneRow', false)).toMatchObject({
+    display: 'flex',
+    'flex-wrap': 'wrap',
+  });
+  expect(declarations('board/Columns.module.css', '.doneTitle', false)).toMatchObject({
+    flex: '1 1 0',
+    'min-width': '0',
+    'white-space': 'nowrap',
+    'text-overflow': 'ellipsis',
+  });
+  // The unknown-column row stacks its parts, so the chip has its own line there already.
+  expect(declarations('board/Columns.module.css', '.unknownRow', false)).toMatchObject({
+    'flex-direction': 'column',
+    'overflow-wrap': 'anywhere',
+  });
+});
