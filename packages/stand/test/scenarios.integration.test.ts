@@ -368,6 +368,7 @@ describe('scenarios', () => {
       'spur-transitions-cursor-expired',
       'spur-transitions-killed-holder',
       'spur-turn-stall',
+      'hold-outside-answer',
       'card-long',
       'readme-board',
       'ready-mirror',
@@ -1307,6 +1308,51 @@ describe('curator scenarios', () => {
     );
     expect((await history(task)).some((event) => event.kind === 'block_escalated')).toBe(true);
   }, 60_000);
+
+  it('hold-outside-answer: a day passes with no reminder or stall question; the curator releases the hold and the worker is rung', async () => {
+    await up();
+    const { scenario } = await seed('hold-outside-answer');
+    const task = scenario.tasks?.['hold'];
+    const id = scenario.blocks?.['hold'];
+    if (task === undefined || id === undefined) throw new Error('Missing hold seed');
+    expect(await blockOf(task, id)).toMatchObject({ state: 'open', addressee: 'worker' });
+    const worker = current().roles.worker;
+    expect((await inspect(current())).sessions.find((session) => session.id === worker)).toEqual(
+      expect.objectContaining({ status: 'running' }),
+    );
+
+    await ok(current(), '/fake', {
+      system: 'spur',
+      verb: 'session',
+      args: { id: worker, state: 'waiting' },
+    });
+    await ok(current(), '/poll');
+    const released = await asCurator(current(), [
+      'unblock',
+      id,
+      '--reason',
+      'The reporter answered.',
+    ]);
+    expect(released.code, released.stderr).toBe(0);
+    await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+    expect(await blockOf(task, id)).toMatchObject({ state: 'unblocked', outcome: 'reason' });
+    await vi.waitFor(
+      async () => {
+        expect(
+          (await inspect(current())).sends.filter(
+            (send) =>
+              send.session === worker && send.message.includes(`block ${id} was removed by`),
+          ),
+        ).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    const { why } = await op<{ why: { holds: string[] } }>(current(), 'task.get', {
+      task,
+      why: true,
+    });
+    expect(why.holds).not.toContain('on_hold');
+  }, 90_000);
 
   it('question-to-curator: the curator reads its inbox, answers, and the worker is rung', async () => {
     const manifest = await up();

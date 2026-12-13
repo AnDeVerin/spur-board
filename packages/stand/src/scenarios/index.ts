@@ -58,6 +58,7 @@ import {
 import { empty } from './empty.ts';
 import { externalReviewQuiet } from './external-quiet.ts';
 import { feedCodeHints } from './feed-code-hints.ts';
+import { holdOutsideAnswer } from './hold.ts';
 import { prFinality } from './pr-finality.ts';
 import { qaCarried, qaSkipped } from './qa-basis.ts';
 import { qaStubOrchestrator } from './qa-orchestrator.ts';
@@ -326,6 +327,7 @@ export const SCENARIOS: readonly Scenario[] = [
   spurTransitionsCursorExpired,
   spurTransitionsKilledHolder,
   spurTurnStall,
+  holdOutsideAnswer,
   cardLong,
   readmeBoard,
   readyMirror,
