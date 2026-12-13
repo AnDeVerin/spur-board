@@ -803,6 +803,10 @@ function board(options: Options = {}) {
       step();
       return apply(registry['block.escalate'], { block }, actor, `key-${String(++keys)}`);
     },
+    hold: (actor: ActorId, reason: string) => {
+      step();
+      return apply(registry['block.hold'], { task: KEY, reason }, actor, `key-${String(++keys)}`);
+    },
     /** The operator's message in the block's Slack thread, as the inbound applier records it. */
     reply: (block: string, text: string) => {
       const at = step();
@@ -1591,6 +1595,30 @@ describe('flow tables', () => {
       requiredChecks: [{ name: 'ci', state: 'failure', completedAt: '2026-11-04T08:00:00.000Z' }],
     });
     expect(await ctx.openTurn()).toEqual(turnOf('dev', 'worker', 'dev: checks_red'));
+  });
+
+  it('red CI after an early submit opens the worker turn under a hold, whose close ends it', async () => {
+    const ctx = await inDev();
+    await ctx.pr({ requiredChecks: [{ name: 'ci', state: 'pending', completedAt: null }] });
+    await ctx.submit(WORKER, 'T1', A);
+    const { block } = await ctx.hold(WORKER, 'waiting for the reporter to answer in the ticket');
+    expect(block).toMatchObject({ state: 'open', addressee: 'worker' });
+    const hold = async () => (await ctx.get()).blocks.find(({ id }) => id === block.id);
+
+    await ctx.pr({
+      requiredChecks: [{ name: 'ci', state: 'failure', completedAt: '2026-11-04T08:00:00.000Z' }],
+    });
+    expect(await ctx.openTurn()).toEqual(turnOf('dev', 'worker', 'dev: checks_red'));
+    expect((await hold())?.state).toBe('open');
+
+    await ctx.ack(WORKER, 'T2');
+    await ctx.submit(WORKER, 'T2', A);
+    expect(await hold()).toMatchObject({
+      state: 'unblocked',
+      outcome: 'reason',
+      outcomeReason: 'turn T2 closed: submitted',
+      unblockedBy: 'system',
+    });
   });
 
   it('an optional check that turns red after an early submit opens one checks_red turn across repeated red reads', async () => {
