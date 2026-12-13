@@ -1951,6 +1951,132 @@ describe('inbound apply', () => {
     expect(sends).toEqual(['sess-1']);
   });
 
+  const DROP_OUTS: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['gone from the Spur list', { absent_since: at }, {}],
+    ['removed', { ended_at: at, end_reason: 'kill' }, {}],
+    ['stopped by hand', {}, { stopReason: 'manual_pause' }],
+    ['left with a retained error', {}, { health: 'error' }],
+  ];
+  const QUESTIONS = ['task question', 'project question', 'task question whose author ended'];
+  it.each([
+    ...QUESTIONS.flatMap((question) =>
+      DROP_OUTS.map(([shape, row, facts]) => [question, shape, row, facts] as const),
+    ),
+    ...QUESTIONS.map((question) => [question, 'woken', null, null] as const),
+  ])(
+    'a Slack answer to a %s whose parked recipient Spur refuses with 429 and is then %s raises one unavailable item unless woken',
+    async (question, _shape, row, change) => {
+      const { store, inbound, gateway } = await setup('agent:proj/sess-1');
+      const recipient = question === 'task question whose author ended' ? 'sess-2' : 'sess-1';
+      const facts = {
+        id: recipient,
+        spurProject: 'proj',
+        branch: null,
+        pr: null,
+        links: {},
+        lifecycle: 'stopped',
+        health: 'stale',
+        healthSince: at,
+        lastActivityAt: null,
+        endedAt: null,
+        endReason: null,
+        stopReason: 'stale_timeout',
+      };
+      await scanTransaction(store, config, async (trx) => {
+        await trx
+          .insertInto('session_snapshot')
+          .values({
+            ...sampleRows.session_snapshot,
+            id: recipient,
+            state: 'stopped',
+            ended_at: null,
+            end_reason: null,
+            absent_since: null,
+            detail: JSON.stringify(facts),
+          })
+          .execute();
+        if (recipient === 'sess-1') return;
+        await trx
+          .insertInto('session_snapshot')
+          .values({ ...sampleRows.session_snapshot, id: 'sess-1', ended_at: at })
+          .execute();
+        await trx
+          .insertInto('link')
+          .values({
+            ...sampleRows.link,
+            entity: 'session',
+            repo: null,
+            number: null,
+            pr_state: null,
+            session_id: recipient,
+            role: 'worker',
+          })
+          .execute();
+      });
+      if (question === 'project question') {
+        await store.db
+          .updateTable('block')
+          .set({ task_id: null, project: 'proj' })
+          .where('id', '=', 1)
+          .execute();
+        await store.db.updateTable('conversation').set({ task_id: null }).execute();
+      }
+      await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
+      let clock = now;
+      const sends: string[] = [];
+      let refusals = 0;
+      const sender = createSender({
+        store,
+        gateway,
+        config,
+        now: () => new Date(clock),
+        spur: {
+          send: (session) => {
+            if (refusals++ === 0)
+              return Promise.reject(new Error('Spur send failed with HTTP 429: too many wakes'));
+            sends.push(session);
+            return Promise.resolve();
+          },
+        },
+      });
+      const ring = async () => {
+        await reconcileDueDoorbells(store, config, new Date(clock));
+        await sender.tick();
+      };
+      const unavailable = () =>
+        store.db
+          .selectFrom('operator_item')
+          .select(['kind', 'item_key'])
+          .where('kind', '=', 'answer_author_unavailable')
+          .execute();
+      await ring();
+      expect(refusals).toBe(1);
+      expect(await unavailable()).toEqual([]);
+      if (row !== null) {
+        await store.db
+          .updateTable('session_snapshot')
+          .set({ ...row, detail: JSON.stringify({ ...facts, ...change }) })
+          .where('id', '=', recipient)
+          .execute();
+      }
+      for (let tick = 0; tick < 4; tick++) {
+        clock += 60_000;
+        await ring();
+      }
+      expect([...new Set(sends)]).toEqual(row === null ? [recipient] : []);
+      expect(await unavailable()).toEqual(
+        row === null
+          ? []
+          : [
+              {
+                kind: 'answer_author_unavailable',
+                item_key: 'doorbell:unavailable:doorbell:comment:1:revision:1',
+              },
+            ],
+      );
+    },
+  );
+
   it('keeps an ended author answer pending until a replacement worker arrives', async () => {
     const { store, inbound, gateway } = await setup('agent:proj/sess-1');
     await scanTransaction(store, config, (trx) =>
