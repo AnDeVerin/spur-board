@@ -1420,9 +1420,10 @@ describe('snapshot', () => {
     // #1064 adds block.hold, the hold block type, the on_hold task hold, the task-curator grant,
     // the optional hold of task.get why and status.get tasks, the hold unblock grants and the
     // block.escalate preconditions, rewords the holds, openBlocks and blocks descriptions, and
-    // adds the grant rule flows that keep the block.hold worker grant to dev tasks.
+    // adds the grant rule flows that keep the block.hold worker grant to dev tasks, named in the
+    // grant rule description.
     expect(await catalogVersion(baseline)).toBe(
-      '1f0bf839214216202d86db7e8b5474f19cf59b7882d7ac52c1c95ef75729fc3b',
+      'ca26ec0d1e9612b694d427bac76880f6a3444eb3f5ac818283a7b0965bbfd45c',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

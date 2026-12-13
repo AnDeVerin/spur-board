@@ -1,5 +1,5 @@
 {
-  "version": "91bc4cf696a5951eb0acfd4d649ec70c5a78d5ab9944a765ba9cc7a64335b05b",
+  "version": "4ce1edb318bc4b9c16465be55b45324eb62b03ffe01a2c9575cf54b16ae4c6d8",
   "grants": [
     "operator",
     "project-agent",
@@ -7942,7 +7942,7 @@
                         },
                         "required": ["grant"],
                         "additionalProperties": false,
-                        "description": "A grant rule: who may call the operation, optionally for one mode or block type."
+                        "description": "A grant rule: who may call the operation, optionally for one mode, block types or flows."
                       }
                     }
                   ],

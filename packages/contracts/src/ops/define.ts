@@ -38,7 +38,9 @@ export const grantRuleSchema = z
       .optional()
       .describe('Task flows the rule applies to; absent means every flow.'),
   })
-  .describe('A grant rule: who may call the operation, optionally for one mode or block type.');
+  .describe(
+    'A grant rule: who may call the operation, optionally for one mode, block types or flows.',
+  );
 export type GrantRule = z.output<typeof grantRuleSchema>;
 
 /**
