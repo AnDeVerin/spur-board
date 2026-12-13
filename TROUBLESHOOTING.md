@@ -561,7 +561,9 @@ it starts; the lock ends when all of them have exited, and the file stays.
   `board update <version>`. When you ran `board service install` by hand and no update is
   running, an earlier update stopped part way, and the new version may have run since a reboot:
   run `board rollback` first, which prints what a rollback loses before it changes anything,
-  and run `board rollback --yes` only after reading that.
+  and run `board rollback --yes` only after reading that. That rollback restores the older
+  release, whose `board update` empties `update/db/` under the data directory before it
+  installs, so move any database copy the rollback names out of there before you update again.
 - `rollback_failed`: a rollback stopped part way and the service may be down. `board update`
   refuses until a rollback finishes. Fix the step the hint names, then run
   `board rollback --yes` again; it repeats the whole rollback from the saved copy. At

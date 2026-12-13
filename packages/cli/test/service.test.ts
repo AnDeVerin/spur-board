@@ -801,26 +801,55 @@ describe('service install during an update', () => {
     expect(error.hint).toContain(
       'run `board rollback` first, which prints what a rollback loses before it changes anything, and run `board rollback --yes` only after reading that.',
     );
+    expect(error.hint).toContain(
+      'Before you update again, move any database copy the rollback names out of update/db/, which the older updater empties.',
+    );
     expect(calls).toEqual([]);
     await expect(stat(paths.unitFile)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('installs when this release runs it as an update child, and keeps the marker out of the unit', async () => {
+  it.each(['1.34.0', '1.35.0'])(
+    'installs when an updater of %s runs it as a child, and keeps the marker out of the unit',
+    async (marker) => {
+      const { root, options, paths, calls } = await fixture();
+      const packageRoot = await updateInProgress(root, options, {}, '1.35.0');
+      const env = { ...options.env, BOARD_UPDATER_CHILD: marker };
+      const result = await runService(['--json', 'service', 'install'], {
+        ...options,
+        env,
+        packageRoot,
+      });
+
+      expect(result.exit, result.stderr).toBe(0);
+      expect(calls).toEqual([
+        systemctl('daemon-reload'),
+        systemctl('enable', '--now', 'spur-board.service'),
+      ]);
+      expect(await readFile(paths.unitFile, 'utf8')).not.toContain('BOARD_UPDATER_CHILD');
+    },
+  );
+
+  it.each([
+    ['below the minimum', '1.33.0'],
+    ['empty', ''],
+    ['the old fixed value', '1'],
+    ['not a version', 'yes'],
+  ])('refuses when the updater marker is %s', async (_, marker) => {
     const { root, options, paths, calls } = await fixture();
     const packageRoot = await updateInProgress(root, options, {}, '1.35.0');
-    const env = { ...options.env, BOARD_UPDATER_CHILD: '1' };
+    const env = { ...options.env, BOARD_UPDATER_CHILD: marker };
     const result = await runService(['--json', 'service', 'install'], {
       ...options,
       env,
       packageRoot,
     });
 
-    expect(result.exit, result.stderr).toBe(0);
-    expect(calls).toEqual([
-      systemctl('daemon-reload'),
-      systemctl('enable', '--now', 'spur-board.service'),
-    ]);
-    expect(await readFile(paths.unitFile, 'utf8')).not.toContain('BOARD_UPDATER_CHILD');
+    expect(result.exit).toBe(4);
+    expect((JSON.parse(result.stderr) as { error: { code: string } }).error.code).toBe(
+      'update_source_too_old',
+    );
+    expect(calls).toEqual([]);
+    await expect(stat(paths.unitFile)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it.each([

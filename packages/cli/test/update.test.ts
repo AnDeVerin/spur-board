@@ -540,7 +540,8 @@ async function acrossStopReasonMarker() {
 /**
  * Makes the stand's `service install` child number `run` the real `runCli` in-process, with the
  * env the updater gave it and its own systemctl runner; returns every call that runner saw.
- * `olderUpdater` drops `BOARD_UPDATER_CHILD`, as an updater older than 1.34.0 never sets it.
+ * `olderUpdater` drops `BOARD_UPDATER_CHILD`, the updater's own version, as an updater older
+ * than 1.34.0 never sets it.
  */
 function realServiceInstall(s: Stand, run: number, olderUpdater = false): string[][] {
   const childCalls: string[][] = [];
@@ -2036,6 +2037,12 @@ describe('board rollback', () => {
     );
     writeFileSync(join(dirname(s.dbFile), 'secrets.env'), '', { mode: 0o600 });
     const childCalls = realServiceInstall(s, 2);
+    const markers: (string | undefined)[] = [];
+    const install = s.behaviour.serviceInstall;
+    s.behaviour.serviceInstall = (count, given) => {
+      markers.push(given?.['BOARD_UPDATER_CHILD']);
+      return install(count, given);
+    };
     s.ports.lockWaitMs = 1_000;
     writeFileSync(join(dirname(s.dbFile), 'board.lock'), '4242\n');
     s.behaviour.flock = () => fail(75, '');
@@ -2048,6 +2055,8 @@ describe('board rollback', () => {
     expect(error.hint).not.toContain('update_source_too_old');
     expect(error.hint).not.toContain('did not start again');
     expect(s.counts.service).toBe(2);
+    // The rollback runs as the installed 1.35.0, so its child carries that version.
+    expect(markers).toEqual(['1.35.0']);
     expect(childCalls).toContainEqual([
       'systemctl',
       '--user',
