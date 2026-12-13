@@ -72,6 +72,8 @@ export type WaitsForFacts =
       heldBlocks: readonly { id: string; addressee: AddresseeRole }[];
       pendingSha: string | undefined;
       turn: TurnFacts | null;
+      /** The open hold; it is the wait while its addressee holds the open turn. */
+      hold?: { reason: string; since: string; addressee: AddresseeRole };
       waiting: readonly Waiting[];
       pr: PrRef | null;
       work: WorkFacts;
@@ -261,7 +263,14 @@ export function waitsFor(facts: WaitsForFacts, tz: string): WaitsFor {
           first.addressee,
         );
   }
-  if (facts.turn !== null) return turnWait(facts.turn, tz);
+  if (facts.turn !== null)
+    return facts.hold?.addressee === facts.turn.addressee
+      ? wait(
+          'answer',
+          `answer from outside the Board: ${facts.hold.reason.replace(/\s+/g, ' ').trim()}, on hold since ${formatInstant(facts.hold.since, tz)}`,
+          'human',
+        )
+      : turnWait(facts.turn, tz);
   if (holds.includes('spur_blind')) return wait('spur', 'Spur to be readable');
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;

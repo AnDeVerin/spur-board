@@ -23,6 +23,7 @@ import {
   registerTurnNotification,
 } from './doorbells.ts';
 import { clearItem, raiseItem } from './feed.ts';
+import { closeTaskHold } from './holds.ts';
 import { endTaskTurnWaits, endTurnWait } from './turn-waits.ts';
 
 // A turn hands a task's column visit `(column, column_epoch)` to the column's executor. Every
@@ -218,6 +219,7 @@ export async function takeTurn(
 /**
  * Closes every unclosed turn of a task: its wait ends (`submitted` for a submit, else `closed`),
  * its rings stop and its items end as "condition ended".
+ * The task's open hold ends with it (`closeTaskHold`).
  * A ring already queued is dropped by the sender (`ringStillCurrent`). `turn_closed` names
  * `actor` when given, else `system`.
  */
@@ -249,6 +251,9 @@ export async function closeTurns(
       .executeTakeFirst();
     if (item !== undefined) await clearItem(trx, item.id, at);
   }
+  const [first] = closed;
+  if (first !== undefined)
+    await closeTaskHold(trx, { taskId, project, at, turn: turnRef(first.id), reason });
 }
 
 /** Reroutes a worker turn whose holder or unread recipient was demoted from worker. */

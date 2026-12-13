@@ -183,6 +183,11 @@ function matches(
       return worker(actor, target);
     case 'column-orchestrator':
       return target.task !== null && orchestrator(actor, target, config, target.task.column);
+    case 'task-curator':
+      return (
+        parsed?.actor === 'agent' &&
+        parsed.actorRef.project === curatorProject(config, target.project)
+      );
     case 'block-addressee': {
       if (target.block === null) return false;
       const spur = target.block.addressee_spur_project ?? null;

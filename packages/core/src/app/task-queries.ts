@@ -27,6 +27,7 @@ import { approvalViews, type ApprovalView } from './approval-watch.ts';
 import { linkView, moveViews, parsePr, taskView, type Trx } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { holdBlocks } from './hold-blocks.ts';
+import { readOpenHolds } from './holds.ts';
 import { orchestratedReviewTasks, reviewsReader } from './block-thread.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
@@ -123,7 +124,11 @@ export function createTaskQueries(deps: {
       .executeTakeFirst();
     const project = config.projects.find((entry) => entry.id === task.project);
     const withoutCommit = await submittedWithoutCommit(trx, task);
+    const hold = (await readOpenHolds(trx, [task.id])).get(task.id);
+    // An open hold holds no dispatcher; it shows in every branch.
+    const onHold = hold === undefined ? [] : (['on_hold'] as const);
     const shared = {
+      ...(hold === undefined ? {} : { hold }),
       column,
       turn: open === undefined ? null : await turnView(trx, open, task, project),
       moves: await moveViews(trx, task.id, { limit: WHY_MOVES }),
@@ -135,7 +140,7 @@ export function createTaskQueries(deps: {
         waitsFor: waitsFor({ project: null }, config.digest.tz),
         ...shared,
         dispatcher: null,
-        holds: [],
+        holds: [...onHold],
         gates: [],
         checksWaivedBy: null,
       };
@@ -148,7 +153,7 @@ export function createTaskQueries(deps: {
         waitsFor: await reviewsTaskWait(trx, task, project, open),
         ...shared,
         dispatcher: mode,
-        holds: [],
+        holds: [...onHold],
         gates: [],
         checksWaivedBy: null,
       };
@@ -166,7 +171,7 @@ export function createTaskQueries(deps: {
         waitsFor: waitsFor({ project, archived, gate: null }, config.digest.tz),
         ...shared,
         dispatcher: mode,
-        holds: ['pr_snapshot_missing' as const],
+        holds: ['pr_snapshot_missing' as const, ...onHold],
         gates: [],
         checksWaivedBy: null,
       };
@@ -210,6 +215,7 @@ export function createTaskQueries(deps: {
     const holds = [
       ...dispatchHolds(read.input),
       ...(read.ticketUnconfirmed ? ['ticket_unconfirmed' as const] : []),
+      ...onHold,
     ].sort((left, right) => TASK_HOLDS.indexOf(left) - TASK_HOLDS.indexOf(right));
     const held = holds.includes('cycle_limit') ? await holdBlocks(trx, task.id) : [];
     const pending = read.pending?.state === 'pending' ? read.pending : undefined;

@@ -68,6 +68,8 @@ async function journal<K extends 'doorbell_rung' | 'doorbell_read' | 'doorbell_u
 export async function applyDoorbellPolicy(trx: Trx, event: DoorbellEvent, at: Date): Promise<void> {
   switch (event.kind) {
     case 'block_opened': {
+      // A hold asks nothing of anyone on the Board: it marks a wait for an outside answer.
+      if (event.block.type === 'hold') return;
       // A block addressed to its own author's role waits on an outside party; an operator's own
       // ask to the operator, the token's included, rings nobody.
       const ownRole =

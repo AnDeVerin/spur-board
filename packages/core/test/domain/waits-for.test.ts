@@ -36,6 +36,12 @@ const ARCHIVED: WaitsFor = {
   actor: 'operator',
 };
 
+const HOLD = {
+  reason: 'the reporter\nin the ticket',
+  since: '2026-01-05T09:00:00.000Z',
+  addressee: 'worker',
+} as const;
+
 const rows: [string, WaitsForFacts, WaitsFor][] = [
   [
     'the project left the config',
@@ -124,6 +130,28 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
       text: 'Dev turn T4 (worker), waiting until 2026-01-05 10:15 for CI on the head',
       actor: 'worker',
     },
+  ],
+  [
+    "an open hold on its addressee's turn",
+    facts({
+      holds: ['on_hold'],
+      turn: { id: 'T4', column: 'dev', addressee: 'worker', byOperator: false },
+      hold: HOLD,
+    }),
+    {
+      kind: 'answer',
+      text: 'answer from outside the Board: the reporter in the ticket, on hold since 2026-01-05 09:00 (a human)',
+      actor: 'human',
+    },
+  ],
+  [
+    'a hold for another role',
+    facts({
+      holds: ['on_hold'],
+      turn: { id: 'T2', column: 'review', addressee: 'orchestrator:review', byOperator: false },
+      hold: HOLD,
+    }),
+    { kind: 'turn', text: 'Review turn T2 (orchestrator:review)', actor: 'orchestrator:review' },
   ],
   [
     'spur_blind',
@@ -294,6 +322,12 @@ describe('waitsFor', () => {
     };
     expect(waitsFor(facts({ turn }), 'Asia/Kolkata').text).toBe(
       'Dev turn T4 (worker), waiting until 2026-01-05 15:45 for CI on the head',
+    );
+  });
+
+  it('gives a hold with no open turn the same rung as no hold', () => {
+    expect(waitsFor(facts({ holds: ['on_hold'], hold: HOLD }), 'UTC')).toEqual(
+      waitsFor(facts(), 'UTC'),
     );
   });
 

@@ -328,6 +328,7 @@ export function createOperationRegistry(deps: {
     'link.remove': links.remove,
     'block.ask': blocks.ask,
     'block.create': blocks.create,
+    'block.hold': blocks.hold,
     'block.escalate': blocks.escalate,
     'block.answer': blocks.answer,
     'block.followup': blocks.followup,

@@ -49,6 +49,7 @@ import {
   notificationAddressedTo,
 } from './doorbells.ts';
 import { clearItem, dismissItem } from './feed.ts';
+import { openHoldBlock } from './holds.ts';
 import {
   blockSubject,
   projectSubject,
@@ -1073,6 +1074,41 @@ export function createBlockMutations(config: Config) {
       return { block: blockView(block, subject) };
     },
   };
+  /**
+   * Opens the task's hold, addressed to the role of its open turn, else to the caller's role. It
+   * rings no one and posts no thread; a hold already open closes as replaced, also without a ring.
+   */
+  const hold: Mutation<'block.hold'> = {
+    id: 'block.hold',
+    resolveTargets: (trx, input) => taskTarget(trx, input.task),
+    async run(trx, input, ctx) {
+      const task = found(await taskByKey(trx, input.task));
+      active(task);
+      const subject = taskSubject(task);
+      const turn = await trx
+        .selectFrom('turn')
+        .select('role')
+        .where('task_id', '=', task.id)
+        .where('closed_at', 'is', null)
+        .orderBy('id', 'desc')
+        .executeTakeFirst();
+      const addressee =
+        turn?.role ??
+        reviewsAddressee(config, task, authorRole(config, subject, ctx.actor), ctx.actor);
+      const previous = await openHoldBlock(trx, task.id);
+      const block = await openBlock(trx, subject, 'hold', input.reason, ctx, config, addressee);
+      if (previous !== undefined)
+        await closeOpenBlock(
+          trx,
+          subject,
+          previous,
+          ctx,
+          'reason',
+          `replaced by ${blockId(block.id)}`,
+        );
+      return { block: blockView(block, subject) };
+    },
+  };
   const escalate: Mutation<'block.escalate'> = {
     id: 'block.escalate',
     async resolveTargets(trx, input, actor) {
@@ -1490,5 +1526,5 @@ export function createBlockMutations(config: Config) {
       ]),
     run: (trx, input, ctx) => askOn(trx, projectSubject(input.project), input.text, ctx),
   };
-  return { ask, create, escalate, answer, followup, unblock, add, edit, ack, projectAsk };
+  return { ask, create, hold, escalate, answer, followup, unblock, add, edit, ack, projectAsk };
 }

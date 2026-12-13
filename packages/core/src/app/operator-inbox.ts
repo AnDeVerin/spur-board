@@ -528,13 +528,15 @@ function itemRows(trx: Trx) {
     .select(taskColumns);
 }
 
+/** Blocks addressed to the operator; a hold asks the operator nothing, so it is left out. */
 function blockRows(trx: Trx) {
   return trx
     .selectFrom('block')
     .leftJoin('task', 'task.id', 'block.task_id')
     .selectAll('block')
     .select(taskColumns)
-    .where('block.addressee_role', '=', 'operator');
+    .where('block.addressee_role', '=', 'operator')
+    .where('block.type', '!=', 'hold');
 }
 
 function turnRows(trx: Trx) {
