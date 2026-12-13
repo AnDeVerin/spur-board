@@ -22,9 +22,10 @@ Exhaustion alerts the operator, except removals, quiet-turn reminders and operat
 curator questions move to operator.
 
 A linked worker or orchestrator, the asking worker or operator-agent session, or the turn
-holder due a quiet-turn reminder or wait-wake ring, that Spur stopped for silence
-(`stopReason: stale_timeout`, still listed, health not `error`) is rung when no live session is:
-Spur relaunches it on the send. A session stopped any other way, completed or killed is not. Spur
+holder due a wait-wake ring, that Spur stopped for silence (`stopReason: stale_timeout`, still
+listed, health not `error`) is rung when no live session is: Spur relaunches it on the send. A
+quiet-turn reminder queued before its holder parked waits until the holder is back; it is not sent
+to the parked holder. A session stopped any other way, completed or killed is not rung. Spur
 refusing the send (a missing workspace too) is retried for 30 minutes, then the ring ends and the
 operator is alerted; a quiet-turn reminder or wait-wake ring ends with only a
 `doorbell_undelivered` event. A 4xx other than 408, 409, 425 or 429 ends the ring at once.
