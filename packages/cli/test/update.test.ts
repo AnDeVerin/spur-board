@@ -221,6 +221,8 @@ async function stand() {
   /** The recovery copy a rollback of the 1.1.0 update started at the stand clock keeps. */
   const recovery = join(updateDir, 'db', 'board-1.1.0.20261109T100000000Z.recovery.sqlite');
   const bin = join(packageRoot, 'dist', 'bin.mjs');
+  /** The from-version binary in the snapshot, which runs before the package is restored. */
+  const snapshotBin = join(updateDir, 'package-1.0.0', 'dist', 'bin.mjs');
   const events: string[] = [];
   const calls: {
     label: string;
@@ -393,6 +395,7 @@ async function stand() {
     backup,
     recovery,
     bin,
+    snapshotBin,
     daemon,
     behaviour,
     calls,
@@ -1113,7 +1116,7 @@ describe('board update', () => {
         : ['service install', 'skills install'],
     );
     if (restored) {
-      expect(s.calls.at(-4)?.args).toEqual([s.bin, 'copy-database', s.dbFile, s.recovery]);
+      expect(s.calls.at(-4)?.args).toEqual([s.snapshotBin, 'copy-database', s.dbFile, s.recovery]);
       expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
       expect(error.hint).toContain(
         `The database as it was before the rollback is in ${s.recovery}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
@@ -1657,7 +1660,7 @@ describe('board update', () => {
     });
     const restores = s.calls.slice(before).filter((call) => call.label === 'copy-database');
     expect(restores.map((call) => call.args)).toEqual([
-      [s.bin, 'copy-database', s.dbFile, s.recovery],
+      [s.snapshotBin, 'copy-database', s.dbFile, s.recovery],
       [s.bin, 'copy-database', s.backup, s.dbFile],
     ]);
     expect(tree(s.packageRoot)).toEqual(original);
@@ -1780,7 +1783,7 @@ describe('board rollback', () => {
       'service install',
       'skills install',
     ]);
-    expect(callsAfter()[2]?.args).toEqual([s.bin, 'copy-database', s.dbFile, s.recovery]);
+    expect(callsAfter()[2]?.args).toEqual([s.snapshotBin, 'copy-database', s.dbFile, s.recovery]);
     expect(callsAfter()[3]?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     expect(tree(s.packageRoot)).toEqual(original);
     const output = JSON.parse(result.stdout) as {
@@ -1871,7 +1874,7 @@ describe('board rollback', () => {
     const result = await s.run(['--json', 'rollback', '--yes']);
 
     expect(result.exit, result.stderr).toBe(0);
-    expect(callsAfter()[2]?.args).toEqual([s.bin, 'copy-database', s.dbFile, s.recovery]);
+    expect(callsAfter()[2]?.args).toEqual([s.snapshotBin, 'copy-database', s.dbFile, s.recovery]);
     expect(callsAfter()[2]?.lockFd).toBeTypeOf('number');
     expect(callsAfter()[3]?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     expect(dirname(s.recovery)).toBe(dirname(s.backup));
@@ -1887,8 +1890,9 @@ describe('board rollback', () => {
     ]);
   });
 
-  it('R6: a failed recovery copy stops the rollback before the restore', async () => {
-    const { s, callsAfter } = await updated(true);
+  it('R6: a failed recovery copy stops the rollback before the package and database restore', async () => {
+    const { s, original, callsAfter } = await updated(true);
+    const installed = tree(s.packageRoot);
     const copy = s.behaviour.copy;
     let recoveries = 0;
     s.behaviour.copy = (args) => {
@@ -1907,12 +1911,55 @@ describe('board rollback', () => {
     expect(callsAfter().filter((call) => call.args[3] === s.dbFile)).toEqual([]);
     expect(s.state().status).toBe('rollback-failed');
     expect(existsSync(s.recovery)).toBe(false);
+    // The installed package, whose CLI makes the copy, stays for the retry.
+    expect(tree(s.packageRoot)).toEqual(installed);
 
     const again = await s.run(['--json', 'rollback', '--yes']);
     expect(again.exit, again.stderr).toBe(0);
     expect(JSON.parse(again.stdout)).toMatchObject({ database: 'restored', recovery: s.recovery });
     expect(readFileSync(s.recovery, 'utf8')).toBe('row before update\n');
+    expect(tree(s.packageRoot)).toEqual(original);
   });
+
+  const consentCases: [string, (s: Stand) => void, (s: Stand) => string][] = [
+    [
+      'a live database',
+      () => {},
+      (s) => `A copy of the current database is kept in ${s.recovery}.`,
+    ],
+    [
+      'a copy from an earlier attempt',
+      (s) => {
+        writeFileSync(s.recovery, 'row before update\n');
+      },
+      (s) =>
+        `The copy from the earlier rollback attempt stays in ${s.recovery}; changes made after that attempt are not in it, and this rollback discards them.`,
+    ],
+    [
+      'no database',
+      (s) => {
+        rmSync(s.dbFile);
+      },
+      (s) => `There is no database at ${s.dbFile} to copy.`,
+    ],
+  ];
+
+  it.each(consentCases)(
+    'R8: the consent text says what is kept of the database with %s',
+    async (_name, arrange, text) => {
+      const { s, after } = await updated(true);
+      arrange(s);
+      const result = await s.run(['--json', 'rollback']);
+
+      expect(result.exit).toBe(2);
+      expect(result.stderr).toContain(`Lost: Board changes and journal events recorded after`);
+      expect(result.stderr).toContain(text(s));
+      for (const [, , other] of consentCases) {
+        if (other !== text) expect(result.stderr).not.toContain(other(s));
+      }
+      expect(after()).toEqual([]);
+    },
+  );
 
   it('R7: restores without a recovery copy when there is no live database', async () => {
     const { s, after, callsAfter } = await updated(true);

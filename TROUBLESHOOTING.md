@@ -557,8 +557,9 @@ it starts; the lock ends when all of them have exited, and the file stays.
 - `rollback_failed`: a rollback stopped part way and the service may be down. `board update`
   refuses until a rollback finishes. Fix the step the hint names, then run
   `board rollback --yes` again; it repeats the whole rollback from the saved copy. At
-  `database recovery copy`, the database was not restored yet. Once the recovery copy exists,
-  the hint names it and a retry keeps it.
+  `database recovery copy`, neither the package nor the database was restored yet, so the retry
+  runs the same `board` and makes the copy again. Once the recovery copy exists, the hint names
+  it and a retry keeps it.
 - `board rollback` returns to the version before the last update. It keeps the current
   database when the update did not change the schema, and loses nothing. When the schema
   changed, it restores the backup and loses the Board changes and journal events recorded after
@@ -567,11 +568,14 @@ it starts; the lock ends when all of them have exited, and the file stays.
 
 Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
 the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the
-rollback leaves and the update's start time. Any changes made after the update are in the copy,
-not in the restored database. The Board does not merge it back. When the new version had already
-migrated the database, the restored version cannot open the copy: its schema is newer. A failed
-copy stops the rollback before the database restore. Do not delete the copy before the rollback finishes: a retry keeps the first copy. The
-next update removes it with the previous backup; copy it elsewhere to keep it.
+rollback leaves and the update's start time. It makes the copy first, before it restores the
+package. Any changes made after the update are in the copy, not in the restored database. The
+Board does not merge it back. When the new version had already migrated the database, the
+restored version cannot open the copy: its schema is newer. A failed copy stops the rollback
+before the package and database restore. Do not delete the copy before the rollback finishes: a
+retry keeps the first copy, so changes made after that attempt are not in it, and the retry
+discards them; the consent text says so. The next update removes it with the previous
+backup; copy it elsewhere to keep it.
 
 If `board` no longer runs, recover by hand, with `<data>` for the data directory above and
 `<prefix>` for the npm prefix the package was installed into:

@@ -286,6 +286,18 @@ function recoveryNote(path: string): string {
   return `The database as it was before the rollback is in ${path}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`;
 }
 
+/** What a database-restoring rollback will keep of the current database, for the consent text. */
+function recoveryPlan(state: UpdateState): string {
+  const recovery = recoveryFile(state);
+  if (recovery !== null && existsSync(recovery)) {
+    return ` The copy from the earlier rollback attempt stays in ${recovery}; changes made after that attempt are not in it, and this rollback discards them.`;
+  }
+  if (recovery !== null && existsSync(state.dbFile)) {
+    return ` A copy of the current database is kept in ${recovery}.`;
+  }
+  return ` There is no database at ${state.dbFile} to copy.`;
+}
+
 function writeState(file: string, state: UpdateState): void {
   const temporary = `${file}.${randomUUID()}.tmp`;
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -708,13 +720,15 @@ class Updater {
     previous: string | undefined,
     at: (step: string) => void,
   ): Promise<RollbackResult> {
+    const restoring = restoreDatabase && state.dbBackup !== null;
+    // Before the package restore: a failed copy leaves the installed CLI, which makes the copy on
+    // a retry, where the restored one may predate it and restore with no copy.
+    at('database recovery copy');
+    const recovery = restoring ? await this.recoveryCopy(state) : null;
     at('package restore');
     this.progress('package restore');
     restorePackage(state.snapshot, state.packageRoot);
-    let recovery: string | null = null;
-    if (restoreDatabase && state.dbBackup !== null) {
-      at('database recovery copy');
-      recovery = await this.recoveryCopy(state);
+    if (restoring && state.dbBackup !== null) {
       at('database restore');
       this.progress('database restore');
       await this.child(state.packageRoot, 'database restore', [
@@ -730,15 +744,13 @@ class Updater {
     this.progress('skills install');
     await this.child(state.packageRoot, 'skills install', ['--json', 'skills', 'install']);
     this.finish(state, 'rolled-back', reason);
-    return {
-      database: restoreDatabase && state.dbBackup !== null ? 'restored' : 'kept',
-      recovery,
-    };
+    return { database: restoring ? 'restored' : 'kept', recovery };
   }
 
   /**
    * Copies the live database, which holds the changes made since the update, before a restore
-   * replaces it. A retry keeps the first copy: a restore may already have followed it.
+   * replaces it. A retry keeps the first copy: a restore may already have followed it. The copy
+   * runs the from-version binary in the snapshot, since the package is not restored yet.
    */
   private async recoveryCopy(state: UpdateState): Promise<string | null> {
     const recovery = recoveryFile(state);
@@ -752,7 +764,7 @@ class Updater {
       return null;
     }
     this.progress('database recovery copy');
-    await this.child(state.packageRoot, 'database recovery copy', [
+    await this.child(state.snapshot, 'database recovery copy', [
       'copy-database',
       state.dbFile,
       recovery,
@@ -1183,9 +1195,8 @@ async function rollback(
     : state.dbBackup === null
       ? 'Nothing: no database backup was taken, so the current database was kept.'
       : 'Nothing: the schema did not change, so the current database was kept.';
-  const recoveryPath = restoreDatabase ? recoveryFile(state) : null;
   options.progress(
-    `rollback: from ${state.to} to ${state.from}; the database is ${restoreDatabase ? 'restored from the backup' : 'kept'}. Lost: ${lost}${recoveryPath === null ? '' : ` A copy of the current database is kept in ${recoveryPath}.`}\n`,
+    `rollback: from ${state.to} to ${state.from}; the database is ${restoreDatabase ? 'restored from the backup' : 'kept'}. Lost: ${lost}${restoreDatabase ? recoveryPlan(state) : ''}\n`,
   );
   if (!yes) {
     if (!(ports.stdinIsTTY && options.stdoutIsTTY)) {
