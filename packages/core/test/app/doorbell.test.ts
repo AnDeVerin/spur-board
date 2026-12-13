@@ -3463,8 +3463,15 @@ describe('turns', () => {
 
   const IDLE = config.health.idleInDevAfterMs;
 
-  /** Stores Spur facts for a session in `health` since `since`. */
-  function health(ctx: Board, id: string, project: string, value: string, since: Date) {
+  /** Stores Spur facts for a session in `health` since `since`, in `lifecycle`. */
+  function health(
+    ctx: Board,
+    id: string,
+    project: string,
+    value: string,
+    since: Date,
+    lifecycle = 'running',
+  ) {
     return setSession(ctx, id, {
       detail: JSON.stringify({
         id,
@@ -3472,7 +3479,7 @@ describe('turns', () => {
         branch: null,
         pr: null,
         links: {},
-        lifecycle: 'running',
+        lifecycle,
         health: value,
         healthSince: since.toISOString(),
         lastActivityAt: null,
@@ -4251,10 +4258,19 @@ describe('turns', () => {
           // The linked worker of the task stays busy and out of the picture.
           await health(ctx, 'worker-1', 'web', 'working', ctx.now());
         } else await takenByWorker(ctx);
-        await health(ctx, session, orchestrator ? 'qa' : 'web', state, ctx.now());
+        // A stopped session is stopped in Spur's lifecycle and in its snapshot state too.
+        const stopped = state === 'stopped';
+        await health(
+          ctx,
+          session,
+          orchestrator ? 'qa' : 'web',
+          state,
+          ctx.now(),
+          stopped ? 'stopped' : 'running',
+        );
         await ctx.store.db
           .updateTable('session_snapshot')
-          .set({ absent_since: null })
+          .set({ absent_since: null, ...(stopped ? { state: 'stopped' } : {}) })
           .where('id', '=', session)
           .execute();
         await polled(ctx, ctx.now().getTime() + 1);
@@ -4277,6 +4293,15 @@ describe('turns', () => {
           .where('session_id', '=', session)
           .execute();
         expect(links.length > 0).toBe(!orchestrator);
+        const snapshot = await ctx.store.db
+          .selectFrom('session_snapshot')
+          .select(['state', 'detail'])
+          .where('id', '=', session)
+          .executeTakeFirstOrThrow();
+        expect({
+          state: snapshot.state === 'stopped',
+          lifecycle: (JSON.parse(snapshot.detail ?? '{}') as { lifecycle?: string }).lifecycle,
+        }).toEqual({ state: stopped, lifecycle: stopped ? 'stopped' : 'running' });
         return (await activeKeys(ctx)).flatMap((key) =>
           key.startsWith(`turn-stall:1:${session}:`)
             ? ['stall question']
@@ -4299,6 +4324,7 @@ describe('turns', () => {
         { recipient: 'linked worker', state: 'error', hold: true, items: ['stall question'] },
         { recipient: 'linked worker', state: 'error', hold: false, items: ['stall question'] },
         { recipient: 'linked worker', state: 'stopped', hold: true, items: ['stall question'] },
+        { recipient: 'linked worker', state: 'stopped', hold: false, items: ['stall question'] },
         { recipient: 'unlinked orchestrator', state: 'needs_input', hold: true, items: [] },
         {
           recipient: 'unlinked orchestrator',
