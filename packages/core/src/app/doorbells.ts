@@ -967,71 +967,6 @@ async function endNotification(
 }
 
 /**
- * Raises the item a Slack answer gets when its author cannot read it, under the key of the
- * answer's inbound ring (`doorbell:comment:<id>:revision:<n>`, as `ringAuthor` raises it).
- */
-async function raiseAuthorUnavailable(
-  trx: Trx,
-  input: {
-    dedupeKey: string;
-    reason: string;
-    task: Row<'task'> | null;
-    blockId: number | null;
-    at: Date;
-    config: Config;
-  },
-): Promise<void> {
-  const { task } = input;
-  await raiseItem(trx, {
-    itemKey: `doorbell:unavailable:${input.dedupeKey}`,
-    kind: 'answer_author_unavailable',
-    text: `Answer author unavailable: ${input.reason}`,
-    url: task === null ? TASKLESS_ITEM_URL : taskUrl(task, input.config),
-    taskId: task?.id ?? null,
-    blockId: input.blockId,
-    at: input.at,
-  });
-}
-
-/**
- * A Slack answer raised no unavailable item at enqueue because a session could read it
- * (`ringAuthor`). When that recipient drops out before any ring reached it (gone from Spur's
- * list, ended, stopped by hand, or a parked session whose health turned `error`), it raises the
- * item now; the answer still ends or waits as before. An operator conversation's follow-up has
- * no author session and is not an answer to a question.
- */
-async function answerRecipientLost(
-  trx: Trx,
-  n: Notification,
-  at: Date,
-  config: Config,
-): Promise<void> {
-  if (
-    n.kind !== 'answer' ||
-    n.author_session === null ||
-    n.recipient_session === null ||
-    n.rings > 0 ||
-    n.comment_id === null
-  )
-    return;
-  const comment = await trx
-    .selectFrom('comment')
-    .select(['message_ref', 'delivery_state'])
-    .where('id', '=', n.comment_id)
-    .executeTakeFirst();
-  // A Slack reply carries its message ref from the start; a board comment gets one on delivery.
-  if (comment?.message_ref === null || comment?.delivery_state !== null) return;
-  await raiseAuthorUnavailable(trx, {
-    dedupeKey: `doorbell:comment:${String(n.comment_id)}:revision:${String(n.revision)}`,
-    reason: `recipient session ${n.recipient_session} dropped out`,
-    task: (await rowSubject(trx, n)).task,
-    blockId: n.block_id,
-    at,
-    config,
-  });
-}
-
-/**
  * Ends a ring Spur will not take (a permanent rejection, or no answer for the retry window). A
  * ring that is no longer its notification's last row (the recipient changed while it was in
  * flight) ends alone. An inbound author ring has no notification: it ends like an author found
@@ -1057,13 +992,14 @@ export async function ringUndelivered(
       doorbell: input.dedupeKey,
       reason,
     });
-    await raiseAuthorUnavailable(trx, {
-      dedupeKey: input.dedupeKey,
-      reason,
-      task,
+    await raiseItem(trx, {
+      itemKey: `doorbell:unavailable:${input.dedupeKey}`,
+      kind: 'answer_author_unavailable',
+      text: `Answer author unavailable: ${reason}`,
+      url: taskUrl(task, input.config),
+      taskId: task.id,
       blockId: null,
       at,
-      config: input.config,
     });
     return;
   }
@@ -1192,7 +1128,6 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
     const keepsRings =
       resolvedByProject(n.role) || operatorRing(n) || (await conversationTarget(trx, n)) !== null;
     if (session === undefined) {
-      await answerRecipientLost(trx, n, at, config);
       const reason = await noRecipientEnd(trx, n);
       if (reason !== null) {
         await endNotification(trx, n, await rowSubject(trx, n), {
