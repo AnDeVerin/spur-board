@@ -1239,6 +1239,12 @@ describe('board update', () => {
       return ok();
     };
     const childCalls = realServiceInstall(s, 1, true);
+    const markers: (string | undefined)[] = [];
+    const install = s.behaviour.serviceInstall;
+    s.behaviour.serviceInstall = (count, given) => {
+      markers.push(given?.['BOARD_UPDATER_CHILD']);
+      return install(count, given);
+    };
     const result = await s.run(['--json', 'update', '1.35.0']);
 
     expect(result.exit, result.stderr).toBe(4);
@@ -1251,6 +1257,9 @@ describe('board update', () => {
     expect(s.state().status).toBe('rolled-back');
     expect(tree(s.packageRoot)).toEqual(original);
     expect(s.counts.service).toBe(2);
+    // The marker is the updater's version read before npm put 1.35.0 in place, on the new
+    // package's install and the restore's alike, so a later minimum cannot be bypassed by it.
+    expect(markers).toEqual(['1.0.0', '1.0.0']);
     expect(childCalls).toEqual([]);
   });
 
