@@ -41,7 +41,9 @@ for review keeps that mark on later reads.
 
 - An older release refuses a database with a newer schema.
 - A rollback across a schema change restores the backup taken before the update and loses the
-  Board changes recorded since the update started
+  Board changes recorded since the update started. It first keeps the current database in
+  `update/db/board-<version>.<time>.recovery.sqlite` under the data directory; the Board does not
+  merge it back, and the next update removes it
   ([Failed update or rollback](https://github.com/AnDeVerin/spur-board/blob/main/TROUBLESHOOTING.md#failed-update-or-rollback)).
 - A downgrade by any other means is unsupported: migrations are forward-only.
 

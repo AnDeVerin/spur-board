@@ -15,6 +15,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, get, type IncomingMessage, type Server } from 'node:http';
@@ -605,6 +606,11 @@ function errorOf(stderr: string): { code?: string; hint?: string } {
   return (parse(line, 'the error') as { error: { code?: string; hint?: string } }).error;
 }
 
+/** The update backup dir's entries, sorted; a leftover `-wal` or `-shm` means a leaked handle. */
+function backupDir(stand: Stand): string[] {
+  return readdirSync(join(stand.boardHome, 'update/db')).sort();
+}
+
 function migrationBackups(stand: Stand, n: number): number {
   return readdirSync(stand.boardHome).filter(
     (name) => name.startsWith(`board.sqlite.v${String(n)}.`) && name.endsWith('.bak'),
@@ -693,9 +699,34 @@ async function scenarioB(stand: Stand) {
   check((await version(stand)) === '1.1.0', 'rollback without --yes changed the version');
   const rollback = await boardRun(stand, ['--json', 'rollback', '--yes'], 600_000);
   expectExit(rollback, 0, 'board rollback --yes');
-  const result = parse(rollback.stdout, 'board rollback') as { database?: string; to?: string };
+  const result = parse(rollback.stdout, 'board rollback') as {
+    database?: string;
+    to?: string;
+    recovery?: string | null;
+  };
   check(result.database === 'restored', `rollback database is ${String(result.database)}`);
   check(result.to === '1.0.0', `rollback went to ${String(result.to)}`);
+  // The database as it was before the restore, task #65 included, stays next to the backup.
+  const recovery = result.recovery ?? '';
+  const backups = join(stand.boardHome, 'update/db');
+  check(
+    dirname(recovery) === backups &&
+      /^board-1\.1\.0\.[0-9TZ]+\.recovery\.sqlite$/.test(recovery.slice(backups.length + 1)),
+    `rollback recovery is ${String(result.recovery)}`,
+  );
+  check(
+    (statSync(recovery).mode & 0o777) === 0o600,
+    `recovery copy mode is ${(statSync(recovery).mode & 0o777).toString(8)}`,
+  );
+  check(
+    readFileSync(recovery).includes('example-org/board#65'),
+    'the recovery copy does not hold task #65',
+  );
+  check(
+    JSON.stringify(backupDir(stand)) ===
+      JSON.stringify(['board-1.0.0.sqlite', recovery.slice(backups.length + 1)].sort()),
+    `update/db holds ${backupDir(stand).join(', ')}`,
+  );
   check((await version(stand)) === '1.0.0', 'board --version is not 1.0.0 after the rollback');
   await ready(stand);
   const keys = await taskKeys(stand);
@@ -723,6 +754,19 @@ async function scenarioC(stand: Stand, registry: Registry, files: Map<string, st
   await ready(stand);
   check((await taskKeys(stand)).includes('example-org/board#64'), 'task #64 is gone');
   check(updateState(stand).status === 'rolled-back', 'state is not rolled-back');
+  // The update removed the recovery copy of scenario B; its own rollback kept a new one.
+  const recovery = /in (\S+\/board-1\.2\.0\.[0-9TZ]+\.recovery\.sqlite):/.exec(
+    error.hint ?? '',
+  )?.[1];
+  check(
+    recovery !== undefined && existsSync(recovery),
+    `the hint names no recovery copy: ${error.hint ?? ''}`,
+  );
+  const listed = backupDir(stand);
+  check(
+    JSON.stringify(listed) === JSON.stringify(['board-1.0.0.sqlite', recovery.split('/').at(-1)]),
+    `update/db holds ${listed.join(', ')}`,
+  );
   log('scenario C (broken 1.2.0 migrates, fails to start and rolls back) ok');
 }
 
