@@ -51,7 +51,7 @@ Read `.agents/skills/working-with-contracts/references/enum-value.md`.
   and its own such as `cancelledChecksSchema`, with a throwing `parseJson`
   (`packages/core/src/store/json.ts`), so an older release rejects a new field in them.
 - Data the previous release rejects ships with a migration; a marker migration is enough.
-  `board rollback` restores the pre-update backup only when the migration count changed
+  `board rollback` restores the pre-update backup when the migration count changed
   (`schemaChanged` in `packages/cli/src/update.ts`). Add a case to `describe('board rollback')` in
   `packages/cli/test/update.test.ts`: the update installs the real
   `packages/core/src/store/migrations` files, the snapshot holds them without this PR's file, and
