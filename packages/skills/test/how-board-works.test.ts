@@ -311,7 +311,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /closes like any turn \(submit, the task leaving Done, archive\), and\s+also when its holder session ends/,
         /`turn_closed` outcome `moved`/,
         /On a task with no linked PR, its holder closes the wrap-up turn with keyed\s+`board submit <turn> --reason <text>`; with a linked PR, submit the PR head/,
-        /holder's end raises no stall block on\s+it\. An untaken wrap-up turn closes the same way when no\s+recipient is left: no live worker is linked to the task \(its worker ended, stopped without an\s+end time, or was unlinked\) and Done has no orchestrator\. That close raises no stall question\s+and waits for a complete Spur read/,
+        /holder's end raises no stall block on\s+it\. An untaken wrap-up turn closes the same way when no\s+recipient is left: no live worker is linked to the task \(its worker ended, stopped without an\s+end time, or was unlinked\) and Done has no orchestrator\. A worker Spur stopped for silence\s+\(`stopReason: stale_timeout`, still listed, health not `error`\) still counts: the wrap-up stays\s+open and its ring wakes the worker\. That close raises no stall question\s+and waits for a complete Spur read/,
       ],
       keys: ['projects[].columns[].orchestrator'],
     },

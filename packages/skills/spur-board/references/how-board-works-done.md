@@ -69,7 +69,9 @@ neither a live worker nor a Done orchestrator is available. It closes like any t
 also when its holder session ends: that close shows `turn_closed` outcome `moved`, and the
 holder's end raises no stall block on it. An untaken wrap-up turn closes the same way when no
 recipient is left: no live worker is linked to the task (its worker ended, stopped without an
-end time, or was unlinked) and Done has no orchestrator. That close raises no stall question
+end time, or was unlinked) and Done has no orchestrator. A worker Spur stopped for silence
+(`stopReason: stale_timeout`, still listed, health not `error`) still counts: the wrap-up stays
+open and its ring wakes the worker. That close raises no stall question
 and waits for a complete Spur read, not while Spur is blind or stale; a turn already left open
 closes on the first such read. A worker Spur still lists as completed or errored without an end
 time counts as linked and live here, so its wrap-up stays open until Spur reports the end or the

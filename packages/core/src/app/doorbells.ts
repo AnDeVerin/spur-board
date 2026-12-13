@@ -634,7 +634,7 @@ async function parkedSession(trx: Trx, id: string): Promise<Session | undefined>
 }
 
 /** A session a ring can reach: live, or parked for silence so that a send relaunches it. */
-async function ringableSession(trx: Trx, id: string): Promise<Session | undefined> {
+export async function ringableSession(trx: Trx, id: string): Promise<Session | undefined> {
   return (await liveSession(trx, id)) ?? parkedSession(trx, id);
 }
 
@@ -736,7 +736,8 @@ export async function curatorSession(
 
 /**
  * The newest live session linked to a task in a role; a project-level notice has no links. Rings
- * pass `parkedSession` as `pick` for a second pass after the live one.
+ * pass `parkedSession` as `pick` for a second pass after the live one; the Done wrap-up close
+ * passes `ringableSession`, since a ring reaches either.
  */
 export async function linkedSession(
   trx: Trx,
