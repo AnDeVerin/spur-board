@@ -7,7 +7,7 @@ writes: answer, follow up and comment, and the inbox's block panel.
 author, addressee, age and reason, its resolution and question-answer channel when known, and
 its replies, oldest first. Completed code blocks retain their completion reference.
 Agent names use configured Spur project display names, with project and
-session identifiers as fallbacks; the operator reads as `you`. Empty blocks read
+session identifiers as fallbacks; the operator reads as `you`, but `operator` as a hold's addressee. Empty blocks read
 `No blocks on this task.`
 
 Each block is its own box with a header band: id, author and age, addressee, then status. An

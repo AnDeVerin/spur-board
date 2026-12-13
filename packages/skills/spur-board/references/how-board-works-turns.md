@@ -73,7 +73,9 @@ one question after `health.turnStallAfterMs` (default 600000): curator unless se
 operator. Time starts at the later turn/state start; taking never resets it.
 One frozen explanation/dismissal per turn/session/state episode. Recovery,
 replacement, removal, archive or turn closure withdraws it. Blind Spur opens none,
-holds existing; gaps restart timing for new questions.
+holds existing; gaps restart timing for new questions. While a
+[hold](how-board-works-holds.md) on the turn's role is open, the turn raises none and keeps
+none.
 
 An accepted ended session holding the current non-Done turn raises one
 `worker_ended` attention item at once, with no stall block. Any end reason

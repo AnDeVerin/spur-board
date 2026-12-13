@@ -31,7 +31,9 @@
   the worker it rings. While `board task <task> --why` lists `submit_pending` or another hold,
   wait. A hold that does not clear: keyed `board ask <task> <text>` naming it; its recipient
   checks or escalates it with keyed `board escalate <block>`, up to the operator
-  ([Blocks and escalation](how-board-works-blocks.md)).
+  ([Blocks and escalation](how-board-works-blocks.md)). This does not cover `on_hold`, a hold
+  you opened with `board hold`: waiting never clears it; it ends on keyed `board unblock`, a
+  close of the turn or archive ([Holds](how-board-works-holds.md)).
 - Exit 3: not applied. Ask in your own session; when the Board returns, retry identically.
 - Exit 4: no Board config; report in your session; keep the key.
 - Exit 5 (unknown): retry up to 3 times in a minute, then ask in your own session.

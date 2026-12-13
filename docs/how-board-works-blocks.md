@@ -56,6 +56,7 @@ no take. To review the pull request yourself, take the task over with keyed
 
 `board inbox operator` needs the operator grant: the token, the web screen or
 an operator Spur session. It lists open operator items, blocks to `operator`
+(never a [hold](how-board-works-holds.md))
 and operator turns of the caller's operator projects; `_board` entries only
 for the token, the board-wide operator, else an operator every project
 lists.

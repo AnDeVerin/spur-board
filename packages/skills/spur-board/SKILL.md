@@ -50,7 +50,8 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
   if `board task <task>` shows it open with `addressee` worker, after your submit if a Dev
   turn is yours. Ack, `not_found`, `forbidden`: worker flow.
   While `board task <task> --why` lists a hold (`submit_pending`), wait; if it does not clear,
-  keyed `board ask <task> <text>`.
+  keyed `board ask <task> <text>`. Not for `on_hold`, your own hold: it ends on unblock, a
+  turn close or archive.
 
 ## Board commands
 
