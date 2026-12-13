@@ -203,6 +203,18 @@ export async function readStatusReturns(db: Store['db'], projectIds: ReadonlySet
   return returns;
 }
 
+/** The open project-level blocks (no task row) per project. */
+export async function readProjectBlockCounts(db: Store['db']) {
+  const rows = await db
+    .selectFrom('block')
+    .select(['project', (eb) => eb.fn.countAll<number>().as('open')])
+    .where('state', '=', 'open')
+    .where('task_id', 'is', null)
+    .groupBy('project')
+    .execute();
+  return new Map(rows.map((row) => [row.project, row.open]));
+}
+
 /**
  * Load the open blocks of visible tasks once for the page, oldest first, each with the session
  * the newest block notification for its current addressee role went to.

@@ -275,6 +275,32 @@ export function commentView(comment: Comment, subject: BlockSubject) {
   };
 }
 
+type BlockOpening = Pick<ReturnType<typeof blockView>, 'id' | 'author' | 'reason' | 'at'>;
+
+/**
+ * Drops each block's opening comment: its earliest comment when author, text and time equal the
+ * block's author, reason and creation time. `block.ask` writes it as the Slack thread root, so the
+ * reply list would repeat the question. Order is kept.
+ */
+export function withoutBlockOpenings(
+  comments: readonly Comment[],
+  blocks: readonly BlockOpening[],
+) {
+  const byId = new Map(blocks.map((block) => [block.id, block]));
+  const seen = new Set<number>();
+  return comments.filter((comment) => {
+    if (comment.block_id === null || seen.has(comment.block_id)) return true;
+    seen.add(comment.block_id);
+    const block = byId.get(`B${String(comment.block_id)}`);
+    return !(
+      block !== undefined &&
+      comment.author === block.author &&
+      comment.text === block.reason &&
+      comment.created_at === block.at
+    );
+  });
+}
+
 async function journal<K extends EventKind>(
   trx: Trx,
   subject: BlockSubject,

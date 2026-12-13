@@ -32,6 +32,7 @@ import {
   columnGroupViews,
   orderTodoGroupRows,
   counts,
+  readProjectBlockCounts,
   readStatusBlocks,
   readStatusColumnEntries,
   readStatusReturns,
@@ -147,14 +148,7 @@ export async function getStatus(
     .execute();
   const openBlocks = await readStatusBlocks(store.db, projectIds);
   // Project-level blocks have no task row to count on: one entry per requested project.
-  const projectBlockRows = await store.db
-    .selectFrom('block')
-    .select(['project', (eb) => eb.fn.countAll<number>().as('open')])
-    .where('state', '=', 'open')
-    .where('task_id', 'is', null)
-    .groupBy('project')
-    .execute();
-  const openProjectBlocks = new Map(projectBlockRows.map((row) => [row.project, row.open]));
+  const openProjectBlocks = await readProjectBlockCounts(store.db);
   const projectBlocks = projects.map((project) => ({
     project: project.id,
     openBlocks: openProjectBlocks.get(project.id) ?? 0,
