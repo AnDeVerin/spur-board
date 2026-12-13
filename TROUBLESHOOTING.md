@@ -551,9 +551,9 @@ it starts; the lock ends when all of them have exited, and the file stays.
   stopped: run `board service restart`. At
   `first poll`, a source of the new version did not finish its first complete poll within five
   minutes; check the source's credentials and network with `board doctor`. After a later step,
-  the hint says whether the database was kept or restored from the backup; when it was
-  restored, the hint names the recovery copy below. Fix the cause, then run `board update`
-  again.
+  the hint says whether the database was kept or restored from the backup. When it was
+  restored, the hint names the recovery copy below, or names none when no copy was made. Fix the
+  cause, then run `board update` again.
 - `rollback_failed`: a rollback stopped part way and the service may be down. `board update`
   refuses until a rollback finishes. Fix the step the hint names, then run
   `board rollback --yes` again; it repeats the whole rollback from the saved copy. At
@@ -569,7 +569,9 @@ it starts; the lock ends when all of them have exited, and the file stays.
 Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
 the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the
 rollback leaves and the update's start time. It makes the copy first, before it restores the
-package. Any changes made after the update are in the copy, not in the restored database. The
+package. The automatic rollback after a failed update runs the release the update started from:
+when that release predates recovery copies, it restores the backup with no copy, and its hint
+names none. A copy exists only when the hint or the `board rollback` result names its path. Any changes made after the update are in the copy, not in the restored database. The
 Board does not merge it back. When the new version had already migrated the database, the
 restored version cannot open the copy: its schema is newer. A failed copy stops the rollback
 before the package and database restore. Do not delete the copy before the rollback finishes: a
