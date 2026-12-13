@@ -519,11 +519,17 @@ describe('authorize catalog grants', () => {
       digest: { tz: 'UTC' },
     });
     const curator: ActorId = 'agent:cur/cur-1';
-    const state = (type: BlockType, mode?: string) => ({
+    const state = (type: BlockType, mode?: string, reviews = false) => ({
       config: curatorConfig,
       target: {
         kind: 'found' as const,
-        value: { ...target, block: { ...block, type, addressee_role: 'worker' as const } },
+        value: {
+          ...target,
+          task: reviews
+            ? { id: 1, column: 'done' as const, flow: 'reviews' as const }
+            : target.task,
+          block: { ...block, type, addressee_role: 'worker' as const },
+        },
       },
       ...(mode === undefined ? {} : { mode }),
     });
@@ -538,6 +544,14 @@ describe('authorize catalog grants', () => {
     it('lets the curator release a hold with a reason, not another block', () => {
       expect(authorize(unblock.grants, curator, state('hold', 'reason')).status).toBe('allowed');
       expect(authorize(unblock.grants, curator, state('code', 'reason')).status).toBe('denied');
+    });
+
+    it('denies the curator hold and release on a reviews task, which has no curator', () => {
+      const hold = operation('block.hold');
+      expect(authorize(hold.grants, curator, state('code', undefined, true)).status).toBe('denied');
+      expect(authorize(unblock.grants, curator, state('hold', 'reason', true)).status).toBe(
+        'denied',
+      );
     });
 
     it("lets a hold's author release it with a reason", () => {

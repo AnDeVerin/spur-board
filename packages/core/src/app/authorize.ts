@@ -184,7 +184,9 @@ function matches(
     case 'column-orchestrator':
       return target.task !== null && orchestrator(actor, target, config, target.task.column);
     case 'task-curator':
+      // A reviews task has no curator (`taskCurator`).
       return (
+        target.task?.flow !== 'reviews' &&
         parsed?.actor === 'agent' &&
         parsed.actorRef.project === curatorProject(config, target.project)
       );
