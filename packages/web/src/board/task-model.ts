@@ -292,10 +292,6 @@ function holdRow(why: TaskWhy | undefined, now: number): WhyRow[] {
   return [{ key: 'On hold', value, status: 'wait' }];
 }
 
-/** `on hold · ` before the summary while the task has an open hold. */
-const onHold = (why: TaskWhy | undefined, summary: string) =>
-  why?.holds.includes('on_hold') === true ? `on hold · ${summary}` : summary;
-
 /**
  * "Why it is here": the exit conditions of the `why.column` gate (or why they are unknown), each
  * hold, the open turn, the open blocks, and the next column when every condition is met. With
@@ -343,7 +339,8 @@ export function whyRows(
  * current gate and open blocks.
  */
 export function whySummary(value: BoardTask): string {
-  return onHold(value.why, gateSummary(value));
+  const summary = gateSummary(value);
+  return value.why?.holds.includes('on_hold') === true ? `on hold · ${summary}` : summary;
 }
 
 function gateSummary(value: BoardTask): string {

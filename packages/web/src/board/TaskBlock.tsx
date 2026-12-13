@@ -55,7 +55,8 @@ export function TaskBlock({
   const question = block.type === 'needs_input';
   // A hold asks nothing of its addressee: never yours, named by its role.
   const isHold = block.type === 'hold';
-  const mine = open && !isHold && block.addressee === 'operator';
+  const toYou = !isHold && block.addressee === 'operator';
+  const mine = open && toYou;
   const answered = question && block.state === 'unblocked' && block.outcome === 'done';
   const followable = answered && !readOnly;
   const outcomeLine = !answered && Boolean(block.outcomeReason);
@@ -115,7 +116,7 @@ export function TaskBlock({
       )}
       <strong className={styles.id}>{block.id}</strong>
       <span>{metadata(block.author, block.at)}</span>
-      <span>→ {!isHold && block.addressee === 'operator' ? 'you' : block.addressee}</span>
+      <span>→ {toYou ? 'you' : block.addressee}</span>
       <span className={styles.status}>
         <Chip tone={mine ? 'you' : open ? 'warn' : answered ? 'ready' : 'default'}>
           {answered && <Icon name="check" />}
