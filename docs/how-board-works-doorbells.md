@@ -8,7 +8,7 @@ A turn opened for you by your own confirmed submit or return is first rung only 
 
 A doorbell expects action: read `board inbox` for the turn, addressed
 block, answer or follow-up. Ordinary task comments do not ring; nor does a block
-tracked by its author role ring itself.
+tracked by its author role ring itself, nor a [hold](how-board-works-holds.md).
 
 Repeat up to three delivered rings;
 acknowledgement stops them. Removal notices and quiet-turn reminders ring once.
@@ -26,6 +26,7 @@ a named column orchestrator's turn uses the column's
 `quietTurnAfterMs`. When the column's untaken turns have no live session to ring for
 its `noRecipientAfterMs` (default 10 minutes, from the later of the ring's creation and the
 loss of the last eligible recipient: its first end, absence or finished state), the operator gets one `no-session:` inbox item per column.
+An open hold addressed to the turn's role stops the reminder and the stuck flag.
 
 A holder can [wait on its turn](how-board-works-waits.md).
 

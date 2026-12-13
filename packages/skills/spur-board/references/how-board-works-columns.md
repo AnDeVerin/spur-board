@@ -9,7 +9,7 @@ Columns, the Todo group, executors and bindings: [Columns and executors](how-boa
 
 Facts (head, checks, reviews, comments, ticket, sessions) feed gates; actions: move the task, open an executor turn (at most one
 per evaluation). Turns follow unmet entry gates, actionable post-submit failures,
-rerouting or Done wrap-up. Holds and existing turns can yield neither action.
+rerouting or Done wrap-up. Holds and existing turns can yield neither action, except `on_hold`, which stops neither.
 
 Dispatcher moves, executor turns, course checks need `projects[].dispatcher.mode: on`;
 default is `shadow`: no doorbells or blocks.

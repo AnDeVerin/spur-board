@@ -49,8 +49,9 @@ Columns follow configuration order:
     with approval facts and no changes requested, reviews counts every approval and adds a quiet
     `+N` (commits since the approval) or `?` (not counted or unread), explained by its
     tooltip; an approval before a watched change or a rewritten history turns it yellow.
-  - Markers: `B<n> → you` for your block (`+N` for the others), the agents' block count, `returned`
-    with its findings, `draft`, and in shadow mode the dispatcher's column. The agents' block count
+  - Markers: `B<n> → you` for your block (`+N` for the others), the agents' block count, a warn
+    `on hold` chip for an open [hold](how-board-works-holds.md) (it counts in no block marker;
+    tooltip: `On hold since <time> by <author>: <reason>`), `returned` with its findings, `draft`, and in shadow mode the dispatcher's column. The agents' block count
     and overflow `+N` have a soft red fill and red block icon with neutral text and border;
     `B<n> → you` keeps its attention styling. In Ready to Merge a warn approval chip comes first
     when the cell turns yellow, also with changes requested or grey cells; in External Review

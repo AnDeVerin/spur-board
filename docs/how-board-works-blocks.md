@@ -26,6 +26,7 @@ stays closed, and the column and turn do not change.
 A task's blocks (`task.get`) carry `answeredVia`: `web`, `slack`, `cli` or `mcp`
 for an answer from there, else null.
 Its `comments` leave out a block's opening comment that repeats its reason.
+A `hold` marks a task that waits for an answer from outside the Board: see [Holds](how-board-works-holds.md).
 
 `projects[].columns[].orchestrator`, `projects[].spurProjects[].role`,
 `operator.slack`.

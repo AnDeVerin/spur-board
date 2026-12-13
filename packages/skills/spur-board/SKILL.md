@@ -30,6 +30,10 @@ Not on what the Board watches (CI runs in any state, reviews, approvals, mergeab
 submit the head and stop; red checks or other needs bring a new Dev turn.
 If your next step needs it (you merge, or shadow mode), wait for it.
 Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.
+Waiting on someone outside the Board (a person in the ticket) for longer than a wait allows:
+keyed `board hold <task> --reason <text>`, not `board wait`. It ends when a turn of the task
+closes or someone runs `board unblock` on it; a hold in your inbox needs no ack. Leave notes as
+plain comments, not on the hold: [holds](references/how-board-works-holds.md).
 
 Role duties: [turn roles](references/turn-roles.md); `agent-review`: [review flow](references/review-flow.md).
 
