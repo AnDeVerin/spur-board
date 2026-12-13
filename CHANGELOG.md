@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.34.0](https://github.com/AnDeVerin/spur-board/compare/v1.33.0...v1.34.0) (2026-12-13)
+
+### Features
+
+* **cli:** [#1074](https://github.com/AnDeVerin/spur-board/issues/1074) keep a recovery copy of the database before a rollback restores ([#1075](https://github.com/AnDeVerin/spur-board/issues/1075)) ([be12d3b](https://github.com/AnDeVerin/spur-board/commit/be12d3bbf265f7b7e9937a99b6e279488922b068))
+
 ## [1.33.0](https://github.com/AnDeVerin/spur-board/compare/v1.32.3...v1.33.0) (2026-12-13)
 
 ### Features
