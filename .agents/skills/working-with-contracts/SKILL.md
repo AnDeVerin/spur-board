@@ -42,15 +42,21 @@ Read `.agents/skills/working-with-contracts/references/enum-value.md`.
   never as an error.
 - Envelope: `eventEnvelopeSchema` is a plain `z.object` and drops unknown keys. Add a new envelope
   field to it as optional; a required one makes stored lines `invalid`, a user-visible break.
-- An older version drops a new envelope field, skips a new kind, and returns `invalid` for a new
-  `ACTORS` or payload enum value. None of this is breaking: reader and writer ship in the same
-  package, so only `board rollback` hits it. It keeps the live database when the migration count
-  is unchanged, so the older reader meets these values, and across a migration it restores the
-  pre-update backup (#220).
-- Fact schemas (`prFactsSchema`, `sessionFactsSchema`, `ticketFactsSchema` in
-  `packages/contracts/src/facts.ts`) are strict, and core reads stored snapshots with a throwing
-  `parseJson` (`packages/core/src/store/json.ts`). A new optional fact field breaks
-  `board rollback` to the previous release on snapshots that carry it: name it under Risk.
+- An older release skips a new kind and keeps a new optional top-level payload field (payloads
+  are loose; a fact schema inside one stays strict): no migration. A new envelope field is a new
+  `event` column and brings its own migration.
+- An older release rejects a new `ACTORS`, payload or stored enum value: the row fails its schema,
+  or an operation output throws in `entry.output.parse` (`packages/core/src/app/queries.ts`).
+- Core reads stored JSON of strict schemas, the fact schemas in `packages/contracts/src/facts.ts`
+  and its own such as `cancelledChecksSchema`, with a throwing `parseJson`
+  (`packages/core/src/store/json.ts`), so an older release rejects a new field in them.
+- Data the previous release rejects ships with a migration; a marker migration is enough.
+  `board rollback` restores the pre-update backup only when the migration count changed
+  (`schemaChanged` in `packages/cli/src/update.ts`). Add a case to `describe('board rollback')` in
+  `packages/cli/test/update.test.ts`: the update installs the real
+  `packages/core/src/store/migrations` files, the snapshot holds them without this PR's file, and
+  rollback reports `database: 'restored'`. State in the PR Risk section and the squash commit body
+  that a rollback loses board activity made after the update. No `BREAKING CHANGE:` footer for it.
 - Do not bump `EVENT_VERSION` for a new kind, a new optional field or a new enum value. Bump it
   only for an envelope change the current reader cannot read; that bump is a user-visible break,
   and the reader keeps parsing every earlier `v`.
