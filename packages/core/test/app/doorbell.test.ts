@@ -3967,6 +3967,15 @@ describe('turns', () => {
             .where('id', '=', 'worker-1')
             .execute();
           await polled(ctx, ctx.now().getTime() + 1);
+          if (row.signal === 'stuck turn') {
+            // The stuck turn needs a delivered reminder: let it reach worker-1 before the hold.
+            ctx.advance(IDLE);
+            await boardTick(ctx);
+            await step(ctx);
+            expect(await reminders(ctx)).toEqual([
+              expect.objectContaining({ rings: 1, acked_at: ctx.now().toISOString() }),
+            ]);
+          }
           if (row.hold) await holdOp(ctx, CURATOR, 'hold-1');
           for (let round = 0; round < 3; round += 1) {
             ctx.advance(Math.max(IDLE, ctx.config.health.turnStallAfterMs));
