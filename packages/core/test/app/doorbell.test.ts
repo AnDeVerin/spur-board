@@ -3342,19 +3342,16 @@ describe('turns', () => {
       });
     }
 
-    /** The registry's queries at the board's current time. */
-    function query(ctx: Board) {
+    /** The registry's queries at the board's current time; `completeSince` as the tick passes it. */
+    function query(ctx: Board, completeSince: ReadonlyMap<string, string> = new Map()) {
       const clock = { now: () => ctx.now().getTime() };
-      const registry = createOperationRegistry({
-        config: ctx.config,
-        clock,
-        completeSince: new Map(),
-      });
+      const registry = createOperationRegistry({ config: ctx.config, clock, completeSince });
       const run = createQuery({ store: ctx.store, config: ctx.config, clock });
       return {
         status: () => run(registry['status.get'], {}, 'operator'),
         get: (why = false) => run(registry['task.get'], { task: KEY, why }, 'operator'),
         inbox: () => run(registry['inbox.get'], {}, worker),
+        operator: () => run(registry['inbox.operator'], {}, 'operator'),
       };
     }
 
@@ -3760,6 +3757,314 @@ describe('turns', () => {
       ctx.advance(1);
       await boardTick(ctx);
       expect(await activeKeys(ctx)).toContain(IDLE_KEY);
+    });
+
+    describe('holds', () => {
+      const HOLD = 'waiting for the reporter to answer in the ticket';
+      const CURATOR: ActorId = 'agent:cur/cur-1';
+      const QA: ActorId = 'agent:qa/qa-1';
+      const OTHER: ActorId = 'agent:web/other-1';
+
+      const holdOp = (ctx: Board, actor: ActorId, key: string, reason = HOLD) =>
+        ctx.apply(ctx.ops.hold, { task: KEY, reason }, actor, key);
+      const unblockOp = (ctx: Board, block: string, actor: ActorId, key: string) =>
+        ctx.apply(
+          ctx.ops.unblock,
+          { mode: 'reason', block, reason: 'The reporter answered.' },
+          actor,
+          key,
+        );
+      const blockRow = (ctx: Board, id: string) =>
+        ctx.store.db
+          .selectFrom('block')
+          .selectAll()
+          .where('id', '=', Number(id.slice(1)))
+          .executeTakeFirstOrThrow();
+      const removed = async (ctx: Board) =>
+        (await notices(ctx)).filter((notice) => notice.kind === 'removed');
+      const quiet = (ctx: Board) => ctx.store.transaction((trx) => quietTurns(trx));
+      /** An open hold on the task written directly, so its author and addressee can differ. */
+      const insertHold = (ctx: Board, addressee: 'worker' | 'orchestrator:dev', author: ActorId) =>
+        ctx.store.transaction((trx) =>
+          trx
+            .insertInto('block')
+            .values({
+              task_id: 1,
+              type: 'hold',
+              reason: HOLD,
+              author,
+              addressee_role: addressee,
+              target_column: null,
+              state: 'open',
+              outcome: null,
+              outcome_reason: null,
+              repeat_of: null,
+              unblocked_by: null,
+              unblocked_at: null,
+              created_at: ctx.now().toISOString(),
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+        );
+      const archive = (ctx: Board) =>
+        scanTransaction(
+          ctx.store,
+          ctx.config,
+          async (trx) => {
+            const task = await trx
+              .selectFrom('task')
+              .selectAll()
+              .where('id', '=', 1)
+              .executeTakeFirstOrThrow();
+            await archiveTask(trx, {
+              task,
+              reason: 'manual',
+              actor: 'operator',
+              at: ctx.now().toISOString(),
+            });
+          },
+          { now: () => ctx.now().getTime() },
+        );
+
+      it('lets the worker, the column orchestrator, the curator and the operator hold', async () => {
+        const ctx = await setup({ config: policyBoard() });
+        const actors: ActorId[] = [worker, QA, CURATOR, 'operator'];
+        for (const [index, actor] of actors.entries()) {
+          const { block } = await holdOp(ctx, actor, `hold-${String(index)}`);
+          expect(block).toMatchObject({ type: 'hold', state: 'open', author: actor });
+        }
+        await expect(holdOp(ctx, OTHER, 'hold-other')).rejects.toMatchObject({
+          code: 'forbidden',
+        });
+
+        const open = await ctx.store.db
+          .selectFrom('block')
+          .select('id')
+          .where('type', '=', 'hold')
+          .where('state', '=', 'open')
+          .executeTakeFirstOrThrow();
+        await archive(ctx);
+        expect(await blockRow(ctx, `B${String(open.id)}`)).toMatchObject({
+          state: 'unblocked',
+          outcome: 'archived',
+        });
+        await expect(holdOp(ctx, 'operator', 'hold-archived')).rejects.toMatchObject({
+          code: 'task_archived',
+        });
+      });
+
+      it("addresses the open turn's role, else the caller's, and rings no one", async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        const operatorHold = await holdOp(ctx, 'operator', 'hold-1');
+        expect(operatorHold.block).toMatchObject({ author: 'operator', addressee: 'operator' });
+
+        await takenByWorker(ctx);
+        const rows = async () => [
+          await notices(ctx),
+          await ctx.store.db.selectFrom('outbox').selectAll().execute(),
+          await ctx.store.db.selectFrom('operator_item').selectAll().execute(),
+        ];
+        const before = await rows();
+        const curatorHold = await holdOp(ctx, CURATOR, 'hold-2');
+        expect(curatorHold.block).toMatchObject({ author: CURATOR, addressee: 'worker' });
+        await step(ctx);
+        expect(await rows()).toEqual(before);
+        const ids = [operatorHold, curatorHold].map(({ block }) => Number(block.id.slice(1)));
+        expect(
+          (await notices(ctx)).filter(
+            (notice) => notice.block_id !== null && ids.includes(notice.block_id),
+          ),
+        ).toEqual([]);
+      });
+
+      it('keeps one open hold: a new one replaces the old', async () => {
+        const ctx = await idleWorker();
+        const first = await holdOp(ctx, worker, 'hold-1');
+        const second = await holdOp(ctx, worker, 'hold-2', 'waiting for the vendor');
+        const holds = (await query(ctx).get()).blocks.filter((block) => block.type === 'hold');
+        expect(holds.filter((block) => block.state === 'open').map((block) => block.id)).toEqual([
+          second.block.id,
+        ]);
+        expect(holds.find((block) => block.id === first.block.id)).toMatchObject({
+          state: 'unblocked',
+          outcome: 'reason',
+          outcomeReason: `replaced by ${second.block.id}`,
+        });
+      });
+
+      it('shows the hold in why and status, without counting it as a block', async () => {
+        const ctx = await idleWorker();
+        const { block } = await holdOp(ctx, worker, 'hold-1');
+        const expected = {
+          block: block.id,
+          reason: HOLD,
+          author: worker,
+          addressee: 'worker',
+          since: block.at,
+        };
+        const complete = new Map([
+          ['github:proj:o/r', ctx.now().toISOString()],
+          ['spur', ctx.now().toISOString()],
+        ]);
+        const why = (await query(ctx, complete).get(true)).why;
+        expect(why?.holds).toContain('on_hold');
+        expect(why?.hold).toEqual(expected);
+        expect(why?.waitsFor).toMatchObject({ kind: 'answer', actor: 'human' });
+        expect(why?.waitsFor?.text).toMatch(/^answer from outside the Board: /);
+        const row = (await query(ctx).status()).tasks.find((task) => task.key === KEY);
+        expect(row).toMatchObject({ hold: expected, blocks: [], openBlocks: 0 });
+      });
+
+      it('silences the reminder, the stuck turn and worker idle of its addressee', async () => {
+        const ctx = await idleWorker();
+        await holdOp(ctx, CURATOR, 'hold-1');
+        for (let round = 0; round < 3; round += 1) {
+          ctx.advance(IDLE);
+          await boardTick(ctx);
+          await step(ctx);
+        }
+        expect(await reminders(ctx)).toEqual([]);
+        const keys = await activeKeys(ctx);
+        expect(keys).not.toContain('stuck-turn:1');
+        expect(keys).not.toContain(IDLE_KEY);
+        expect(await quiet(ctx)).toEqual([
+          expect.objectContaining({ sessionId: 'worker-1', quietSince: null }),
+        ]);
+      });
+
+      it('leaves the reminder to a hold of the holder addressed to another role', async () => {
+        const ctx = await idleWorker();
+        await insertHold(ctx, 'orchestrator:dev', worker);
+        expect(await quiet(ctx)).toEqual([
+          expect.objectContaining({ sessionId: 'worker-1', quietSince: ctx.now().toISOString() }),
+        ]);
+        ctx.advance(IDLE);
+        await boardTick(ctx);
+        await step(ctx);
+        expect(await reminders(ctx)).toEqual([expect.objectContaining({ rings: 1 })]);
+        expect(await activeKeys(ctx)).toContain(IDLE_KEY);
+      });
+
+      it('silences the turn-wait item without changing the wait counts', async () => {
+        const base = policyBoard('none');
+        const limited = configSchema.parse({
+          ...base,
+          health: { ...base.health, turnWait: { maxWaits: 2, maxTotalMs: 7_200_000 } },
+        });
+        const ctx = await setup({ config: limited });
+        await takenByWorker(ctx);
+        await health(ctx, 'worker-1', 'web', 'waiting', ctx.now());
+        for (const key of ['wait-1', 'wait-2']) {
+          await waitOp(ctx, 30, REASON, key);
+          ctx.advance(30 * MINUTE);
+          await boardTick(ctx);
+          await step(ctx);
+        }
+        expect(await activeKeys(ctx)).toContain('turn-wait:1');
+        const counts = async () => {
+          const [turn] = await turns(ctx);
+          return { waits: turn?.wait_count, waited: turn?.waited_ms };
+        };
+        const before = await counts();
+
+        await holdOp(ctx, worker, 'hold-1');
+        ctx.advance(IDLE);
+        await boardTick(ctx);
+        expect(await activeKeys(ctx)).not.toContain('turn-wait:1');
+        expect(await counts()).toEqual(before);
+      });
+
+      it('leaves answers ringing and raises no block item for the hold', async () => {
+        const ctx = await idleWorker();
+        const { block } = await holdOp(ctx, worker, 'hold-1');
+        const asked = await ctx.apply(
+          ctx.ops.ask,
+          { task: KEY, text: 'Which version?' },
+          worker,
+          'ask-1',
+        );
+        await ctx.apply(ctx.ops.answer, { block: asked.block.id, text: 'Use v2.' }, 'operator');
+        expect(
+          (await notices(ctx)).filter(
+            (notice) =>
+              notice.kind === 'answer' && notice.block_id === Number(asked.block.id.slice(1)),
+          ),
+        ).toHaveLength(1);
+
+        ctx.advance(ctx.config.thresholds.blockOpenMs + MINUTE);
+        await boardTick(ctx);
+        const number = block.id.slice(1);
+        expect(await activeKeys(ctx)).not.toEqual(
+          expect.arrayContaining([expect.stringMatching(`^(operator-)?block:${number}$`)]),
+        );
+      });
+
+      it('rings the addressee when someone else releases it, and no one on its own release', async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        await takenByWorker(ctx);
+        const byQa = `B${String((await insertHold(ctx, 'worker', QA)).id)}`;
+        await expect(unblockOp(ctx, byQa, OTHER, 'release-other')).rejects.toMatchObject({
+          code: 'forbidden',
+        });
+        await unblockOp(ctx, byQa, QA, 'release-qa');
+        expect(await removed(ctx)).toEqual([expect.objectContaining({ role: 'worker' })]);
+
+        const byWorker = await holdOp(ctx, worker, 'hold-2');
+        await unblockOp(ctx, byWorker.block.id, CURATOR, 'release-curator');
+        expect(await blockRow(ctx, byWorker.block.id)).toMatchObject({
+          state: 'unblocked',
+          outcome: 'reason',
+          unblocked_by: CURATOR,
+        });
+        expect(await removed(ctx)).toHaveLength(2);
+        expect((await removed(ctx))[1]).toMatchObject({ role: 'worker' });
+
+        const own = await holdOp(ctx, worker, 'hold-3');
+        await unblockOp(ctx, own.block.id, worker, 'release-own');
+        expect((await blockRow(ctx, own.block.id)).state).toBe('unblocked');
+        expect(await removed(ctx)).toHaveLength(2);
+      });
+
+      it.each(['submitted', 'rerouted'] as const)(
+        'ends with the turn, %s, by system and with no ring',
+        async (reason) => {
+          const ctx = await setup({ config: policyBoard('none') });
+          await takenByWorker(ctx);
+          const { block } = await holdOp(ctx, worker, 'hold-1');
+          const before = await notices(ctx);
+          await scanTransaction(ctx.store, ctx.config, (trx) =>
+            closeTurns(trx, { taskId: 1, reason, at: ctx.now() }),
+          );
+          expect(await blockRow(ctx, block.id)).toMatchObject({
+            state: 'unblocked',
+            outcome: 'reason',
+            outcome_reason: `turn T1 closed: ${reason}`,
+            unblocked_by: 'system',
+          });
+          expect((await notices(ctx)).length).toBe(before.length);
+        },
+      );
+
+      it('keeps holds out of the operator inbox', async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        const { block } = await holdOp(ctx, 'operator', 'hold-1');
+        expect(block.addressee).toBe('operator');
+        const external = await ctx.apply(
+          ctx.ops.create,
+          { task: KEY, type: 'external', reason: 'Waiting on the vendor.' },
+          'operator',
+          'external-1',
+        );
+        expect(external.block.addressee).toBe('operator');
+        const ids = (await query(ctx).operator()).items.map((item) => item.id);
+        expect(ids).toContain(external.block.id);
+        expect(ids).not.toContain(block.id);
+
+        await unblockOp(ctx, block.id, 'operator', 'release-1');
+        expect((await query(ctx).operator()).handled.map((item) => item.id)).not.toContain(
+          block.id,
+        );
+      });
     });
   });
 
