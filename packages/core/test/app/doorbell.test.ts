@@ -4300,7 +4300,7 @@ describe('turns', () => {
           .executeTakeFirstOrThrow();
         expect({
           state: snapshot.state === 'stopped',
-          lifecycle: (JSON.parse(snapshot.detail ?? '{}') as { lifecycle?: string }).lifecycle,
+          lifecycle: (JSON.parse(snapshot.detail) as { lifecycle?: string }).lifecycle,
         }).toEqual({ state: stopped, lifecycle: stopped ? 'stopped' : 'running' });
         return (await activeKeys(ctx)).flatMap((key) =>
           key.startsWith(`turn-stall:1:${session}:`)
