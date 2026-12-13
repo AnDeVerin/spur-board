@@ -138,7 +138,7 @@ function failingStartRunner(
 
 async function runService(
   args: string[],
-  options: ServiceOptions,
+  options: ServiceOptions & { packageRoot?: string },
 ): Promise<{ exit: number; stdout: string; stderr: string }> {
   const output = { stdout: '', stderr: '' };
   const io: CliIo = {
@@ -732,4 +732,98 @@ describe('service', () => {
       expect(ports).toEqual([DEFAULT_HTTP_PORT]);
     },
   );
+});
+
+/**
+ * Writes the update state an updater leaves before its `service install` child, and a package
+ * root whose `package.json` holds `running`; returns that root. `state` null writes no file, a
+ * string writes it as is.
+ */
+async function updateInProgress(
+  root: string,
+  options: ServiceOptions,
+  state: { status?: string; from?: string; to?: string } | string | null,
+  running: string,
+): Promise<string> {
+  const boardHome = options.env?.['BOARD_HOME'];
+  if (boardHome === undefined) throw new Error('fixture has no BOARD_HOME');
+  const packageRoot = join(root, 'package');
+  await mkdir(packageRoot);
+  await writeFile(
+    join(packageRoot, 'package.json'),
+    JSON.stringify({ name: 'spur-board', version: running }),
+  );
+  if (state === null) return packageRoot;
+  const updateDir = join(boardHome, 'update');
+  await mkdir(updateDir);
+  const full = {
+    schema: 1,
+    status: 'in-progress',
+    from: '1.30.0',
+    to: '1.35.0',
+    startedAt: '2026-12-01T10:00:00.000Z',
+    finishedAt: null,
+    prefix: join(root, 'prefix'),
+    packageRoot,
+    snapshot: join(updateDir, 'package-1.30.0'),
+    dbFile: join(boardHome, 'board.sqlite'),
+    dbBackup: join(updateDir, 'db', 'board-1.30.0.sqlite'),
+    reason: null,
+    ...(typeof state === 'string' ? {} : state),
+  };
+  await writeFile(
+    join(updateDir, 'state.json'),
+    typeof state === 'string' ? state : JSON.stringify(full),
+  );
+  return packageRoot;
+}
+
+describe('service install during an update', () => {
+  it('refuses service install during an update from a release older than 1.34.0', async () => {
+    const { root, options, paths, calls } = await fixture();
+    const packageRoot = await updateInProgress(root, options, {}, '1.35.0');
+    const result = await runService(['--json', 'service', 'install'], { ...options, packageRoot });
+
+    expect(result.exit).toBe(4);
+    expect(result.stdout).toBe('');
+    expect(result.stderr.trim().split('\n')).toHaveLength(1);
+    const { error } = JSON.parse(result.stderr) as {
+      error: { code: string; message: string; hint: string; recovery: { sideEffects: string } };
+    };
+    expect(error.code).toBe('update_source_too_old');
+    expect(error.message).toBe(ERRORS.update_source_too_old.message);
+    expect(error.recovery.sideEffects).toBe('none');
+    expect(error.hint).toMatch(/^[\x20-\x7e]+$/);
+    expect(error.hint).toContain('from 1.30.0 to 1.35.0');
+    expect(error.hint).toContain('older than 1.34.0');
+    expect(error.hint).toContain('rollback keeps no copy');
+    expect(error.hint).toContain('Run `board update 1.34.0` first, then `board update 1.35.0`.');
+    expect(error.hint).toContain('`board rollback --yes`');
+    expect(calls).toEqual([]);
+    await expect(stat(paths.unitFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.each([
+    ['from 1.34.0', { from: '1.34.0' }, '1.35.0'],
+    ['from 1.35.0', { from: '1.35.0', to: '1.36.0' }, '1.36.0'],
+    ['missing', null, '1.35.0'],
+    ['for 1.36.0 while 1.35.0 runs', { to: '1.36.0' }, '1.35.0'],
+    ['succeeded', { status: 'succeeded' }, '1.35.0'],
+    ['rolled-back', { status: 'rolled-back' }, '1.35.0'],
+    ['rollback-failed', { status: 'rollback-failed' }, '1.35.0'],
+    ['to 1.34.0', { to: '1.34.0' }, '1.34.0'],
+    ['corrupt', '{"status":"in-progress",', '1.35.0'],
+  ] as const)('installs as before when the update state is %s', async (_, state, running) => {
+    const { root, options, paths, calls } = await fixture();
+    const packageRoot = await updateInProgress(root, options, state, running);
+    const result = await runService(['--json', 'service', 'install'], { ...options, packageRoot });
+
+    expect(result.exit, result.stderr).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toEqual({ unitFile: paths.unitFile, changed: true });
+    expect(calls).toEqual([
+      systemctl('daemon-reload'),
+      systemctl('enable', '--now', 'spur-board.service'),
+    ]);
+  });
 });

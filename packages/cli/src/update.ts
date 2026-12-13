@@ -37,6 +37,7 @@ import {
   type CommandResult,
   type RunOptions,
 } from './service.ts';
+import { bundledSkillVersion } from './skills.ts';
 import { waitForTarball } from './tarball.ts';
 
 /**
@@ -330,6 +331,47 @@ function compareCore(left: string, right: string): number {
     if (difference !== 0) return difference;
   }
   return 0;
+}
+
+/**
+ * The oldest release a direct update to a later one may start from: before it, a rollback
+ * restores the backup without keeping a copy of the changes the new version made.
+ */
+const MIN_SOURCE_VERSION = '1.34.0';
+
+/** The fields of `state.json` the guard reads, so a later required field cannot turn it off. */
+const guardStateSchema = z.object({ status: z.string(), from: z.string(), to: z.string() });
+
+/**
+ * Refuses `service install` when it is the new version's step of an update that a release older
+ * than {@link MIN_SOURCE_VERSION} started; any unreadable state lets the install go ahead.
+ */
+export async function refuseDirectUpdate(options: {
+  env: NodeJS.ProcessEnv;
+  home: string;
+  packageRoot?: string | undefined;
+}): Promise<void> {
+  const file = join(resolve(dataDirectory(options.env, options.home)), 'update', 'state.json');
+  let state: z.output<typeof guardStateSchema>;
+  try {
+    const parsed = guardStateSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    if (!parsed.success) return;
+    state = parsed.data;
+  } catch {
+    return;
+  }
+  const { status, from, to } = state;
+  if (status !== 'in-progress') return;
+  if (compareCore(from, MIN_SOURCE_VERSION) >= 0 || compareCore(to, MIN_SOURCE_VERSION) <= 0) {
+    return;
+  }
+  if ((await bundledSkillVersion(options.packageRoot)) !== to) return;
+  throw new CliError(
+    'update_source_too_old',
+    undefined,
+    undefined,
+    `The update from ${from} to ${to} started on a release older than ${MIN_SOURCE_VERSION}, whose rollback keeps no copy of the changes the new version makes. Run \`board update ${MIN_SOURCE_VERSION}\` first, then \`board update ${to}\`. If you ran this by hand and no update is running, run \`board rollback --yes\` to clear the unfinished update first.`,
+  );
 }
 
 function unitLines(text: string): { execStart: string; environment: string[] } {

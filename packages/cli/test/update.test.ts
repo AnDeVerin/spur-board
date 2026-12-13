@@ -82,7 +82,8 @@ interface Behaviour {
   stop: () => CommandResult;
   flock: () => CommandResult;
   copy: (args: string[]) => CommandResult;
-  serviceInstall: (run: number) => CommandResult;
+  /** `env` is the environment the updater gave the child. */
+  serviceInstall: (run: number, env?: NodeJS.ProcessEnv) => CommandResult | Promise<CommandResult>;
   skills: (run: number) => CommandResult;
 }
 
@@ -281,7 +282,11 @@ async function stand() {
     skills: () => ok('[]\n'),
   };
 
-  const respond = (name: string, args: readonly string[]): CommandResult => {
+  const respond = (
+    name: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv | undefined,
+  ): CommandResult | Promise<CommandResult> => {
     switch (name) {
       case 'show':
         return behaviour.show();
@@ -302,7 +307,7 @@ async function stand() {
       case 'doctor':
         return behaviour.doctor((counts.doctor += 1));
       case 'service install':
-        return behaviour.serviceInstall((counts.service += 1));
+        return behaviour.serviceInstall((counts.service += 1), env);
       case 'skills install':
         return behaviour.skills((counts.skills += 1));
       default:
@@ -324,7 +329,7 @@ async function stand() {
     });
     events.push(name);
     await hooks.beforeCall?.(name);
-    return respond(name, args);
+    return respond(name, args, options?.env);
   };
 
   const ports: Partial<UpdatePorts> = {
@@ -1173,6 +1178,65 @@ describe('board update', () => {
     expect(errorOf(result.stderr).hint).toContain('restored from the backup');
     expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     expect(tree(s.packageRoot)).toEqual(original);
+  });
+
+  it('U4: refuses an update from a release older than 1.34.0 at the new service install', async () => {
+    const s = await stand();
+    const original = tree(s.packageRoot);
+    s.behaviour.view = () => ok('"1.35.0"\n');
+    s.behaviour.pack = () => ok('spur-board-1.35.0.tgz\n');
+    s.behaviour.install = () => {
+      writeFileSync(
+        join(s.packageRoot, 'package.json'),
+        '{"name":"spur-board","version":"1.35.0"}\n',
+      );
+      return ok();
+    };
+    // The new version's real `service install` runs in-process with the env the updater gave it
+    // and its own systemctl runner, so every call it makes is seen.
+    const childCalls: string[][] = [];
+    const service = s.behaviour.serviceInstall;
+    s.behaviour.serviceInstall = async (run, env) => {
+      if (run !== 1) return service(run);
+      const output = { stdout: '', stderr: '' };
+      const exitCode = await runCli(['--json', 'service', 'install'], {
+        env: env ?? {},
+        io: {
+          isTTY: false,
+          stdout: (text) => {
+            output.stdout += text;
+          },
+          stderr: (text) => {
+            output.stderr += text;
+          },
+        },
+        setup: {
+          home: env?.['HOME'] ?? '',
+          packageRoot: s.packageRoot,
+          nodePath: process.execPath,
+          daemonEntry: join(s.packageRoot, 'dist', 'daemon.mjs'),
+          runner: (command, args) => {
+            childCalls.push([command, ...args]);
+            return Promise.resolve(ok());
+          },
+          bind: () => Promise.resolve(null),
+        },
+      });
+      return { exitCode, ...output };
+    };
+    const result = await s.run(['--json', 'update', '1.35.0']);
+
+    expect(result.exit, result.stderr).toBe(4);
+    const error = errorOf(result.stderr);
+    expect(error.code).toBe('update_rolled_back');
+    expect(error.hint).toContain('service install');
+    expect(error.hint).toContain('update_source_too_old');
+    expect(error.hint).toContain('`board update 1.34.0`');
+    expect(error.hint).toContain('`board update 1.35.0`');
+    expect(s.state().status).toBe('rolled-back');
+    expect(tree(s.packageRoot)).toEqual(original);
+    expect(s.counts.service).toBe(2);
+    expect(childCalls).toEqual([]);
   });
 
   it('U4: a check that blocks in only one doctor run does not roll back', async () => {

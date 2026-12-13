@@ -366,7 +366,10 @@ release published moments ago, then saves a copy of the installed package and a 
 database, installs the new package, restarts the service, reinstalls the skills, waits up to five
 minutes for every source's first complete poll and runs doctor. It keeps configuration, secrets and operator access. If the new
 version fails a step, it puts the previous package and, when the schema changed, the database back
-and exits 4 with `update_rolled_back`. On success it prints `operator` lines: restart agent sessions
+and exits 4 with `update_rolled_back`. An update from a release older than 1.34.0 to a later one
+rolls back before the new version starts, with `update_source_too_old` in the hint, so no data is
+lost: run `board update 1.34.0` first, then `board update <version>`. On success it prints
+`operator` lines: restart agent sessions
 that run `board mcp`, and stop and wake the Spur sessions doctor lists as stale; the skill reinstall
 already messaged the other live sessions with changed `spur-board` files, naming those files, and
 sent nothing when the contents did not change or a session was already told. After

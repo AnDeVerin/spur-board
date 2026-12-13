@@ -17,4 +17,16 @@ describe('rollback recovery copy docs', () => {
       expect(text, path).toContain('the next successful update removes it');
     }
   });
+
+  it('name the update_source_too_old refusal and the 1.34.0 first step', () => {
+    for (const path of [
+      '../../../SETUP.md',
+      '../../../TROUBLESHOOTING.md',
+      '../setup/references/update.md',
+    ]) {
+      const text = flat(read(path));
+      expect(text, path).toContain('update_source_too_old');
+      expect(text, path).toContain('`board update 1.34.0`');
+    }
+  });
 });
