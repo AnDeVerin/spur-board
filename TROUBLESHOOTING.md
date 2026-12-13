@@ -551,15 +551,42 @@ it starts; the lock ends when all of them have exited, and the file stays.
   stopped: run `board service restart`. At
   `first poll`, a source of the new version did not finish its first complete poll within five
   minutes; check the source's credentials and network with `board doctor`. After a later step,
-  the hint says whether the database was kept or restored from the backup. Fix the cause, then
-  run `board update` again.
+  the hint says whether the database was kept or restored from the backup. When it was
+  restored, the hint names the recovery copy below, or names none when no copy was made. Fix the
+  cause, then run `board update` again.
 - `rollback_failed`: a rollback stopped part way and the service may be down. `board update`
   refuses until a rollback finishes. Fix the step the hint names, then run
-  `board rollback --yes` again; it repeats the whole rollback from the saved copy.
+  `board rollback --yes` again; it repeats the whole rollback from the saved copy. At
+  `database recovery copy`, neither the package nor the database was restored yet, so the retry
+  runs the same `board` and makes the copy again. Once the recovery copy exists, the hint names
+  it and a retry keeps it.
 - `board rollback` returns to the version before the last update. It keeps the current
   database when the update did not change the schema, and loses nothing. When the schema
   changed, it restores the backup and loses the Board changes and journal events recorded after
-  the update started. It prints which case applies before it acts.
+  the update started. It prints which case applies before it acts, and its result names the
+  recovery copy in `recovery` and in an `operator` line.
+
+Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
+the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the
+rollback leaves and the update's start time. It makes the copy first, before it restores the
+package, with the installed `board`; when that binary is missing or fails, it uses the copy of
+the previous package in `update/package-<version>/`. Any changes made after the update are in
+the copy, not in the restored database. The Board does not merge it back. When the new version
+had already migrated the database, the restored version cannot open the copy: its schema is
+newer. A failed copy stops the rollback before the package and database restore.
+
+A copy exists only when the hint or the `board rollback` result names its path. A restored
+database with no path named means no copy was made: either there was no database to copy, or
+the update started from a release that predates recovery copies, since the automatic rollback
+after a failed update runs the release the update started from.
+
+Do not delete the copy before the rollback finishes: a retry keeps the first copy, so changes
+made after that attempt are not in it, and the retry discards them; the consent text, the hint
+and the result say so. A failed update keeps the copy. The next successful update removes it;
+copy it elsewhere to keep it. This holds for updates started by a release that keeps recovery
+copies. After a rollback to a release that predates them, that release's next update removes
+the copy as it starts, before `npm install`, even when the update then fails: copy the recovery
+file out of `update/db/` before you update again.
 
 If `board` no longer runs, recover by hand, with `<data>` for the data directory above and
 `<prefix>` for the npm prefix the package was installed into:
@@ -568,7 +595,9 @@ If `board` no longer runs, recover by hand, with `<data>` for the data directory
 2. Replace `<prefix>/lib/node_modules/spur-board` with a copy of `<data>/update/package-<version>/`,
    for example `cp -a` into the emptied directory.
 3. If the update changed the schema, or the restored daemon logs that the database is newer than
-   its code, remove `board.sqlite-wal` and `board.sqlite-shm` next to `board.sqlite`, then copy
+   its code, copy `board.sqlite`, with its `board.sqlite-wal` file when present, to a place
+   outside `<data>/update/` to keep the changes made after the update. Then remove
+   `board.sqlite-wal` and `board.sqlite-shm` next to `board.sqlite`, and copy
    `<data>/update/db/board-<version>.sqlite` over `board.sqlite`. The service must stay stopped.
 4. Run `board service install` and `board skills install`, then `board doctor`.
 5. Delete `<data>/update/state.json`; while it records an unfinished update, `board update`
