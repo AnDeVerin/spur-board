@@ -15,6 +15,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, get, type IncomingMessage, type Server } from 'node:http';
@@ -605,6 +606,11 @@ function errorOf(stderr: string): { code?: string; hint?: string } {
   return (parse(line, 'the error') as { error: { code?: string; hint?: string } }).error;
 }
 
+/** The update backup dir's entries, sorted; a leftover `-wal` or `-shm` means a leaked handle. */
+function backupDir(stand: Stand): string[] {
+  return readdirSync(join(stand.boardHome, 'update/db')).sort();
+}
+
 function migrationBackups(stand: Stand, n: number): number {
   return readdirSync(stand.boardHome).filter(
     (name) => name.startsWith(`board.sqlite.v${String(n)}.`) && name.endsWith('.bak'),
@@ -686,16 +692,42 @@ async function scenarioA(stand: Stand, registry: Registry, files: Map<string, st
   log('scenario A (update 1.0.0 -> 1.1.0 with a migration) ok');
 }
 
-async function scenarioB(stand: Stand) {
+/** Scenario B; returns the recovery copy its rollback kept. */
+async function scenarioB(stand: Stand): Promise<string> {
   await addTask(stand, 65);
   const refused = await boardRun(stand, ['--json', 'rollback']);
   expectExit(refused, 2, 'board rollback without --yes');
   check((await version(stand)) === '1.1.0', 'rollback without --yes changed the version');
   const rollback = await boardRun(stand, ['--json', 'rollback', '--yes'], 600_000);
   expectExit(rollback, 0, 'board rollback --yes');
-  const result = parse(rollback.stdout, 'board rollback') as { database?: string; to?: string };
+  const result = parse(rollback.stdout, 'board rollback') as {
+    database?: string;
+    to?: string;
+    recovery?: string | null;
+  };
   check(result.database === 'restored', `rollback database is ${String(result.database)}`);
   check(result.to === '1.0.0', `rollback went to ${String(result.to)}`);
+  // The database as it was before the restore, task #65 included, stays next to the backup.
+  const recovery = result.recovery ?? '';
+  const backups = join(stand.boardHome, 'update/db');
+  check(
+    dirname(recovery) === backups &&
+      /^board-1\.1\.0\.[0-9TZ]+\.recovery\.sqlite$/.test(recovery.slice(backups.length + 1)),
+    `rollback recovery is ${String(result.recovery)}`,
+  );
+  check(
+    (statSync(recovery).mode & 0o777) === 0o600,
+    `recovery copy mode is ${(statSync(recovery).mode & 0o777).toString(8)}`,
+  );
+  check(
+    readFileSync(recovery).includes('example-org/board#65'),
+    'the recovery copy does not hold task #65',
+  );
+  check(
+    JSON.stringify(backupDir(stand)) ===
+      JSON.stringify(['board-1.0.0.sqlite', recovery.slice(backups.length + 1)].sort()),
+    `update/db holds ${backupDir(stand).join(', ')}`,
+  );
   check((await version(stand)) === '1.0.0', 'board --version is not 1.0.0 after the rollback');
   await ready(stand);
   const keys = await taskKeys(stand);
@@ -706,9 +738,16 @@ async function scenarioB(stand: Stand) {
     'skill stamps are not 1.0.0',
   );
   log('scenario B (rollback --yes restores 1.0.0 and its database) ok');
+  return recovery;
 }
 
-async function scenarioC(stand: Stand, registry: Registry, files: Map<string, string>, n: number) {
+async function scenarioC(
+  stand: Stand,
+  registry: Registry,
+  files: Map<string, string>,
+  n: number,
+  earlier: string,
+) {
   registry.publish('1.2.0', files.get('1.2.0') ?? '');
   const backups = migrationBackups(stand, n);
   const update = await boardRun(stand, ['--json', 'update'], 900_000);
@@ -723,6 +762,20 @@ async function scenarioC(stand: Stand, registry: Registry, files: Map<string, st
   await ready(stand);
   check((await taskKeys(stand)).includes('example-org/board#64'), 'task #64 is gone');
   check(updateState(stand).status === 'rolled-back', 'state is not rolled-back');
+  // The failed update kept the recovery copy of scenario B; its own rollback kept a new one.
+  const recovery = /in (\S+\/board-1\.2\.0\.[0-9TZ]+\.recovery\.sqlite):/.exec(
+    error.hint ?? '',
+  )?.[1];
+  check(
+    recovery !== undefined && existsSync(recovery),
+    `the hint names no recovery copy: ${error.hint ?? ''}`,
+  );
+  const listed = backupDir(stand);
+  check(
+    JSON.stringify(listed) ===
+      JSON.stringify(['board-1.0.0.sqlite', earlier.split('/').at(-1), recovery.split('/').at(-1)]),
+    `update/db holds ${listed.join(', ')}`,
+  );
   log('scenario C (broken 1.2.0 migrates, fails to start and rolls back) ok');
 }
 
@@ -794,8 +847,8 @@ export async function smokeUpdate(tarball?: string): Promise<void> {
     const { files, n } = buildVariants(packed, root);
     log(`built 1.0.0, 1.1.0 and 1.2.0 from ${packed} (${String(n)} migrations)`);
     await scenarioA(stand, registry, files);
-    await scenarioB(stand);
-    await scenarioC(stand, registry, files, n);
+    const earlier = await scenarioB(stand);
+    await scenarioC(stand, registry, files, n, earlier);
   } catch (error) {
     dumpLogs(stand);
     throw error;
