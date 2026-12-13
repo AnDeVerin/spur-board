@@ -569,6 +569,8 @@ it starts; the lock ends when all of them have exited, and the file stays.
   recovery copy in `recovery` and in an `operator` line. A release that stores data its previous
   release cannot read adds a migration even with no schema change, so a rollback across it
   restores the backup: the release that added [holds](docs/how-board-works-holds.md) is one.
+  An installation older than 1.34.0 updates to 1.34.0 first, with `board update 1.34.0`, then
+  to that release, so a failed update keeps a recovery copy.
 
 Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
 the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the
