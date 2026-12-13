@@ -82,7 +82,7 @@ import { reviewItems } from './review-items.ts';
 import { reviewRuleItems } from './review-rule.ts';
 import { projectSubject, taskSubject, type BlockSubject } from './subject.ts';
 import { quietTurns, stuckTurnAfterMs } from './quiet-turns.ts';
-import { silencedTurns } from './holds.ts';
+import { silencedTurns, turnRecipient } from './holds.ts';
 import { restingHolders, turnWaitItems } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
 
@@ -446,7 +446,7 @@ export async function reconcileItems(
     });
   }
   // A hold asks no one on the Board: it raises no block item and counts as no open question.
-  const silenced = await silencedTurns(trx);
+  const silenced = await silencedTurns(trx, config);
   const blocks = await trx
     .selectFrom('block')
     .selectAll()
@@ -831,20 +831,7 @@ export async function reconcileItems(
     const task = taskById.get(turn.task_id);
     if (task === undefined || turn.role === 'operator') continue;
     const holder = turn.acked_by === null ? null : parseActorId(turn.acked_by);
-    let executor =
-      holder?.actor === 'agent'
-        ? await trx
-            .selectFrom('session_snapshot')
-            .selectAll()
-            .where('id', '=', holder.actorRef.session)
-            .executeTakeFirst()
-        : turn.acked_at === null
-          ? await selectNotificationRecipient(
-              trx,
-              { task_id: task.id, role: turn.role, author_session: null },
-              config,
-            )
-          : undefined;
+    let executor = await turnRecipient(trx, turn, config);
     if (executor === undefined && turn.acked_at === null) {
       const target = columnOrchestrator(config, task.project, turn.column);
       executor = await stoppedExecutor(

@@ -3927,22 +3927,55 @@ describe('turns', () => {
         expect(row).toMatchObject({ hold: expected, blocks: [], openBlocks: 0 });
       });
 
-      it('silences the reminder, the stuck turn and worker idle of its addressee', async () => {
-        const ctx = await idleWorker();
-        await holdOp(ctx, CURATOR, 'hold-1');
-        for (let round = 0; round < 3; round += 1) {
-          ctx.advance(IDLE);
-          await boardTick(ctx);
-          await step(ctx);
-        }
-        expect(await reminders(ctx)).toEqual([]);
-        const keys = await activeKeys(ctx);
-        expect(keys).not.toContain('stuck-turn:1');
-        expect(keys).not.toContain(IDLE_KEY);
-        expect(await quiet(ctx)).toEqual([
-          expect.objectContaining({ sessionId: 'worker-1', quietSince: null }),
-        ]);
-      });
+      /** Whether each idle-turn signal is up for worker-1, the recipient of the worker turn. */
+      const SIGNALS = {
+        reminder: async (ctx: Board) => (await reminders(ctx)).length > 0,
+        'stuck turn': async (ctx: Board) => (await activeKeys(ctx)).includes('stuck-turn:1'),
+        'stall question': async (ctx: Board) =>
+          (await activeKeys(ctx)).some((key) => key.startsWith('turn-stall:1:worker-1:')),
+        worker_idle: async (ctx: Board) => (await activeKeys(ctx)).includes(IDLE_KEY),
+      };
+      // The reminder and the stuck turn reach only the session that took the turn; the stall
+      // question and worker idle reach an untaken turn's recipient too.
+      const signalRows = (
+        [
+          ['reminder', 'taken'],
+          ['stuck turn', 'taken'],
+          ['stall question', 'taken'],
+          ['stall question', 'untaken'],
+          ['worker_idle', 'taken'],
+          ['worker_idle', 'untaken'],
+        ] as const
+      ).flatMap(([signal, turn]) =>
+        [true, false].map((hold) => ({ signal, turn, hold, raised: !hold })),
+      );
+      it.each(signalRows)(
+        'a hold on the $turn worker turn silences its recipient: $signal, hold $hold',
+        async (row) => {
+          const ctx = await setup({ config: policyBoard('none') });
+          if (row.turn === 'taken') await takenByWorker(ctx);
+          else {
+            await open(ctx);
+            await step(ctx);
+          }
+          const state = row.signal === 'stall question' ? 'needs_input' : 'waiting';
+          await health(ctx, 'worker-1', 'web', state, ctx.now());
+          // The stall scan reads only a session Spur still lists.
+          await ctx.store.db
+            .updateTable('session_snapshot')
+            .set({ absent_since: null })
+            .where('id', '=', 'worker-1')
+            .execute();
+          await polled(ctx, ctx.now().getTime() + 1);
+          if (row.hold) await holdOp(ctx, CURATOR, 'hold-1');
+          for (let round = 0; round < 3; round += 1) {
+            ctx.advance(Math.max(IDLE, ctx.config.health.turnStallAfterMs));
+            await boardTick(ctx);
+            await step(ctx);
+          }
+          expect(await SIGNALS[row.signal](ctx)).toBe(row.raised);
+        },
+      );
 
       const QA_ORCHESTRATOR: ActorId = 'agent:qa/qa-1';
       it.each([

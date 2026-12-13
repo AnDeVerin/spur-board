@@ -28,8 +28,8 @@ While it does, the turn gets:
 - no quiet-turn reminder, and a queued one waits;
 - no `stuck-turn:` item;
 - no `turn-stall:` question, taken or not;
-- no `worker_idle` health item of the session that took the turn; another session of the task
-  keeps its own;
+- no `worker_idle` health item of the turn's recipient, taken or not: the session that took it,
+  else the session its ring reaches; another session of the task keeps its own;
 - no `turn-wait:` item.
 
 A hold opened with no open turn silences nothing until a turn of its addressee role opens. A

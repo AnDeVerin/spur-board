@@ -1,6 +1,7 @@
-import { parseActorId, type ActorId, type AddresseeRole } from '@spur-board/contracts';
+import { parseActorId, type ActorId, type AddresseeRole, type Config } from '@spur-board/contracts';
+import type { Row } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
-import { closeBlockNotification } from './doorbells.ts';
+import { closeBlockNotification, selectNotificationRecipient } from './doorbells.ts';
 
 // A hold is an open block of type `hold`: the task waits for an answer from outside the Board.
 // It silences the idle-turn signals of an open turn whose role is the hold's addressee. Not to be
@@ -41,15 +42,40 @@ export async function readOpenHolds(
   return holds;
 }
 
+/**
+ * The session an open turn is with: the agent session that took it, or for an untaken turn the
+ * live session a ring of it reaches. Undefined for a turn taken by a non-agent or with no snapshot,
+ * and for an untaken turn with no live recipient. The stall scan and the hold silencing share it.
+ */
+export async function turnRecipient(
+  trx: Trx,
+  turn: Pick<Row<'turn'>, 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
+  config: Config,
+): Promise<Row<'session_snapshot'> | undefined> {
+  const holder = turn.acked_by === null ? null : parseActorId(turn.acked_by);
+  if (holder?.actor === 'agent')
+    return trx
+      .selectFrom('session_snapshot')
+      .selectAll()
+      .where('id', '=', holder.actorRef.session)
+      .executeTakeFirst();
+  if (turn.acked_at !== null) return undefined;
+  return selectNotificationRecipient(
+    trx,
+    { task_id: turn.task_id, role: turn.role, author_session: null },
+    config,
+  );
+}
+
 export interface SilencedTurns {
   /** Tasks whose one open turn has the role an open hold of the task is addressed to. */
   tasks: Set<number>;
-  /** `taskId:sessionId` of the agent session that took each of those turns. */
+  /** `taskId:sessionId` of each of those turns' recipient (`turnRecipient`), taken or not. */
   executors: Set<string>;
 }
 
-/** The open turns an open hold of their task silences, and the sessions that took them. */
-export async function silencedTurns(db: Trx): Promise<SilencedTurns> {
+/** The open turns an open hold of their task silences, and the sessions those turns are with. */
+export async function silencedTurns(db: Trx, config: Config): Promise<SilencedTurns> {
   const rows = await db
     .selectFrom('block')
     .innerJoin('turn', (join) =>
@@ -57,16 +83,15 @@ export async function silencedTurns(db: Trx): Promise<SilencedTurns> {
         .onRef('turn.task_id', '=', 'block.task_id')
         .onRef('turn.role', '=', 'block.addressee_role'),
     )
-    .select(['turn.task_id', 'turn.acked_by'])
+    .select(['turn.task_id', 'turn.role', 'turn.acked_by', 'turn.acked_at'])
     .where('block.type', '=', 'hold')
     .where('block.state', '=', 'open')
     .where('turn.closed_at', 'is', null)
     .execute();
   const executors = new Set<string>();
   for (const row of rows) {
-    const holder = row.acked_by === null ? null : parseActorId(row.acked_by);
-    if (holder?.actor === 'agent')
-      executors.add(`${String(row.task_id)}:${holder.actorRef.session}`);
+    const recipient = await turnRecipient(db, row, config);
+    if (recipient !== undefined) executors.add(`${String(row.task_id)}:${recipient.id}`);
   }
   return { tasks: new Set(rows.map((row) => row.task_id)), executors };
 }
