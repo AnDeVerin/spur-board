@@ -47,10 +47,11 @@ Read `.agents/skills/working-with-contracts/references/enum-value.md`.
   `event` column and brings its own migration.
 - An older release rejects a new `ACTORS`, payload or stored enum value: the row fails its schema,
   or an operation output throws in `entry.output.parse` (`packages/core/src/app/queries.ts`).
-- Core reads stored fact snapshots, strict schemas in `packages/contracts/src/facts.ts`, with a
-  throwing `parseJson` (`packages/core/src/store/json.ts`), so an older release rejects a new fact
-  field. A `meta` cache whose reader catches that throw and rebuilds the row on a later poll, such
-  as `cancelledChecksSchema`, needs no migration.
+- Core reads stored JSON of strict schemas, such as the fact snapshots in
+  `packages/contracts/src/facts.ts` and `turnHandedSchema`, with a throwing `parseJson`
+  (`packages/core/src/store/json.ts`), so an older release rejects a new field in them. A `meta`
+  cache whose reader catches that throw and rebuilds the row on a later poll, such as
+  `cancelledChecksSchema`, needs no migration.
 - Data the previous release rejects ships with a migration; a marker migration is enough.
   `board rollback` restores the pre-update backup when the migration count changed
   (`schemaChanged` in `packages/cli/src/update.ts`). Add a case to `describe('board rollback')` in
