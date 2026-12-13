@@ -280,7 +280,21 @@ function turnRow(turn: BoardTask['turn'], now: number, holderUnknown: boolean): 
   return { key, value: `${role} · not taken · ${age(turn.at, now)}`, status: 'wait' };
 }
 
-const openBlocks = (value: BoardTask) => value.blocks.filter((block) => block.state === 'open');
+/** Open blocks other than the hold, which has its own row. */
+const openBlocks = (value: BoardTask) =>
+  value.blocks.filter((block) => block.state === 'open' && block.type !== 'hold');
+
+/** The open hold as `On hold: <reason> · <author> · <age>`; none without `why.hold`. */
+function holdRow(why: TaskWhy | undefined, now: number): WhyRow[] {
+  const hold = why?.hold;
+  if (hold === undefined) return [];
+  const value = `${hold.reason} · ${actorName(hold.author)} · ${age(hold.since, now)}`;
+  return [{ key: 'On hold', value, status: 'wait' }];
+}
+
+/** `on hold · ` before the summary while the task has an open hold. */
+const onHold = (why: TaskWhy | undefined, summary: string) =>
+  why?.holds.includes('on_hold') === true ? `on hold · ${summary}` : summary;
 
 /**
  * "Why it is here": the exit conditions of the `why.column` gate (or why they are unknown), each
@@ -295,17 +309,20 @@ export function whyRows(
   holderUnknown = false,
 ): WhyRow[] {
   const { why } = value;
+  const held = holdRow(why, now);
   // A reviews task has no dev gates: it waits for its pull request. A row without `flow` from an
   // older daemon is told by its column.
   if (why && (isReviewsTask(value.task) || !isDevColumn(why.column)))
-    return [{ key: 'Waits for', value: why.waitsFor?.text ?? 'unknown', status: 'wait' }];
+    return [...held, { key: 'Waits for', value: why.waitsFor?.text ?? 'unknown', status: 'wait' }];
   const gate = currentGate(why);
   const rows: WhyRow[] = [];
   if (!why || !gate) rows.push({ key: 'Exit conditions unknown', status: 'unchecked' });
   else if (gate.conditions.length === 0) rows.push({ key: `No exit conditions in ${why.column}` });
   else rows.push(...gate.conditions.map((condition) => conditionRow(condition, why.waiting)));
+  // An older daemon sends `on_hold` without `why.hold`: the generic row stays.
   for (const hold of why?.holds ?? [])
-    rows.push({ key: 'Hold', value: inWords(hold), status: 'wait' });
+    if (hold === 'on_hold' && held.length > 0) rows.push(...held);
+    else rows.push({ key: 'Hold', value: inWords(hold), status: 'wait' });
   rows.push(turnRow(value.turn, now, holderUnknown));
   const blocks = openBlocks(value);
   rows.push(
@@ -321,8 +338,15 @@ export function whyRows(
   return rows;
 }
 
-/** The section summary: failed and waiting conditions of the current gate and open blocks. */
+/**
+ * The section summary: `on hold` while a hold is open, then failed and waiting conditions of the
+ * current gate and open blocks.
+ */
 export function whySummary(value: BoardTask): string {
+  return onHold(value.why, gateSummary(value));
+}
+
+function gateSummary(value: BoardTask): string {
   if (value.why && (isReviewsTask(value.task) || !isDevColumn(value.why.column)))
     return value.why.waitsFor?.text ?? 'unknown';
   const gate = currentGate(value.why);

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
+import taskStyles from '../src/board/TaskView.module.css';
 import { block, daemon, envelope, taskGet } from './board-fixtures.ts';
 import { mount, mountEachTest, settle } from './board-harness.ts';
 
@@ -95,6 +96,36 @@ const rows = [
     form: false,
     reference: 'Task archived',
   },
+  ...['operator', 'worker'].map((addressee) => ({
+    type: 'hold',
+    state: 'open',
+    addressee,
+    outcome: null,
+    answeredVia: null,
+    status: 'on hold',
+    form: false,
+    reference: null,
+  })),
+  {
+    type: 'hold',
+    state: 'unblocked',
+    addressee: 'worker',
+    outcome: 'reason',
+    answeredVia: null,
+    status: 'released',
+    form: false,
+    reference: 'turn T1 closed: submitted',
+  },
+  {
+    type: 'hold',
+    state: 'unblocked',
+    addressee: 'operator',
+    outcome: 'archived',
+    answeredVia: null,
+    status: 'archived',
+    form: false,
+    reference: 'Task archived',
+  },
 ];
 
 /** Only an answered question offers a follow-up. */
@@ -136,6 +167,13 @@ describe('block type presentation and answer eligibility', () => {
         [...item.querySelectorAll('button')].some((button) => button.textContent === 'Follow up'),
       ).toBe(followUp);
       if (addressee === 'curator') expect(item.textContent).toContain('→ curator');
+      // A hold names its addressee role and is never yours.
+      if (type === 'hold' && addressee === 'operator') {
+        expect(item.textContent).toContain('→ operator');
+        expect(item.textContent).not.toContain('→ you');
+        if (state === 'open') expect(item.className).toContain(taskStyles.agent);
+        expect(item.className).not.toContain(taskStyles.mine);
+      }
     },
   );
 });

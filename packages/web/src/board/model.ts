@@ -247,6 +247,7 @@ export function matchesFilter(row: BoardRow, text: string): boolean {
     ...(row.reviewPr === undefined ? [] : [row.reviewPr, shortKey(row.reviewPr)]),
     ...row.links.sessions.map((session) => session.id),
     ...row.blocks.map((block) => block.id),
+    ...(row.hold === undefined ? [] : [row.hold.block]),
   ].some((value) => value.toLowerCase().includes(needle));
 }
 

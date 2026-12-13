@@ -192,6 +192,15 @@ export function blockMarkers(blocks: BoardRow['blocks']): Marker[] {
   ];
 }
 
+/** The open hold as a warn `on hold` chip; the tooltip and label name the time, author and reason. */
+export function holdMarker(hold: BoardRow['hold']): Marker | null {
+  if (hold === undefined) return null;
+  const words = `On hold since ${formatDataTime(Date.parse(hold.since))} by ${actorName(
+    hold.author,
+  )}: ${hold.reason}`;
+  return { tone: 'warn', icon: 'clock', text: 'on hold', title: words, label: words };
+}
+
 /** `returned`, with ` · N findings` when the return counted them. */
 export function returnedMarker(returned: BoardRow['returned']): Marker | null {
   if (returned === undefined) return null;
@@ -294,7 +303,7 @@ export function sessionChip(row: BoardRow, spurUiOrigin: string | null): Marker 
 
 /**
  * Every marker in drawing order: approval or awaited reviewers (each in its own column), QA,
- * blocks, returned, draft, shadow, session.
+ * blocks, hold, returned, draft, shadow, session.
  */
 export function markers(row: BoardRow, spurUiOrigin: string | null): Marker[] {
   const draft: Marker | null =
@@ -304,6 +313,7 @@ export function markers(row: BoardRow, spurUiOrigin: string | null): Marker[] {
     awaitedMarker(row),
     qaMarker(row),
     ...blockMarkers(row.blocks),
+    holdMarker(row.hold),
     returnedMarker(row.returned),
     draft,
     shadowMarker(row),
