@@ -12,8 +12,9 @@
   board of every project that omits `columns`: update the default-board test in
   `packages/contracts/test/config.test.ts` and say so in the PR Description. With
   `required: true`, every config that lists `columns` without it fails: a user-visible break.
-- A new value in a list the journal uses is not breaking. A `COLUMNS[].name` change is display
-  text only.
+- A new value in a list the journal uses is not breaking. A stored value the previous release
+  rejects ships with a migration (`.agents/skills/working-with-contracts/SKILL.md`, Add a journal
+  event kind). A `COLUMNS[].name` change is display text only.
 - A list an operation schema uses also changes the catalog and the MCP tool schemas. Run
   `pnpm gen` and commit the rewritten `packages/contracts/ops.snapshot.json`. `pnpm gen` does not
   regenerate `packages/cli/test/__snapshots__/mcp.test.ts.snap`: update it from the repo root with
