@@ -617,7 +617,32 @@ async function liveSession(trx: Trx, id: string): Promise<Session | undefined> {
   return row?.ended_at === null && !LINKED_FINISHED_STATES.includes(row.state) ? row : undefined;
 }
 
-/** Spur lifecycle states of a linked session that can no longer read a ring. */
+/**
+ * Whether Spur stopped the session for silence and can relaunch it on a send: still listed, not
+ * ended, stopped with `stale_timeout`, and its health not `error` (Spur refuses that one).
+ */
+function parkedForSilence(row: Session): boolean {
+  if (row.ended_at !== null || row.absent_since !== null || row.state !== 'stopped') return false;
+  const facts = observedFacts(row);
+  return facts?.stopReason === 'stale_timeout' && facts.health !== 'error';
+}
+
+/** The session while Spur has parked it for silence, else undefined. */
+async function parkedSession(trx: Trx, id: string): Promise<Session | undefined> {
+  const row = await sessionById(trx, id);
+  return row !== undefined && parkedForSilence(row) ? row : undefined;
+}
+
+/** A session a ring can reach: live, or parked for silence so that a send relaunches it. */
+export async function ringableSession(trx: Trx, id: string): Promise<Session | undefined> {
+  return (await liveSession(trx, id)) ?? parkedSession(trx, id);
+}
+
+/**
+ * Spur lifecycle states of a linked session that can no longer read a ring. A session Spur
+ * stopped for silence still reads one: rings pick it only after every live session
+ * (`parkedSession`).
+ */
 export const LINKED_FINISHED_STATES = ['killed', 'stopped'];
 
 /** Spur lifecycle states of a session that can no longer read a ring. */
@@ -709,11 +734,16 @@ export async function curatorSession(
   return bestProjectSession(trx, curatorProject(config, projectId));
 }
 
-/** The newest live session linked to a task in a role; a project-level notice has no links. */
+/**
+ * The newest live session linked to a task in a role; a project-level notice has no links. Rings
+ * pass `parkedSession` as `pick` for a second pass after the live one; the Done wrap-up close
+ * passes `ringableSession`, since a ring reaches either.
+ */
 export async function linkedSession(
   trx: Trx,
   taskId: number | null,
   role: 'worker' | 'orchestrator',
+  pick: (trx: Trx, id: string) => Promise<Session | undefined> = liveSession,
 ): Promise<Session | undefined> {
   if (taskId === null) return undefined;
   const links = await trx
@@ -727,7 +757,7 @@ export async function linkedSession(
     .execute();
   for (const link of links) {
     if (link.session_id === null) continue;
-    const session = await liveSession(trx, link.session_id);
+    const session = await pick(trx, link.session_id);
     if (session !== undefined) return session;
   }
   return undefined;
@@ -779,7 +809,8 @@ function operatorRing(n: Pick<Notification, 'role' | 'kind'>): boolean {
 
 /**
  * Select the current live recipient for a semantic notification. A turn reminder reaches only
- * the session it names, while that session lives.
+ * the session it names, while that session lives. A linked or author session Spur parked for
+ * silence is picked only when no live session is.
  */
 export async function selectNotificationRecipient(
   trx: Trx,
@@ -788,7 +819,7 @@ export async function selectNotificationRecipient(
   config: Config,
 ): Promise<Session | undefined> {
   if (n.kind === 'turn_reminder')
-    return n.author_session === null ? undefined : liveSession(trx, n.author_session);
+    return n.author_session === null ? undefined : ringableSession(trx, n.author_session);
   const target = await conversationTarget(trx, n);
   if (target !== null) return bestProjectSession(trx, target);
   const addressee = parseAddressee(n.role);
@@ -802,10 +833,11 @@ export async function selectNotificationRecipient(
       if (author !== undefined && liveInProject(author)) return author;
       return (
         (await linkedSession(trx, n.task_id, 'orchestrator')) ??
-        bestProjectSession(
+        (await bestProjectSession(
           trx,
           columnOrchestratorProject(config, await noticeProject(trx, n), addressee.column),
-        )
+        )) ??
+        linkedSession(trx, n.task_id, 'orchestrator', parkedSession)
       );
     }
     case 'worker':
@@ -813,10 +845,16 @@ export async function selectNotificationRecipient(
       // A block or turn ring goes to the operator project; an answer to the session that asked.
       if (addressee.kind === 'operator' && (n.kind === 'block' || n.kind === 'turn'))
         return bestProjectSession(trx, operatorSpurProject(config, await noticeProject(trx, n)));
-      const author =
-        n.author_session === null ? undefined : await liveSession(trx, n.author_session);
-      if (author !== undefined || addressee.kind === 'operator') return author;
-      return linkedSession(trx, n.task_id, 'worker');
+      const authorId = n.author_session;
+      if (addressee.kind === 'operator')
+        return authorId === null ? undefined : ringableSession(trx, authorId);
+      const author = authorId === null ? undefined : await liveSession(trx, authorId);
+      if (author !== undefined) return author;
+      return (
+        (await linkedSession(trx, n.task_id, 'worker')) ??
+        (authorId === null ? undefined : await parkedSession(trx, authorId)) ??
+        linkedSession(trx, n.task_id, 'worker', parkedSession)
+      );
     }
     default:
       return assertNever(addressee);
@@ -1483,7 +1521,7 @@ async function hasLiveLink(
 ): Promise<boolean> {
   return (
     (await sessionLink(trx, taskId, role, session)) !== undefined &&
-    (await liveSession(trx, session)) !== undefined
+    (await ringableSession(trx, session)) !== undefined
   );
 }
 

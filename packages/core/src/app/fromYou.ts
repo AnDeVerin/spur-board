@@ -67,6 +67,7 @@ import {
   LINKED_FINISHED_STATES,
   linkedSession,
   moveBlockToAddressee,
+  ringableSession,
   selectNotificationRecipient,
 } from './doorbells.ts';
 import { taskCurator } from './block-thread.ts';
@@ -837,7 +838,8 @@ export async function reconcileItems(
               config,
             )
           : undefined;
-    if (executor === undefined && turn.acked_at === null) {
+    // A recipient parked for silence is a ring target, not a live executor: diagnose as before.
+    if ((executor === undefined || executor.state === 'stopped') && turn.acked_at === null) {
       const target = columnOrchestrator(config, task.project, turn.column);
       executor = await stoppedExecutor(
         trx,
@@ -1452,9 +1454,9 @@ async function closeEndedDoneTurns(trx: Trx, at: Date): Promise<void> {
 
 /**
  * Closes, as `moved`, each untaken worker-role Done wrap-up turn of an unarchived Done task when
- * no recipient is left: no live worker session is linked to the task and Done has no
- * orchestrator. The caller runs it only while Spur is current, so a missed session end does not
- * close a turn a live worker still holds.
+ * no recipient is left: no live worker session, nor one Spur parked for silence (its ring wakes
+ * it), is linked to the task and Done has no orchestrator. The caller runs it only while Spur is
+ * current, so a missed session end does not close a turn a live worker still holds.
  */
 async function closeUnaddressedDoneTurns(trx: Trx, config: Config, at: Date): Promise<void> {
   const turns = await trx
@@ -1475,7 +1477,7 @@ async function closeUnaddressedDoneTurns(trx: Trx, config: Config, at: Date): Pr
     const orchestrator =
       project.columns.find((column) => column.id === 'done')?.orchestrator ?? 'none';
     if (orchestrator !== 'none') continue;
-    if ((await linkedSession(trx, turn.task_id, 'worker')) !== undefined) continue;
+    if ((await linkedSession(trx, turn.task_id, 'worker', ringableSession)) !== undefined) continue;
     await closeTurns(trx, { taskId: turn.task_id, reason: 'moved', at });
   }
 }

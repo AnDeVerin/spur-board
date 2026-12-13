@@ -158,10 +158,14 @@ delivered: <reason>" (for a worker block, "worker <session> did not get block B<
 <reason>"). The reason names the HTTP status and Spur's error, for example
 `Spur send failed with HTTP 404: Session not found`, or reads
 "no answer from Spur for 30 min" when every send failed for 30 minutes. The Board stops ringing
-at once instead of retrying. An answer posted in a Slack thread follows the same path. If no
+at once instead of retrying. An answer posted in a Slack thread follows the same path. If no live
 session can read it when it is posted, the Board also raises "Answer author unavailable" and keeps
 the answer waiting for the next session; pass the answer on yourself if none is coming, then close
-that item.
+that item. That includes an author, or the replacement worker the Board picks for an ended author,
+that Spur stopped for silence: the Board raises the item and still rings that session, and Spur
+relaunches it on the send. A reply to a project-level question from a worker is not kept waiting:
+when no session can read it, the answer ends and is not rung to a later worker, so pass it on
+yourself.
 
 **Check.**
 

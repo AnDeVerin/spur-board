@@ -3228,6 +3228,39 @@ describe('a merged PR and the ticket', () => {
     await expectOpen(ctx, id);
   });
 
+  it.each([
+    ['parked for silence', 'stale_timeout', true],
+    ['stopped by hand', 'manual_pause', false],
+  ] as const)(
+    'keeps an untaken Done wrap-up open for the only linked worker only when parked for silence (%s)',
+    async (_case, stopReason, open) => {
+      const ctx = await inDev();
+      const id = await untakenWrapUp(ctx);
+      // Spur stops the listed worker: a send relaunches it only after a stale_timeout.
+      await ctx.spur('live', true, [], undefined, false, {
+        lifecycle: 'stopped',
+        stopReason,
+        health: 'stale',
+      });
+      await ctx.tick();
+      if (!open) {
+        await expectMovedClose(ctx, id);
+        return;
+      }
+      await expectOpen(ctx, id);
+      await ctx.ring();
+      expect(
+        await ctx.store.db
+          .selectFrom('notification')
+          .select(['recipient_session', 'exhausted_at'])
+          .where('kind', '=', 'turn')
+          .where('turn_id', '=', id)
+          .where('last_outbox_id', 'is not', null)
+          .execute(),
+      ).toEqual([{ recipient_session: 'worker-1', exhausted_at: null }]);
+    },
+  );
+
   it('keeps a worker wrap-up open when Done has an orchestrator', async () => {
     const ctx = await inDev();
     const id = await untakenWrapUp(ctx);

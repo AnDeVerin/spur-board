@@ -291,6 +291,7 @@ describe('scenarios', () => {
       'columns-basic',
       'columns-unknown',
       'question-to-operator',
+      'question-to-parked-worker',
       'question-to-curator',
       'curator-escalation',
       'curator-absent',
@@ -733,6 +734,47 @@ describe('each scenario', () => {
       },
       { timeout: 5_000, interval: 100 },
     );
+  }, 60_000);
+
+  it('question-to-parked-worker: the answer wakes the parked worker', async () => {
+    const manifest = await up();
+    const { scenario } = await seed('question-to-parked-worker');
+    const worker = manifest.roles.worker;
+    expect(scenario.sessions?.['asker']).toBe(worker);
+    // The asking worker has no task link: the board lists it with the unlinked sessions.
+    const sessionOf = async () =>
+      (
+        await op<{ unlinkedSessions: { id: string; lifecycle?: string; stopReason?: string }[] }>(
+          current(),
+          'status.get',
+          { detail: true },
+        )
+      ).unlinkedSessions.find((session) => session.id === worker);
+    expect(await sessionOf()).toMatchObject({ lifecycle: 'stopped', stopReason: 'stale_timeout' });
+    const question = (await outbox(current())).find((message) =>
+      message.text.includes('Which version should the client target?'),
+    );
+    if (question === undefined) throw new Error('the question was not posted');
+    await ok(current(), '/fake/slack/click', {
+      message: question.n,
+      button: 'answer',
+      text: 'Use v2.',
+    });
+    await vi.waitFor(
+      async () => {
+        expect((await inspect(current())).sends).toContainEqual(
+          expect.objectContaining({ session: worker }),
+        );
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    const relaunched = (await inspect(current())).sessions.find((session) => session.id === worker);
+    expect(relaunched).toMatchObject({ status: 'running' });
+    expect(relaunched).not.toHaveProperty('stopReason');
+    await ok(current(), '/poll');
+    const read = await sessionOf();
+    expect(read).toMatchObject({ lifecycle: 'running' });
+    expect(read).not.toHaveProperty('stopReason');
   }, 60_000);
 
   it('question-to-operator: ring 2 waits while ring 1 is held in the Spur queue', async () => {

@@ -32,7 +32,7 @@ import type { Row } from '../store/schema.ts';
 import type { Store } from '../store/store.ts';
 import { emit, withCommandKey, withVia, type Trx } from './board-utils.ts';
 import { editInboundComment, recordInboundBlockMessage } from './blocks.ts';
-import { selectNotificationRecipient } from './doorbells.ts';
+import { LINKED_FINISHED_STATES, selectNotificationRecipient } from './doorbells.ts';
 import { replayOperation } from './commands.ts';
 import { CommandError } from './commands.ts';
 import { commandReply } from './command-replies.ts';
@@ -310,7 +310,12 @@ async function ringAuthor(
       },
       input.config,
     );
-    if (recipient !== undefined) return;
+    // A picked recipient in a finished state is one Spur parked for silence: it is still rung,
+    // but nobody reads the answer until Spur relaunches it, so the operator gets the item too.
+    if (recipient !== undefined) {
+      if (LINKED_FINISHED_STATES.includes(recipient.state)) await raiseUnavailable(trx, input, key);
+      return;
+    }
   }
   const reason =
     parsed?.actor !== 'agent' ? 'author is not an agent' : 'author session is unavailable';
@@ -322,6 +327,15 @@ async function ringAuthor(
     project: input.subject.project,
     at: input.at,
   });
+  await raiseUnavailable(trx, input, key);
+}
+
+/** The 'Answer author unavailable' item of an answer's ring `key`, linked to the Slack reply. */
+async function raiseUnavailable(
+  trx: Trx,
+  input: { event: UserEvent; block: Row<'block'>; subject: BlockSubject; at: string },
+  key: string,
+): Promise<void> {
   await raiseInboundItem(trx, {
     sourceKey: `doorbell:unavailable:${key}`,
     title: 'Answer author unavailable',

@@ -128,13 +128,11 @@ export {
   isExternalAuthor,
   isKnownSessionHealth,
   isKnownSessionStatus,
-  parseRingMarker,
   prApprovalPairSchema,
   prFactsSchema,
   prRefSchema,
   prReviewRuleSchema,
   reviewRuleSchema,
-  ringMarker,
   sessionFactsSchema,
   ticketFactsSchema,
   unknownSessionHealthSchema,
@@ -165,6 +163,7 @@ export {
   type UnknownSessionHealth,
   type UnknownSessionStatus,
 } from './facts.ts';
+export { parseRingMarker, ringMarker } from './ring-marker.ts';
 export {
   ADAPTER_ERROR_KINDS,
   AdapterError,

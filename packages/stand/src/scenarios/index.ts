@@ -74,7 +74,7 @@ import {
   dispatchSubmitHeadMoved,
   dispatchSubmitNoPr,
 } from './new-head.ts';
-import { questionToOperator } from './question-to-operator.ts';
+import { questionToOperator, questionToParkedWorker } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
 import { readyMirror } from './ready-mirror.ts';
 import { reviewDiscovery } from './review-discovery.ts';
@@ -249,6 +249,7 @@ export const SCENARIOS: readonly Scenario[] = [
   columnsBasic,
   columnsUnknown,
   questionToOperator,
+  questionToParkedWorker,
   questionToCurator,
   curatorEscalation,
   curatorAbsent,

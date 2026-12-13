@@ -1401,8 +1401,10 @@ describe('snapshot', () => {
     // #1040 adds the reviews space to status.get transport[].spaces.
     // #1044 adds the optional times of task.history events, the exact values behind the summary,
     // absent from an older daemon.
+    // #1065 adds the optional stopReason of session facts in status.get and task.get, present
+    // only for a stopped session.
     expect(await catalogVersion(baseline)).toBe(
-      '538ce4df926bad3060898fc75997def2a6ba572292c141312a30642b224b6f42',
+      'e87d553344373458ce230c01748bb672f4edba8a7a9703d9cf8ce5335a58870f',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

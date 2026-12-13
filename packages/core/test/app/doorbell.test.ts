@@ -5,6 +5,7 @@ import {
   type ActorId,
   type ColumnId,
   type Config,
+  type SessionFacts,
 } from '@spur-board/contracts';
 import { createFakeGateway } from '@spur-board/gateway-testkit';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -717,6 +718,226 @@ describe('role addressed doorbells', () => {
 
   const ITEM_KIND = { block: 'worker_not_reading', answer: 'answer_undelivered' } as const;
 
+  describe('a session parked for silence', () => {
+    const STALE = { stopReason: 'stale_timeout' } as const;
+
+    /** A Spur poll that lists `id` as stopped by Spur's stale timeout. */
+    function park(ctx: Ctx, id = 'worker-1', project = 'web') {
+      return observeHealth(ctx, id, 'stale', project, 'stopped', STALE);
+    }
+
+    function recipient(ctx: Ctx) {
+      return ctx.store.transaction(async (trx) => {
+        const n = await trx.selectFrom('notification').selectAll().executeTakeFirstOrThrow();
+        return (await selectNotificationRecipient(trx, n, ctx.config))?.id;
+      });
+    }
+
+    async function items(ctx: Ctx) {
+      return ctx.store.db.selectFrom('operator_item').select(['kind', 'item_key']).execute();
+    }
+
+    it('sends an answer to its parked author and keeps it the recipient', async () => {
+      const ctx = await setup();
+      const blockId = await ringFor(ctx, 'answer');
+      await park(ctx);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent).toEqual([
+        { session: 'worker-1', text: expect.stringContaining(`block ${blockId}`) as unknown },
+      ]);
+      expect(await recipient(ctx)).toBe('worker-1');
+      expect(await undelivered(ctx)).toEqual([]);
+    });
+
+    it('sends a ring queued before the worker was parked', async () => {
+      const ctx = await setup();
+      await workerBlock(ctx.store);
+      await ctx.ring();
+      await park(ctx);
+      await ctx.sender.tick();
+      expect((await doorbells(ctx)).map((row) => row.state)).toEqual(['done']);
+      expect(ctx.sent.map((entry) => entry.session)).toEqual(['worker-1']);
+    });
+
+    it('rings a parked linked worker for a block and accepts its ack', async () => {
+      const ctx = await setup();
+      const blockId = await workerBlock(ctx.store);
+      await park(ctx);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent).toEqual([
+        {
+          session: 'worker-1',
+          text: expect.stringContaining(`${KEY} block ${blockId}: check board inbox`) as unknown,
+        },
+      ]);
+      await ctx.apply(ops.ack, { entries: [{ id: blockId }] }, worker, 'ack-parked');
+      expect(
+        (await ctx.store.db.selectFrom('notification').select('acked_at').executeTakeFirst())
+          ?.acked_at,
+      ).not.toBeNull();
+    });
+
+    it.each([
+      ['parked for silence', STALE, 'resolves'],
+      ['stopped by hand', {}, 'rejects'],
+    ] as const)(
+      'lets a linked orchestrator outside the column project ack while %s',
+      async (_, changes, outcome) => {
+        const ctx = await setup({ config: policyConfig, column: 'dev' });
+        await addSession(ctx, 'orch-1', 'web');
+        await addLink(ctx, 9, 'orch-1', 'orchestrator');
+        const asked = await ctx.apply(ctx.ops.ask, { task: KEY, text: 'Q?' }, worker, 'ask');
+        expect(asked.block.addressee).toBe('orchestrator:dev');
+        await queueRings(ctx, [], 'worker-1');
+        await observeHealth(ctx, 'orch-1', 'stale', 'web', 'stopped', changes);
+        await ctx.ring();
+        await ctx.sender.tick();
+        expect(ctx.sent.map((entry) => entry.session)).toEqual(
+          outcome === 'resolves' ? ['orch-1'] : [],
+        );
+        const ack = ctx.apply(
+          ctx.ops.ack,
+          { entries: [{ id: asked.block.id }] },
+          'agent:web/orch-1',
+          'ack-orch',
+        );
+        if (outcome === 'resolves') await expect(ack).resolves.toBeDefined();
+        else await expect(ack).rejects.toMatchObject({ code: 'forbidden' });
+      },
+    );
+
+    const at = new Date(START).toISOString();
+    it.each<[string, (ctx: Ctx) => Promise<void>]>([
+      [
+        'stopped by manual_pause',
+        (ctx) =>
+          observeHealth(ctx, 'worker-1', 'stale', 'web', 'stopped', { stopReason: 'manual_pause' }),
+      ],
+      [
+        'stopped without a reason',
+        (ctx) => observeHealth(ctx, 'worker-1', 'stale', 'web', 'stopped'),
+      ],
+      [
+        'parked with an end time',
+        async (ctx) => {
+          await park(ctx);
+          await setSession(ctx, 'worker-1', { ended_at: at });
+        },
+      ],
+      [
+        'parked and absent',
+        async (ctx) => {
+          await park(ctx);
+          await setSession(ctx, 'worker-1', { absent_since: at });
+        },
+      ],
+      [
+        'parked with health error',
+        (ctx) => observeHealth(ctx, 'worker-1', 'error', 'web', 'stopped', STALE),
+      ],
+      [
+        'completed',
+        (ctx) =>
+          observeHealth(ctx, 'worker-1', 'stale', 'web', 'completed', {
+            endedAt: at,
+            endReason: 'complete',
+          }),
+      ],
+      [
+        'killed',
+        (ctx) =>
+          observeHealth(ctx, 'worker-1', 'stale', 'web', 'killed', {
+            endedAt: at,
+            endReason: 'kill',
+          }),
+      ],
+    ])('rings no worker %s', async (_, stop) => {
+      const ctx = await setup();
+      await workerBlock(ctx.store);
+      await stop(ctx);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent).toEqual([]);
+      expect(await recipient(ctx)).toBeUndefined();
+    });
+
+    it('prefers an older running worker to a newer parked one', async () => {
+      const ctx = await setup({ replacement: true });
+      await ctx.store.transaction((trx) =>
+        trx
+          .updateTable('link')
+          .set({ created_at: new Date(START + 1).toISOString() })
+          .where('session_id', '=', 'worker-2')
+          .execute(),
+      );
+      await queueRings(ctx, [], 'worker-1');
+      await park(ctx, 'worker-2');
+      await workerBlock(ctx.store);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent.map((entry) => entry.session)).toEqual(['worker-1']);
+      expect(await recipient(ctx)).toBe('worker-1');
+    });
+
+    it('sends an answer to a live replacement before its parked author', async () => {
+      const ctx = await setup({ replacement: true });
+      await ringFor(ctx, 'answer');
+      await queueRings(ctx, [], 'worker-2');
+      await park(ctx);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent.map((entry) => entry.session)).toEqual(['worker-2']);
+    });
+
+    it('retries a retryable refusal and sends on the next tick', async () => {
+      const ctx = await setup();
+      await workerBlock(ctx.store);
+      await park(ctx);
+      ctx.failNext(new Error('Spur send failed with HTTP 429: too many wakes'));
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect((await doorbells(ctx)).map((row) => row.state)).toEqual(['pending']);
+      ctx.advance(1000);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect((await doorbells(ctx)).map((row) => row.state)).toEqual(['done']);
+      expect(ctx.sent.map((entry) => entry.session)).toEqual(['worker-1']);
+    });
+
+    it.each(['block', 'answer'] as const)(
+      'ends a %s ring after 30 min of Spur failures and escalates',
+      async (kind) => {
+        const ctx = await setup();
+        await ringFor(ctx, kind);
+        await park(ctx);
+        ctx.failAlways(true);
+        for (let minute = 0; minute <= 30; minute++) {
+          if (minute > 0) ctx.advance(60_000);
+          await ctx.ring();
+          await ctx.sender.tick();
+        }
+        expect(await doorbells(ctx)).toEqual([
+          expect.objectContaining({
+            state: 'dead',
+            last_error: 'no answer from Spur for 30 min: spur send failed',
+          }),
+        ]);
+        const notification = await ctx.store.db
+          .selectFrom('notification')
+          .selectAll()
+          .executeTakeFirstOrThrow();
+        expect(notification.exhausted_at).not.toBeNull();
+        expect((await items(ctx)).filter((item) => item.kind === ITEM_KIND[kind])).toEqual([
+          { kind: ITEM_KIND[kind], item_key: `${ITEM_KIND[kind]}:${notification.source_key}` },
+        ]);
+        expect(await undelivered(ctx)).toHaveLength(1);
+        expect(ctx.sent).toEqual([]);
+      },
+    );
+  });
+
   it.each(['block', 'answer'] as const)('ends a %s ring Spur rejects', async (kind) => {
     const ctx = await setup();
     const blockId = await ringFor(ctx, kind);
@@ -1383,6 +1604,7 @@ async function observeHealth(
   health: string,
   project = 'web',
   lifecycle = 'running',
+  changes: Partial<SessionFacts> = {},
 ) {
   const facts = sessionFactsSchema.parse({
     id,
@@ -1396,6 +1618,7 @@ async function observeHealth(
     lastActivityAt: null,
     endedAt: null,
     endReason: null,
+    ...changes,
   });
   await setSession(ctx, id, { detail: toJson(sessionFactsSchema, facts) });
   await createObservationCore({
@@ -3449,6 +3672,26 @@ describe('turns', () => {
       ).toEqual({ cleared_at: ctx.now().toISOString() });
     });
 
+    it('rings a parked holder at the wake', async () => {
+      const ctx = await setup({ config: policyBoard('none') });
+      await takenByWorker(ctx);
+      await waitOp(ctx, 30, REASON, 'wait-1');
+      await observeHealth(ctx, 'worker-1', 'stale', 'web', 'stopped', {
+        stopReason: 'stale_timeout',
+      });
+      const sent = ctx.sent.length;
+      ctx.advance(30 * MINUTE);
+      await boardTick(ctx);
+      await step(ctx);
+      const wake = (await reminders(ctx)).find((notice) => notice.source_key.includes(':wake:'));
+      expect(ctx.sent.slice(sent)).toEqual([
+        {
+          session: 'worker-1',
+          text: `${KEY} turn T1 wait ended: ${REASON}; check board inbox (N${String(wake?.id)}-1)`,
+        },
+      ]);
+    });
+
     it('rings once at the wake and restarts the quiet clock there', async () => {
       const ctx = await setup({ config: policyBoard('none') });
       await takenByWorker(ctx);
@@ -4505,6 +4748,20 @@ describe('turns', () => {
       await reconcile(ctx);
       ctx.advance(NO_RECIPIENT * 3);
       await reconcile(ctx);
+      expect(await noSession(ctx)).toEqual([]);
+    });
+
+    it('raises no no-session item while the linked orchestrator is parked for silence', async () => {
+      const ctx = await waitingBoard();
+      await addSession(ctx, 'cur-9', 'cur');
+      await addLink(ctx, 50, 'cur-9', 'orchestrator');
+      await observeHealth(ctx, 'cur-9', 'stale', 'cur', 'stopped', { stopReason: 'stale_timeout' });
+      await open(ctx);
+      for (let round = 0; round < 3; round++) {
+        ctx.advance(NO_RECIPIENT);
+        await observeHealth(ctx, 'worker-1', 'working');
+        await reconcile(ctx);
+      }
       expect(await noSession(ctx)).toEqual([]);
     });
 

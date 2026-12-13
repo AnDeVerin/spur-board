@@ -1888,6 +1888,96 @@ describe('inbound apply', () => {
     ]);
   });
 
+  it.each([
+    ['a parked author', 'sess-1', 'stopped', true],
+    ['a parked replacement worker of an ended author', 'sess-2', 'stopped', true],
+    ['a live author', 'sess-1', 'running', false],
+  ] as const)(
+    'a Slack answer to %s rings it and raises an unavailable item only when it is parked',
+    async (_case, recipient, state, parked) => {
+      const { store, inbound, gateway } = await setup('agent:proj/sess-1');
+      const facts = {
+        id: recipient,
+        spurProject: 'proj',
+        branch: null,
+        pr: null,
+        links: {},
+        lifecycle: state,
+        health: parked ? 'stale' : 'working',
+        healthSince: at,
+        lastActivityAt: null,
+        endedAt: null,
+        endReason: null,
+        stopReason: parked ? 'stale_timeout' : null,
+      };
+      await scanTransaction(store, config, async (trx) => {
+        await trx
+          .insertInto('session_snapshot')
+          .values({
+            ...sampleRows.session_snapshot,
+            id: recipient,
+            state,
+            ended_at: null,
+            end_reason: null,
+            absent_since: null,
+            detail: JSON.stringify(facts),
+          })
+          .execute();
+        if (recipient === 'sess-1') return;
+        await trx
+          .insertInto('session_snapshot')
+          .values({ ...sampleRows.session_snapshot, id: 'sess-1', ended_at: at })
+          .execute();
+        await trx
+          .insertInto('link')
+          .values({
+            ...sampleRows.link,
+            entity: 'session',
+            repo: null,
+            number: null,
+            pr_state: null,
+            session_id: recipient,
+            role: 'worker',
+          })
+          .execute();
+      });
+      await inbound.sink(message({ conversation: 'thread-1', root: 'root-1' }));
+      expect(
+        await store.db
+          .selectFrom('operator_item')
+          .select(['kind', 'item_key', 'text', 'url'])
+          .execute(),
+      ).toEqual(
+        parked
+          ? [
+              {
+                kind: 'answer_author_unavailable',
+                item_key: 'doorbell:unavailable:doorbell:comment:1:revision:1',
+                text: 'Answer author unavailable',
+                url: 'https://example.test/thread/reply',
+              },
+            ]
+          : [],
+      );
+      const sends: string[] = [];
+      const sender = createSender({
+        store,
+        gateway,
+        config,
+        now: () => new Date(now),
+        spur: {
+          send: (session) => {
+            sends.push(session);
+            return Promise.resolve();
+          },
+        },
+      });
+      await reconcileDueDoorbells(store, config, new Date(now));
+      await sender.tick();
+      expect(sends).toEqual([recipient]);
+    },
+  );
+
   it('keeps an ended author answer pending until a replacement worker arrives', async () => {
     const { store, inbound, gateway } = await setup('agent:proj/sess-1');
     await scanTransaction(store, config, (trx) =>

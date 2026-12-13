@@ -257,6 +257,45 @@ describe('send by status', () => {
     },
   );
 
+  it('relaunches a stale-parked session on send, and only that one', async () => {
+    const { fake } = createFake();
+    run(fake, 'session', {
+      id: 's1',
+      status: 'stopped',
+      state: 'stale',
+      stopReason: 'stale_timeout',
+      queue: 'hold',
+    });
+    run(fake, 'session', {
+      id: 's2',
+      status: 'stopped',
+      state: 'stale',
+      stopReason: 'manual_pause',
+    });
+    const before = (run(fake, 'inspect') as { transitions: unknown[] }).transitions.length;
+    const response = await send(fake, 's1', JSON.stringify({ message: 'ping (N1-1)' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: 'running',
+      state: 'working',
+      queuedMessages: { messages: ['ping (N1-1)'] },
+    });
+    await portFor(fake).send('s2', 'ping');
+    const after = run(fake, 'inspect') as {
+      sessions: Record<string, unknown>[];
+      transitions: { sessionId: string; kind: string; from: string; to: string }[];
+    };
+    const [s1, s2] = after.sessions;
+    expect(s1).toMatchObject({ id: 's1', status: 'running', state: 'working' });
+    expect(s1).not.toHaveProperty('stopReason');
+    expect(s2).toMatchObject({ id: 's2', status: 'stopped', stopReason: 'manual_pause' });
+    expect(after.transitions.slice(before)).toMatchObject([
+      { sessionId: 's1', kind: 'status', from: 'stopped', to: 'running' },
+      { sessionId: 's1', kind: 'state', from: 'stale', to: 'working' },
+    ]);
+    expect(fake.violations().total).toBe(0);
+  });
+
   it.each(['errored', 'completed', 'killed'])(
     'refuses a send to a %s session as retryable',
     async (status) => {
@@ -602,6 +641,11 @@ describe('parseFakeArgs', () => {
       { id: 's1', state: 'stale', status: 'stopped', project: 'p', branch: 'b', retain: true },
     ],
     [['spur', 'session', 's1', '--queue', 'hold'], 'session', { id: 's1', queue: 'hold' }],
+    [
+      ['spur', 'session', 's1', '--stopReason', 'stale_timeout'],
+      'session',
+      { id: 's1', stopReason: 'stale_timeout' },
+    ],
     [['spur', 'restart'], 'restart', {}],
     [['spur', 'clear'], 'clear', {}],
     [['spur', 'inspect'], 'inspect', {}],
