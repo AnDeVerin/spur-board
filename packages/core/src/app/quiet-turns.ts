@@ -61,9 +61,10 @@ function latest(values: readonly string[]): string {
  * `quietSince` is when the holder last had something to do: the take, the start of its idle
  * spell, the end of its last wait, or the close of its last question or hold on the task. Null
  * while the holder works, waits (`task.wait`), has an open question of its own on the task, or an
- * open hold addressed to its role, or has no readable snapshot. A worker turn whose holder's session link the operator removed is left out: the holder
- * no longer works the task. An orchestrator turn is addressed through the column config, so a link
- * removal does not end its hold.
+ * open hold addressed to its role, or has no readable snapshot. A worker turn whose holder's
+ * session link the operator removed is left out: the holder no longer works the task. An
+ * orchestrator turn is addressed through the column config, so a link removal does not end its
+ * hold.
  */
 export async function quietTurns(trx: Trx) {
   const turns = await trx

@@ -19,7 +19,6 @@ export async function readOpenHolds(
   db: Trx,
   taskIds?: readonly number[],
 ): Promise<Map<number, OpenHold>> {
-  if (taskIds?.length === 0) return new Map();
   let query = db
     .selectFrom('block')
     .select(['id', 'task_id', 'reason', 'author', 'addressee_role', 'created_at'])
