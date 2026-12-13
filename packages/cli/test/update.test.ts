@@ -2002,6 +2002,7 @@ describe('board rollback', () => {
       expected.arrange(s);
       const asked = await s.run(['--json', 'rollback']);
       expect(asked.exit).toBe(2);
+      expect(asked.stderr).toContain('Lost: Board changes and journal events recorded after');
       named(asked.stderr, s, (c) => c.consent);
       expect(after()).toEqual([]);
       const done = await s.run(['--json', 'rollback', '--yes']);
