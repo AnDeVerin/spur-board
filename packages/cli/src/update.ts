@@ -283,7 +283,7 @@ function recoveryFile(state: UpdateState): string | null {
 }
 
 function recoveryNote(path: string): string {
-  return `The database as it was before the rollback is in ${path}: changes made after the update are in it, not in the restored database. The Board does not merge it back.`;
+  return `The database as it was before the rollback is in ${path}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`;
 }
 
 function writeState(file: string, state: UpdateState): void {

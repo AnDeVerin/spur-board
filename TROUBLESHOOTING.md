@@ -567,10 +567,10 @@ it starts; the lock ends when all of them have exited, and the file stays.
 
 Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
 the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the
-rollback leaves and the update's start time. The copy holds the changes made after the update,
-which the restored database does not. The Board does not merge it back, and the restored version
-cannot open it: its schema is newer. A failed copy stops the rollback before the database
-restore. Do not delete the copy before the rollback finishes: a retry keeps the first copy. The
+rollback leaves and the update's start time. Any changes made after the update are in the copy,
+not in the restored database. The Board does not merge it back. When the new version had already
+migrated the database, the restored version cannot open the copy: its schema is newer. A failed
+copy stops the rollback before the database restore. Do not delete the copy before the rollback finishes: a retry keeps the first copy. The
 next update removes it with the previous backup; copy it elsewhere to keep it.
 
 If `board` no longer runs, recover by hand, with `<data>` for the data directory above and

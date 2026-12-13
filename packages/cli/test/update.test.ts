@@ -1116,7 +1116,7 @@ describe('board update', () => {
       expect(s.calls.at(-4)?.args).toEqual([s.bin, 'copy-database', s.dbFile, s.recovery]);
       expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
       expect(error.hint).toContain(
-        `The database as it was before the rollback is in ${s.recovery}: changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
+        `The database as it was before the rollback is in ${s.recovery}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
       );
     } else {
       expect(error.hint).not.toContain('.recovery.sqlite');
@@ -1883,7 +1883,7 @@ describe('board rollback', () => {
     expect(output.recovery).toBe(s.recovery);
     expect(output.operator).toEqual([
       'Restart agent sessions that run `board mcp` so the MCP server loads the new catalog.',
-      `The database as it was before the rollback is in ${s.recovery}: changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
+      `The database as it was before the rollback is in ${s.recovery}: any changes made after the update are in it, not in the restored database. The Board does not merge it back.`,
     ]);
   });
 
