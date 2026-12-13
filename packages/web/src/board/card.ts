@@ -192,12 +192,14 @@ export function blockMarkers(blocks: BoardRow['blocks']): Marker[] {
   ];
 }
 
+/** What the open hold adds to `on hold`: since when, by whom and why. */
+export const holdSince = ({ since, author, reason }: NonNullable<BoardRow['hold']>) =>
+  `since ${formatDataTime(Date.parse(since))} by ${actorName(author)}: ${reason}`;
+
 /** The open hold as a warn `on hold` chip; the tooltip and label name the time, author and reason. */
 export function holdMarker(hold: BoardRow['hold']): Marker | null {
   if (hold === undefined) return null;
-  const words = `On hold since ${formatDataTime(Date.parse(hold.since))} by ${actorName(
-    hold.author,
-  )}: ${hold.reason}`;
+  const words = `On hold ${holdSince(hold)}`;
   return { tone: 'warn', icon: 'clock', text: 'on hold', title: words, label: words };
 }
 

@@ -4,9 +4,11 @@ import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { holdMarker, markers } from '../src/board/card.ts';
 import { matchesFilter } from '../src/board/model.ts';
+import { cardMarks } from '../src/board/reviews.ts';
 import { whyRows, whySummary } from '../src/board/task-model.ts';
 import { block, daemon, parsedTask, row, status, taskGet } from './board-fixtures.ts';
 import { mount, mountEachTest, one, settle } from './board-harness.ts';
+import { parsedRows, request, reviewsDaemon } from './reviews-fixtures.ts';
 
 mountEachTest();
 
@@ -84,6 +86,41 @@ describe('hold on the card', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(link.parentElement?.dataset['dimmed']).toBeUndefined();
+  });
+});
+
+describe('hold on the Reviews request card', () => {
+  const held = request(7, 'agent-review', { row: { hold: HOLD } });
+  const holdChips = (task: typeof held) =>
+    cardMarks(requestRow(task), NOW).chips.filter(({ text }) => text === 'on hold');
+  /** The status row of `task`, parsed. */
+  function requestRow(task: typeof held) {
+    const [parsed] = parsedRows([task]);
+    if (parsed === undefined) throw new Error('no row');
+    return parsed;
+  }
+
+  it('reads on hold in warn, with the words of the Dev card in the tooltip', () => {
+    expect(holdChips(held)).toEqual([
+      { tone: 'warn', text: 'on hold', title: WORDS, note: WORDS.slice('On hold '.length) },
+    ]);
+    expect(cardMarks(requestRow(held), NOW).rail).toBe('attention');
+    expect(holdChips(request(7, 'agent-review'))).toEqual([]);
+  });
+
+  it('mounted: the chip shows the tooltip and the card description reads the hold', async () => {
+    history.replaceState(null, '', '/?flow=reviews');
+    mount(reviewsDaemon({ rows: [held], figures: [1, 0] }), {}, () => NOW);
+    await settle();
+    const link = one('main a[href="?open=ex%2Frepo%237"]');
+    const chip = [...link.querySelectorAll('span')].find((span) => span.textContent === 'on hold');
+    expect(chip?.getAttribute('title')).toBe(WORDS);
+    const described = (link.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+      .replace(/\s+/g, ' ');
+    expect(described).toContain(`on hold ${WORDS.slice('On hold '.length)}`);
   });
 });
 

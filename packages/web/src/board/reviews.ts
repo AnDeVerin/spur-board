@@ -1,7 +1,7 @@
 // The Reviews board as data: its rows, header figures, columns and card marks, before any markup.
 import { prSourceId } from '@spur-board/contracts/browser';
 import type { ChipTone, IconName } from '../ds/index.ts';
-import { age } from './card.ts';
+import { age, holdSince } from './card.ts';
 import type { BoardColumns, ColumnsState } from './columns-data.ts';
 import { isBlind, isDevColumn, isReviewsTask, type BoardRow, type BoardSource } from './model.ts';
 
@@ -190,9 +190,10 @@ const HEAD_MOVED: Readonly<Record<Verdict['state'], string>> = {
 };
 
 /**
- * The marks of a request in an open column. Only a new commit after our approval, a round that
- * waits too long, a verdict GitHub does not show and a cancellation in flight take the attention
- * tone and rail. A row from a daemon without `review` has only its turn, draft and cancellation.
+ * The marks of a request in an open column. Only a hold, a new commit after our approval, a round
+ * that waits too long, a verdict GitHub does not show and a cancellation in flight take the
+ * attention tone and rail. A row from a daemon without `review` has only its turn, hold, draft and
+ * cancellation.
  */
 export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
   const { review } = row;
@@ -213,6 +214,11 @@ export function cardMarks(row: BoardRow, now: number | undefined): CardMarks {
       text: 'yours',
       title: 'You took this pull request over; the agent does not start',
     });
+  // The Dev card's hold words, without its icon; a screen reader hears the text, then the note.
+  if (row.hold !== undefined) {
+    const since = holdSince(row.hold);
+    chips.push({ tone: 'warn', text: 'on hold', title: `On hold ${since}`, note: since });
+  }
   if (afterApproval)
     chips.push({
       tone: 'warn',

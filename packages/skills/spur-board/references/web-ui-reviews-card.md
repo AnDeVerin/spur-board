@@ -29,6 +29,8 @@ Marks that apply:
 - `yours`: you own the request ([take over](how-board-works-rounds.md#take-over-and-new-round)), so
   the agent does not start; left out in the Yours column. After a take-over during a round it stays
   in Review until the stop is confirmed.
+- `on hold`: an open [hold](how-board-works-holds.md), as on a dev card; tooltip:
+  `On hold since <time> by <author>: <reason>`.
 - `draft`, with `no round until ready` in Review and Yours unless a round is running or being
   cancelled.
 
@@ -36,8 +38,8 @@ In Author a draft card is muted by colour, never faded: a grey surface, subtle b
 and its chips, and a secondary title. Every text keeps its contrast. A card that already dims, in
 stale columns or for a blind source, does not change further.
 
-Only `cancelling the round…`, `new commit after approval`, `waits` and a verdict GitHub does not
-show set the attention rail; a Done row has none. `yours` is amber too, but sets no rail. Without
+Only `cancelling the round…`, `on hold`, `new commit after approval`, `waits` and a verdict GitHub
+does not show set the attention rail; a Done row has none. `yours` is amber too, but sets no rail. Without
 an attention rail, `round running` sets the blue working rail. A Done row shows its reason:
 `merged`, `closed`, `request withdrawn`, `skipped: trivial change` or, in the attention colour,
 `merged before review`.
