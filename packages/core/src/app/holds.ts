@@ -43,22 +43,38 @@ export async function readOpenHolds(
 }
 
 /**
- * The session an open turn is with: the agent session that took it, or for an untaken turn the
- * live session a ring of it reaches. Undefined for a turn taken by a non-agent or with no snapshot,
- * and for an untaken turn with no live recipient. The stall scan and the hold silencing share it.
+ * The agent session that took a turn: its id and its snapshot, undefined when it has none.
+ * Undefined for an untaken turn or one taken by a non-agent. `turnRecipient` and the quiet-turn
+ * scan share it.
+ */
+export async function takenRecipient(
+  trx: Trx,
+  turn: Pick<Row<'turn'>, 'acked_by'>,
+): Promise<{ sessionId: string; session: Row<'session_snapshot'> | undefined } | undefined> {
+  const holder = turn.acked_by === null ? null : parseActorId(turn.acked_by);
+  if (holder?.actor !== 'agent') return undefined;
+  const sessionId = holder.actorRef.session;
+  const session = await trx
+    .selectFrom('session_snapshot')
+    .selectAll()
+    .where('id', '=', sessionId)
+    .executeTakeFirst();
+  return { sessionId, session };
+}
+
+/**
+ * The session an open turn is with: the agent session that took it (`takenRecipient`), or for an
+ * untaken turn the live session a ring of it reaches. Undefined for a turn taken by a non-agent or
+ * with no snapshot, and for an untaken turn with no live recipient. The stall scan, the hold
+ * silencing and, through `takenRecipient`, the quiet-turn scan share it.
  */
 export async function turnRecipient(
   trx: Trx,
   turn: Pick<Row<'turn'>, 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
   config: Config,
 ): Promise<Row<'session_snapshot'> | undefined> {
-  const holder = turn.acked_by === null ? null : parseActorId(turn.acked_by);
-  if (holder?.actor === 'agent')
-    return trx
-      .selectFrom('session_snapshot')
-      .selectAll()
-      .where('id', '=', holder.actorRef.session)
-      .executeTakeFirst();
+  const taken = await takenRecipient(trx, turn);
+  if (taken !== undefined) return taken.session;
   if (turn.acked_at !== null) return undefined;
   return selectNotificationRecipient(
     trx,

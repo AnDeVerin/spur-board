@@ -1,9 +1,4 @@
-import {
-  columnTurnTimings,
-  parseActorId,
-  sessionFactsSchema,
-  type Config,
-} from '@spur-board/contracts';
+import { columnTurnTimings, sessionFactsSchema, type Config } from '@spur-board/contracts';
 import type { Row } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
 import {
@@ -12,6 +7,7 @@ import {
   registerTurnReminder,
   turnReminderKey,
 } from './doorbells.ts';
+import { takenRecipient } from './holds.ts';
 import { unlinkedSessions, workerUnlinked } from './turn-waits.ts';
 import { taskProject } from './turns.ts';
 
@@ -79,15 +75,10 @@ export async function quietTurns(trx: Trx) {
   const quiet = [];
   for (const turn of turns) {
     if (turn.acked_by === null || turn.acked_at === null) continue;
-    const holder = parseActorId(turn.acked_by);
-    if (holder?.actor !== 'agent') continue;
-    const sessionId = holder.actorRef.session;
+    const taken = await takenRecipient(trx, turn);
+    if (taken === undefined) continue;
+    const { sessionId, session } = taken;
     if (workerUnlinked(unlinked, turn, sessionId)) continue;
-    const session = await trx
-      .selectFrom('session_snapshot')
-      .selectAll()
-      .where('id', '=', sessionId)
-      .executeTakeFirst();
     const idle = session === undefined ? null : idleSince(session);
     const blocks = await trx
       .selectFrom('block')
