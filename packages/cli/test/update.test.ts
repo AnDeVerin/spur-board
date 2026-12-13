@@ -1768,6 +1768,36 @@ describe('board rollback', () => {
     expect(output.lost).toMatch(/^Nothing/);
   });
 
+  it('R2: restores the database when leaving the release that added block type hold', async () => {
+    // The real migrations of this package. The release before block type `hold` has the ones
+    // before its marker migration; without the marker both counts match and the database stays.
+    const source = fileURLToPath(new URL('../../core/src/store/migrations/', import.meta.url));
+    const real = readdirSync(source)
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    const marker = real.findIndex((name) => /^\d{4}_block_hold\.sql$/.test(name));
+    expect(marker).toBeGreaterThan(0);
+    const s = await stand();
+    const dist = join(s.packageRoot, 'dist', 'migrations');
+    const ship = (names: string[]) => {
+      rmSync(dist, { recursive: true });
+      mkdirSync(dist);
+      for (const name of names) writeFileSync(join(dist, name), readFileSync(join(source, name)));
+    };
+    ship(real.slice(0, marker));
+    const install = s.behaviour.install;
+    s.behaviour.install = () => {
+      ship(real);
+      return install();
+    };
+    expect((await s.run(['--json', 'update'])).exit).toBe(0);
+
+    const result = await s.run(['--json', 'rollback', '--yes']);
+    expect(result.exit, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ database: 'restored' });
+    expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
+  });
+
   it('R3: states what is lost before asking and before any change', async () => {
     const { s, after } = await updated(true);
     let seen = { stderr: '', calls: -1 };

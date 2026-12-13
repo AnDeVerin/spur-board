@@ -559,7 +559,10 @@ it starts; the lock ends when all of them have exited, and the file stays.
 - `board rollback` returns to the version before the last update. It keeps the current
   database when the update did not change the schema, and loses nothing. When the schema
   changed, it restores the backup and loses the Board changes and journal events recorded after
-  the update started. It prints which case applies before it acts.
+  the update started. It prints which case applies before it acts. A release that stores data
+  its previous release cannot read adds a migration even with no schema change, so a rollback
+  across it restores the backup: the release that added [holds](docs/how-board-works-holds.md)
+  is one.
 
 If `board` no longer runs, recover by hand, with `<data>` for the data directory above and
 `<prefix>` for the npm prefix the package was installed into:
