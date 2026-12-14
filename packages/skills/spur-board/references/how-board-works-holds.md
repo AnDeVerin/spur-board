@@ -85,6 +85,7 @@ update that installed it, restore the backup. The Board changes and journal even
 are then not in the restored database: before it restores, the rollback keeps the database it
 replaces as a recovery copy, which the Board does not merge back. The troubleshooting guide says
 where the copy is and how long it stays. A failed update that leaves the old package in place,
-such as a failed npm install that changed nothing, keeps the database. An installation older
-than 1.34.0 updates to 1.34.0 first, naming that version to the update command, then to this
-release, so a failed update keeps a recovery copy.
+such as a failed npm install that changed nothing, keeps the database. The update command
+refuses a direct update from a release older than 1.34.0 (`update_source_too_old`): update to
+1.34.0 first, naming that version to the update command, then to this release, so a failed
+update keeps a recovery copy.
