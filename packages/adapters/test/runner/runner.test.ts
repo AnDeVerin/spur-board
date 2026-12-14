@@ -41,7 +41,7 @@ const YEAR = 365 * 86_400_000;
 const sha = 'b'.repeat(40);
 const defaults = {
   sources: { authRetryMs: 900_000, goneAfterPolls: 3 },
-  thresholds: { staleMultiplier: 3, blockOpenMs: 86_400_000 },
+  thresholds: { staleMultiplier: 3, blockOpenMs: 86_400_000, holdReminderMs: 86_400_000 },
 };
 
 const pr: PrEntityRef = { kind: 'pr', repo: 'acme/web', number: 42 };

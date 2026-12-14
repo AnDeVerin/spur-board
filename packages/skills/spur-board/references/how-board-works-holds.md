@@ -15,10 +15,11 @@ for and for what.
 - The hold is a block of type `hold`, written by the caller. Its addressee is the role of the
   task's open turn; with no open turn, the caller's role (on a reviews task, as for its other
   blocks).
-- A task has one open hold: a new hold closes the open one with outcome `reason`,
-  `replaced by B<n>`.
-- Opening or replacing a hold rings no one. It gets no Slack thread or feed line and raises no
-  `operator-block:` or `block:` item, however long it stays open.
+- A new hold closes the task's open hold, only the newer of two a merge left, with outcome
+  `reason`, `replaced by B<n>`.
+- Opening or replacing a hold rings no one. The hold gets no Slack thread or feed line of its own
+  and raises no `operator-block:` or `block:` item, however long it stays open; only its
+  [reminder to the operator](#reminder-to-the-operator) does.
 - `board escalate <block>` on a hold answers `wrong_block_type`.
 
 ## What it silences
@@ -73,9 +74,26 @@ wait: it adds nothing to the turn's wait count or wait time.
 - `board status`: the task row carries the same `hold`; its `blocks` and `openBlocks` leave it
   out.
 - The addressee's `board inbox` lists the hold like any block addressed to it; it needs no ack.
-- `board inbox operator` and the web Inbox never list a hold, nor count it.
+- `board inbox operator` and the web Inbox never list the hold block, nor count it; they list its
+  reminder item.
 - The web card shows an `on hold` chip, and the task page an `On hold` row
   ([board](web-ui-board.md), [task view details](web-ui-task-view-details.md)).
+
+## Reminder to the operator
+
+Once a hold has been open for `thresholds.holdReminderMs` (default 24 hours), the operator gets
+one `board_observation` item `hold:<n>`, `<n>` the hold's block number, in `board inbox operator`,
+the web Inbox, `board status` items and, with Slack on, the feed:
+`<KEY>: on hold since <time> by <author>: <reason>`, linked to the ticket. Every open hold is
+reminded, whoever wrote it and whether or not it silences a turn.
+
+- Close, its only action, mutes it until the next whole period since the hold opened; then it is
+  raised again as a new item and feed line. An item still open at that mark is replaced so too.
+- Close leaves the hold open. When the hold ends (release, turn close, new hold, archive) the
+  next reconcile, within a minute, clears it; a new hold is reminded one period after it opens.
+- A merge moves the item to the surviving task with its hold; each open hold a merge leaves on a
+  task gets its own item.
+- `0` turns the reminder off and clears any open reminder.
 
 ## Notes on a held task
 

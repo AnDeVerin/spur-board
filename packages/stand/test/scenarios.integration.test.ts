@@ -1352,7 +1352,7 @@ describe('curator scenarios', () => {
     expect((await history(task)).some((event) => event.kind === 'block_escalated')).toBe(true);
   }, 60_000);
 
-  it('hold-outside-answer: a day passes with no reminder or stall question; the curator releases the hold and the worker is rung', async () => {
+  it('hold-outside-answer: a day passes with no worker reminder or stall question and one operator hold reminder with Close only; the curator releases the hold, the worker is rung and the reminder clears', async () => {
     await up();
     const { scenario } = await seed('hold-outside-answer');
     const task = scenario.tasks?.['hold'];
@@ -1363,6 +1363,17 @@ describe('curator scenarios', () => {
     expect((await inspect(current())).sessions.find((session) => session.id === worker)).toEqual(
       expect.objectContaining({ status: 'running' }),
     );
+    await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+    const reminders = (await slack()).filter(
+      (message) =>
+        channelOf(message) === 'C0STANDFEED' &&
+        message.text.includes('on hold since') &&
+        message.text.includes('waiting for the reporter to answer in the ticket'),
+    );
+    expect(reminders).toEqual([
+      expect.objectContaining({ root: true, actions: [expect.stringMatching(/^item:\d+:close$/)] }),
+    ]);
+    const reminderKey = `hold:${id.slice(1)}`;
 
     await ok(current(), '/fake', {
       system: 'spur',
@@ -1395,6 +1406,14 @@ describe('curator scenarios', () => {
       why: true,
     });
     expect(why.holds).not.toContain('on_hold');
+    await ok(current(), '/poll');
+    await vi.waitFor(
+      async () => {
+        const { items } = await op<{ items: { key: string }[] }>(current(), 'status.get', {});
+        expect(items.map((item) => item.key)).not.toContain(reminderKey);
+      },
+      { timeout: 20_000, interval: 100 },
+    );
   }, 90_000);
 
   it('hold-ticket-comment: a label change keeps the watched hold; a new comment ends it and rings the worker, whose turn stays taken', async () => {

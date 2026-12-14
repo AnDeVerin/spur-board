@@ -583,7 +583,7 @@ describe('violations', () => {
       core,
       config: {
         sources: { authRetryMs: 900_000, goneAfterPolls: 3 },
-        thresholds: { staleMultiplier: 1_000, blockOpenMs: 86_400_000 },
+        thresholds: { staleMultiplier: 1_000, blockOpenMs: 86_400_000, holdReminderMs: 86_400_000 },
       },
       now: () => Date.now(),
       onFailure: (failure) => failures.push(failure),
