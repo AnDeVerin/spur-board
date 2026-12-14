@@ -189,6 +189,7 @@ describe('fixtures', () => {
     const config = configSchema.parse(readFixture('jira-project.yaml'));
     expect(config.thresholds.staleMultiplier).toBe(3);
     expect(config.thresholds.blockOpenMs).toBe(86_400_000);
+    expect(config.thresholds.holdReminderMs).toBe(86_400_000);
     expect(config.archive.doneWeekday).toBe('saturday');
     expect(config.commands.retentionDays).toBe(7);
     expect(config.operatorAccess.unusedAfterDays).toBe(14);
@@ -239,10 +240,21 @@ describe('fixtures', () => {
     ).toBe(true);
   });
 
+  it('fills the hold reminder default under an empty thresholds and keeps 0', () => {
+    expect(configSchema.parse(validConfig({}, { thresholds: {} })).thresholds.holdReminderMs).toBe(
+      86_400_000,
+    );
+    expect(
+      configSchema.parse(validConfig({}, { thresholds: { holdReminderMs: 0 } })).thresholds
+        .holdReminderMs,
+    ).toBe(0);
+  });
+
   it('parses the github-issues project and fills the defaults', () => {
     const config = configSchema.parse(readFixture('github-issues-project.yaml'));
     expect(config.thresholds.staleMultiplier).toBe(3);
     expect(config.thresholds.blockOpenMs).toBe(86_400_000);
+    expect(config.thresholds.holdReminderMs).toBe(86_400_000);
     expect(config.archive.doneWeekday).toBe('saturday');
     expect(config.commands.retentionDays).toBe(7);
     expect(config.http.port).toBe(DEFAULT_HTTP_PORT);
@@ -1239,6 +1251,12 @@ describe('invalid configs', () => {
       validConfig({}, { thresholds: { blockOpenMs: 0 } }),
       'Too small',
       'thresholds.blockOpenMs',
+    ],
+    [
+      'negative hold reminder period',
+      validConfig({}, { thresholds: { holdReminderMs: -1 } }),
+      'Too small',
+      'thresholds.holdReminderMs',
     ],
     [
       'zero days before an unused operator access warning',
@@ -2485,6 +2503,7 @@ describe('JSON Schema', () => {
       '.projects[].flows.reviews.waitAfterMs',
       '.sources.authRetryMs',
       '.thresholds.blockOpenMs',
+      '.thresholds.holdReminderMs',
     ]);
   });
 
