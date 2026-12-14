@@ -9,6 +9,7 @@ const ROLE_GRANTS: Record<SchemaRole, ReadonlySet<Grant>> = {
   orchestrator: new Set([
     'project-agent',
     'column-orchestrator',
+    'task-curator',
     'block-addressee',
     'block-author',
   ]),

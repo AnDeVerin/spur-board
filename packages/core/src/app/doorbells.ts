@@ -43,7 +43,8 @@ type DoorbellEvent =
       authorRole: AddresseeRole | null;
       actor: ActorId;
     }
-  | { kind: 'block_removed'; block: Block }
+  /** `session`: the session the notice prefers, ahead of the addressee's role routing. */
+  | { kind: 'block_removed'; block: Block; session?: string | null }
   | { kind: 'course_note'; block: Block; comment: Pick<Row<'comment'>, 'id' | 'revision'> }
   | { kind: 'block_closed_by_addressee' }
   | { kind: 'task_comment' };
@@ -68,6 +69,8 @@ async function journal<K extends 'doorbell_rung' | 'doorbell_read' | 'doorbell_u
 export async function applyDoorbellPolicy(trx: Trx, event: DoorbellEvent, at: Date): Promise<void> {
   switch (event.kind) {
     case 'block_opened': {
+      // A hold asks nothing of anyone on the Board: it marks a wait for an outside answer.
+      if (event.block.type === 'hold') return;
       // A block addressed to its own author's role waits on an outside party; an operator's own
       // ask to the operator, the token's included, rings nobody.
       const ownRole =
@@ -84,7 +87,7 @@ export async function applyDoorbellPolicy(trx: Trx, event: DoorbellEvent, at: Da
       await registerAnswerNotification(trx, event, at);
       return;
     case 'block_removed':
-      await registerRemovedNotification(trx, event.block, at);
+      await registerRemovedNotification(trx, event.block, at, event.session ?? null);
       return;
     case 'course_note':
       await registerCourseNoteNotification(trx, event, at);
@@ -329,8 +332,16 @@ function noticeRef(n: Notification, subject: BlockSubject): string {
     : `block B${String(noticeBlockId(n))} on ${subject.key}`;
 }
 
-/** Register a one-ring notice that a block its addressee held was closed by someone else. */
-async function registerRemovedNotification(trx: Trx, block: Block, at: Date): Promise<void> {
+/**
+ * Register a one-ring notice that a block its addressee held was closed by someone else. A live
+ * `session` is rung ahead of the role routing (`selectNotificationRecipient`).
+ */
+async function registerRemovedNotification(
+  trx: Trx,
+  block: Block,
+  at: Date,
+  session: string | null,
+): Promise<void> {
   if (block.addressee_role === 'operator') return;
   await trx
     .insertInto('notification')
@@ -342,7 +353,7 @@ async function registerRemovedNotification(trx: Trx, block: Block, at: Date): Pr
       comment_id: null,
       revision: null,
       role: block.addressee_role,
-      author_session: null,
+      author_session: session,
       recipient_session: null,
       next_at: at.toISOString(),
       last_outbox_id: null,
@@ -612,7 +623,7 @@ async function sessionById(trx: Trx, id: string): Promise<Session | undefined> {
   return trx.selectFrom('session_snapshot').selectAll().where('id', '=', id).executeTakeFirst();
 }
 
-async function liveSession(trx: Trx, id: string): Promise<Session | undefined> {
+export async function liveSession(trx: Trx, id: string): Promise<Session | undefined> {
   const row = await sessionById(trx, id);
   return row?.ended_at === null && !LINKED_FINISHED_STATES.includes(row.state) ? row : undefined;
 }
@@ -1495,7 +1506,7 @@ export async function notificationAddressedTo(
   }
 }
 
-async function sessionLink(
+export async function sessionLink(
   trx: Trx,
   taskId: number | null,
   role: 'worker' | 'orchestrator',

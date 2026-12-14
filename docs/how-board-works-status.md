@@ -10,7 +10,9 @@ go last.
 An untaken turn names its last assigned recipient session in `addressedTo`; a taken turn names
 its holder and time in `taken`. `turn.stalledSince` is the executor stall start while its stall
 block is open, else null. `blocks` lists open blocks as `{id, addressee, session}`; `session` is
-the assigned session, null for the operator. A task returned to Dev has `returned`
+the assigned session, null for the operator. While a [hold](how-board-works-holds.md) is open the
+row carries `hold` `{block, reason, author, addressee, since}`; `blocks` and `openBlocks` leave
+it out. A task returned to Dev has `returned`
 `{from, at, by, block, findings}` until it leaves Dev or its next submit. A turn's feedback,
 return context and thread details stay in task/inbox views. Top-level `daemon` gives `version`,
 `startedAt` and `lastDispatchAt`, the last completed tick (null until the first).

@@ -92,6 +92,7 @@ const allowed = {
   'comment.add': ['operator', ...projectAgents],
   'comment.edit': ['operator', ...projectAgents],
   'block.create': ['operator', 'orchestrator'],
+  'block.hold': ['operator', 'worker', 'orchestrator', 'addressee'],
   'block.escalate': ['worker', 'addressee'],
   'block.answer': ['operator', 'worker', 'addressee'],
   'block.followup': ['operator'],
@@ -497,6 +498,74 @@ describe('authorize catalog grants', () => {
           'denied',
         );
       }
+    });
+  });
+
+  describe('task-curator', () => {
+    const curatorConfig = configSchema.parse({
+      projects: [
+        {
+          id: 'proj',
+          tracker: { type: 'github-issues', repo: 'o/r', milestone: 'M1' },
+          repos: ['o/r'],
+          operatorGithubLogin: 'operator',
+          spurProjects: [
+            { name: 'cur', role: 'curator' },
+            { name: 'web', role: 'worker' },
+          ],
+        },
+      ],
+      operator: { slack: 'operator' },
+      digest: { tz: 'UTC' },
+    });
+    const curator: ActorId = 'agent:cur/cur-1';
+    const state = (type: BlockType, mode?: string, reviews = false) => ({
+      config: curatorConfig,
+      target: {
+        kind: 'found' as const,
+        value: {
+          ...target,
+          task: reviews
+            ? { id: 1, column: 'done' as const, flow: 'reviews' as const }
+            : target.task,
+          block: { ...block, type, addressee_role: 'worker' as const },
+        },
+      },
+      ...(mode === undefined ? {} : { mode }),
+    });
+    const unblock = operation('block.unblock');
+
+    it('lets the curator hold a task of its board project', () => {
+      expect(authorize(operation('block.hold').grants, curator, state('code')).status).toBe(
+        'allowed',
+      );
+    });
+
+    it('lets the curator release a hold with a reason, not another block', () => {
+      expect(authorize(unblock.grants, curator, state('hold', 'reason')).status).toBe('allowed');
+      expect(authorize(unblock.grants, curator, state('code', 'reason')).status).toBe('denied');
+    });
+
+    it('denies the curator hold and release on a reviews task, which has no curator', () => {
+      const hold = operation('block.hold');
+      expect(authorize(hold.grants, curator, state('code', undefined, true)).status).toBe('denied');
+      expect(authorize(unblock.grants, curator, state('hold', 'reason', true)).status).toBe(
+        'denied',
+      );
+    });
+
+    it('denies the worker hold on a reviews task, not on a dev task', () => {
+      const hold = operation('block.hold');
+      expect(authorize(hold.grants, actors.worker, state('code')).status).toBe('allowed');
+      expect(authorize(hold.grants, actors.worker, state('code', undefined, true)).status).toBe(
+        'denied',
+      );
+    });
+
+    it("lets a hold's author release it with a reason", () => {
+      expect(authorize(unblock.grants, actors.author, state('hold', 'reason')).status).toBe(
+        'allowed',
+      );
     });
   });
 

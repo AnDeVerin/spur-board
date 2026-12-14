@@ -18,6 +18,11 @@ work starts).
 The section header sums up the failed and waiting conditions and the open blocks, or reads
 `all pass` or `unknown`. A request has [its own view](web-ui-reviews.md#request-view).
 
+An open [hold](how-board-works-holds.md) adds an `On hold` row, `<reason> · <author> · <age>`,
+in place of its generic hold row; on a reviews task or outside Dev it comes before `Waits for`.
+The header then starts with `on hold · `. Open blocks and the header leave the hold out; the
+Blocks section lists and counts it, with the chip `on hold`; a closed hold reads `released`, or `archived` after an archive.
+
 An open orchestrator or operator turn has a **Turn** section ([Turn](web-ui-task-turn.md)), then an
 open PR with approvals an **Approvals** section ([Approvals](web-ui-task-approvals.md)).
 

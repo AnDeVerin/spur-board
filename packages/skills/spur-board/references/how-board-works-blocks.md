@@ -26,6 +26,7 @@ stays closed, and the column and turn do not change.
 A task's blocks (`task.get`) carry `answeredVia`: `web`, `slack`, `cli` or `mcp`
 for an answer from there, else null.
 Its `comments` leave out a block's opening comment that repeats its reason.
+A `hold` marks a task that waits for an answer from outside the Board: see [Holds](how-board-works-holds.md).
 
 `projects[].columns[].orchestrator`, `projects[].spurProjects[].role`,
 `operator.slack`.
@@ -55,6 +56,7 @@ no take. To review the pull request yourself, take the task over with keyed
 
 `board inbox operator` needs the operator grant: the token, the web screen or
 an operator Spur session. It lists open operator items, blocks to `operator`
+(never a [hold](how-board-works-holds.md))
 and operator turns of the caller's operator projects; `_board` entries only
 for the token, the board-wide operator, else an operator every project
 lists.

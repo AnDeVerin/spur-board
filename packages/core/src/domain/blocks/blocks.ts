@@ -40,7 +40,7 @@ export function blockAddressee(input: Routing): AddresseeRole {
     return orchestrator !== null ? `orchestrator:${column}` : hasWorker ? 'worker' : 'operator';
   }
   if (type === 'code') return 'worker';
-  if (type === 'dependency' || type === 'external') return authorRole;
+  if (type === 'dependency' || type === 'external' || type === 'hold') return authorRole;
   const parsed = parseActorId(author);
   const asker = parsed?.actor === 'agent' ? parsed.actorRef.project : null;
   if (asker !== null && asker === curator) return 'operator';
@@ -137,6 +137,12 @@ export function escalateBlock(
   heldByActor: (role: AddresseeRole) => boolean = () => false,
 ): { addressee: AddresseeRole; changed: boolean } {
   requireOpen(block);
+  if (block.type === 'hold') {
+    throw new BlockRuleError(
+      'wrong_block_type',
+      'A hold does not escalate: close it with `board unblock <BLOCK> --reason <TEXT>`.',
+    );
+  }
   let addressee = nextAddressee(block.addressee, block.type, hasCurator);
   while (heldByActor(addressee)) {
     const next = nextAddressee(addressee, block.type, hasCurator);

@@ -1,6 +1,6 @@
 import { Fragment, useId } from 'react';
 import { Chip, focusRing, Icon, quiet, StatusDot } from '../ds/index.ts';
-import { age } from './card.ts';
+import { age, holdMark } from './card.ts';
 import { open } from './Card.tsx';
 import { taskLinkHref } from '../lib/links.ts';
 import { matchesFilter, openHref, shortKey, type BoardRow } from './model.ts';
@@ -25,6 +25,19 @@ const Cancelling = () => (
   </span>
 );
 
+/** A chip, then its note for a screen reader; a space before it keeps the words apart. */
+function MarkChip({ chip, subtle }: { chip: CardMarks['chips'][number]; subtle: boolean }) {
+  return (
+    <>
+      {' '}
+      <Chip tone={chip.tone} title={chip.title} wrap subtle={subtle}>
+        {chip.text}
+      </Chip>
+      {chip.note !== undefined && <span className={styles.hidden}> {chip.note}</span>}
+    </>
+  );
+}
+
 /** What runs now, the chips, and why a draft gets no round. */
 function Marks({ marks, id, subtle }: { marks: CardMarks; id: string; subtle: boolean }) {
   const { running, cancelling, chips, paused } = marks;
@@ -40,11 +53,7 @@ function Marks({ marks, id, subtle }: { marks: CardMarks; id: string; subtle: bo
       {chips.map((chip) => (
         // A space between marks keeps the words apart in the description; flex drops it.
         <Fragment key={chip.text}>
-          {' '}
-          <Chip tone={chip.tone} title={chip.title} wrap subtle={subtle}>
-            {chip.text}
-          </Chip>
-          {chip.note !== undefined && <span className={styles.hidden}> {chip.note}</span>}
+          <MarkChip chip={chip} subtle={subtle} />
           {chip.text === 'draft' && paused && (
             <>
               {' '}
@@ -85,11 +94,12 @@ export function RequestCard({
 }) {
   const id = useId();
   const pr = requestPr(row);
-  // A Done row has no marks but a cancellation in flight; its reason stands in their place.
+  // A Done row has no marks but a cancellation in flight and a hold; its reason stands in their place.
   const marks = workedColumn(row) === 'done' ? undefined : cardMarks(row, now);
+  const hold = holdMark(row);
   const marked =
     marks === undefined
-      ? row.cancelling !== undefined
+      ? row.cancelling !== undefined || hold !== null
       : marks.running || marks.cancelling || marks.chips.length > 0;
   const since = enteredAt(row);
   const ref = requestRef(row);
@@ -167,7 +177,8 @@ export function RequestCard({
           </span>
           {marked && (
             <span id={`${id}-marks`} className={styles.marks}>
-              <Cancelling />
+              {row.cancelling !== undefined && <Cancelling />}
+              {hold && <MarkChip chip={hold} subtle={draft} />}
             </span>
           )}
         </a>

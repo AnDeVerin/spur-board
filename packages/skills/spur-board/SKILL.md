@@ -30,6 +30,10 @@ Not on what the Board watches (CI runs in any state, reviews, approvals, mergeab
 submit the head and stop; red checks or other needs bring a new Dev turn.
 If your next step needs it (you merge, or shadow mode), wait for it.
 Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.
+Waiting on someone outside the Board (a person in the ticket) for longer than a wait allows:
+keyed `board hold <task> --reason <text>`, not `board wait`. It ends when a turn of the task
+closes or someone runs `board unblock` on it; a hold in your inbox needs no ack. Leave notes as
+plain comments, not on the hold: [holds](references/how-board-works-holds.md).
 
 Role duties: [turn roles](references/turn-roles.md); `agent-review`: [review flow](references/review-flow.md).
 
@@ -46,7 +50,8 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
   if `board task <task>` shows it open with `addressee` worker, after your submit if a Dev
   turn is yours. Ack, `not_found`, `forbidden`: worker flow.
   While `board task <task> --why` lists a hold (`submit_pending`), wait; if it does not clear,
-  keyed `board ask <task> <text>`.
+  keyed `board ask <task> <text>`. Not for `on_hold`, your own hold: it ends on unblock, a
+  turn close or archive.
 
 ## Board commands
 
@@ -63,6 +68,7 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
 - [`board comment`](references/tasks.md#board-comment)
 - [`board comment edit`](references/tasks.md#board-comment-edit)
 - [`board block`](references/blocks.md#board-block) - orchestrator only
+- [`board hold`](references/blocks.md#board-hold)
 - [`board escalate`](references/blocks.md#board-escalate)
 - [`board answer`](references/blocks.md#board-answer)
 - [`board unblock`](references/blocks.md#board-unblock)

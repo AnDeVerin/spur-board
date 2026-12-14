@@ -91,7 +91,7 @@ it('lists archive reasons', () => {
 });
 
 it('lists block types', () => {
-  expect(BLOCK_TYPES).toEqual(['code', 'needs_input', 'dependency', 'external']);
+  expect(BLOCK_TYPES).toEqual(['code', 'needs_input', 'dependency', 'external', 'hold']);
 });
 
 it('lists block states', () => {
@@ -259,6 +259,7 @@ it('lists task holds', () => {
     'submit_pending',
     'cycle_limit',
     'work_not_started',
+    'on_hold',
   ]);
 });
 

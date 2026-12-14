@@ -49,6 +49,8 @@ import {
   notificationAddressedTo,
 } from './doorbells.ts';
 import { clearItem, dismissItem } from './feed.ts';
+import { heldTurnRecipient, openHoldBlock } from './holds.ts';
+import { storedKey } from './membership.ts';
 import {
   blockSubject,
   projectSubject,
@@ -273,6 +275,32 @@ export function commentView(comment: Comment, subject: BlockSubject) {
     ackedRevision: comment.acked_revision,
     untrusted: true as const,
   };
+}
+
+type BlockOpening = Pick<ReturnType<typeof blockView>, 'id' | 'author' | 'reason' | 'at'>;
+
+/**
+ * Drops each block's opening comment: its earliest comment when author, text and time equal the
+ * block's author, reason and creation time. `block.ask` writes it as the Slack thread root, so the
+ * reply list would repeat the question. Order is kept.
+ */
+export function withoutBlockOpenings(
+  comments: readonly Comment[],
+  blocks: readonly BlockOpening[],
+) {
+  const byId = new Map(blocks.map((block) => [block.id, block]));
+  const seen = new Set<number>();
+  return comments.filter((comment) => {
+    if (comment.block_id === null || seen.has(comment.block_id)) return true;
+    seen.add(comment.block_id);
+    const block = byId.get(`B${String(comment.block_id)}`);
+    return !(
+      block !== undefined &&
+      comment.author === block.author &&
+      comment.text === block.reason &&
+      comment.created_at === block.at
+    );
+  });
 }
 
 async function journal<K extends EventKind>(
@@ -1047,6 +1075,41 @@ export function createBlockMutations(config: Config) {
       return { block: blockView(block, subject) };
     },
   };
+  /**
+   * Opens the task's hold, addressed to the role of its open turn, else to the caller's role. It
+   * rings no one and posts no thread; a hold already open closes as replaced, also without a ring.
+   */
+  const hold: Mutation<'block.hold'> = {
+    id: 'block.hold',
+    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    async run(trx, input, ctx) {
+      const task = found(await taskByKey(trx, storedKey(config, input.task)));
+      active(task);
+      const subject = taskSubject(task);
+      const turn = await trx
+        .selectFrom('turn')
+        .select('role')
+        .where('task_id', '=', task.id)
+        .where('closed_at', 'is', null)
+        .orderBy('id', 'desc')
+        .executeTakeFirst();
+      const addressee =
+        turn?.role ??
+        reviewsAddressee(config, task, authorRole(config, subject, ctx.actor), ctx.actor);
+      const previous = await openHoldBlock(trx, task.id);
+      const block = await openBlock(trx, subject, 'hold', input.reason, ctx, config, addressee);
+      if (previous !== undefined)
+        await closeOpenBlock(
+          trx,
+          subject,
+          previous,
+          ctx,
+          'reason',
+          `replaced by ${blockId(block.id)}`,
+        );
+      return { block: blockView(block, subject) };
+    },
+  };
   const escalate: Mutation<'block.escalate'> = {
     id: 'block.escalate',
     async resolveTargets(trx, input, actor) {
@@ -1211,11 +1274,24 @@ export function createBlockMutations(config: Config) {
         decision.outcomeReason,
       );
       const closedByAddressee = input.mode === 'done' || holdsBlock(config, ctx.actor, target);
+      // A released hold tells the session its turn is with (`heldTurnRecipient`), not a newer one.
+      const heldTurn =
+        closedByAddressee || block.type !== 'hold' || block.task_id === null
+          ? undefined
+          : await trx
+              .selectFrom('turn')
+              .selectAll()
+              .where('task_id', '=', block.task_id)
+              .where('role', '=', block.addressee_role)
+              .where('closed_at', 'is', null)
+              .executeTakeFirst();
+      const session =
+        heldTurn === undefined ? undefined : await heldTurnRecipient(trx, heldTurn, config);
       await applyDoorbellPolicy(
         trx,
         closedByAddressee
           ? { kind: 'block_closed_by_addressee' }
-          : { kind: 'block_removed', block: updated },
+          : { kind: 'block_removed', block: updated, session: session?.id ?? null },
         new Date(ctx.at),
       );
       return { block: blockView(updated, subject) };
@@ -1464,5 +1540,5 @@ export function createBlockMutations(config: Config) {
       ]),
     run: (trx, input, ctx) => askOn(trx, projectSubject(input.project), input.text, ctx),
   };
-  return { ask, create, escalate, answer, followup, unblock, add, edit, ack, projectAsk };
+  return { ask, create, hold, escalate, answer, followup, unblock, add, edit, ack, projectAsk };
 }

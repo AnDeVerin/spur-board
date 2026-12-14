@@ -10,7 +10,7 @@ import { dispatchHolds } from '../domain/dispatch.ts';
 import { flowOf, modeOf } from '../domain/flows.ts';
 import { evaluateGate, explainGates, HOLD_ONLY, type HoldOnlyReason } from '../domain/gates.ts';
 import { gateWaitsFor, waitsFor } from '../domain/waits-for.ts';
-import type { CommentTable, TaskTable } from '../store/schema.ts';
+import type { TaskTable } from '../store/schema.ts';
 import { authorize, isOperator, projectTarget } from './authorize.ts';
 import {
   answeredVia,
@@ -21,11 +21,13 @@ import {
   subjectTarget,
   taskBlockViews,
   taskTarget,
+  withoutBlockOpenings,
 } from './blocks.ts';
 import { approvalViews, type ApprovalView } from './approval-watch.ts';
 import { linkView, moveViews, parsePr, taskView, type Trx } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { holdBlocks } from './hold-blocks.ts';
+import { readOpenHolds } from './holds.ts';
 import { orchestratedReviewTasks, reviewsReader } from './block-thread.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
@@ -89,30 +91,6 @@ export function projectTargets(config: Config, project: string | undefined, acto
     : projects.map((entry) => projectTarget(entry.id));
 }
 
-type Comment = Selectable<CommentTable>;
-type BlockOpening = Pick<ReturnType<typeof blockView>, 'id' | 'author' | 'reason' | 'at'>;
-
-/**
- * Drops each block's opening comment: its earliest comment when author, text and time equal the
- * block's author, reason and creation time. `block.ask` writes it as the Slack thread root, so the
- * reply list would repeat the question. Order is kept.
- */
-function withoutBlockOpenings(comments: readonly Comment[], blocks: readonly BlockOpening[]) {
-  const byId = new Map(blocks.map((block) => [block.id, block]));
-  const seen = new Set<number>();
-  return comments.filter((comment) => {
-    if (comment.block_id === null || seen.has(comment.block_id)) return true;
-    seen.add(comment.block_id);
-    const block = byId.get(`B${String(comment.block_id)}`);
-    return !(
-      block !== undefined &&
-      comment.author === block.author &&
-      comment.text === block.reason &&
-      comment.created_at === block.at
-    );
-  });
-}
-
 async function taskByKey(trx: Trx, key: string) {
   const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
@@ -146,7 +124,11 @@ export function createTaskQueries(deps: {
       .executeTakeFirst();
     const project = config.projects.find((entry) => entry.id === task.project);
     const withoutCommit = await submittedWithoutCommit(trx, task);
+    const hold = (await readOpenHolds(trx, [task.id])).get(task.id);
+    // An open hold holds no dispatcher; it shows in every branch.
+    const onHold = hold === undefined ? [] : (['on_hold'] as const);
     const shared = {
+      ...(hold === undefined ? {} : { hold }),
       column,
       turn: open === undefined ? null : await turnView(trx, open, task, project),
       moves: await moveViews(trx, task.id, { limit: WHY_MOVES }),
@@ -158,7 +140,7 @@ export function createTaskQueries(deps: {
         waitsFor: waitsFor({ project: null }, config.digest.tz),
         ...shared,
         dispatcher: null,
-        holds: [],
+        holds: [...onHold],
         gates: [],
         checksWaivedBy: null,
       };
@@ -171,7 +153,7 @@ export function createTaskQueries(deps: {
         waitsFor: await reviewsTaskWait(trx, task, project, open),
         ...shared,
         dispatcher: mode,
-        holds: [],
+        holds: [...onHold],
         gates: [],
         checksWaivedBy: null,
       };
@@ -189,7 +171,7 @@ export function createTaskQueries(deps: {
         waitsFor: waitsFor({ project, archived, gate: null }, config.digest.tz),
         ...shared,
         dispatcher: mode,
-        holds: ['pr_snapshot_missing' as const],
+        holds: ['pr_snapshot_missing' as const, ...onHold],
         gates: [],
         checksWaivedBy: null,
       };
@@ -233,6 +215,7 @@ export function createTaskQueries(deps: {
     const holds = [
       ...dispatchHolds(read.input),
       ...(read.ticketUnconfirmed ? ['ticket_unconfirmed' as const] : []),
+      ...onHold,
     ].sort((left, right) => TASK_HOLDS.indexOf(left) - TASK_HOLDS.indexOf(right));
     const held = holds.includes('cycle_limit') ? await holdBlocks(trx, task.id) : [];
     const pending = read.pending?.state === 'pending' ? read.pending : undefined;

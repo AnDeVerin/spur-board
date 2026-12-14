@@ -1,9 +1,4 @@
-import {
-  columnTurnTimings,
-  parseActorId,
-  sessionFactsSchema,
-  type Config,
-} from '@spur-board/contracts';
+import { columnTurnTimings, sessionFactsSchema, type Config } from '@spur-board/contracts';
 import type { Row } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
 import {
@@ -12,6 +7,7 @@ import {
   registerTurnReminder,
   turnReminderKey,
 } from './doorbells.ts';
+import { takenRecipient } from './holds.ts';
 import { unlinkedSessions, workerUnlinked } from './turn-waits.ts';
 import { taskProject } from './turns.ts';
 
@@ -59,11 +55,12 @@ function latest(values: readonly string[]): string {
  * or may have: a ring killed after an uncertain send counts, so the one-ring limit hides no stuck
  * turn.
  * `quietSince` is when the holder last had something to do: the take, the start of its idle
- * spell, the end of its last wait, or the close of its last question on the task. Null while the
- * holder works, waits (`task.wait`), has an open question on the task, or has no readable
- * snapshot. A worker turn whose holder's session link the operator removed is left out: the holder
- * no longer works the task. An orchestrator turn is addressed through the column config, so a link
- * removal does not end its hold.
+ * spell, the end of its last wait, or the close of its last question or hold on the task. Null
+ * while the holder works, waits (`task.wait`), has an open question of its own on the task, or an
+ * open hold addressed to its role, or has no readable snapshot. A worker turn whose holder's
+ * session link the operator removed is left out: the holder no longer works the task. An
+ * orchestrator turn is addressed through the column config, so a link removal does not end its
+ * hold.
  */
 export async function quietTurns(trx: Trx) {
   const turns = await trx
@@ -78,21 +75,21 @@ export async function quietTurns(trx: Trx) {
   const quiet = [];
   for (const turn of turns) {
     if (turn.acked_by === null || turn.acked_at === null) continue;
-    const holder = parseActorId(turn.acked_by);
-    if (holder?.actor !== 'agent') continue;
-    const sessionId = holder.actorRef.session;
+    const taken = await takenRecipient(trx, turn);
+    if (taken === undefined) continue;
+    const { sessionId, session } = taken;
     if (workerUnlinked(unlinked, turn, sessionId)) continue;
-    const session = await trx
-      .selectFrom('session_snapshot')
-      .selectAll()
-      .where('id', '=', sessionId)
-      .executeTakeFirst();
     const idle = session === undefined ? null : idleSince(session);
     const blocks = await trx
       .selectFrom('block')
       .select(['state', 'unblocked_at'])
       .where('task_id', '=', turn.task_id)
-      .where('author', '=', turn.acked_by)
+      .where((eb) =>
+        eb.or([
+          eb.and([eb('author', '=', turn.acked_by), eb('type', '!=', 'hold')]),
+          eb.and([eb('type', '=', 'hold'), eb('addressee_role', '=', turn.role)]),
+        ]),
+      )
       .execute();
     const asking = blocks.some((block) => block.state === 'open');
     const unblocked = blocks.flatMap((block) =>

@@ -34,7 +34,8 @@ Columns follow configuration order:
   per project.
 - A Backlog card moves to another part of its band with a reason
   ([moving between Backlog parts](web-ui-board-move.md)).
-- `done` lists every done task, compact and scrolling, with its time in the column.
+- `done` lists every done task, compact and scrolling, with its time in the column. Its rows and
+  the rows of tasks in unknown columns show the `on hold` chip too.
 - A card opens the task view on click or Enter, a new tab on a modified click. It shows the short
   key (full key on hover) and its time in the column, the ticket title, then:
   - Ticket, first pull request and Spur session links open new tabs; Tab reaches them after the
@@ -49,8 +50,9 @@ Columns follow configuration order:
     with approval facts and no changes requested, reviews counts every approval and adds a quiet
     `+N` (commits since the approval) or `?` (not counted or unread), explained by its
     tooltip; an approval before a watched change or a rewritten history turns it yellow.
-  - Markers: `B<n> → you` for your block (`+N` for the others), the agents' block count, `returned`
-    with its findings, `draft`, and in shadow mode the dispatcher's column. The agents' block count
+  - Markers: `B<n> → you` for your block (`+N` for the others), the agents' block count, a warn
+    `on hold` chip for an open [hold](how-board-works-holds.md) (it counts in no block marker;
+    tooltip: `On hold since <time> by <author>: <reason>`), `returned` with its findings, `draft`, and in shadow mode the dispatcher's column. The agents' block count
     and overflow `+N` have a soft red fill and red block icon with neutral text and border;
     `B<n> → you` keeps its attention styling. In Ready to Merge a warn approval chip comes first
     when the cell turns yellow, also with changes requested or grey cells; in External Review

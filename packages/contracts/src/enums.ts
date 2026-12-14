@@ -268,7 +268,7 @@ export type Membership = (typeof MEMBERSHIPS)[number];
 export const ARCHIVE_REASONS = ['done', 'out_of_filter', 'manual'] as const;
 export type ArchiveReason = (typeof ARCHIVE_REASONS)[number];
 
-export const BLOCK_TYPES = ['code', 'needs_input', 'dependency', 'external'] as const;
+export const BLOCK_TYPES = ['code', 'needs_input', 'dependency', 'external', 'hold'] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 export const BLOCK_STATES = ['open', 'unblocked'] as const;
@@ -426,7 +426,10 @@ export type GateConditionState = (typeof GATE_CONDITION_STATES)[number];
 /** The note on a met check condition of a PR in a repository with `ignoreChecks: true`. */
 export const CHECKS_IGNORED_NOTE = 'checks ignored for this repository';
 
-/** What holds the dispatcher from acting on a task. */
+/**
+ * What holds a task: every value but `on_hold` holds the dispatcher from acting on it; `on_hold`
+ * is an open hold block, which silences the idle-turn signals instead.
+ */
 export const TASK_HOLDS = [
   'pr_snapshot_missing',
   'github_blind',
@@ -435,6 +438,7 @@ export const TASK_HOLDS = [
   'submit_pending',
   'cycle_limit',
   'work_not_started',
+  'on_hold',
 ] as const;
 export type TaskHold = (typeof TASK_HOLDS)[number];
 

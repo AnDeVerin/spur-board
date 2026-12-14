@@ -22,6 +22,7 @@ import type { Store } from '../store/store.ts';
 import { approvalViews } from './approval-watch.ts';
 import { projectForSource } from './board-utils.ts';
 import { CommandError } from './commands.ts';
+import { readOpenHolds } from './holds.ts';
 import { itemSubjects } from './items.ts';
 import { awaitedReviewersOf } from './review-rule.ts';
 import { reviewFields } from './review-card.ts';
@@ -32,6 +33,7 @@ import {
   columnGroupViews,
   orderTodoGroupRows,
   counts,
+  readProjectBlockCounts,
   readStatusBlocks,
   readStatusColumnEntries,
   readStatusReturns,
@@ -146,15 +148,9 @@ export async function getStatus(
     .where('membership', '!=', 'archived')
     .execute();
   const openBlocks = await readStatusBlocks(store.db, projectIds);
+  const holds = await readOpenHolds(store.db);
   // Project-level blocks have no task row to count on: one entry per requested project.
-  const projectBlockRows = await store.db
-    .selectFrom('block')
-    .select(['project', (eb) => eb.fn.countAll<number>().as('open')])
-    .where('state', '=', 'open')
-    .where('task_id', 'is', null)
-    .groupBy('project')
-    .execute();
-  const openProjectBlocks = new Map(projectBlockRows.map((row) => [row.project, row.open]));
+  const openProjectBlocks = await readProjectBlockCounts(store.db);
   const projectBlocks = projects.map((project) => ({
     project: project.id,
     openBlocks: openProjectBlocks.get(project.id) ?? 0,
@@ -248,6 +244,7 @@ export async function getStatus(
       );
     }
     const blocks = openBlocks.get(task.id) ?? [];
+    const hold = holds.get(task.id);
     const returned = returns.get(task.id);
     const awaited =
       task.column === 'external-review' && project !== undefined
@@ -281,6 +278,7 @@ export async function getStatus(
       sessionCount: links.filter((link) => link.entity === 'session').length,
       openBlocks: blocks.length,
       blocks,
+      ...(hold === undefined ? {} : { hold }),
       ...(returned === undefined ? {} : { returned }),
       ...(awaited.length === 0 ? {} : { awaitedReviewers: awaited }),
       turn: turns.get(task.id) ?? null,

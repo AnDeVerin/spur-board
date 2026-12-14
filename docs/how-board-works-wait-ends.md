@@ -32,6 +32,9 @@ turn instead. The holder keeps the turn, and the operator gets one item:
 | `board_observation` `turn-wait:` | an open turn that is not waiting has used its waits; the text reads `<KEY>: turn T<n> has waited <total> for <reason>` | check the holder session, then close the item; for a turn the operator token holds, check the task, then close the item | attention | the turn closes or you close the item | stored target |
 <!-- prettier-ignore-end -->
 
+A [hold](how-board-works-holds.md) is not a wait and adds nothing to the limits. A hold that
+silences the turn raises no `turn-wait:` item.
+
 ## Spur blind during a wait
 
 While Spur is blind the Board holds a `stuck-turn:` item raised before the wait; it clears on the

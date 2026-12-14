@@ -61,6 +61,11 @@ describe('block routing', () => {
     expect(blockAddressee({ ...base, type: 'code' })).toBe('worker');
   });
 
+  it('routes a hold to its author role', () => {
+    expect(blockAddressee({ ...base, type: 'hold' })).toBe('worker');
+    expect(blockAddressee({ ...base, type: 'hold', authorRole: 'curator' })).toBe('curator');
+  });
+
   it('routes a system block to the executor fallback', () => {
     expect(blockAddressee({ ...base, type: 'code', author: 'system' })).toBe('orchestrator:dev');
     expect(blockAddressee({ ...base, type: 'code', author: 'system', orchestrator: null })).toBe(
@@ -161,6 +166,17 @@ describe('block escalation chain', () => {
       expect(priorAddressees('orchestrator:dev', 'curator', type, true)).toEqual([]);
     },
   );
+
+  it('refuses to escalate a hold', () => {
+    const hold = { ...question, type: 'hold' as const, addressee: 'worker' as const };
+    expect(() => escalateBlock(hold, true)).toThrow('A hold does not escalate');
+    try {
+      escalateBlock(hold, true);
+    } catch (error) {
+      expect(error).toBeInstanceOf(BlockRuleError);
+      expect((error as BlockRuleError).code).toBe('wrong_block_type');
+    }
+  });
 
   it('moves a worker-addressed block straight to the operator', () => {
     const code = { ...question, type: 'code' as const, addressee: 'worker' as const };

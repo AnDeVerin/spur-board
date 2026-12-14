@@ -53,7 +53,10 @@ export function TaskBlock({
 }) {
   const open = block.state === 'open';
   const question = block.type === 'needs_input';
-  const mine = open && block.addressee === 'operator';
+  // A hold asks nothing of its addressee: never yours, named by its role.
+  const isHold = block.type === 'hold';
+  const toYou = !isHold && block.addressee === 'operator';
+  const mine = open && toYou;
   const answered = question && block.state === 'unblocked' && block.outcome === 'done';
   const followable = answered && !readOnly;
   const outcomeLine = !answered && Boolean(block.outcomeReason);
@@ -96,10 +99,14 @@ export function TaskBlock({
   };
   const metadata = (author: string, at: string) => `${name(author)} · ${age(at, now)}`;
   const status = open
-    ? 'open'
-    : answered
-      ? `answered${block.answeredVia ? ` via ${block.answeredVia === 'slack' ? 'Slack' : block.answeredVia}` : ''}`
-      : (block.outcome ?? 'closed');
+    ? isHold
+      ? 'on hold'
+      : 'open'
+    : isHold && block.outcome === 'reason'
+      ? 'released'
+      : answered
+        ? `answered${block.answeredVia ? ` via ${block.answeredVia === 'slack' ? 'Slack' : block.answeredVia}` : ''}`
+        : (block.outcome ?? 'closed');
   const head = (
     <>
       {foldable && (
@@ -109,7 +116,7 @@ export function TaskBlock({
       )}
       <strong className={styles.id}>{block.id}</strong>
       <span>{metadata(block.author, block.at)}</span>
-      <span>→ {block.addressee === 'operator' ? 'you' : block.addressee}</span>
+      <span>→ {toYou ? 'you' : block.addressee}</span>
       <span className={styles.status}>
         <Chip tone={mine ? 'you' : open ? 'warn' : answered ? 'ready' : 'default'}>
           {answered && <Icon name="check" />}

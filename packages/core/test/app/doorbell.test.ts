@@ -38,6 +38,7 @@ import { SpurRejectedError } from '../../src/app/sender.ts';
 import { sampleRows } from '../store/sample-rows.ts';
 import { archiveTask } from '../../src/app/archive.ts';
 import { createLinkMutations } from '../../src/app/links.ts';
+import { silencedTurns } from '../../src/app/holds.ts';
 import { quietTurns, remindStuckTurns } from '../../src/app/quiet-turns.ts';
 import { closeTurns, isTurnOpen, openTurn, turnExecutor } from '../../src/app/turns.ts';
 import { openTempStore } from '../support/store.ts';
@@ -3463,8 +3464,15 @@ describe('turns', () => {
 
   const IDLE = config.health.idleInDevAfterMs;
 
-  /** Stores Spur facts for a session in `health` since `since`. */
-  function health(ctx: Board, id: string, project: string, value: string, since: Date) {
+  /** Stores Spur facts for a session in `health` since `since`, in `lifecycle`. */
+  function health(
+    ctx: Board,
+    id: string,
+    project: string,
+    value: string,
+    since: Date,
+    lifecycle = 'running',
+  ) {
     return setSession(ctx, id, {
       detail: JSON.stringify({
         id,
@@ -3472,7 +3480,7 @@ describe('turns', () => {
         branch: null,
         pr: null,
         links: {},
-        lifecycle: 'running',
+        lifecycle,
         health: value,
         healthSince: since.toISOString(),
         lastActivityAt: null,
@@ -3565,19 +3573,16 @@ describe('turns', () => {
       });
     }
 
-    /** The registry's queries at the board's current time. */
-    function query(ctx: Board) {
+    /** The registry's queries at the board's current time; `completeSince` as the tick passes it. */
+    function query(ctx: Board, completeSince: ReadonlyMap<string, string> = new Map()) {
       const clock = { now: () => ctx.now().getTime() };
-      const registry = createOperationRegistry({
-        config: ctx.config,
-        clock,
-        completeSince: new Map(),
-      });
+      const registry = createOperationRegistry({ config: ctx.config, clock, completeSince });
       const run = createQuery({ store: ctx.store, config: ctx.config, clock });
       return {
         status: () => run(registry['status.get'], {}, 'operator'),
         get: (why = false) => run(registry['task.get'], { task: KEY, why }, 'operator'),
         inbox: () => run(registry['inbox.get'], {}, worker),
+        operator: () => run(registry['inbox.operator'], {}, 'operator'),
       };
     }
 
@@ -4003,6 +4008,662 @@ describe('turns', () => {
       ctx.advance(1);
       await boardTick(ctx);
       expect(await activeKeys(ctx)).toContain(IDLE_KEY);
+    });
+
+    describe('holds', () => {
+      const HOLD = 'waiting for the reporter to answer in the ticket';
+      const CURATOR: ActorId = 'agent:cur/cur-1';
+      const QA: ActorId = 'agent:qa/qa-1';
+      const OTHER: ActorId = 'agent:web/other-1';
+
+      const holdOp = (ctx: Board, actor: ActorId, key: string, reason = HOLD) =>
+        ctx.apply(ctx.ops.hold, { task: KEY, reason }, actor, key);
+      const unblockOp = (ctx: Board, block: string, actor: ActorId, key: string) =>
+        ctx.apply(
+          ctx.ops.unblock,
+          { mode: 'reason', block, reason: 'The reporter answered.' },
+          actor,
+          key,
+        );
+      const blockRow = (ctx: Board, id: string) =>
+        ctx.store.db
+          .selectFrom('block')
+          .selectAll()
+          .where('id', '=', Number(id.slice(1)))
+          .executeTakeFirstOrThrow();
+      const removed = async (ctx: Board) =>
+        (await notices(ctx)).filter((notice) => notice.kind === 'removed');
+      const quiet = (ctx: Board) => ctx.store.transaction((trx) => quietTurns(trx));
+      /** An open hold on the task written directly, so its author and addressee can differ. */
+      const insertHold = (ctx: Board, addressee: 'worker' | 'orchestrator:dev', author: ActorId) =>
+        ctx.store.transaction((trx) =>
+          trx
+            .insertInto('block')
+            .values({
+              task_id: 1,
+              type: 'hold',
+              reason: HOLD,
+              author,
+              addressee_role: addressee,
+              target_column: null,
+              state: 'open',
+              outcome: null,
+              outcome_reason: null,
+              repeat_of: null,
+              unblocked_by: null,
+              unblocked_at: null,
+              created_at: ctx.now().toISOString(),
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow(),
+        );
+      const archive = (ctx: Board) =>
+        scanTransaction(
+          ctx.store,
+          ctx.config,
+          async (trx) => {
+            const task = await trx
+              .selectFrom('task')
+              .selectAll()
+              .where('id', '=', 1)
+              .executeTakeFirstOrThrow();
+            await archiveTask(trx, {
+              task,
+              reason: 'manual',
+              actor: 'operator',
+              at: ctx.now().toISOString(),
+            });
+          },
+          { now: () => ctx.now().getTime() },
+        );
+
+      it('lets the worker, the column orchestrator, the curator and the operator hold', async () => {
+        const ctx = await setup({ config: policyBoard() });
+        const actors: ActorId[] = [worker, QA, CURATOR, 'operator'];
+        for (const [index, actor] of actors.entries()) {
+          const { block } = await holdOp(ctx, actor, `hold-${String(index)}`);
+          expect(block).toMatchObject({ type: 'hold', state: 'open', author: actor });
+        }
+        await expect(holdOp(ctx, OTHER, 'hold-other')).rejects.toMatchObject({
+          code: 'forbidden',
+        });
+
+        const open = await ctx.store.db
+          .selectFrom('block')
+          .select('id')
+          .where('type', '=', 'hold')
+          .where('state', '=', 'open')
+          .executeTakeFirstOrThrow();
+        await archive(ctx);
+        expect(await blockRow(ctx, `B${String(open.id)}`)).toMatchObject({
+          state: 'unblocked',
+          outcome: 'archived',
+        });
+        await expect(holdOp(ctx, 'operator', 'hold-archived')).rejects.toMatchObject({
+          code: 'task_archived',
+        });
+      });
+
+      it('holds a task by the short key of its configured repo', async () => {
+        const ctx = await setup({ config: policyBoard() });
+        const { block } = await ctx.apply(
+          ctx.ops.hold,
+          { task: 'r#101', reason: HOLD },
+          worker,
+          'hold-short',
+        );
+        expect(block).toMatchObject({ type: 'hold', state: 'open' });
+        expect(await blockRow(ctx, block.id)).toMatchObject({ task_id: 1, type: 'hold' });
+      });
+
+      it("addresses the open turn's role, else the caller's, and rings no one", async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        const operatorHold = await holdOp(ctx, 'operator', 'hold-1');
+        expect(operatorHold.block).toMatchObject({ author: 'operator', addressee: 'operator' });
+
+        await takenByWorker(ctx);
+        const rows = async () => [
+          await notices(ctx),
+          await ctx.store.db.selectFrom('outbox').selectAll().execute(),
+          await ctx.store.db.selectFrom('operator_item').selectAll().execute(),
+        ];
+        const before = await rows();
+        const curatorHold = await holdOp(ctx, CURATOR, 'hold-2');
+        expect(curatorHold.block).toMatchObject({ author: CURATOR, addressee: 'worker' });
+        await step(ctx);
+        expect(await rows()).toEqual(before);
+        const ids = [operatorHold, curatorHold].map(({ block }) => Number(block.id.slice(1)));
+        expect(
+          (await notices(ctx)).filter(
+            (notice) => notice.block_id !== null && ids.includes(notice.block_id),
+          ),
+        ).toEqual([]);
+      });
+
+      it('keeps one open hold: a new one replaces the old', async () => {
+        const ctx = await idleWorker();
+        const first = await holdOp(ctx, worker, 'hold-1');
+        const second = await holdOp(ctx, worker, 'hold-2', 'waiting for the vendor');
+        const holds = (await query(ctx).get()).blocks.filter((block) => block.type === 'hold');
+        expect(holds.filter((block) => block.state === 'open').map((block) => block.id)).toEqual([
+          second.block.id,
+        ]);
+        expect(holds.find((block) => block.id === first.block.id)).toMatchObject({
+          state: 'unblocked',
+          outcome: 'reason',
+          outcomeReason: `replaced by ${second.block.id}`,
+        });
+      });
+
+      it('shows the hold in why and status, without counting it as a block', async () => {
+        const ctx = await idleWorker();
+        const { block } = await holdOp(ctx, worker, 'hold-1');
+        const expected = {
+          block: block.id,
+          reason: HOLD,
+          author: worker,
+          addressee: 'worker',
+          since: block.at,
+        };
+        const complete = new Map([
+          ['github:proj:o/r', ctx.now().toISOString()],
+          ['spur', ctx.now().toISOString()],
+        ]);
+        const why = (await query(ctx, complete).get(true)).why;
+        expect(why?.holds).toContain('on_hold');
+        expect(why?.hold).toEqual(expected);
+        expect(why?.waitsFor).toMatchObject({ kind: 'answer', actor: 'human' });
+        expect(why?.waitsFor?.text).toMatch(/^answer from outside the Board: /);
+        const row = (await query(ctx).status()).tasks.find((task) => task.key === KEY);
+        expect(row).toMatchObject({ hold: expected, blocks: [], openBlocks: 0 });
+      });
+
+      /** Whether each idle-turn signal is up for worker-1, the recipient of the worker turn. */
+      const SIGNALS = {
+        reminder: async (ctx: Board) => (await reminders(ctx)).length > 0,
+        'stuck turn': async (ctx: Board) => (await activeKeys(ctx)).includes('stuck-turn:1'),
+        'stall question': async (ctx: Board) =>
+          (await activeKeys(ctx)).some((key) => key.startsWith('turn-stall:1:worker-1:')),
+        worker_idle: async (ctx: Board) => (await activeKeys(ctx)).includes(IDLE_KEY),
+      };
+      // The reminder and the stuck turn reach only the session that took the turn; the stall
+      // question and worker idle reach an untaken turn's recipient too.
+      const signalRows = (
+        [
+          ['reminder', 'taken'],
+          ['stuck turn', 'taken'],
+          ['stall question', 'taken'],
+          ['stall question', 'untaken'],
+          ['worker_idle', 'taken'],
+          ['worker_idle', 'untaken'],
+        ] as const
+      ).flatMap(([signal, turn]) =>
+        [true, false].map((hold) => ({ signal, turn, hold, raised: !hold })),
+      );
+      it.each(signalRows)(
+        'a hold on the $turn worker turn silences its recipient: $signal, hold $hold',
+        async (row) => {
+          const ctx = await setup({ config: policyBoard('none') });
+          if (row.turn === 'taken') await takenByWorker(ctx);
+          else {
+            await open(ctx);
+            await step(ctx);
+          }
+          const state = row.signal === 'stall question' ? 'needs_input' : 'waiting';
+          await health(ctx, 'worker-1', 'web', state, ctx.now());
+          // The stall scan reads only a session Spur still lists.
+          await ctx.store.db
+            .updateTable('session_snapshot')
+            .set({ absent_since: null })
+            .where('id', '=', 'worker-1')
+            .execute();
+          await polled(ctx, ctx.now().getTime() + 1);
+          if (row.signal === 'stuck turn') {
+            // The stuck turn needs a delivered reminder: let it reach worker-1 before the hold.
+            ctx.advance(IDLE);
+            await boardTick(ctx);
+            await step(ctx);
+            expect(await reminders(ctx)).toEqual([
+              expect.objectContaining({ rings: 1, acked_at: ctx.now().toISOString() }),
+            ]);
+          }
+          if (row.hold) await holdOp(ctx, CURATOR, 'hold-1');
+          for (let round = 0; round < 3; round += 1) {
+            ctx.advance(Math.max(IDLE, ctx.config.health.turnStallAfterMs));
+            await boardTick(ctx);
+            await step(ctx);
+          }
+          expect(await SIGNALS[row.signal](ctx)).toBe(row.raised);
+        },
+      );
+
+      const QA_ORCHESTRATOR: ActorId = 'agent:qa/qa-1';
+      /**
+       * The health and stall items of the recipient of a taken turn whose session sits in
+       * `state`: worker-1, linked to the task, or qa-1, the Dev orchestrator that took the turn
+       * through its project alone.
+       */
+      const recipientItems = async (
+        recipient: 'linked worker' | 'unlinked orchestrator',
+        state: string,
+        hold: boolean,
+      ) => {
+        const orchestrator = recipient === 'unlinked orchestrator';
+        const session = orchestrator ? 'qa-1' : 'worker-1';
+        const ctx = await setup({ config: policyBoard(orchestrator ? 'qa' : 'none') });
+        if (orchestrator) {
+          await addSession(ctx, 'qa-1', 'qa');
+          await open(ctx);
+          await step(ctx);
+          await ctx.apply(ctx.ops.ack, T1, QA_ORCHESTRATOR, 'ack-orchestrator');
+          // The linked worker of the task stays busy and out of the picture.
+          await health(ctx, 'worker-1', 'web', 'working', ctx.now());
+        } else await takenByWorker(ctx);
+        // A stopped session is stopped in Spur's lifecycle and in its snapshot state too.
+        const stopped = state === 'stopped';
+        await health(
+          ctx,
+          session,
+          orchestrator ? 'qa' : 'web',
+          state,
+          ctx.now(),
+          stopped ? 'stopped' : 'running',
+        );
+        await ctx.store.db
+          .updateTable('session_snapshot')
+          .set({ absent_since: null, ...(stopped ? { state: 'stopped' } : {}) })
+          .where('id', '=', session)
+          .execute();
+        await polled(ctx, ctx.now().getTime() + 1);
+        if (hold) await holdOp(ctx, CURATOR, 'hold-1');
+        for (let round = 0; round < 3; round += 1) {
+          ctx.advance(
+            Math.max(
+              IDLE,
+              ctx.config.health.turnStallAfterMs,
+              ctx.config.health.errorAfterMs,
+              ctx.config.health.needsInputAfterMs,
+            ),
+          );
+          await boardTick(ctx);
+          await step(ctx);
+        }
+        const links = await ctx.store.db
+          .selectFrom('link')
+          .select('id')
+          .where('session_id', '=', session)
+          .execute();
+        expect(links.length > 0).toBe(!orchestrator);
+        const snapshot = await ctx.store.db
+          .selectFrom('session_snapshot')
+          .select(['state', 'detail'])
+          .where('id', '=', session)
+          .executeTakeFirstOrThrow();
+        expect({
+          state: snapshot.state === 'stopped',
+          lifecycle: (JSON.parse(snapshot.detail) as { lifecycle?: string }).lifecycle,
+        }).toEqual({ state: stopped, lifecycle: stopped ? 'stopped' : 'running' });
+        return (await activeKeys(ctx)).flatMap((key) =>
+          key.startsWith(`turn-stall:1:${session}:`)
+            ? ['stall question']
+            : key.startsWith(`health:1:${session}:`)
+              ? [key.slice(`health:1:${session}:`.length)]
+              : [],
+        );
+      };
+      // A hold silences only the waiting health of the turn's recipient. Any other health gets
+      // the items it gets without a hold, whether the session is linked to the task or took the
+      // turn through its project alone; the stall question stands in for its health alert.
+      it.each([
+        { recipient: 'linked worker', state: 'needs_input', hold: true, items: [] },
+        {
+          recipient: 'linked worker',
+          state: 'needs_input',
+          hold: false,
+          items: ['stall question'],
+        },
+        { recipient: 'linked worker', state: 'error', hold: true, items: ['stall question'] },
+        { recipient: 'linked worker', state: 'error', hold: false, items: ['stall question'] },
+        { recipient: 'linked worker', state: 'stopped', hold: true, items: ['stall question'] },
+        { recipient: 'linked worker', state: 'stopped', hold: false, items: ['stall question'] },
+        { recipient: 'unlinked orchestrator', state: 'needs_input', hold: true, items: [] },
+        {
+          recipient: 'unlinked orchestrator',
+          state: 'needs_input',
+          hold: false,
+          items: ['stall question'],
+        },
+        {
+          recipient: 'unlinked orchestrator',
+          state: 'error',
+          hold: true,
+          items: ['stall question'],
+        },
+        {
+          recipient: 'unlinked orchestrator',
+          state: 'error',
+          hold: false,
+          items: ['stall question'],
+        },
+      ] as const)(
+        'a $state $recipient on a taken turn, hold $hold: $items',
+        async ({ recipient, state, hold, items }) => {
+          const got = await recipientItems(recipient, state, hold);
+          expect(got).toEqual(items);
+          if (hold && state !== 'needs_input')
+            expect(got).toEqual(await recipientItems(recipient, state, false));
+        },
+      );
+
+      it.each([
+        {
+          name: 'no hold',
+          turn: 'worker',
+          hold: null,
+          idle: { 'worker-1': true, 'worker-2': true },
+        },
+        {
+          name: 'the worker holding its own turn',
+          turn: 'worker',
+          hold: worker,
+          idle: { 'worker-1': false, 'worker-2': true },
+        },
+        {
+          name: 'the orchestrator holding its Dev turn',
+          turn: 'orchestrator',
+          hold: QA_ORCHESTRATOR,
+          idle: { 'worker-1': true, 'worker-2': true },
+        },
+      ] as const)('silences worker idle of the held turn holder only: $name', async (row) => {
+        const ctx = await setup({
+          config: policyBoard(row.turn === 'worker' ? 'none' : 'qa'),
+          replacement: true,
+        });
+        if (row.turn === 'worker') await takenByWorker(ctx);
+        else {
+          await addSession(ctx, 'qa-1', 'qa');
+          await open(ctx);
+          await step(ctx);
+          await ctx.apply(ctx.ops.ack, T1, QA_ORCHESTRATOR, 'ack-orchestrator');
+        }
+        for (const session of ['worker-1', 'worker-2'])
+          await health(ctx, session, 'web', 'waiting', ctx.now());
+        await polled(ctx, ctx.now().getTime() + 1);
+        if (row.hold !== null) await holdOp(ctx, row.hold, 'hold-1');
+        ctx.advance(IDLE);
+        await boardTick(ctx);
+        const keys = await activeKeys(ctx);
+        expect(
+          Object.fromEntries(
+            ['worker-1', 'worker-2'].map((session) => [
+              session,
+              keys.includes(`health:1:${session}:worker_idle`),
+            ]),
+          ),
+        ).toEqual(row.idle);
+      });
+
+      it('leaves the reminder to a hold of the holder addressed to another role', async () => {
+        const ctx = await idleWorker();
+        await insertHold(ctx, 'orchestrator:dev', worker);
+        expect(await quiet(ctx)).toEqual([
+          expect.objectContaining({ sessionId: 'worker-1', quietSince: ctx.now().toISOString() }),
+        ]);
+        ctx.advance(IDLE);
+        await boardTick(ctx);
+        await step(ctx);
+        expect(await reminders(ctx)).toEqual([expect.objectContaining({ rings: 1 })]);
+        expect(await activeKeys(ctx)).toContain(IDLE_KEY);
+      });
+
+      it('silences the turn-wait item without changing the wait counts', async () => {
+        const base = policyBoard('none');
+        const limited = configSchema.parse({
+          ...base,
+          health: { ...base.health, turnWait: { maxWaits: 2, maxTotalMs: 7_200_000 } },
+        });
+        const ctx = await setup({ config: limited });
+        await takenByWorker(ctx);
+        await health(ctx, 'worker-1', 'web', 'waiting', ctx.now());
+        for (const key of ['wait-1', 'wait-2']) {
+          await waitOp(ctx, 30, REASON, key);
+          ctx.advance(30 * MINUTE);
+          await boardTick(ctx);
+          await step(ctx);
+        }
+        expect(await activeKeys(ctx)).toContain('turn-wait:1');
+        const counts = async () => {
+          const [turn] = await turns(ctx);
+          return { waits: turn?.wait_count, waited: turn?.waited_ms };
+        };
+        const before = await counts();
+
+        await holdOp(ctx, worker, 'hold-1');
+        ctx.advance(IDLE);
+        await boardTick(ctx);
+        expect(await activeKeys(ctx)).not.toContain('turn-wait:1');
+        expect(await counts()).toEqual(before);
+      });
+
+      it('leaves answers ringing and raises no block item for the hold', async () => {
+        const ctx = await idleWorker();
+        const { block } = await holdOp(ctx, worker, 'hold-1');
+        const asked = await ctx.apply(
+          ctx.ops.ask,
+          { task: KEY, text: 'Which version?' },
+          worker,
+          'ask-1',
+        );
+        await ctx.apply(ctx.ops.answer, { block: asked.block.id, text: 'Use v2.' }, 'operator');
+        expect(
+          (await notices(ctx)).filter(
+            (notice) =>
+              notice.kind === 'answer' && notice.block_id === Number(asked.block.id.slice(1)),
+          ),
+        ).toHaveLength(1);
+
+        ctx.advance(ctx.config.thresholds.blockOpenMs + MINUTE);
+        await boardTick(ctx);
+        const number = block.id.slice(1);
+        expect(await activeKeys(ctx)).not.toEqual(
+          expect.arrayContaining([expect.stringMatching(`^(operator-)?block:${number}$`)]),
+        );
+      });
+
+      it('rings the addressee when someone else releases it, and no one on its own release', async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        await takenByWorker(ctx);
+        const byQa = `B${String((await insertHold(ctx, 'worker', QA)).id)}`;
+        await expect(unblockOp(ctx, byQa, OTHER, 'release-other')).rejects.toMatchObject({
+          code: 'forbidden',
+        });
+        await unblockOp(ctx, byQa, QA, 'release-qa');
+        expect(await removed(ctx)).toEqual([expect.objectContaining({ role: 'worker' })]);
+
+        const byWorker = await holdOp(ctx, worker, 'hold-2');
+        await unblockOp(ctx, byWorker.block.id, CURATOR, 'release-curator');
+        expect(await blockRow(ctx, byWorker.block.id)).toMatchObject({
+          state: 'unblocked',
+          outcome: 'reason',
+          unblocked_by: CURATOR,
+        });
+        expect(await removed(ctx)).toHaveLength(2);
+        expect((await removed(ctx))[1]).toMatchObject({ role: 'worker' });
+
+        const own = await holdOp(ctx, worker, 'hold-3');
+        await unblockOp(ctx, own.block.id, worker, 'release-own');
+        expect((await blockRow(ctx, own.block.id)).state).toBe('unblocked');
+        expect(await removed(ctx)).toHaveLength(2);
+      });
+
+      // The turn rings the first session, which then takes it or not; a second live session of
+      // the role then appears that role routing would pick. The hold silences, and its release
+      // notice reaches, the session the turn is with: the taker, else the session its last
+      // delivered ring reached. A due ring that moved the untaken series to the second session
+      // and is not yet delivered (`moved`) leaves it with the first. A worker taker the operator
+      // unlinks after the hold (`unlinked`) is no longer the one: role routing picks the second.
+      const withRows = [
+        ...(['worker', 'orchestrator'] as const).flatMap((role) =>
+          (['taken', 'untaken'] as const).flatMap((turn) =>
+            ([1, 2] as const).flatMap((live) =>
+              (turn === 'untaken' && live === 2 ? [false, true] : [false]).map((moved) => ({
+                role,
+                turn,
+                live,
+                moved,
+                unlinked: false,
+              })),
+            ),
+          ),
+        ),
+        { role: 'worker', turn: 'taken', live: 2, moved: false, unlinked: true } as const,
+      ];
+      it.each(withRows)(
+        'a hold on the $turn $role turn with $live live sessions, ring moved $moved, taker unlinked $unlinked, follows the session it is with',
+        async ({ role, turn, live, moved, unlinked }) => {
+          const orchestrator = role === 'orchestrator';
+          const [first, second, project] = orchestrator
+            ? ['qa-1', 'qa-2', 'qa']
+            : ['worker-1', 'worker-2', 'web'];
+          const ctx = await setup({ config: policyBoard(orchestrator ? 'qa' : 'none') });
+          if (orchestrator) await addSession(ctx, first, project);
+          await open(ctx);
+          await step(ctx);
+          expect(sessionsRung(ctx)).toEqual([first]);
+          if (turn === 'taken')
+            await ctx.apply(ctx.ops.ack, T1, `agent:${project}/${first}`, 'ack-first');
+          ctx.advance(1000);
+          if (live === 2) {
+            await addSession(ctx, second, project, { firstSeen: 1000 });
+            if (!orchestrator)
+              await ctx.store.db
+                .insertInto('link')
+                .values({
+                  ...sampleRows.link,
+                  id: 2,
+                  entity: 'session',
+                  repo: null,
+                  number: null,
+                  pr_state: null,
+                  session_id: second,
+                  role: 'worker',
+                  created_at: ctx.now().toISOString(),
+                })
+                .execute();
+          }
+          const sessions = live === 2 ? [first, second] : [first];
+          for (const session of sessions) await health(ctx, session, project, 'waiting', ctx.now());
+          if (moved) {
+            // The next ring is due: reconcile moves the series to the second session, unsent.
+            ctx.advance(ctx.config.doorbells.firstRetryMs);
+            await ctx.ring();
+            expect(
+              (await notices(ctx)).find((notice) => notice.kind === 'turn')?.recipient_session,
+            ).toBe(second);
+            expect(sessionsRung(ctx)).toEqual([first]);
+          }
+          await polled(ctx, ctx.now().getTime() + 1);
+          const { block } = await holdOp(ctx, CURATOR, 'hold-1');
+          if (unlinked)
+            await ctx.apply(
+              createLinkMutations(ctx.config).remove,
+              { mode: 'session', task: KEY, session: first, reason: 'Wrong task.' },
+              'operator',
+            );
+          const holder = unlinked ? second : first;
+
+          const silenced = await ctx.store.transaction((trx) => silencedTurns(trx, ctx.config));
+          expect([...silenced.executors]).toEqual([`1:${holder}`]);
+          if (!orchestrator) {
+            ctx.advance(IDLE);
+            await boardTick(ctx);
+            const keys = await activeKeys(ctx);
+            // The hold silences the holder's own; an unlinked session gets none either way.
+            expect(
+              sessions.filter((session) => keys.includes(`health:1:${session}:worker_idle`)),
+            ).toEqual(
+              sessions.filter((session) => session !== holder && !(unlinked && session === first)),
+            );
+          }
+
+          await unblockOp(ctx, block.id, 'operator', 'release-operator');
+          // The untaken turn's own ring is due again too; read only where the release went.
+          await ctx.ring();
+          expect((await removed(ctx)).map((notice) => notice.recipient_session)).toEqual([holder]);
+        },
+      );
+
+      it('diagnoses an unheld untaken turn at the session a ring reaches now', async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        await open(ctx);
+        await step(ctx);
+        expect(sessionsRung(ctx)).toEqual(['worker-1']);
+        ctx.advance(1000);
+        await addSession(ctx, 'worker-2', 'web', { firstSeen: 1000 });
+        await addLink(ctx, 2, 'worker-2', 'worker');
+        // The newer link is the one role routing picks.
+        await ctx.store.db
+          .updateTable('link')
+          .set({ created_at: ctx.now().toISOString() })
+          .where('id', '=', 2)
+          .execute();
+        await health(ctx, 'worker-1', 'web', 'waiting', ctx.now());
+        await health(ctx, 'worker-2', 'web', 'needs_input', ctx.now());
+        // The stall scan reads only a session Spur still lists.
+        await ctx.store.db
+          .updateTable('session_snapshot')
+          .set({ absent_since: null })
+          .where('id', 'in', ['worker-1', 'worker-2'])
+          .execute();
+        await polled(ctx, ctx.now().getTime() + 1);
+        ctx.advance(ctx.config.health.turnStallAfterMs);
+        await boardTick(ctx);
+        const stalls = (await activeKeys(ctx)).filter((key) => key.startsWith('turn-stall:1:'));
+        expect(stalls.map((key) => key.split(':').slice(2, 4).join(':'))).toEqual([
+          'worker-2:needs_input',
+        ]);
+      });
+
+      it.each(['submitted', 'rerouted'] as const)(
+        'ends with the turn, %s, by system and with no ring',
+        async (reason) => {
+          const ctx = await setup({ config: policyBoard('none') });
+          await takenByWorker(ctx);
+          const { block } = await holdOp(ctx, worker, 'hold-1');
+          const before = await notices(ctx);
+          await scanTransaction(ctx.store, ctx.config, (trx) =>
+            closeTurns(trx, { taskId: 1, reason, at: ctx.now() }),
+          );
+          expect(await blockRow(ctx, block.id)).toMatchObject({
+            state: 'unblocked',
+            outcome: 'reason',
+            outcome_reason: `turn T1 closed: ${reason}`,
+            unblocked_by: 'system',
+          });
+          expect((await notices(ctx)).length).toBe(before.length);
+        },
+      );
+
+      it('keeps holds out of the operator inbox', async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        const { block } = await holdOp(ctx, 'operator', 'hold-1');
+        expect(block.addressee).toBe('operator');
+        const external = await ctx.apply(
+          ctx.ops.create,
+          { task: KEY, type: 'external', reason: 'Waiting on the vendor.' },
+          'operator',
+          'external-1',
+        );
+        expect(external.block.addressee).toBe('operator');
+        const ids = (await query(ctx).operator()).items.map((item) => item.id);
+        expect(ids).toContain(external.block.id);
+        expect(ids).not.toContain(block.id);
+
+        await unblockOp(ctx, block.id, 'operator', 'release-1');
+        expect((await query(ctx).operator()).handled.map((item) => item.id)).not.toContain(
+          block.id,
+        );
+      });
     });
   });
 

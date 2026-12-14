@@ -188,7 +188,7 @@ const commandPages = [
   {
     fileName: 'blocks.md',
     title: '# Board block commands',
-    commands: ['block', 'escalate', 'answer', 'unblock'],
+    commands: ['block', 'hold', 'escalate', 'answer', 'unblock'],
   },
   {
     fileName: 'turns.md',

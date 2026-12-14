@@ -156,6 +156,14 @@ Choose a unique idempotencyKey for each action; reuse it on retries.",
     "name": "block_create",
   },
   {
+    "description": "Put a task on hold while it waits for an answer from outside the Board.
+Use when: Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one.
+When not to use: Use task_wait for a pause of up to two hours on what the Board cannot see, and block_ask for a question the Board can route.
+Example: {"task":"PROJ-123","reason":"Waiting for the reporter to answer in the ticket.","idempotencyKey":"block_hold-example-001"}
+Choose a unique idempotencyKey for each action; reuse it on retries.",
+    "name": "block_hold",
+  },
+  {
     "description": "Pass a block on to the next addressee up the chain.
 Use when: Escalate an open block.
 When not to use: Use block_answer to answer a question.

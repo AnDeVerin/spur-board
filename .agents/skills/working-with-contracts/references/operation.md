@@ -28,9 +28,10 @@ here are in `packages/contracts/test/ops.test.ts`.
 
 ## Grants and errors
 
-- Grants are `'any'` or a list of rules `{grant, mode?, blockTypes?}` from `GRANTS`. A `mode`
-  names a branch of the input's `mode` discriminator. A caller that matches no rule gets
-  `forbidden`, including a block-type mismatch inside a rule.
+- Grants are `'any'` or a list of rules `{grant, mode?, blockTypes?, flows?}` from `GRANTS`. A
+  `mode` names a branch of the input's `mode` discriminator; `flows` limits the rule to tasks of
+  those flows. A caller that matches no rule gets `forbidden`, including a block-type or flow
+  mismatch inside a rule.
 - `preconditions.blockTypes` is the state check: a block of another type gives
   `wrong_block_type`. List `wrong_block_type` only on an operation with preconditions.
 - List only the operation's own errors. `usage`, `forbidden`, `identity_unavailable`, `starting`,

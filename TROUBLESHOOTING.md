@@ -571,10 +571,17 @@ it starts; the lock ends when all of them have exited, and the file stays.
   runs the same `board` and makes the copy again. Once the recovery copy exists, the hint names
   it and a retry keeps it.
 - `board rollback` returns to the version before the last update. It keeps the current
-  database when the update did not change the schema, and loses nothing. When the schema
-  changed, it restores the backup and loses the Board changes and journal events recorded after
-  the update started. It prints which case applies before it acts, and its result names the
-  recovery copy in `recovery` and in an `operator` line.
+  database when the installed version has the same migration count as the version it returns
+  to, and loses nothing; so does the automatic rollback of a failed update that left the old
+  package in place. When the count differs, it restores the backup, and the Board changes and
+  journal events recorded after the update started are in the recovery copy below, not in the
+  restored database. It prints which case applies before it acts, and its result names the
+  recovery copy in `recovery` and in an `operator` line. A release that stores data its previous
+  release cannot read adds a migration even with no schema change, so a rollback across it
+  restores the backup: the release that added [holds](docs/how-board-works-holds.md) is one.
+  An update from a release older than 1.34.0 refuses to go there directly
+  (`update_source_too_old`): run `board update 1.34.0` first, then update to that release, so a
+  failed update keeps a recovery copy.
 
 Before a rollback restores the backup, after a failed update or on `board rollback`, it copies
 the current database to `update/db/board-<version>.<time>.recovery.sqlite`, with the version the

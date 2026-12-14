@@ -645,6 +645,7 @@ describe('catalog', () => {
       'project-agent': ['worker', 'orchestrator'],
       'task-worker': ['worker'],
       'column-orchestrator': ['orchestrator'],
+      'task-curator': ['orchestrator'],
       'block-addressee': ['operator', 'worker', 'orchestrator'],
       'block-author': ['operator', 'worker', 'orchestrator'],
     };
@@ -1057,11 +1058,23 @@ describe('grants', () => {
     ['comment.edit', 'mutation', [projectAgent, operator], null, archived],
     ['block.create', 'mutation', [{ grant: 'column-orchestrator' }, operator], null, archived],
     [
+      'block.hold',
+      'mutation',
+      [
+        { grant: 'task-worker', flows: ['dev'] },
+        { grant: 'column-orchestrator' },
+        { grant: 'task-curator' },
+        operator,
+      ],
+      null,
+      archived,
+    ],
+    [
       'block.escalate',
       'mutation',
       [{ grant: 'block-addressee' }],
-      null,
-      ['wrong_id_kind', 'not_found', 'block_not_open', 'task_archived'],
+      { blockTypes: ['code', 'needs_input', 'dependency', 'external'] },
+      ['wrong_id_kind', 'not_found', 'block_not_open', 'wrong_block_type', 'task_archived'],
     ],
     [
       'block.answer',
@@ -1087,6 +1100,8 @@ describe('grants', () => {
         { grant: 'column-orchestrator', mode: 'reason', blockTypes: ['code'] },
         { grant: 'operator', mode: 'reason' },
         { grant: 'block-author', mode: 'withdraw', blockTypes: ['needs_input'] },
+        { grant: 'block-author', mode: 'reason', blockTypes: ['hold'] },
+        { grant: 'task-curator', mode: 'reason', blockTypes: ['hold'] },
       ],
       null,
       ['wrong_id_kind', 'not_found', 'block_not_open', 'task_archived'],
@@ -1168,18 +1183,19 @@ describe('grants', () => {
     ['columns.describe', 'query', [operator, projectAgent], null, ['not_found']],
   ];
 
-  it('declares the six grants', () => {
+  it('declares the seven grants', () => {
     expect(GRANTS).toEqual([
       'operator',
       'project-agent',
       'task-worker',
       'column-orchestrator',
+      'task-curator',
       'block-addressee',
       'block-author',
     ]);
   });
 
-  it('pins the 36 operations with kinds, grants, preconditions and errors', () => {
+  it('pins the 37 operations with kinds, grants, preconditions and errors', () => {
     const order = Object.keys(ERRORS);
     expect(
       OPERATIONS.map((op) => [op.id, op.kind, op.grants, op.preconditions, op.errors]),
@@ -1200,7 +1216,7 @@ describe('grants', () => {
         return [opId, kind, grants, preconditions, errors];
       }),
     );
-    expect(OPERATIONS).toHaveLength(36);
+    expect(OPERATIONS).toHaveLength(37);
   });
 
   it('names a branch of the input discriminator in every grant mode', () => {
@@ -1213,15 +1229,15 @@ describe('grants', () => {
     }
   });
 
-  it('lists wrong_block_type only where preconditions exist, on block.answer alone', () => {
+  it('lists wrong_block_type only where preconditions exist, on block.escalate and block.answer', () => {
     const withPreconditions = OPERATIONS.filter((op) => op.preconditions !== null).map(
       (op) => op.id,
     );
     const withWrongType = OPERATIONS.filter((op) => op.errors.includes('wrong_block_type')).map(
       (op) => op.id,
     );
-    expect(withPreconditions).toEqual(['block.answer']);
-    expect(withWrongType).toEqual(['block.answer']);
+    expect(withPreconditions).toEqual(['block.escalate', 'block.answer']);
+    expect(withWrongType).toEqual(['block.escalate', 'block.answer']);
   });
 
   it('lists task_archived on task mutations only', () => {
@@ -1404,8 +1420,13 @@ describe('snapshot', () => {
     // #1065 adds the optional stopReason of session facts in status.get and task.get, present
     // only for a stopped session.
     // #1076 adds the update_source_too_old error code.
+    // #1064 adds block.hold, the hold block type, the on_hold task hold, the task-curator grant,
+    // the optional hold of task.get why and status.get tasks, the hold unblock grants and the
+    // block.escalate preconditions, rewords the holds, openBlocks and blocks descriptions, and
+    // adds the grant rule flows that keep the block.hold worker grant to dev tasks, named in the
+    // grant rule description, and names in block.hold the stall questions it stops.
     expect(await catalogVersion(baseline)).toBe(
-      '19a41af26ffe7a4b80249fd2f9442370180f889605641403a63b2600207ddc7b',
+      'feeed85cc18cc1f8505626befab0b2a53ce647513e597ea3a65a5e4c724cad5f',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

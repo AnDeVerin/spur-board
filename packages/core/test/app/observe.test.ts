@@ -3252,6 +3252,59 @@ describe('anomaly blocks', () => {
     expect(await turnOf()).toBeNull();
   });
 
+  it.each([
+    { addressee: 'worker', silenced: true },
+    { addressee: 'orchestrator:dev', silenced: false },
+  ] as const)(
+    'a hold for $addressee on the stalled worker turn silences it: $silenced',
+    async ({ addressee, silenced }) => {
+      const b = await board();
+      await spur(b, [session('worker-1', 'needs_input')]);
+      await heldTurn(b);
+      await b.store.transaction((trx) =>
+        trx
+          .insertInto('block')
+          .values({
+            task_id: b.task.id,
+            type: 'hold',
+            reason: 'waiting for the reporter to answer in the ticket',
+            author: 'agent:worker/worker-1',
+            addressee_role: addressee,
+            target_column: null,
+            state: 'open',
+            outcome: null,
+            outcome_reason: null,
+            repeat_of: null,
+            unblocked_by: null,
+            unblocked_at: null,
+            created_at: iso(),
+          })
+          .execute(),
+      );
+      now += b.config.health.turnStallAfterMs;
+      await tick(b);
+      const keys = (await b.store.db.selectFrom('operator_item').select('item_key').execute()).map(
+        (item) => item.item_key,
+      );
+      const stalls = keys.filter((key) => key.startsWith('turn-stall:'));
+      if (!silenced) {
+        expect(await openLedger(b)).toHaveLength(1);
+        expect(stalls).toHaveLength(1);
+        return;
+      }
+      const status = await getStatus({
+        store: b.store,
+        config: b.config,
+        clock,
+        completeSince: b.core.completeSince,
+      });
+      expect(await openLedger(b)).toEqual([]);
+      expect(status.tasks[0]?.turn?.stalledSince).toBeNull();
+      expect(stalls).toEqual([]);
+      expect(keys).not.toContain(`health:${String(b.task.id)}:worker-1:needs_input`);
+    },
+  );
+
   it.each(
     (['needs_input', 'error', 'rate_limited', 'stopped'] as const).flatMap((health) =>
       [

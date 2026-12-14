@@ -147,6 +147,7 @@ export function createOperationRegistry(deps: {
                     grant: rule.grant,
                     ...(rule.mode === undefined ? {} : { mode: rule.mode }),
                     ...(rule.blockTypes === undefined ? {} : { blockTypes: [...rule.blockTypes] }),
+                    ...(rule.flows === undefined ? {} : { flows: [...rule.flows] }),
                   })),
             errors: [...operation.errors],
             ...(operation.explicitKeyModes === undefined
@@ -328,6 +329,7 @@ export function createOperationRegistry(deps: {
     'link.remove': links.remove,
     'block.ask': blocks.ask,
     'block.create': blocks.create,
+    'block.hold': blocks.hold,
     'block.escalate': blocks.escalate,
     'block.answer': blocks.answer,
     'block.followup': blocks.followup,

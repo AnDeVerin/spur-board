@@ -183,6 +183,13 @@ function matches(
       return worker(actor, target);
     case 'column-orchestrator':
       return target.task !== null && orchestrator(actor, target, config, target.task.column);
+    case 'task-curator':
+      // A reviews task has no curator (`taskCurator`).
+      return (
+        target.task?.flow !== 'reviews' &&
+        parsed?.actor === 'agent' &&
+        parsed.actorRef.project === curatorProject(config, target.project)
+      );
     case 'block-addressee': {
       if (target.block === null) return false;
       const spur = target.block.addressee_spur_project ?? null;
@@ -232,6 +239,8 @@ export function authorize(
       (rule) =>
         (rule.blockTypes === undefined ||
           (target.block !== null && rule.blockTypes.includes(target.block.type))) &&
+        (rule.flows === undefined ||
+          (target.task !== null && rule.flows.includes(target.task.flow))) &&
         matches(rule, actor, target, state.config),
     )
   ) {

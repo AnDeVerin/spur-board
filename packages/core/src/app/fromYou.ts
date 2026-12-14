@@ -83,6 +83,7 @@ import { reviewItems } from './review-items.ts';
 import { reviewRuleItems } from './review-rule.ts';
 import { projectSubject, taskSubject, type BlockSubject } from './subject.ts';
 import { quietTurns, stuckTurnAfterMs } from './quiet-turns.ts';
+import { heldTurnRecipient, silencedTurns, turnRecipient } from './holds.ts';
 import { restingHolders, turnWaitItems } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
 
@@ -445,7 +446,14 @@ export async function reconcileItems(
       priority: 4,
     });
   }
-  const blocks = await trx.selectFrom('block').selectAll().where('state', '=', 'open').execute();
+  // A hold asks no one on the Board: it raises no block item and counts as no open question.
+  const silenced = await silencedTurns(trx, config);
+  const blocks = await trx
+    .selectFrom('block')
+    .selectAll()
+    .where('state', '=', 'open')
+    .where('type', '!=', 'hold')
+    .execute();
   const blockedRoots = await trx
     .selectFrom('operator_item')
     .select('block_id')
@@ -824,20 +832,10 @@ export async function reconcileItems(
     const task = taskById.get(turn.task_id);
     if (task === undefined || turn.role === 'operator') continue;
     const holder = turn.acked_by === null ? null : parseActorId(turn.acked_by);
-    let executor =
-      holder?.actor === 'agent'
-        ? await trx
-            .selectFrom('session_snapshot')
-            .selectAll()
-            .where('id', '=', holder.actorRef.session)
-            .executeTakeFirst()
-        : turn.acked_at === null
-          ? await selectNotificationRecipient(
-              trx,
-              { task_id: task.id, role: turn.role, author_session: null },
-              config,
-            )
-          : undefined;
+    // A held turn is diagnosed at the session its hold silences; any other at its ring target.
+    let executor = silenced.tasks.has(task.id)
+      ? await heldTurnRecipient(trx, turn, config)
+      : await turnRecipient(trx, turn, config);
     // A recipient parked for silence is a ring target, not a live executor: diagnose as before.
     if ((executor === undefined || executor.state === 'stopped') && turn.acked_at === null) {
       const target = columnOrchestrator(config, task.project, turn.column);
@@ -881,6 +879,10 @@ export async function reconcileItems(
     const healthStart = Math.max(Date.parse(turn.created_at), Date.parse(episodeSince));
     if (!Number.isFinite(healthStart)) continue;
     stalled.add(`${String(task.id)}:${fact.id}`);
+    // A hold on the turn's role waits for an outside answer: a waiting recipient raises no stall
+    // question, and `stalled` above keeps its needs_input flag down. Any other health takes the
+    // path it takes without a hold, linked to the task or not.
+    if (silenced.tasks.has(task.id) && fact.health === 'needs_input') continue;
     const key = `turn-stall:${String(turn.id)}:${fact.id}:${fact.health}:${episodeSince}:${String(episode.revision)}`;
     stallHeld.add(key);
     const previous = await trx
@@ -984,11 +986,14 @@ export async function reconcileItems(
       oc.column('key').doUpdateSet({ value: toJson(episodeSchema, health.episode) }),
     )
     .execute();
-  // Done and holders resting on their turns raise or hold no idle item.
+  // Done, holders resting on their turns and the holder of a held turn raise or hold no idle
+  // item; another session of the task keeps its own.
   const resting = await restingHolders(trx, config, now);
   const skipIdle = (task: Row<'task'>, flag: SessionHealthFlag) =>
     flag.kind === 'worker_idle' &&
-    (task.column === 'done' || resting.has(`${flag.taskId}:${flag.sessionId}`));
+    (task.column === 'done' ||
+      resting.has(`${flag.taskId}:${flag.sessionId}`) ||
+      silenced.executors.has(`${flag.taskId}:${flag.sessionId}`));
   // A worker stopped without an end time on a Done task whose untaken wrap-up closed with no
   // recipient left (`closeUnaddressedDoneTurns`) has nothing left to answer: the retained Spur
   // health of its last state raises and holds no stuck or input flag. Before that close the
@@ -1169,7 +1174,11 @@ export async function reconcileItems(
   const stalledReviews = await reviewItems(trx, config, now, tasks, sourceById, healthySince);
   candidates.push(...stalledReviews.candidates);
   heldKeys.push(...stalledReviews.held);
-  candidates.push(...(await turnWaitItems(trx, config, taskById)));
+  candidates.push(
+    ...(await turnWaitItems(trx, config, taskById)).filter(
+      (item) => item.taskId === null || !silenced.tasks.has(item.taskId),
+    ),
+  );
   candidates.push(...(await hostDiskItems(trx)));
   const ordered = orderItems(candidates);
   const seen = new Set([...ordered.map((item) => item.key), ...heldKeys]);

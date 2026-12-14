@@ -1,0 +1,4 @@
+-- No schema change. This release adds block type `hold`, which the previous release cannot
+-- read. `board rollback` restores the database backup taken before the update only when the
+-- migration count differs (`schemaChanged`, packages/cli/src/update.ts), so this file raises
+-- the count and a rollback across this release restores the pre-update database.

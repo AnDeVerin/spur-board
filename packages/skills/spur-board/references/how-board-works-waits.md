@@ -33,6 +33,10 @@ To wait on a taken, open turn you hold, instead of sitting quiet:
 - A new wait on a waiting turn replaces it: the old one ends `closed` and its time counts.
 - Starting a wait drops the turn's unsent quiet-turn reminder.
 
+Hold instead when the answer comes from outside the Board (a person in the ticket) and can take
+longer than the wait limits: keyed `board hold <task> --reason <text>`
+([Holds](how-board-works-holds.md)).
+
 ## While it waits
 
 Until the wait ends the Board raises no quiet-turn reminder, no `stuck-turn:` item and no

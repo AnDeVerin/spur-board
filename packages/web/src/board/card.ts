@@ -192,6 +192,24 @@ export function blockMarkers(blocks: BoardRow['blocks']): Marker[] {
   ];
 }
 
+/**
+ * The open hold as the one mark every card draws: a warn `on hold` whose title names the time,
+ * author and reason; `note` is what the title adds to the text.
+ */
+export function holdMark({ hold }: Pick<BoardRow, 'hold'>) {
+  if (hold === undefined) return null;
+  const note = `since ${formatDataTime(Date.parse(hold.since))} by ${actorName(hold.author)}: ${hold.reason}`;
+  return { tone: 'warn', text: 'on hold', title: `On hold ${note}`, note } as const;
+}
+
+/** The hold on a task card: the shared mark with a clock, its title as the label. */
+function holdMarker(row: BoardRow): Marker | null {
+  const mark = holdMark(row);
+  if (mark === null) return null;
+  const { tone, text, title } = mark;
+  return { tone, icon: 'clock', text, title, label: title };
+}
+
 /** `returned`, with ` · N findings` when the return counted them. */
 export function returnedMarker(returned: BoardRow['returned']): Marker | null {
   if (returned === undefined) return null;
@@ -294,7 +312,7 @@ export function sessionChip(row: BoardRow, spurUiOrigin: string | null): Marker 
 
 /**
  * Every marker in drawing order: approval or awaited reviewers (each in its own column), QA,
- * blocks, returned, draft, shadow, session.
+ * blocks, hold, returned, draft, shadow, session.
  */
 export function markers(row: BoardRow, spurUiOrigin: string | null): Marker[] {
   const draft: Marker | null =
@@ -304,6 +322,7 @@ export function markers(row: BoardRow, spurUiOrigin: string | null): Marker[] {
     awaitedMarker(row),
     qaMarker(row),
     ...blockMarkers(row.blocks),
+    holdMarker(row),
     returnedMarker(row.returned),
     draft,
     shadowMarker(row),

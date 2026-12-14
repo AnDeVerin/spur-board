@@ -203,9 +203,22 @@ export async function readStatusReturns(db: Store['db'], projectIds: ReadonlySet
   return returns;
 }
 
+/** The open project-level blocks (no task row) per project. */
+export async function readProjectBlockCounts(db: Store['db']) {
+  const rows = await db
+    .selectFrom('block')
+    .select(['project', (eb) => eb.fn.countAll<number>().as('open')])
+    .where('state', '=', 'open')
+    .where('task_id', 'is', null)
+    .groupBy('project')
+    .execute();
+  return new Map(rows.map((row) => [row.project, row.open]));
+}
+
 /**
  * Load the open blocks of visible tasks once for the page, oldest first, each with the session
- * the newest block notification for its current addressee role went to.
+ * the newest block notification for its current addressee role went to. A hold is left out: the
+ * task row carries it as `hold`.
  */
 export async function readStatusBlocks(db: Store['db'], projectIds: ReadonlySet<string>) {
   const rows = await db
@@ -228,6 +241,7 @@ export async function readStatusBlocks(db: Store['db'], projectIds: ReadonlySet<
     .select(['block.id', 'task.id as task_id', 'block.addressee_role'])
     .select('notification.recipient_session')
     .where('block.state', '=', 'open')
+    .where('block.type', '!=', 'hold')
     .where('task.membership', '!=', 'archived')
     .where('task.project', 'in', [...projectIds])
     .orderBy('block.id')
