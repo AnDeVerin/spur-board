@@ -1419,13 +1419,14 @@ describe('snapshot', () => {
     // absent from an older daemon.
     // #1065 adds the optional stopReason of session facts in status.get and task.get, present
     // only for a stopped session.
+    // #1076 adds the update_source_too_old error code.
     // #1064 adds block.hold, the hold block type, the on_hold task hold, the task-curator grant,
     // the optional hold of task.get why and status.get tasks, the hold unblock grants and the
     // block.escalate preconditions, rewords the holds, openBlocks and blocks descriptions, and
     // adds the grant rule flows that keep the block.hold worker grant to dev tasks, named in the
     // grant rule description, and names in block.hold the stall questions it stops.
     expect(await catalogVersion(baseline)).toBe(
-      '12af7c0fe7b8c402c347c04c1c5a8a23558586b0140700458f5b61a732e24472',
+      'feeed85cc18cc1f8505626befab0b2a53ce647513e597ea3a65a5e4c724cad5f',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

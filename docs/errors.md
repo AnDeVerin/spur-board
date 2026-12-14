@@ -1434,6 +1434,40 @@ Example:
 }
 ```
 
+## update_source_too_old
+
+The update started on a release too old to update straight to this one, so the new version did not start.
+
+HTTP: client-side  
+Exit code: 4  
+Hint: Update to the release the error names first, then run `board update` again.  
+Recovery: Update to the release the error names first, then run `board update` again.  
+Side effects: none  
+Retry: maximum 0; After fixing the cause.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "update_source_too_old",
+    "requestId": "req-example-123",
+    "message": "The update started on a release too old to update straight to this one, so the new version did not start.",
+    "hint": "Update to the release the error names first, then run `board update` again.",
+    "docs": "docs/errors.md#update_source_too_old",
+    "recovery": {
+      "action": "Update to the release the error names first, then run `board update` again.",
+      "sideEffects": "none",
+      "maxRetries": 0,
+      "retryTiming": "After fixing the cause."
+    },
+    "context": {}
+  }
+}
+```
+
 ## rollback_failed
 
 A rollback step failed; the package, database or service may be only partly restored.

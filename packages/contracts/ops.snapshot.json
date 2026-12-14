@@ -1,5 +1,5 @@
 {
-  "version": "d5ddeaa48e68ed71dcfbc5e6b5e3b29b0c2010ec7b3865dd4f3814199f22d659",
+  "version": "45fe0a46fac621beca4e78fbcd22662deb2e178bbee7080d220e595445aae360",
   "grants": [
     "operator",
     "project-agent",
@@ -1237,6 +1237,35 @@
         "retryTiming": "After fixing the cause."
       },
       "docs": "docs/errors.md#update_rolled_back",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "update_source_too_old": {
+      "status": null,
+      "exit": 4,
+      "message": "The update started on a release too old to update straight to this one, so the new version did not start.",
+      "hint": "Update to the release the error names first, then run `board update` again.",
+      "recovery": {
+        "action": "Update to the release the error names first, then run `board update` again.",
+        "sideEffects": "none",
+        "maxRetries": 0,
+        "retryTiming": "After fixing the cause."
+      },
+      "docs": "docs/errors.md#update_source_too_old",
       "context": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

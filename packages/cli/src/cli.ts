@@ -44,7 +44,7 @@ import {
 import { askSessionsToReload } from './skill-reload.ts';
 import { bundledSkillVersion, installSkills, type InstallSkillsOptions } from './skills.ts';
 import { escapeTerminalControls } from './terminal.ts';
-import { rollbackPackage, updatePackage, type UpdatePorts } from './update.ts';
+import { refuseDirectUpdate, rollbackPackage, updatePackage, type UpdatePorts } from './update.ts';
 import {
   checkCatalog,
   cliPackageVersion,
@@ -454,7 +454,16 @@ function registerSetupCommands(
   commandFor(program, 'service install')
     .description('Install and start the systemd user service.')
     .action(async () => {
-      print(await runSetup(() => installService(serviceOptions)));
+      print(
+        await runSetup(async () => {
+          await refuseDirectUpdate({
+            env,
+            home: options.setup?.home ?? options.home ?? homedir(),
+            packageRoot: options.setup?.packageRoot,
+          });
+          return installService(serviceOptions);
+        }),
+      );
     });
   commandFor(program, 'service restart')
     .description('Restart the systemd user service.')
