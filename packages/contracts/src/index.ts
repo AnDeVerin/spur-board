@@ -209,7 +209,6 @@ export {
 export {
   COMMENT_EXCERPT_MAX,
   commentGateSchema,
-  ticketCommentSchema,
   ticketCommentsSchema,
   ticketCommentValueSchema,
   type CommentGate,

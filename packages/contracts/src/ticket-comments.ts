@@ -16,7 +16,7 @@ export const commentGateSchema = z.string().min(1).brand<'CommentGate'>();
 export type CommentGate = z.output<typeof commentGateSchema>;
 
 /** One ticket comment. `excerpt` is untrusted ticket text. */
-export const ticketCommentSchema = z.strictObject({
+const ticketCommentSchema = z.strictObject({
   id: z.string().min(1).describe('Stable id of the comment in the tracker.'),
   author: z
     .string()
