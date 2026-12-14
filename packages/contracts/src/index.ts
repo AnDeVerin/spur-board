@@ -206,6 +206,20 @@ export {
   type SourceState,
   type TicketEntityRef,
 } from './adapters.ts';
+export {
+  COMMENT_EXCERPT_MAX,
+  commentGateSchema,
+  ticketCommentSchema,
+  ticketCommentsSchema,
+  ticketCommentValueSchema,
+  type CommentGate,
+  type CommentWatch,
+  type TicketComment,
+  type TicketCommentReader,
+  type TicketCommentResult,
+  type TicketComments,
+  type TicketCommentValue,
+} from './ticket-comments.ts';
 export { BOARD_TICK_MS, SYSTEMD_SERVICE_SETTINGS } from './systemd.ts';
 export {
   TOKEN_REQUEST_LIMITS,

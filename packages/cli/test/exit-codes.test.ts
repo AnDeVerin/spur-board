@@ -104,6 +104,7 @@ const SERVER_EXITS = {
   order_not_allowed: { exit: 1, code: 'order_not_allowed' },
   takeover_required: { exit: 1, code: 'takeover_required' },
   task_archived: { exit: 1, code: 'task_archived' },
+  ticket_not_watchable: { exit: 1, code: 'ticket_not_watchable' },
   link_conflict: { exit: 1, code: 'link_conflict' },
   retry_not_applicable: { exit: 1, code: 'retry_not_applicable' },
   idempotency_key_mismatch: { exit: 1, code: 'idempotency_key_mismatch' },
@@ -112,6 +113,7 @@ const SERVER_EXITS = {
   starting: { exit: 3, code: 'daemon_unavailable' },
   stopping: { exit: 3, code: 'stopping' },
   github_unavailable: { exit: 3, code: 'github_unavailable' },
+  tracker_unavailable: { exit: 3, code: 'tracker_unavailable' },
   version_mismatch: { exit: 3, code: 'version_mismatch' },
   unexpected: { exit: 5, code: 'unexpected' },
 } as const satisfies Partial<Record<ServerErrorCode, { exit: ExitCode; code: ErrorCode }>>;

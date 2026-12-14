@@ -734,6 +734,7 @@ describe('authorize catalog grants', () => {
       'anchor',
       'for',
       'end',
+      'watch',
     ];
     const keys = new Set<string>();
     for (const entry of OPERATIONS) {

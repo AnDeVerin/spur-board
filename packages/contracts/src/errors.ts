@@ -302,6 +302,14 @@ export const ERRORS = {
     hint: 'Ask an operator to add the task to the board again if work continues.',
     recovery: noRetry('Ask an operator to add the task to the board again if work continues.'),
   }),
+  ticket_not_watchable: spec('ticket_not_watchable', {
+    status: 409,
+    exit: EXIT_CODES.refused,
+    message:
+      'The task has no open tracker ticket the Board reads on its polls, so it cannot watch its comments.',
+    hint: 'Hold without `--watch`: a plain `board hold` still works.',
+    recovery: noRetry('Hold without --watch.'),
+  }),
   link_conflict: spec('link_conflict', {
     status: 409,
     exit: EXIT_CODES.refused,
@@ -362,6 +370,13 @@ export const ERRORS = {
       'Ask the operator to fix what the message names; retry a read or link once GitHub answers, and repeat a submit only by task key in shadow mode.',
       "After GitHub answers the board's polls.",
     ),
+  }),
+  tracker_unavailable: spec('tracker_unavailable', {
+    status: 503,
+    exit: EXIT_CODES.notApplied,
+    message: 'The tracker did not answer the ticket and comment read; nothing was applied.',
+    hint: "Retry once the tracker answers the Board's polls, or hold without `--watch`.",
+    recovery: retry('Retry later, or hold without --watch.'),
   }),
   version_mismatch: spec('version_mismatch', {
     status: 409,
