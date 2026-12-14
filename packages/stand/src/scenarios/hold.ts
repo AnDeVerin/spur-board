@@ -1,5 +1,6 @@
 // The hold scenario: the worker holds its own taken Dev turn while it waits for an answer from
-// outside the Board, and the board passes after a day and after a stall window stay quiet.
+// outside the Board, and the board passes after a day and after a stall window stay quiet but for
+// the operator's one hold reminder.
 import { randomUUID } from 'node:crypto';
 import { begin, flow, ISSUE, take } from './dispatcher.ts';
 import { sendsTo, settledUnless, STAND_SPUR_PROJECTS } from './helpers.ts';
@@ -43,7 +44,7 @@ async function silencedSignals(board: Board, fakes: ScenarioFakes): Promise<stri
 export const holdOutsideAnswer: Scenario = {
   name: 'hold-outside-answer',
   summary:
-    'The worker holds its taken Dev turn for an answer from outside the Board; a day passes with the worker waiting, then 11 minutes in needs_input, and no reminder, stall question or idle item comes. The stand-curator project can release the hold.',
+    'The worker holds its taken Dev turn for an answer from outside the Board; a day passes with the worker waiting, then 11 minutes in needs_input, and no worker reminder, stall question or idle item comes, while the operator gets one hold reminder. The stand-curator project can release the hold.',
   config: flow({}, [...STAND_SPUR_PROJECTS, { name: 'stand-curator', role: 'curator' }]),
   async seed(board, fakes) {
     const turn = await begin(board, fakes);
@@ -91,7 +92,10 @@ export const holdOutsideAnswer: Scenario = {
   async settled({ board, fakes, entities }) {
     const hold = entities.blocks?.['hold'];
     const { why, blocks } = await board.call('operator', 'task.get', { task: ISSUE, why: true });
+    const { items } = await board.call('operator', 'status.get', {});
+    const reminder = `hold:${hold?.slice(1) ?? ''}`;
     return settledUnless([
+      ...(items.some((item) => item.key === reminder) ? [] : [`no ${reminder} reminder item`]),
       ...(why?.holds.includes('on_hold') === true ? [] : ['why.holds has no on_hold']),
       ...(why?.hold?.block === hold ? [] : [`why.hold is ${why?.hold?.block ?? 'absent'}`]),
       ...(why?.waitsFor?.kind === 'answer' ? [] : [`waitsFor is ${why?.waitsFor?.kind ?? 'none'}`]),

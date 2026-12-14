@@ -203,6 +203,8 @@ export const BLOCK_KEY = 'block:';
 export const CONVERSATION_KEY = 'conversation:';
 /** The item of a named-orchestrator column whose untaken turns have no live session to ring. */
 export const NO_SESSION_KEY = 'no-session:';
+/** The operator's reminder of an open hold, `hold:<block id>`, raised again each period. */
+export const HOLD_KEY = 'hold:';
 
 /** What a no-session item's summary records: its column, Spur project and oldest ringing turn. */
 export interface NoSessionSummary {

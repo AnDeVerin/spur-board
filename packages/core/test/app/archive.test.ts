@@ -153,6 +153,8 @@ function setup() {
     get: required(registry['task.get']),
     history: required(registry['task.history']),
     status: required(registry['status.get']),
+    hold: required(registry['block.hold']),
+    inbox: required(registry['inbox.operator']),
   };
   async function poll(source: string, inFilter?: boolean, status = 'open', key = KEY) {
     const at = new Date(now).toISOString();
@@ -783,6 +785,53 @@ describe('task archive', () => {
         .conversations()
         .filter((conversation) => conversation.marker?.startsWith('conversation.open:') === true),
     ).toMatchObject([{ done: true }]);
+  });
+
+  it('moves the hold reminder of a merged pending key to the surviving task', async () => {
+    const ctx = setup();
+    await ctx.poll(tracker, true, 'open', 'o/r#8');
+    await ctx.apply(ctx.ops.add, { task: KEY }, 'operator');
+    const { block } = await ctx.apply(
+      ctx.ops.hold,
+      { task: KEY, reason: 'waiting for the vendor' },
+      'operator',
+    );
+    const key = `hold:${block.id.slice(1)}`;
+    const active = () =>
+      ctx.store.db
+        .selectFrom('operator_item')
+        .select(['id', 'task_id'])
+        .where('item_key', '=', key)
+        .where('cleared_at', 'is', null)
+        .execute();
+    now += 86_400_000;
+    await tickBoard({ store: ctx.store, config, clock, completeSince: ctx.core.completeSince });
+    const raised = await active();
+    expect(raised).toMatchObject([{ task_id: 2 }]);
+    const id = raised[0]?.id ?? 0;
+
+    now += 1_000;
+    await ctx.poll(tracker, true, 'open', KEY);
+    expect(
+      await ctx.store.db
+        .selectFrom('block')
+        .select(['task_id', 'state'])
+        .where('id', '=', Number(block.id.slice(1)))
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ task_id: 1, state: 'open' });
+    expect(await active()).toEqual([{ id, task_id: 1 }]);
+    const status = await ctx.query(ctx.ops.status, {}, 'operator');
+    expect(status.items).toContainEqual(expect.objectContaining({ key, task: KEY }));
+    const inbox = await ctx.query(ctx.ops.inbox, {}, 'operator');
+    expect(inbox.items.map((item) => item.id)).toContain(`I${String(id)}`);
+    const lines = await ctx.store.db
+      .selectFrom('outbox')
+      .select(sql<number>`json_extract(payload, '$.taskId')`.as('taskId'))
+      .where('kind', '=', 'feed.line')
+      .where(sql<string>`json_extract(payload, '$.itemKey')`, '=', key)
+      .where('state', 'not in', ['done', 'dead'])
+      .execute();
+    expect(lines).toEqual([{ taskId: 1 }]);
   });
 
   it('registers a thread on the surviving task when the merge lands mid-delivery', async () => {

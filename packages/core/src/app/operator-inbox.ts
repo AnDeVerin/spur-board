@@ -12,6 +12,7 @@ import {
   DEFAULT_BRANCH_KEY,
   EXTERNAL_QUIET_ACTION,
   EXTERNAL_QUIET_KEY,
+  HOLD_KEY,
   isItemKind,
   ITEM_POLICY,
   itemBlockRef,
@@ -118,6 +119,8 @@ function observationAction(item: Item, { agentHeld }: ActionContext): string {
     return 'check the ticket in the tracker, then close the item or archive the task';
   if (key.startsWith(DEFAULT_BRANCH_KEY)) return 'open the failing run; fix or revert';
   if (key.startsWith(EXTERNAL_QUIET_KEY)) return EXTERNAL_QUIET_ACTION;
+  if (key.startsWith(HOLD_KEY))
+    return `check the ticket; release B${key.slice(HOLD_KEY.length)} with a reason once the answer is in, or close the item to mute it until the next reminder`;
   if (key.startsWith(OPERATOR_BLOCK_KEY)) return `answer ${blockName(item)}`;
   if (key.startsWith(BLOCK_KEY))
     return `answer ${blockName(item)} if it is a question, or close it with a reason`;

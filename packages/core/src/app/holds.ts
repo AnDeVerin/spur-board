@@ -1,5 +1,12 @@
-import { parseActorId, type ActorId, type AddresseeRole, type Config } from '@spur-board/contracts';
+import {
+  formatInstant,
+  parseActorId,
+  type ActorId,
+  type AddresseeRole,
+  type Config,
+} from '@spur-board/contracts';
 import { sql } from 'kysely';
+import { HOLD_KEY, type ItemCandidate } from '../domain/fromYou.ts';
 import type { Row } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
 import {
@@ -47,6 +54,39 @@ export async function readOpenHolds(
     });
   }
   return holds;
+}
+
+/**
+ * One operator reminder per open hold of an unarchived task, once the hold has been open for
+ * `thresholds.holdReminderMs`. Its revision counts the whole periods since the hold opened, so a
+ * closed reminder comes back at the next period mark; none when the period is 0.
+ */
+export async function holdReminderItems(
+  trx: Trx,
+  config: Config,
+  now: number,
+  taskById: ReadonlyMap<number, Row<'task'>>,
+): Promise<ItemCandidate[]> {
+  const period = config.thresholds.holdReminderMs;
+  if (period === 0) return [];
+  const candidates: ItemCandidate[] = [];
+  for (const [taskId, hold] of await readOpenHolds(trx)) {
+    const task = taskById.get(taskId);
+    const periods = Math.floor((now - Date.parse(hold.since)) / period);
+    if (task === undefined || !(periods >= 1)) continue;
+    candidates.push({
+      key: `${HOLD_KEY}${hold.block.slice(1)}`,
+      kind: 'board_observation',
+      taskId,
+      summary: `${task.key}: on hold since ${formatInstant(hold.since, config.digest.tz)} by ${hold.author}: ${hold.reason.replace(/\s+/g, ' ').trim()}`,
+      hashedSummary: hold.block,
+      revision: String(periods),
+      factAt: hold.since,
+      source: null,
+      priority: 4,
+    });
+  }
+  return candidates;
 }
 
 /**
@@ -213,7 +253,8 @@ export async function openHoldBlock(trx: Trx, taskId: number) {
 
 /**
  * Closes the task's open holds when one of its turns closes: outcome `reason`, by `system`, with
- * no ring. A hold has no thread and no items, so this needs none of `closeOpenBlock`.
+ * no ring. A hold has no thread and no ledger items, so this needs none of `closeOpenBlock`; its
+ * `hold:` reminder clears at the next reconcile.
  */
 export async function closeTaskHold(
   trx: Trx,
