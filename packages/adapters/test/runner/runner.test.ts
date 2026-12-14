@@ -2,12 +2,16 @@ import { readFileSync } from 'node:fs';
 import {
   AdapterError,
   type Batch,
+  commentGateSchema,
   configSchema,
+  err,
+  ok,
   type PollContext,
   type PrEntityRef,
   type SessionEntityRef,
   type SourceState,
   sourceCursorSchema,
+  type TicketCommentValue,
   type TicketEntityRef,
 } from '@spur-board/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -120,6 +124,8 @@ function hang(ctx: PollContext): Promise<Batch> {
     });
   });
 }
+
+type FakeAdapterRead = NonNullable<Parameters<typeof createFakeAdapter>[0]['newestComment']>;
 
 function random(value: number): void {
   vi.spyOn(Math, 'random').mockReturnValue(value);
@@ -2782,5 +2788,327 @@ describe('reported cost before cancellation', () => {
     expect(core.reports.flatMap((report) => (report.usage ? [report.usage] : []))).toEqual([
       { points: 5 },
     ]);
+  });
+});
+
+describe('on-demand newest comment', () => {
+  const wait = { timeoutMs: 10 * I };
+  const value: TicketCommentValue = {
+    status: 'ok',
+    ticketStatus: 'open',
+    gate: commentGateSchema.parse('gate-1'),
+    newest: {
+      id: '7',
+      author: 'reporter',
+      at: at(0),
+      url: 'https://github.com/acme/web/issues/1#issuecomment-7',
+      excerpt: 'Ready?',
+    },
+  };
+
+  /** One source on the runner whose adapter answers `newestComment` with `read`, when given. */
+  function startReader(
+    poll: (ctx: PollContext, n: number) => Promise<Batch>,
+    read?: FakeAdapterRead,
+    options: { reserveRemaining?: number } = {},
+  ) {
+    const core = createFakeCore();
+    const failures: PollFailure[] = [];
+    let polls = 0;
+    const adapter = createFakeAdapter({
+      id: 'github',
+      intervalMs: I,
+      poll: (ctx) => poll(ctx, polls++),
+      ...(read === undefined ? {} : { newestComment: read }),
+    });
+    const runner = startRunner({
+      entries: [{ adapter, reserveRemaining: options.reserveRemaining }],
+      core,
+      config: defaults,
+      now: () => Date.now(),
+      onFailure: (failure) => failures.push(failure),
+    });
+    runners.push(runner);
+    return { core, adapter, runner, failures };
+  }
+
+  it('reads one ticket out of turn and returns the parsed value', async () => {
+    const { adapter, runner } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.resolve(value),
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual(ok(value));
+    expect(adapter.commentRequests.map((call) => call.ref)).toEqual([ticket]);
+  });
+
+  it('never commits a newest-comment read', async () => {
+    const { core, adapter, runner } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.resolve(value),
+    );
+    await flush();
+    const observed = core.observed.length;
+    const states = core.states.length;
+    await runner.newestComment?.('github', ticket, wait);
+    expect(core.observed).toHaveLength(observed);
+    expect(core.states).toHaveLength(states);
+    expect(adapter.contexts).toHaveLength(1);
+  });
+
+  it('waits for the regular poll in flight', async () => {
+    const held = deferred<Batch>();
+    const { adapter, runner } = startReader(
+      () => held.promise,
+      () => Promise.resolve(value),
+    );
+    await flush();
+    const call = runner.newestComment?.('github', ticket, wait);
+    await flush();
+    expect(adapter.commentRequests).toHaveLength(0);
+    expect(adapter.contexts[0]?.optionalSignal?.aborted).toBe(true);
+    held.resolve(batch());
+    await expect(call).resolves.toEqual(ok(value));
+    expect(adapter.commentRequests).toHaveLength(1);
+  });
+
+  it('refuses a newest-comment read below the reserve', async () => {
+    const { adapter, runner } = startReader(
+      () => Promise.resolve(batch({ budget: { remaining: 10, resetAt: at(10 * I) } })),
+      () => Promise.resolve(value),
+      { reserveRemaining: 100 },
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: 'failed',
+        adapterKind: 'throttled',
+        retryAt: at(10 * I),
+        message: 'The source budget is under its reserve until retryAt',
+      },
+    });
+    expect(adapter.commentRequests).toHaveLength(0);
+  });
+
+  it.each([
+    ['no budget reported', undefined],
+    ['a reserve budget whose reset has passed', { remaining: 10, resetAt: at(0) }],
+  ])('reads with %s', async (_name, budget) => {
+    const { adapter, runner } = startReader(
+      () => Promise.resolve(batch(budget === undefined ? {} : { budget })),
+      () => Promise.resolve(value),
+      { reserveRemaining: 100 },
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual(ok(value));
+    expect(adapter.commentRequests).toHaveLength(1);
+  });
+
+  it('refuses during a regular throttle wait', async () => {
+    const retryAt = new Date(T0 + 5 * I);
+    const { adapter, runner } = startReader(
+      () => Promise.reject(new AdapterError('throttled', 'quota spent', { retryAt })),
+      () => Promise.resolve(value),
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: 'failed',
+        adapterKind: 'throttled',
+        retryAt: at(5 * I),
+        message: 'The source is throttled until retryAt',
+      },
+    });
+    expect(adapter.commentRequests).toHaveLength(0);
+  });
+
+  it('answers blind', async () => {
+    const { adapter, runner } = startReader(
+      () => Promise.reject(new AdapterError('auth', 'bad token')),
+      () => Promise.resolve(value),
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: { kind: 'blind', reason: 'auth', message: 'bad token' },
+    });
+    expect(adapter.commentRequests).toHaveLength(0);
+  });
+
+  it('answers unsupported without newestComment', async () => {
+    const { runner } = startReader(() => Promise.resolve(batch()));
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: 'unsupported' },
+    });
+  });
+
+  it('answers unknown_source', async () => {
+    const { runner } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.resolve(value),
+    );
+    await expect(runner.newestComment?.('jira:web', ticket, wait)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: 'unknown_source' },
+    });
+  });
+
+  it('a 403 comment read leaves the source sighted', async () => {
+    const { core, adapter, runner, failures } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.reject(new AdapterError('auth', 'HTTP 403')),
+    );
+    await flush();
+    const states = core.states.length;
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: { kind: 'failed', adapterKind: 'auth', message: 'HTTP 403' },
+    });
+    expect(failures.map((failure) => [failure.step, failure.kind])).toEqual([['poll', 'auth']]);
+    expect(core.states).toHaveLength(states);
+    // The next read still reaches the source: the failure made nothing blind.
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toMatchObject({
+      error: { kind: 'failed', adapterKind: 'auth' },
+    });
+    expect(adapter.commentRequests).toHaveLength(2);
+    await advanceTo(I);
+    expect(core.states.at(-1)?.state.blind).toBeUndefined();
+  });
+
+  it('gives a transient failure one attempt', async () => {
+    const { adapter, runner } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.reject(new AdapterError('transient', 'HTTP 502')),
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: { kind: 'failed', adapterKind: 'transient', message: 'HTTP 502' },
+    });
+    await advanceTo(I / 2);
+    expect(adapter.commentRequests).toHaveLength(1);
+  });
+
+  it('answers a throttled read with its retry time', async () => {
+    const retryAt = new Date(T0 + 3 * I);
+    const { runner } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.reject(new AdapterError('throttled', 'HTTP 429', { retryAt })),
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: { kind: 'failed', adapterKind: 'throttled', retryAt: at(3 * I), message: 'HTTP 429' },
+    });
+  });
+
+  it('fails an invalid value as transient', async () => {
+    const { runner, failures } = startReader(
+      () => Promise.resolve(batch()),
+      () => Promise.resolve({ ...value, gate: commentGateSchema.parse('g'), ticketStatus: '' }),
+    );
+    await flush();
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual({
+      ok: false,
+      error: { kind: 'failed', adapterKind: 'transient', message: 'Invalid newest-comment value' },
+    });
+    expect(failures.at(-1)?.step).toBe('batch');
+  });
+
+  it('times out and aborts the read', async () => {
+    const { adapter, runner } = startReader(
+      () => Promise.resolve(batch()),
+      (_, ctx) => hang({ ...context(), signal: ctx.signal }),
+    );
+    await flush();
+    const call = runner.newestComment?.('github', ticket, { timeoutMs: 10_000 });
+    await advanceTo(10_000);
+    await expect(call).resolves.toEqual({
+      ok: false,
+      error: { kind: 'timeout', message: 'The on-demand comment read timed out' },
+    });
+    expect(adapter.commentRequests[0]?.signal.aborted).toBe(true);
+  });
+
+  it('stop resolves queued and in-flight reads as stopped', async () => {
+    const { adapter, runner } = startReader(
+      () => Promise.resolve(batch()),
+      (_, ctx) => hang({ ...context(), signal: ctx.signal }),
+    );
+    await flush();
+    const inFlight = runner.newestComment?.('github', ticket, wait);
+    const queued = runner.newestComment?.('github', ticket, wait);
+    await flush();
+    await runner.stop();
+    const stopped = err({ kind: 'stopped', message: 'The adapter runner is stopping' });
+    await expect(inFlight).resolves.toEqual(stopped);
+    await expect(queued).resolves.toEqual(stopped);
+    await expect(runner.newestComment?.('github', ticket, wait)).resolves.toEqual(stopped);
+    expect(adapter.commentRequests).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('startAdapters reads a GitHub issue through the tracker source', async () => {
+    const config = configSchema.parse({
+      projects: [
+        {
+          id: 'board',
+          tracker: { type: 'github-issues', repo: 'acme/board' },
+          repos: ['acme/web'],
+          operatorGithubLogin: 'octocat',
+        },
+      ],
+      operator: { slack: 'U0000000000' },
+      digest: { tz: 'UTC' },
+    });
+    const issue = {
+      node_id: 'issue-node-3',
+      number: 3,
+      title: 'Issue 3',
+      state: 'open',
+      labels: [],
+      html_url: 'https://github.com/acme/board/issues/3',
+      updated_at: '2025-12-31T11:00:00Z',
+      comments: 0,
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>((input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === '/repos/acme/board/issues/3')
+        return Promise.resolve(Response.json(issue));
+      if (url.pathname.endsWith('/sessions/transitions'))
+        return Promise.resolve(
+          Response.json({ entries: [], nextCursor: 'synthetic-empty', hasMore: false }),
+        );
+      if (url.pathname === '/repos/acme/board/issues' || url.pathname.endsWith('/sessions'))
+        return Promise.resolve(Response.json([]));
+      return Promise.resolve(new Response('', { status: 404 }));
+    });
+    const runner = entry.startAdapters(config, createFakeCore(), {
+      secrets: { GITHUB_TOKEN: 'synthetic' },
+      fetch,
+      now: () => Date.now(),
+    });
+    runners.push(runner);
+    await flush();
+    const ref: TicketEntityRef = {
+      kind: 'ticket',
+      trackerId: 'github-issues:board:acme/board',
+      id: 'issue-node-3',
+      key: 'acme/board#3',
+    };
+    await expect(
+      runner.newestComment?.('github-issues:board:acme/board', ref, wait),
+    ).resolves.toEqual(
+      ok({
+        status: 'ok',
+        ticketStatus: 'open',
+        gate: '2025-12-31T11:00:00.000Z|0',
+        newest: null,
+      }),
+    );
   });
 });

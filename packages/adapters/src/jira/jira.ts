@@ -1,9 +1,14 @@
 import {
   AdapterError,
+  COMMENT_EXCERPT_MAX,
+  commentGateSchema,
   type Adapter,
   type Batch,
+  type CommentGate,
   type Config,
   type PollContext,
+  type TicketComment,
+  type TicketComments,
   type TicketEntityRef,
   type TicketFacts,
 } from '@spur-board/contracts';
@@ -69,6 +74,43 @@ const sprintWire = z
     z.union([z.string(), z.object({ name: z.string().optional(), state: z.string().optional() })]),
   )
   .nullish();
+
+interface AdfNode {
+  type: string;
+  text?: string | undefined;
+  content?: AdfNode[] | undefined;
+}
+// Atlassian Document Format: a tree of typed nodes whose leaves carry the text.
+const adfNode: z.ZodType<AdfNode> = z.lazy(() =>
+  z.object({ type: z.string(), text: z.string().optional(), content: z.array(adfNode).optional() }),
+);
+const commentPageWire = z.object({
+  comments: z.array(
+    z.object({
+      id: text,
+      author: z
+        .object({ displayName: z.string().nullish(), accountId: z.string().nullish() })
+        .nullish(),
+      body: adfNode.nullish(),
+      created: timestamp,
+    }),
+  ),
+});
+/** ADF nodes whose children run on in one line of text. */
+const INLINE_PARENTS = new Set(['paragraph', 'heading', 'codeBlock']);
+
+/** The plain text of a parsed ADF tree; blocks and hard breaks become spaces. */
+function adfText(node: AdfNode): string {
+  if (node.type === 'hardBreak') return ' ';
+  if (node.text !== undefined) return node.text;
+  const parts = (node.content ?? []).map(adfText);
+  return INLINE_PARENTS.has(node.type) ? parts.join('') : parts.join(' ');
+}
+
+/** The A11 gate of a Jira ticket read: a new comment moves its `updated`. */
+function commentGate(facts: TicketFacts): CommentGate {
+  return commentGateSchema.parse(facts.updatedAt);
+}
 
 class JiraHttpError extends AdapterError {
   readonly status: number;
@@ -335,6 +377,65 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
     }
   }
 
+  /** The newest comment of `issue` the token can see, or null when it has none. */
+  async function readNewestComment(
+    tracker: JiraTracker,
+    issue: { id: string; key: string },
+    signal: AbortSignal,
+  ): Promise<TicketComment | null> {
+    const page = parseWire(
+      commentPageWire,
+      await request(
+        tracker.baseUrl,
+        `/rest/api/3/issue/${encodeURIComponent(issue.id)}/comment?orderBy=-created&maxResults=1`,
+        signal,
+      ),
+      INVALID,
+    );
+    const newest = page.comments[0];
+    if (newest === undefined) return null;
+    const url = new URL(`/browse/${encodeURIComponent(issue.key)}`, tracker.baseUrl);
+    url.searchParams.set('focusedCommentId', newest.id);
+    const author = [newest.author?.displayName, newest.author?.accountId].find(
+      (name) => name !== undefined && name !== null && name.length > 0,
+    );
+    return {
+      id: newest.id,
+      author: author?.slice(0, 256) ?? null,
+      at: new Date(newest.created).toISOString(),
+      url: url.toString(),
+      excerpt: (newest.body === undefined || newest.body === null ? '' : adfText(newest.body))
+        .trim()
+        .slice(0, COMMENT_EXCERPT_MAX),
+    };
+  }
+
+  /**
+   * The newest comment of each watched ticket in `facts` whose gate moved (A11). A failed read
+   * omits that ticket; only a throttled read or an abort rejects.
+   */
+  async function watchedComments(
+    tracker: JiraTracker,
+    watches: NonNullable<PollContext['commentWatches']>,
+    facts: ReadonlyMap<string, TicketFacts>,
+    signal: AbortSignal,
+  ): Promise<Map<string, TicketComments>> {
+    const found = new Map<string, TicketComments>();
+    for (const watch of watches) {
+      const fact = facts.get(watch.ref.id);
+      if (fact === undefined || found.has(fact.id)) continue;
+      const gate = commentGate(fact);
+      if (gate === watch.gate) continue;
+      try {
+        found.set(fact.id, { gate, newest: await readNewestComment(tracker, fact, signal) });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof AdapterError && error.kind === 'throttled') throw error;
+      }
+    }
+    return found;
+  }
+
   async function searchByRefs(
     tracker: JiraTracker,
     refs: readonly KnownTicketRef[],
@@ -507,12 +608,19 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
           if (!facts.has(item.id)) facts.set(item.id, item);
         }
       }
+      const comments =
+        ctx.commentWatches === undefined || ctx.commentWatches.length === 0
+          ? new Map<string, TicketComments>()
+          : await watchedComments(tracker, ctx.commentWatches, facts, ctx.signal);
       if (ctx.signal.aborted) throw new AdapterError('transient', 'Jira poll aborted');
       return {
         source: options.id,
         observedAt,
         complete: filtered.complete,
-        items: [...facts.values()].map((item) => ({ kind: 'ticket', facts: item })),
+        items: [...facts.values()].map((item) => {
+          const read = comments.get(item.id);
+          return { kind: 'ticket', facts: item, ...(read === undefined ? {} : { comments: read }) };
+        }),
         entities: ctx.observe.tickets.map((ref) => ({
           ref,
           status:
@@ -525,6 +633,26 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
                 : 'not_found',
         })),
       };
+    },
+    async newestComment(ref, ctx) {
+      if (ref.trackerId !== options.id)
+        throw new AdapterError('transient', 'Ticket request belongs to another source');
+      // Core watches only a ticket whose stable id it knows.
+      if (ref.id === undefined) return { status: 'not_found' };
+      const tracker = options.tracker();
+      const issue = await fetchById(tracker, { ...ref, id: ref.id }, ctx.signal, () => undefined);
+      if (issue === null) return { status: 'not_found' };
+      // Only status and update time are used, and neither needs the sprint field's request.
+      const facts = issueFacts(issue, options.id, tracker.baseUrl, null, false);
+      try {
+        const newest = await readNewestComment(tracker, facts, ctx.signal);
+        return { status: 'ok', ticketStatus: facts.status, gate: commentGate(facts), newest };
+      } catch (error) {
+        if (error instanceof JiraHttpError && error.status === 404) return { status: 'not_found' };
+        if (error instanceof JiraHttpError && error.status === 403 && error.kind === 'auth')
+          return { status: 'no_access' };
+        throw error;
+      }
     },
   };
 }

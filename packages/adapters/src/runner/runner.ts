@@ -6,6 +6,7 @@ import {
   batchSchema,
   err,
   ok,
+  ticketCommentValueSchema,
   type Adapter,
   type AdapterCore,
   type AdapterErrorKind,
@@ -19,6 +20,9 @@ import {
   type PrEntityRef,
   type PrPoller,
   type SourceState,
+  type TicketCommentReader,
+  type TicketCommentResult,
+  type TicketEntityRef,
 } from '@spur-board/contracts';
 import {
   answersRequest,
@@ -102,6 +106,11 @@ export interface AdapterRunner {
    */
   pollPr?: PrPoller['pollPr'] | undefined;
   /**
+   * Reads one ticket and its newest comment out of turn on its source's single-flight chain,
+   * one attempt, committing nothing; always set by `startRunner`.
+   */
+  newestComment?: TicketCommentReader['newestComment'] | undefined;
+  /**
    * Aborts the in-flight polls, resolves pending on-demand requests as `stopped`, clears every
    * timer and waits for pending reports.
    */
@@ -158,6 +167,15 @@ export function startRunner(options: RunnerOptions): StartedRunner {
         );
       }
       return found.pollPr(ref, timeoutMs);
+    },
+    newestComment(source, ref, { timeoutMs }) {
+      const found = byId.get(source);
+      if (found === undefined) {
+        return Promise.resolve(
+          err({ kind: 'unknown_source', message: `No source with id ${source}` }),
+        );
+      }
+      return found.newestComment(ref, timeoutMs);
     },
     async stop() {
       await Promise.all(sources.map((source) => source.stop()));
@@ -750,6 +768,112 @@ function runSource(
     });
   }
 
+  /**
+   * One newest-comment read at its turn on the chain. It refuses while the source is blind,
+   * throttled or under its reserve before the reset, reads once and changes no source state:
+   * an `auth` failure here never makes the source blind.
+   */
+  async function commentTurn(
+    ref: TicketEntityRef,
+    abort: AbortController,
+  ): Promise<TicketCommentResult> {
+    if (stopping) return err(stoppedError);
+    const blind = state().blind;
+    if (blind !== undefined) {
+      return err({ kind: 'blind', reason: blind.reason, message: blind.message });
+    }
+    const read = adapter.newestComment?.bind(adapter);
+    if (read === undefined) {
+      return err({ kind: 'unsupported', message: 'The source does not read ticket comments' });
+    }
+    const startMs = now();
+    if (throttledUntilMs !== undefined && startMs < throttledUntilMs) {
+      return err({
+        kind: 'failed',
+        adapterKind: 'throttled',
+        retryAt: iso(throttledUntilMs),
+        message: 'The source is throttled until retryAt',
+      });
+    }
+    // No budget reported yet means no refusal.
+    if (
+      reserveRemaining !== undefined &&
+      lastBudget !== undefined &&
+      lastBudget.remaining < reserveRemaining &&
+      Date.parse(lastBudget.resetAt) > startMs
+    ) {
+      return err({
+        kind: 'failed',
+        adapterKind: 'throttled',
+        retryAt: lastBudget.resetAt,
+        message: 'The source budget is under its reserve until retryAt',
+      });
+    }
+    let step: PollFailure['step'] = 'poll';
+    try {
+      const value = await untilAborted(read(ref, { signal: abort.signal }), abort.signal);
+      if (abort.signal.aborted) return err(stoppedError);
+      step = 'batch';
+      const parsed = ticketCommentValueSchema.safeParse(value);
+      if (!parsed.success) {
+        const error = new AdapterError('transient', 'Invalid newest-comment value');
+        fail(
+          'batch',
+          error,
+          parsed.error.issues.map((issue) => ({
+            path: issue.path.map(String).join('.'),
+            code: issue.code,
+            message: issue.message,
+          })),
+        );
+        return err({ kind: 'failed', adapterKind: 'transient', message: error.message });
+      }
+      return ok(parsed.data);
+    } catch (error) {
+      if (abort.signal.aborted) return err(stoppedError);
+      fail(step, error);
+      const retryAt = throttledRetryAt(error);
+      return err({
+        kind: 'failed',
+        adapterKind: error instanceof AdapterError ? error.kind : 'unexpected',
+        ...(retryAt === undefined ? {} : { retryAt: iso(retryAt) }),
+        message: error instanceof AdapterError ? error.message : `The ${step} step failed`,
+      });
+    }
+  }
+
+  function newestComment(ref: TicketEntityRef, timeoutMs: number): Promise<TicketCommentResult> {
+    if (stopping) return Promise.resolve(err(stoppedError));
+    return new Promise((resolve) => {
+      const abort = new AbortController();
+      let settled = false;
+      const settle = (result: TicketCommentResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        pending.delete(cancel);
+        resolve(result);
+      };
+      const cancel = () => {
+        settle(err(stoppedError));
+        abort.abort();
+      };
+      pending.add(cancel);
+      const timer = setTimeout(() => {
+        settle(err({ kind: 'timeout', message: 'The on-demand comment read timed out' }));
+        abort.abort();
+      }, timeoutMs);
+      // Cut short the optional reads of the regular poll this read queues behind.
+      optional?.abort();
+      demandsQueued += 1;
+      void run(async () => {
+        demandsQueued -= 1;
+        if (settled) return;
+        settle(await commentTurn(ref, abort));
+      });
+    });
+  }
+
   if (!options.oneShot) armDeadline();
   const firstAttempt = run(poll);
 
@@ -757,6 +881,7 @@ function runSource(
     id: source,
     firstAttempt,
     pollPr,
+    newestComment,
     async stop(): Promise<void> {
       stopping = true;
       clearTimeout(pollTimer);
