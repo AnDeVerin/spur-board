@@ -228,8 +228,11 @@ describe('block.hold --watch comment', () => {
     expect((await b.watches()).at(-1)).toMatchObject({ baseline_id: null, baseline_at: null });
   });
 
-  it('refuses --watch comment on a closed GitHub issue', async () => {
-    const b = await setup({ read: okRead(BASELINE, 'closed') });
+  it.each([
+    ['its newest comment', BASELINE],
+    ['no comment read, as the adapter answers a closed issue', null],
+  ])('refuses --watch comment on a closed GitHub issue with %s', async (_name, newest) => {
+    const b = await setup({ read: okRead(newest, 'closed') });
     const refused = b.hold();
     await expect(refused).rejects.toMatchObject({ code: 'ticket_not_watchable' });
     const { hint } = (await refused.catch((error: unknown) => error)) as { hint: string };

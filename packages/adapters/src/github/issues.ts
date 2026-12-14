@@ -444,6 +444,10 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
       const gate = issueCommentGate(new Date(detail.updated_at).toISOString(), count);
       if (count === undefined || gate === undefined)
         throw new AdapterError('transient', 'GitHub issue omitted its comment count');
+      // Core refuses a watch on a closed issue, so its comments are not read: their request
+      // could only fail that refusal.
+      if (detail.state === 'closed')
+        return { status: 'ok', ticketStatus: detail.state, gate, newest: null };
       try {
         const newest = await readNewestComment(request, root, issueNo, count, ctx.signal);
         return { status: 'ok', ticketStatus: detail.state, gate, newest };

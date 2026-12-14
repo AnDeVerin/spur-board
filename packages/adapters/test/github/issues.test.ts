@@ -1198,6 +1198,28 @@ describe('GitHub Issues comment watch', () => {
   });
 
   it.each([
+    ['fails', () => new Response('', { status: 503 })],
+    ['is throttled', () => new Response('', { status: 429 })],
+  ])(
+    'newestComment reads no comments of a closed issue with comments, even when that read %s',
+    async (_name, comments) => {
+      const { fetcher, urls } = routed({
+        '/repos/acme/board/issues/1': () => Response.json(counted(1, 3, 'closed')),
+        [commentsOf(1)]: comments,
+      });
+      await expect(
+        labelAdapter(fetcher).newestComment?.(watch(1, 'x').ref, context()),
+      ).resolves.toEqual({
+        status: 'ok',
+        ticketStatus: 'closed',
+        gate: '2026-11-01T12:00:00.000Z|3',
+        newest: null,
+      });
+      expect(urls.map((url) => url.pathname)).toEqual(['/repos/acme/board/issues/1']);
+    },
+  );
+
+  it.each([
     ['a missing issue', () => new Response('', { status: 404 }), undefined, 'not_found'],
     ['a deleted issue', () => new Response('', { status: 410 }), undefined, 'not_found'],
     ['a denied issue', () => new Response('', { status: 403 }), undefined, 'no_access'],

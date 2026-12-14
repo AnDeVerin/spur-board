@@ -521,7 +521,8 @@ export const MIRROR_FAILURES: Record<MirrorFailureCode, { meaning: string; fix: 
  *   tracker restricts to a group or role counts as absent: `newest` is the newest unrestricted
  *   comment, or null, and the read stays one request.
  *   `newestComment` reads the ticket, then its newest comment, once each, and commits nothing;
- *   A6 and A7 apply.
+ *   A6 and A7 apply. For a closed GitHub issue, which core refuses to watch, it skips the
+ *   comment read and answers `newest: null`.
  */
 export interface Adapter {
   /** Stable id of this adapter instance; becomes `Batch.source`. */

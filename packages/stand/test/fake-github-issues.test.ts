@@ -254,12 +254,26 @@ describe('comments', () => {
 
   it('defaults the author to stand-reporter and works on a closed issue', async () => {
     ok(issue(fakes, 3, 'open'));
-    ok(issue(fakes, 3, 'close'));
     ok(issue(fakes, 3, 'comment'));
     expect(await newestComment(3)).toMatchObject({
       status: 'ok',
-      ticketStatus: 'closed',
+      ticketStatus: 'open',
       newest: { author: 'stand-reporter' },
+    });
+    ok(issue(fakes, 3, 'close'));
+    ok(issue(fakes, 3, 'comment', { body: 'after the close' }));
+    const listed = (await (
+      await get('/repos/stand-org/board/issues/3/comments?per_page=100')
+    ).json()) as { body: string; user: { login: string } }[];
+    expect(listed.at(-1)).toMatchObject({
+      body: 'after the close',
+      user: { login: 'stand-reporter' },
+    });
+    // The adapter reads no comments of a closed issue: core refuses to watch one.
+    expect(await newestComment(3)).toMatchObject({
+      status: 'ok',
+      ticketStatus: 'closed',
+      newest: null,
     });
   });
 
