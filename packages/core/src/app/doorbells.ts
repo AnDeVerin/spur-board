@@ -1699,6 +1699,19 @@ export async function closeTaskNotifications(trx: Trx, taskId: number, at: Date)
 }
 
 /**
+ * Ends the hold comment rings of task `taskId` for good, as an archive stops its watches: acked,
+ * and each `worker_not_reading` item they raised cleared by `actor`. A restore rings none again.
+ */
+export async function closeTaskHoldCommentNotifications(
+  trx: Trx,
+  taskId: number,
+  at: Date,
+  actor: ActorId,
+): Promise<void> {
+  await closeOwnedNotifications(trx, 'hold_comment', taskId, at, actor);
+}
+
+/**
  * Ends an operator conversation's block and follow-up rings, whoever answered or closed it: the
  * operation's grant already chose the actor. Exhaustion items are cleared by `actor`, and each
  * follow-up comment is marked read at its current revision.
@@ -1733,6 +1746,7 @@ const OWNED_KINDS = {
   conversation: ['block', 'answer'],
   turn: ['turn', 'turn_reminder'],
   task: ['answer', 'block', 'hold_comment', 'removed', 'turn', 'turn_reminder'],
+  hold_comment: ['hold_comment'],
 } as const satisfies Record<string, readonly Notification['kind'][]>;
 
 const OWNER_COLUMN = {
@@ -1740,6 +1754,7 @@ const OWNER_COLUMN = {
   conversation: 'block_id',
   turn: 'turn_id',
   task: 'task_id',
+  hold_comment: 'task_id',
 } as const satisfies Record<keyof typeof OWNED_KINDS, keyof Notification>;
 
 async function closeOwnedNotifications(

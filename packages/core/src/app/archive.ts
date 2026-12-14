@@ -3,7 +3,7 @@ import type { Row } from '../store/schema.ts';
 import { RECONCILED_KINDS } from '../domain/fromYou.ts';
 import { emit, taskChangeAt, type Trx } from './board-utils.ts';
 import { closeOpenBlock } from './blocks.ts';
-import { closeTaskNotifications } from './doorbells.ts';
+import { closeTaskHoldCommentNotifications, closeTaskNotifications } from './doorbells.ts';
 import { clearItem } from './feed.ts';
 import { taskSubject } from './subject.ts';
 import { closeTurns } from './turns.ts';
@@ -30,8 +30,8 @@ export async function retireTaskBlocks(
 
 /**
  * Takes a task off the board in the caller's transaction: closes its open blocks with outcome
- * `archived` and its unclosed turns, clears its board-derived items, cancels its unsent doorbells
- * and journals `task_archived`. Callers set their own extra columns (manual flags, the Done slot).
+ * `archived` and its unclosed turns, clears its board-derived items, ends its hold comment rings
+ * and their items, cancels its unsent doorbells and journals `task_archived`. Callers set their own extra columns (manual flags, the Done slot).
  */
 export async function archiveTask(
   trx: Trx,
@@ -51,6 +51,8 @@ export async function archiveTask(
     .orderBy('id')
     .execute();
   for (const item of items) await clearItem(trx, item.id, new Date(at), actor);
+  // A watched hold closed on a comment keeps its ring and item; the archive ends them too.
+  await closeTaskHoldCommentNotifications(trx, task.id, new Date(at), actor);
   await cancelTaskRings(trx, task);
   await trx
     .updateTable('task')

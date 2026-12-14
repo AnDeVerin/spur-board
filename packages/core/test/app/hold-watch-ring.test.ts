@@ -14,6 +14,7 @@ import {
   reconcileDueDoorbells,
   type Store,
 } from '../../src/index.ts';
+import { archiveTask } from '../../src/app/archive.ts';
 import { ringUndelivered } from '../../src/app/doorbells.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { sampleRows } from '../store/sample-rows.ts';
@@ -241,6 +242,25 @@ async function setup(
     advance(ms: number) {
       now += ms;
     },
+    /** `task.archive`'s core, by the operator. */
+    archive: () =>
+      scanTransaction(
+        store,
+        config,
+        async (trx) => {
+          const task = await trx.selectFrom('task').selectAll().executeTakeFirstOrThrow();
+          await archiveTask(trx, {
+            task,
+            reason: 'manual',
+            actor: 'operator',
+            at: new Date(now).toISOString(),
+          });
+        },
+        clock,
+      ),
+    /** Takes the archived task back onto the board. */
+    restore: () =>
+      store.db.updateTable('task').set({ membership: 'active', archive_reason: null }).execute(),
     notices: () => store.db.selectFrom('notification').selectAll().orderBy('id').execute(),
     items: () => store.db.selectFrom('operator_item').selectAll().execute(),
     doorbells: () =>
@@ -418,5 +438,28 @@ describe('the hold comment ring', () => {
     expect((await b.items()).map((item) => item.item_key)).toEqual([
       'worker_not_reading:hold_comment:1:operator',
     ]);
+  });
+
+  it('clears an exhausted hold comment item on archive, and a restore raises none', async () => {
+    const b = await setup();
+    await b.poll();
+    await b.ring();
+    const [raised] = await b.items();
+    expect(raised).toMatchObject({ kind: 'worker_not_reading', cleared_at: null });
+    b.advance(60_000);
+    await b.archive();
+    const [cleared] = await b.items();
+    expect(cleared?.cleared_at).not.toBeNull();
+    expect((await b.notices()).map((n) => n.acked_at)).toEqual([
+      new Date(Date.parse(LATER) + 60_000).toISOString(),
+    ]);
+
+    await b.restore();
+    b.advance(86_400_000);
+    await b.ring();
+    const items = await b.items();
+    expect(items).toHaveLength(1);
+    expect(items[0]?.cleared_at).not.toBeNull();
+    expect(b.sent).toEqual([]);
   });
 });
