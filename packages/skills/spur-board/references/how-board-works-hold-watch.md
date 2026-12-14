@@ -43,8 +43,8 @@ delivered ring needs no ack:
 - With no live session to ring, or when the ring is not delivered, the ring moves to the
   project's curator, unless the addressee is the curator. When that fails too, or with no
   curator, the operator gets a `worker_not_reading` item, and an operator addressee gets it at
-  once. The item names the hold and the task, never the comment's author or text; Retry on it
-  rings again.
+  once. The item names the hold, the task and the role rung, never the comment's author or
+  text. Retry on it rings again; Retry, Close or a task archive clears it.
 - Comment text stays with the hold. It never reaches the task history, Slack or an operator
   item.
 
