@@ -82,7 +82,8 @@ interface Behaviour {
   stop: () => CommandResult;
   flock: () => CommandResult;
   copy: (args: string[]) => CommandResult;
-  serviceInstall: (run: number) => CommandResult;
+  /** `env` is the environment the updater gave the child. */
+  serviceInstall: (run: number, env?: NodeJS.ProcessEnv) => CommandResult | Promise<CommandResult>;
   skills: (run: number) => CommandResult;
 }
 
@@ -281,7 +282,11 @@ async function stand() {
     skills: () => ok('[]\n'),
   };
 
-  const respond = (name: string, args: readonly string[]): CommandResult => {
+  const respond = (
+    name: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv | undefined,
+  ): CommandResult | Promise<CommandResult> => {
     switch (name) {
       case 'show':
         return behaviour.show();
@@ -302,7 +307,7 @@ async function stand() {
       case 'doctor':
         return behaviour.doctor((counts.doctor += 1));
       case 'service install':
-        return behaviour.serviceInstall((counts.service += 1));
+        return behaviour.serviceInstall((counts.service += 1), env);
       case 'skills install':
         return behaviour.skills((counts.skills += 1));
       default:
@@ -324,7 +329,7 @@ async function stand() {
     });
     events.push(name);
     await hooks.beforeCall?.(name);
-    return respond(name, args);
+    return respond(name, args, options?.env);
   };
 
   const ports: Partial<UpdatePorts> = {
@@ -530,6 +535,52 @@ async function acrossStopReasonMarker() {
     return install();
   };
   return s;
+}
+
+/**
+ * Makes the stand's `service install` child number `run` the real `runCli` in-process, with the
+ * env the updater gave it and its own systemctl runner; returns every call that runner saw.
+ * `olderUpdater` drops `BOARD_UPDATER_CHILD`, the updater's own version, as an updater older
+ * than 1.34.0 never sets it.
+ */
+function realServiceInstall(s: Stand, run: number, olderUpdater = false): string[][] {
+  const childCalls: string[][] = [];
+  const service = s.behaviour.serviceInstall;
+  s.behaviour.serviceInstall = async (count, given) => {
+    if (count !== run) return service(count, given);
+    const env = { ...given };
+    if (olderUpdater) delete env['BOARD_UPDATER_CHILD'];
+    const output = { stdout: '', stderr: '' };
+    const exitCode = await runCli(['--json', 'service', 'install'], {
+      env,
+      io: {
+        isTTY: false,
+        stdout: (text) => {
+          output.stdout += text;
+        },
+        stderr: (text) => {
+          output.stderr += text;
+        },
+      },
+      setup: {
+        home: env['HOME'] ?? '',
+        packageRoot: s.packageRoot,
+        nodePath: process.execPath,
+        daemonEntry: join(s.packageRoot, 'dist', 'daemon.mjs'),
+        runner: (command, args) => {
+          childCalls.push([command, ...args]);
+          return Promise.resolve(ok());
+        },
+        bind: () => Promise.resolve(null),
+      },
+    });
+    if (exitCode === 0) {
+      s.daemon.instance = randomUUID();
+      s.daemon.ready = true;
+    }
+    return { exitCode, ...output };
+  };
+  return childCalls;
 }
 
 describe('board update', () => {
@@ -1173,6 +1224,43 @@ describe('board update', () => {
     expect(errorOf(result.stderr).hint).toContain('restored from the backup');
     expect(s.calls.at(-3)?.args).toEqual([s.bin, 'copy-database', s.backup, s.dbFile]);
     expect(tree(s.packageRoot)).toEqual(original);
+  });
+
+  it('U4: refuses an update from a release older than 1.34.0 at the new service install', async () => {
+    const s = await stand();
+    const original = tree(s.packageRoot);
+    s.behaviour.view = () => ok('"1.35.0"\n');
+    s.behaviour.pack = () => ok('spur-board-1.35.0.tgz\n');
+    s.behaviour.install = () => {
+      writeFileSync(
+        join(s.packageRoot, 'package.json'),
+        '{"name":"spur-board","version":"1.35.0"}\n',
+      );
+      return ok();
+    };
+    const childCalls = realServiceInstall(s, 1, true);
+    const markers: (string | undefined)[] = [];
+    const install = s.behaviour.serviceInstall;
+    s.behaviour.serviceInstall = (count, given) => {
+      markers.push(given?.['BOARD_UPDATER_CHILD']);
+      return install(count, given);
+    };
+    const result = await s.run(['--json', 'update', '1.35.0']);
+
+    expect(result.exit, result.stderr).toBe(4);
+    const error = errorOf(result.stderr);
+    expect(error.code).toBe('update_rolled_back');
+    expect(error.hint).toContain('service install');
+    expect(error.hint).toContain('update_source_too_old');
+    expect(error.hint).toContain('`board update 1.34.0`');
+    expect(error.hint).toContain('`board update 1.35.0`');
+    expect(s.state().status).toBe('rolled-back');
+    expect(tree(s.packageRoot)).toEqual(original);
+    expect(s.counts.service).toBe(2);
+    // The marker is the updater's version read before npm put 1.35.0 in place, on the new
+    // package's install and the restore's alike, so a later minimum cannot be bypassed by it.
+    expect(markers).toEqual(['1.0.0', '1.0.0']);
+    expect(childCalls).toEqual([]);
   });
 
   it('U4: a check that blocks in only one doctor run does not roll back', async () => {
@@ -1937,6 +2025,56 @@ describe('board rollback', () => {
     expect(readFileSync(s.stateFile)).toEqual(stateBytes);
     expect(tree(s.packageRoot)).toEqual(installed);
     expect(after().filter((name) => name !== 'flock')).toEqual(['stop', 'service install']);
+  });
+
+  it('R4: a held lock on a stale update from a release older than 1.34.0 restarts the new package', async () => {
+    const s = await stand();
+    s.behaviour.view = () => ok('"1.35.0"\n');
+    s.behaviour.pack = () => ok('spur-board-1.35.0.tgz\n');
+    s.behaviour.install = () => {
+      writeFileSync(
+        join(s.packageRoot, 'package.json'),
+        '{"name":"spur-board","version":"1.35.0"}\n',
+      );
+      return ok();
+    };
+    expect((await s.run(['--json', 'update', '1.35.0'])).exit).toBe(0);
+    // An update whose updater died after npm replaced the package leaves the record in progress.
+    writeFileSync(
+      s.stateFile,
+      JSON.stringify({ ...s.state(), status: 'in-progress', finishedAt: null, reason: null }),
+    );
+    writeFileSync(join(dirname(s.dbFile), 'secrets.env'), '', { mode: 0o600 });
+    const childCalls = realServiceInstall(s, 2);
+    const markers: (string | undefined)[] = [];
+    const install = s.behaviour.serviceInstall;
+    s.behaviour.serviceInstall = (count, given) => {
+      markers.push(given?.['BOARD_UPDATER_CHILD']);
+      return install(count, given);
+    };
+    s.ports.lockWaitMs = 1_000;
+    writeFileSync(join(dirname(s.dbFile), 'board.lock'), '4242\n');
+    s.behaviour.flock = () => fail(75, '');
+    const result = await s.run(['--json', 'rollback', '--yes']);
+
+    expect(result.exit).toBe(4);
+    const error = errorOf(result.stderr);
+    expect(error.code).toBe('config');
+    expect(error.hint).toContain('lock wait');
+    expect(error.hint).not.toContain('update_source_too_old');
+    expect(error.hint).not.toContain('did not start again');
+    expect(s.counts.service).toBe(2);
+    // The rollback runs as the installed 1.35.0, so its child carries that version.
+    expect(markers).toEqual(['1.35.0']);
+    expect(childCalls).toContainEqual([
+      'systemctl',
+      '--user',
+      'enable',
+      '--now',
+      'spur-board.service',
+    ]);
+    expect(readFileSync(s.unitPaths.unitFile, 'utf8')).not.toContain('BOARD_UPDATER_CHILD');
+    expect(s.state().status).toBe('in-progress');
   });
 
   it('R5: keeps the live database in a recovery copy before the restore', async () => {

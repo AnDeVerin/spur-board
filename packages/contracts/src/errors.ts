@@ -427,6 +427,16 @@ export const ERRORS = {
     hint: 'Fix the cause named in this error, then run `board update` again.',
     recovery: noRetry('Fix the reported cause, then run `board update` again.'),
   }),
+  update_source_too_old: spec('update_source_too_old', {
+    status: null,
+    exit: EXIT_CODES.config,
+    message:
+      'The update started on a release too old to update straight to this one, so the new version did not start.',
+    hint: 'Update to the release the error names first, then run `board update` again.',
+    recovery: noRetry(
+      'Update to the release the error names first, then run `board update` again.',
+    ),
+  }),
   rollback_failed: spec('rollback_failed', {
     status: null,
     exit: EXIT_CODES.config,

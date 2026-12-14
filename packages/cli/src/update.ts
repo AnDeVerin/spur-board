@@ -37,6 +37,7 @@ import {
   type CommandResult,
   type RunOptions,
 } from './service.ts';
+import { bundledSkillVersion } from './skills.ts';
 import { waitForTarball } from './tarball.ts';
 
 /**
@@ -332,6 +333,58 @@ function compareCore(left: string, right: string): number {
   return 0;
 }
 
+/**
+ * The oldest release a direct update to a later one may start from: before it, a rollback
+ * restores the backup without keeping a copy of the changes the new version made.
+ */
+const MIN_SOURCE_VERSION = '1.34.0';
+
+/**
+ * Set in the env of every child this updater runs to the version of the updater itself. The
+ * guard lets a `service install` through only when that version is at least
+ * {@link MIN_SOURCE_VERSION}, whose rollback keeps the recovery copy (the restart after a failed
+ * stop, on a stale record too); a later release that raises the minimum still refuses the
+ * children of an updater below it. Older updaters never set it. The unit gets only the env
+ * entries `servicePaths` picks, so the daemon never sees it.
+ */
+const UPDATER_CHILD_ENV = 'BOARD_UPDATER_CHILD';
+
+/** The fields of `state.json` the guard reads, so a later required field cannot turn it off. */
+const guardStateSchema = z.object({ status: z.string(), from: z.string(), to: z.string() });
+
+/**
+ * Refuses `service install` when it is the new version's step of an update that a release older
+ * than {@link MIN_SOURCE_VERSION} started; any unreadable state lets the install go ahead.
+ */
+export async function refuseDirectUpdate(options: {
+  env: NodeJS.ProcessEnv;
+  home: string;
+  packageRoot?: string | undefined;
+}): Promise<void> {
+  const parent = options.env[UPDATER_CHILD_ENV];
+  if (parent && VERSION.test(parent) && compareCore(parent, MIN_SOURCE_VERSION) >= 0) return;
+  const file = join(resolve(dataDirectory(options.env, options.home)), 'update', 'state.json');
+  let parsed: ReturnType<typeof guardStateSchema.safeParse>;
+  try {
+    parsed = guardStateSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+  } catch {
+    return;
+  }
+  if (!parsed.success) return;
+  const { status, from, to } = parsed.data;
+  if (status !== 'in-progress') return;
+  if (compareCore(from, MIN_SOURCE_VERSION) >= 0 || compareCore(to, MIN_SOURCE_VERSION) <= 0) {
+    return;
+  }
+  if ((await bundledSkillVersion(options.packageRoot)) !== to) return;
+  throw new CliError(
+    'update_source_too_old',
+    undefined,
+    undefined,
+    `The update from ${from} to ${to} started on a release older than ${MIN_SOURCE_VERSION}, whose rollback keeps no copy of the changes the new version makes. Run \`board update ${MIN_SOURCE_VERSION}\` first, then \`board update ${to}\`. If you ran this by hand and no update is running, an earlier update stopped part way: run \`board rollback\` first, which prints what a rollback loses before it changes anything, and run \`board rollback --yes\` only after reading that. Before you update again, move any database copy the rollback names out of update/db/, which the older updater empties.`,
+  );
+}
+
 function unitLines(text: string): { execStart: string; environment: string[] } {
   const lines = text.split('\n');
   return {
@@ -473,7 +526,10 @@ class Updater {
   /** This shell's data directory and config file, absolute even for a relative HOME. */
   readonly dataDir: string;
   readonly configFile: string;
-  /** The env of the package's own children: HOME and BOARD_HOME absolute, as this shell's. */
+  /**
+   * The env of the package's own children: HOME and BOARD_HOME absolute, as this shell's, and
+   * {@link UPDATER_CHILD_ENV} set to this updater's version.
+   */
   readonly childEnv: NodeJS.ProcessEnv;
   readonly updateDir: string;
   readonly stateFile: string;
@@ -494,10 +550,19 @@ class Updater {
     this.dataDir = resolve(dataDirectory(options.env, options.home));
     this.configFile = resolve(configFile(options.env, options.home));
     const boardHome = options.env['BOARD_HOME'];
+    // Read before any install or restore replaces the package this code runs from. An unreadable
+    // version sets the marker empty, so neither it nor an inherited one lets the guard pass.
+    let ownVersion = '';
+    try {
+      ownVersion = packageVersion(this.ports.packageRoot);
+    } catch {
+      // The guard runs in full.
+    }
     this.childEnv = {
       ...options.env,
       HOME: resolve(options.home),
       ...(boardHome ? { BOARD_HOME: resolve(boardHome) } : {}),
+      [UPDATER_CHILD_ENV]: ownVersion,
     };
     this.updateDir = join(this.dataDir, 'update');
     this.stateFile = join(this.updateDir, 'state.json');
