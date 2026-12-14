@@ -1457,10 +1457,12 @@ describe('curator scenarios', () => {
     );
     const [ring = ''] = await rings();
     expect(ring).toContain(`hold ${id} ended`);
-    expect(ring).toContain('stand-reporter');
     expect(ring).toContain('#issuecomment-');
     expect(ring).toContain('untrusted');
-    expect(ring).toContain('Blue, please.');
+    // What the commenter wrote, their name included, follows the untrusted text marker.
+    const marker = ring.indexOf('untrusted');
+    expect(ring.indexOf('author "stand-reporter"')).toBeGreaterThan(marker);
+    expect(ring.indexOf('Blue, please.')).toBeGreaterThan(marker);
     const { turn, why } = await op<{
       turn: { closed: unknown; taken: { by: string } | null } | null;
       why: { holds: string[] };
