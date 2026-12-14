@@ -10,6 +10,7 @@ import {
   roleCanUseOperation,
   type Config,
   type PrPoller,
+  type TicketCommentReader,
 } from '@spur-board/contracts';
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import type { z } from 'zod';
@@ -87,6 +88,8 @@ export function createOperationRegistry(deps: {
   reapplyInbound?: () => ReapplyInbound | undefined;
   /** Read at operation time: the adapter runner starts after the registry and may be absent. */
   prPoller?: () => PrPoller['pollPr'] | undefined;
+  /** Read at operation time: the adapter runner's on-demand newest-comment read for `block.hold`. */
+  commentReader?: () => TicketCommentReader['newestComment'] | undefined;
   /**
    * Read at operation time: the sources the running adapter runner pauses for the rate budget,
    * reported by `status.get` `sources[].waitsForBudget`; absent before the runner starts.
@@ -116,7 +119,7 @@ export function createOperationRegistry(deps: {
   const items = createItemMutations(deps);
   const membership = createMembershipMutations(config);
   const links = createLinkMutations(config, { prPoller: deps.prPoller });
-  const blocks = createBlockMutations(config);
+  const blocks = createBlockMutations(config, { commentReader: deps.commentReader });
   const taskQueries = createTaskQueries({
     config,
     clock,

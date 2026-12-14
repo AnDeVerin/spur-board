@@ -47,11 +47,13 @@ import {
   type WarnSkippedRow,
   type WarnSkipped,
 } from '../store/json.ts';
+import type { Row } from '../store/schema.ts';
 import type { Store } from '../store/store.ts';
 import {
   emit,
   markTaskChanged,
   parseDefaultBranch,
+  closedIssue,
   pastReopenFloor,
   projectForKey,
   projectForSource,
@@ -81,6 +83,7 @@ import { isOperatorReview } from './review-reports.ts';
 import { cancellingTurn, oursOf } from './review-rounds.ts';
 import { syncReviewTask, workedColumn } from './review-tasks.ts';
 import { recordApprovalPairs } from './approval-watch.ts';
+import { applyCommentRead, openWatches } from './holds.ts';
 
 function refKey(ref: EntityRef): string {
   switch (ref.kind) {
@@ -91,11 +94,6 @@ function refKey(ref: EntityRef): string {
     case 'session':
       return `session:${ref.id}`;
   }
-}
-
-/** A closed issue of a GitHub Issues tracker, which lists only open issues. */
-function closedIssue(project: Config['projects'][number], status: string): boolean {
-  return project.tracker.type === 'github-issues' && status === 'closed';
 }
 
 async function updateTerminal(
@@ -418,13 +416,14 @@ async function hideMergedLinks(trx: Trx, taskId: number, at: string): Promise<vo
   await trx.updateTable('link').set({ reopen_hidden_at: at }).where('id', 'in', hidden).execute();
 }
 
+/** Applies one ticket fact; the task it applied to, or undefined when it applied to none. */
 async function ticket(
   trx: Trx,
   config: Config,
   fact: TicketFacts,
   at: string,
   source: string,
-): Promise<void> {
+): Promise<Row<'task'> | undefined> {
   if (fact.trackerId !== source) throw new Error('Ticket from an unconfigured tracker');
   await trx
     .deleteFrom('source_miss')
@@ -488,9 +487,9 @@ async function ticket(
       .executeTakeFirstOrThrow();
   }
   if (task === undefined) task = pending;
-  if (task?.manual_exclude === 1) return;
+  if (task?.manual_exclude === 1) return undefined;
   if (task === undefined) {
-    if (!fact.inFilter || closedIssue(project, fact.status)) return;
+    if (!fact.inFilter || closedIssue(project, fact.status)) return undefined;
     task = await trx
       .insertInto('task')
       .values({
@@ -582,6 +581,7 @@ async function ticket(
   }
   if (previousKey !== fact.key || previousMembership === 'archived')
     await reconcileTaskPrs(trx, config, task.id, at);
+  return task;
 }
 
 /**
@@ -1477,6 +1477,10 @@ export function createObservationCore(deps: {
         .execute();
       const feedbackCursors = await pollFeedbackCursors(store.db, config, linked);
       const continuations = await heldContinuations(store.db, source, linked);
+      const commentWatches =
+        project !== undefined && source === trackerSourceId(project)
+          ? await openWatches(store.db, project)
+          : [];
       return {
         terminalPrs,
         prRechecks,
@@ -1499,6 +1503,7 @@ export function createObservationCore(deps: {
         ...(feedbackCursors.length === 0 ? {} : { feedbackCursors }),
         ...(continuations.length === 0 ? {} : { continuations }),
         ...(reviewOnlyPrs.length === 0 ? {} : { reviewOnlyPrs }),
+        ...(commentWatches.length === 0 ? {} : { commentWatches }),
       };
     },
     async observe(source, observation: AcceptedObservation) {
@@ -1642,9 +1647,11 @@ export function createObservationCore(deps: {
         // changed, so no event dispatches their tasks.
         const confirmedCancels: PrFacts[] = [];
         for (const item of orderedItems) {
-          if (item.kind === 'ticket')
-            await ticket(trx, config, item.facts, batch.observedAt, source);
-          else if (item.kind === 'pr') {
+          if (item.kind === 'ticket') {
+            const task = await ticket(trx, config, item.facts, batch.observedAt, source);
+            if (task !== undefined && item.comments !== undefined)
+              await applyCommentRead(trx, config, task, item.comments, batch.observedAt);
+          } else if (item.kind === 'pr') {
             if (
               await pr(
                 trx,

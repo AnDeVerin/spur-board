@@ -60,6 +60,11 @@ export async function markTaskChanged(trx: Trx, taskId: number, at: string): Pro
     .execute();
 }
 
+/** A closed issue of a GitHub Issues tracker, which lists only open issues. */
+export function closedIssue(project: Config['projects'][number], status: string): boolean {
+  return project.tracker.type === 'github-issues' && status === 'closed';
+}
+
 /** Whether a ticket status is done: a Jira done status, or a closed GitHub Issue. */
 export function ticketDone(project: Config['projects'][number], status: string): boolean {
   return project.tracker.type === 'jira'

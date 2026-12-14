@@ -1,5 +1,5 @@
 import { startAdapters, type AdapterRunner, type StartAdaptersOptions } from '@spur-board/adapters';
-import { BOARD_TICK_MS, err, type PrPoller } from '@spur-board/contracts';
+import { BOARD_TICK_MS, err, type PrPoller, type TicketCommentReader } from '@spur-board/contracts';
 import { createObservationCore, tickBoard, type Store } from '@spur-board/core';
 import type { ModuleContext, ModuleEntry } from './lifecycle.ts';
 import { createJob } from './scheduler.ts';
@@ -7,7 +7,10 @@ import { createJob } from './scheduler.ts';
 interface BoardModuleOptions {
   /** Test seams preserve the real core and lifecycle behavior. */
   core?: ReturnType<typeof createObservationCore>;
-  /** Replaces `startAdapters`; a stand-in runner may leave out `pollPr` and `budgetWaits`. */
+  /**
+   * Replaces `startAdapters`; a stand-in runner may leave out `pollPr`, `newestComment` and
+   * `budgetWaits`.
+   */
   startAdapters?: (...args: Parameters<typeof startAdapters>) => AdapterRunner;
   tick?: typeof tickBoard;
   /** Called only after a tick resolves; a failed or stalled tick never calls it. */
@@ -18,7 +21,8 @@ interface BoardModuleOptions {
  * Compose the board's timer and adapter runner without adding lifecycle state to main. `tick`
  * runs the board-core job once more behind its active run and resolves when that run settles.
  * `pollPr` forwards to the running runner: `stopped` before its start and after its stop,
- * `unsupported` for a runner without on-demand polls. `budgetWaits` reads the running runner's
+ * `unsupported` for a runner without on-demand polls; `newestComment` forwards the same way.
+ * `budgetWaits` reads the running runner's
  * rate budget pauses, none before its start and after its stop.
  */
 export function createBoardModules(
@@ -28,6 +32,7 @@ export function createBoardModules(
   entries: ModuleEntry[];
   tick: () => Promise<void>;
   pollPr: PrPoller['pollPr'];
+  newestComment: TicketCommentReader['newestComment'];
   budgetWaits: () => ReadonlySet<string> | undefined;
 } {
   const coreCtx = ctxFor('board-core');
@@ -118,10 +123,24 @@ export function createBoardModules(
     }
     return runner.pollPr(source, ref, pollOptions);
   };
+  const newestComment: TicketCommentReader['newestComment'] = (source, ref, readOptions) => {
+    if (runner === undefined) {
+      return Promise.resolve(
+        err({ kind: 'stopped', message: 'The adapter runner is not running.' }),
+      );
+    }
+    if (runner.newestComment === undefined) {
+      return Promise.resolve(
+        err({ kind: 'unsupported', message: 'The adapter runner reads no ticket comment.' }),
+      );
+    }
+    return runner.newestComment(source, ref, readOptions);
+  };
   return {
     entries,
     tick: () => boardCore.trigger(),
     pollPr,
+    newestComment,
     budgetWaits: () => runner?.budgetWaits,
   };
 }
