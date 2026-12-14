@@ -61,6 +61,11 @@
   selection.
 - A PR's commits are read only once core requests it: a PR created after its issue is only
   discovered on the first poll, so poll twice before reading its `approvals`.
+- `fake github issue <n> comment [--author login] [--text t]` adds a comment at the stand clock,
+  by `stand-reporter` by default, on an open or closed issue. It moves the issue's `updatedAt`
+  and comment count; `issues/<n>/comments` lists comments oldest first, 100 a page, each
+  `html_url` ending `#issuecomment-<id>`. Follow it with `pnpm stand poll`. Scenario
+  `hold-ticket-comment` holds with `--watch comment` and waits for such a comment.
 - `fake github issue <n> project-status <Backlog|Ready|Done|none|archived|removed>` sets the
   issue's Status in the one fake GitHub Project, `stand-org/1` ("Stand roadmap", field `Status`);
   `none` clears the field, `archived` archives the item, `removed` takes the issue out; follow it
