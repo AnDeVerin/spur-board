@@ -789,6 +789,37 @@ describe('Jira comment watch', () => {
     });
   });
 
+  it.each([
+    ['group', { type: 'group', value: 'jira-staff', identifier: 'g-1' }],
+    ['role', { type: 'role', value: 'Administrators' }],
+  ])(
+    'reports a comment restricted to a %s without its author or text',
+    async (_name, visibility) => {
+      const { fetcher } = routes([issue('100', 'PROJ-1')], () =>
+        page([{ ...comment('903', adf('Internal only')), visibility }]),
+      );
+      const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
+      expect(batchSchema.parse(batch)).toEqual(batch);
+      expect(batch.items[0]).toMatchObject({
+        comments: {
+          gate: GATE,
+          newest: {
+            id: '903',
+            author: null,
+            at: '2025-12-31T11:00:00.000Z',
+            url: `${BASE}/browse/PROJ-1?focusedCommentId=903`,
+            excerpt: '',
+          },
+        },
+      });
+      const json = JSON.stringify(batch);
+      expect(json).not.toContain('Internal only');
+      expect(json).not.toContain('Rae Porter');
+      expect(json).not.toContain('acc-1');
+      expect(json).not.toContain(visibility.value);
+    },
+  );
+
   it('reads no ticket for a watch it neither lists nor is asked for', async () => {
     const { fetcher, calls } = routes([issue('100', 'PROJ-1')]);
     const batch = await adapter(fetcher).source.poll(watched([watch('555', 'PROJ-55', 'older')]));
@@ -871,6 +902,33 @@ describe('Jira comment watch', () => {
       status: 'ok',
       gate: GATE,
       newest: { id: '900', author: 'Rae Porter' },
+    });
+  });
+
+  it('newestComment reports a restricted comment without its author or text', async () => {
+    const { fetcher } = routes(
+      [],
+      () =>
+        page([
+          {
+            ...comment('904', adf('Internal only')),
+            visibility: { type: 'group', value: 'staff' },
+          },
+        ]),
+      (id) => issue(id, 'PROJ-1'),
+    );
+    const value = await adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context());
+    expect(ticketCommentValueSchema.parse(value)).toEqual({
+      status: 'ok',
+      ticketStatus: 'Ready',
+      gate: GATE,
+      newest: {
+        id: '904',
+        author: null,
+        at: '2025-12-31T11:00:00.000Z',
+        url: `${BASE}/browse/PROJ-1?focusedCommentId=904`,
+        excerpt: '',
+      },
     });
   });
 

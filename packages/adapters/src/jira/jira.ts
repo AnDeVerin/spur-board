@@ -93,6 +93,8 @@ const commentPageWire = z.object({
         .nullish(),
       body: adfNode.nullish(),
       created: timestamp,
+      // Present when a group or role restricts who can read the comment; only its presence counts.
+      visibility: z.object({}).nullish(),
     }),
   ),
 });
@@ -377,7 +379,11 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
     }
   }
 
-  /** The newest comment of `issue` the token can see, or null when it has none. */
+  /**
+   * The newest comment of `issue` the token can see, or null when it has none. A comment
+   * restricted to a group or role still counts, but exports no author and no excerpt: the Board
+   * cannot tell whether whoever it rings may read it.
+   */
   async function readNewestComment(
     tracker: JiraTracker,
     issue: { id: string; key: string },
@@ -396,13 +402,16 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
     if (newest === undefined) return null;
     const url = new URL(`/browse/${encodeURIComponent(issue.key)}`, tracker.baseUrl);
     url.searchParams.set('focusedCommentId', newest.id);
+    const at = new Date(newest.created).toISOString();
+    if (newest.visibility !== undefined && newest.visibility !== null)
+      return { id: newest.id, author: null, at, url: url.toString(), excerpt: '' };
     const author = [newest.author?.displayName, newest.author?.accountId].find(
       (name) => name !== undefined && name !== null && name.length > 0,
     );
     return {
       id: newest.id,
       author: author?.slice(0, 256) ?? null,
-      at: new Date(newest.created).toISOString(),
+      at,
       url: url.toString(),
       excerpt: (newest.body === undefined || newest.body === null ? '' : adfText(newest.body))
         .trim()

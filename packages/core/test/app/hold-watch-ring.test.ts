@@ -319,6 +319,20 @@ describe('the hold comment ring', () => {
     );
   });
 
+  it('rings a restricted comment with no author, excerpt or marker', async () => {
+    const b = await setup({ sessions: ['worker-1'] });
+    await b.poll(newComment({ author: null, excerpt: '' }));
+    await b.ring();
+    const [notice] = await b.notices();
+    expect(b.sent).toEqual([
+      {
+        session: 'worker-1',
+        text: `${KEY} hold B1 ended: new restricted comment in the ticket, ${newComment().url}. Hold reason: ${REASON}; see board task ${KEY} (N${String(notice?.id)}-1)`,
+      },
+    ]);
+    expect(notice?.acked_at).toBe(LATER);
+  });
+
   it('the ring is due at the poll time', async () => {
     const b = await setup({ sessions: ['worker-1'] });
     await b.poll();
