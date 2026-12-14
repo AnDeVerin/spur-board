@@ -48,11 +48,15 @@ delivered ring needs no ack:
   spaces, runs of spaces become one, and `"` becomes `'`. The excerpt and the reason are cut to
   200 characters and the author to 64, a cut one ending in `…`. An author the tracker does not
   name reads `author unknown`.
+- An operator addressee's ring goes to the live session of the project's operator Spur
+  project, even with Slack set up.
 - With no live session to ring, or when the ring is not delivered, the ring moves to the
-  project's curator, unless the addressee is the curator. When that fails too, or with no
-  curator, the operator gets a `worker_not_reading` item, and an operator addressee gets it at
-  once. The item names the hold, the task and the role rung, never the comment's author or
-  text. Retry on it rings again; Retry, Close or a task archive clears it.
+  project's curator, unless the addressee is the curator or the operator. When that fails too,
+  or with no curator, the operator gets a `worker_not_reading` item, and an operator addressee
+  gets it as soon as its ring fails. The item names the hold, the task and the role rung, never
+  the comment's author or text. Retry on it rings that role again: the session it picks now,
+  or the item again at once when that role still has no live session. Retry, Close or a task
+  archive clears it.
 - Comment text stays with the hold. It never reaches the task history, Slack or an operator
   item.
 

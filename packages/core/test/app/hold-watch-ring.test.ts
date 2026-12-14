@@ -9,12 +9,15 @@ import {
 } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  createApply,
   createObservationCore,
+  createOperationRegistry,
   createSender,
   reconcileDueDoorbells,
   type Store,
 } from '../../src/index.ts';
 import { archiveTask } from '../../src/app/archive.ts';
+import type { Trx } from '../../src/app/board-utils.ts';
 import { ringUndelivered } from '../../src/app/doorbells.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { sampleRows } from '../store/sample-rows.ts';
@@ -27,7 +30,7 @@ const SOURCE = 'github-issues:board:o/r';
 const REASON = 'waiting for the reporter to answer in the ticket';
 const SECRET = 'secret answer';
 
-function boardConfig(curator: boolean): Config {
+function boardConfig(curator: boolean, operator = false): Config {
   return configSchema.parse({
     projects: [
       {
@@ -38,6 +41,7 @@ function boardConfig(curator: boolean): Config {
         spurProjects: [
           { name: 'worker', role: 'worker' },
           ...(curator ? [{ name: 'cur', role: 'curator' }] : []),
+          ...(operator ? [{ name: 'op', role: 'operator' }] : []),
         ],
       },
     ],
@@ -76,20 +80,71 @@ const newComment = (over: Partial<TicketComment> = {}): TicketComment => ({
 });
 
 /**
+ * Inserts the live session `id`: in Spur project `cur` for a `cur-` id, `op` for an `op-` id, else
+ * `worker` and linked to the task as a worker.
+ */
+async function addSession(trx: Trx, id: string, index: number): Promise<void> {
+  const linked = !id.startsWith('cur-') && !id.startsWith('op-');
+  const project = linked ? 'worker' : id.slice(0, id.indexOf('-'));
+  await trx
+    .insertInto('session_snapshot')
+    .values({
+      ...sampleRows.session_snapshot,
+      id,
+      spur_project: project,
+      state: 'waiting',
+      detail: JSON.stringify({
+        id,
+        spurProject: project,
+        branch: null,
+        pr: null,
+        links: {},
+        lifecycle: 'running',
+        health: 'waiting',
+        healthSince: AT,
+        lastActivityAt: null,
+        endedAt: null,
+        endReason: null,
+      }),
+      first_seen: new Date(Date.parse(AT) + index * 1000).toISOString(),
+      ended_at: null,
+      end_reason: null,
+      absent_since: null,
+    })
+    .execute();
+  if (linked)
+    await trx
+      .insertInto('link')
+      .values({
+        ...sampleRows.link,
+        id: index + 1,
+        entity: 'session',
+        repo: null,
+        number: null,
+        pr_state: null,
+        session_id: id,
+        role: 'worker',
+        created_at: new Date(Date.parse(AT) + index * 1000).toISOString(),
+      })
+      .execute();
+}
+
+/**
  * A task with an open watched hold addressed to `addressee`, the sessions named in `sessions`
- * (each live and linked as a worker unless it is the curator `cur-1`) and, with `turnBy`, an
+ * (`addSession`) and, with `turnBy`, an
  * open worker turn taken by that session.
  */
 async function setup(
   options: {
     curator?: boolean;
+    operator?: boolean;
     sessions?: string[];
     turnBy?: string;
     addressee?: AddresseeRole;
     reason?: string;
   } = {},
 ) {
-  const config = boardConfig(options.curator ?? false);
+  const config = boardConfig(options.curator ?? false, options.operator ?? false);
   const { store } = openTempStore('core-hold-ring-');
   stores.push(store);
   let now = Date.parse(LATER);
@@ -108,50 +163,7 @@ async function setup(
         column: 'dev',
       })
       .execute();
-    for (const [index, id] of (options.sessions ?? []).entries()) {
-      const curator = id.startsWith('cur-');
-      await trx
-        .insertInto('session_snapshot')
-        .values({
-          ...sampleRows.session_snapshot,
-          id,
-          spur_project: curator ? 'cur' : 'worker',
-          state: 'waiting',
-          detail: JSON.stringify({
-            id,
-            spurProject: curator ? 'cur' : 'worker',
-            branch: null,
-            pr: null,
-            links: {},
-            lifecycle: 'running',
-            health: 'waiting',
-            healthSince: AT,
-            lastActivityAt: null,
-            endedAt: null,
-            endReason: null,
-          }),
-          first_seen: new Date(Date.parse(AT) + index * 1000).toISOString(),
-          ended_at: null,
-          end_reason: null,
-          absent_since: null,
-        })
-        .execute();
-      if (!curator)
-        await trx
-          .insertInto('link')
-          .values({
-            ...sampleRows.link,
-            id: index + 1,
-            entity: 'session',
-            repo: null,
-            number: null,
-            pr_state: null,
-            session_id: id,
-            role: 'worker',
-            created_at: new Date(Date.parse(AT) + index * 1000).toISOString(),
-          })
-          .execute();
-    }
+    for (const [index, id] of (options.sessions ?? []).entries()) await addSession(trx, id, index);
     if (options.turnBy !== undefined)
       await trx
         .insertInto('turn')
@@ -199,6 +211,10 @@ async function setup(
       .execute();
   });
   const core = createObservationCore({ store, config, clock });
+  const retryOp = createOperationRegistry({ config, clock, completeSince: core.completeSince })[
+    'item.retry'
+  ];
+  const apply = createApply({ store, clock, config });
   const sender = createSender({
     store,
     config,
@@ -242,6 +258,11 @@ async function setup(
     advance(ms: number) {
       now += ms;
     },
+    /** `board item retry` on the item `id`, by the operator. */
+    retry: (id: number) => apply(retryOp, { item: `I${String(id)}` }, 'operator'),
+    /** Starts the live session `id` (`addSession`). */
+    addSession: (id: string, index: number) =>
+      store.transaction((trx) => addSession(trx, id, index)),
     /** `task.archive`'s core, by the operator. */
     archive: () =>
       scanTransaction(
@@ -427,6 +448,52 @@ describe('the hold comment ring', () => {
     expect(items[0]?.text).toContain('Hold B1 on o/r#9 ended on a new ticket comment');
     expect(JSON.stringify(items)).not.toContain(SECRET);
     expect(JSON.stringify(items)).not.toContain('reporter');
+  });
+
+  it('rings the live operator session for an operator addressee', async () => {
+    const b = await setup({ operator: true, sessions: ['op-1'], addressee: 'operator' });
+    await b.poll();
+    await b.ring();
+    expect(b.sent.map((entry) => entry.session)).toEqual(['op-1']);
+    expect(b.sent[0]?.text).toContain(`${KEY} hold B1 ended: new comment in the ticket`);
+    expect(await b.items()).toEqual([]);
+  });
+
+  it('retries an operator addressee item into the operator session that started since', async () => {
+    const b = await setup({ operator: true, addressee: 'operator' });
+    await b.poll();
+    await b.ring();
+    expect(b.sent).toEqual([]);
+    const [item] = await b.items();
+    expect(item?.item_key).toBe('worker_not_reading:hold_comment:1:operator');
+
+    await b.addSession('op-1', 0);
+    b.advance(60_000);
+    await b.retry(item?.id ?? 0);
+    await b.ring();
+    expect(b.sent.map((entry) => entry.session)).toEqual(['op-1']);
+    const items = await b.items();
+    expect(items).toHaveLength(1);
+    expect(items[0]?.cleared_at).not.toBeNull();
+    expect((await b.notices())[0]?.acked_at).not.toBeNull();
+  });
+
+  it('retries the item after the curator hop into the curator session that started since', async () => {
+    const b = await setup({ curator: true });
+    await b.poll();
+    await b.ring();
+    await b.ring();
+    const [item] = await b.items();
+    expect(item?.item_key).toBe('worker_not_reading:hold_comment:1:curator');
+
+    await b.addSession('cur-1', 0);
+    b.advance(60_000);
+    await b.retry(item?.id ?? 0);
+    await b.ring();
+    expect(b.sent.map((entry) => entry.session)).toEqual(['cur-1']);
+    const items = await b.items();
+    expect(items).toHaveLength(1);
+    expect(items[0]?.cleared_at).not.toBeNull();
   });
 
   it('raises the operator item at once for an operator addressee', async () => {

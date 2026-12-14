@@ -375,8 +375,9 @@ async function registerRemovedNotification(
 
 /**
  * Register the one ring that a new ticket comment ended a watched hold, for `role`. A live
- * `session` is rung ahead of the role routing. An operator addressee is registered too: it has no
- * session, so the ring ends at once in the operator item (`endNotification`).
+ * `session` is rung ahead of the role routing. An operator addressee's ring goes to the live
+ * session of the project's operator Spur project; with none it ends at once in the operator item
+ * (`endNotification`), whose Retry looks for that session again.
  */
 async function registerHoldCommentNotification(
   trx: Trx,
@@ -894,8 +895,12 @@ export async function selectNotificationRecipient(
     }
     case 'worker':
     case 'operator': {
-      // A block or turn ring goes to the operator project; an answer to the session that asked.
-      if (addressee.kind === 'operator' && (n.kind === 'block' || n.kind === 'turn'))
+      // A block, turn or hold comment ring goes to the operator project; an answer to the
+      // session that asked.
+      if (
+        addressee.kind === 'operator' &&
+        (n.kind === 'block' || n.kind === 'turn' || n.kind === 'hold_comment')
+      )
         return bestProjectSession(trx, operatorSpurProject(config, await noticeProject(trx, n)));
       const authorId = n.author_session;
       if (addressee.kind === 'operator')
