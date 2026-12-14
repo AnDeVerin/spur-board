@@ -7,6 +7,7 @@ import {
   liveSession,
   notificationAddressedTo,
   selectNotificationRecipient,
+  sessionLink,
 } from './doorbells.ts';
 
 // A hold is an open block of type `hold`: the task waits for an answer from outside the Board.
@@ -91,7 +92,8 @@ export async function turnRecipient(
 
 /**
  * The session a held turn is with: for an untaken turn the session its last delivered ring
- * reached while that one is live and still addressed by the role, else `turnRecipient`. A
+ * reached while that one is live and still addressed by the role; for a worker turn whose taker is
+ * no longer a linked worker, role routing; else `turnRecipient`. A
  * notification's `recipient_session` names the next ring's target, set before that ring is sent
  * (`reconcileDoorbells`), so the delivered `doorbell` outbox row is read instead. The hold
  * silencing, the stall scan of a held turn and the hold release notice share it.
@@ -151,6 +153,19 @@ export async function heldTurnRecipient(
       ))
     )
       return rung;
+  } else if (turn.role === 'worker') {
+    // A worker taker counts while it is still a linked worker; once unlinked, role routing,
+    // which never picks an unlinked worker.
+    const taken = await takenRecipient(trx, turn);
+    if (
+      taken !== undefined &&
+      (await sessionLink(trx, turn.task_id, 'worker', taken.sessionId)) === undefined
+    )
+      return selectNotificationRecipient(
+        trx,
+        { task_id: turn.task_id, role: turn.role, author_session: null },
+        config,
+      );
   }
   return turnRecipient(trx, turn, config);
 }

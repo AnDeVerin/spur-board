@@ -1506,7 +1506,7 @@ export async function notificationAddressedTo(
   }
 }
 
-async function sessionLink(
+export async function sessionLink(
   trx: Trx,
   taskId: number | null,
   role: 'worker' | 'orchestrator',

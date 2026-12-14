@@ -4500,22 +4500,27 @@ describe('turns', () => {
       // the role then appears that role routing would pick. The hold silences, and its release
       // notice reaches, the session the turn is with: the taker, else the session its last
       // delivered ring reached. A due ring that moved the untaken series to the second session
-      // and is not yet delivered (`moved`) leaves it with the first.
-      const withRows = (['worker', 'orchestrator'] as const).flatMap((role) =>
-        (['taken', 'untaken'] as const).flatMap((turn) =>
-          ([1, 2] as const).flatMap((live) =>
-            (turn === 'untaken' && live === 2 ? [false, true] : [false]).map((moved) => ({
-              role,
-              turn,
-              live,
-              moved,
-            })),
+      // and is not yet delivered (`moved`) leaves it with the first. A worker taker the operator
+      // unlinks after the hold (`unlinked`) is no longer the one: role routing picks the second.
+      const withRows = [
+        ...(['worker', 'orchestrator'] as const).flatMap((role) =>
+          (['taken', 'untaken'] as const).flatMap((turn) =>
+            ([1, 2] as const).flatMap((live) =>
+              (turn === 'untaken' && live === 2 ? [false, true] : [false]).map((moved) => ({
+                role,
+                turn,
+                live,
+                moved,
+                unlinked: false,
+              })),
+            ),
           ),
         ),
-      );
+        { role: 'worker', turn: 'taken', live: 2, moved: false, unlinked: true } as const,
+      ];
       it.each(withRows)(
-        'a hold on the $turn $role turn with $live live sessions, ring moved $moved, follows the session it is with',
-        async ({ role, turn, live, moved }) => {
+        'a hold on the $turn $role turn with $live live sessions, ring moved $moved, taker unlinked $unlinked, follows the session it is with',
+        async ({ role, turn, live, moved, unlinked }) => {
           const orchestrator = role === 'orchestrator';
           const [first, second, project] = orchestrator
             ? ['qa-1', 'qa-2', 'qa']
@@ -4559,22 +4564,32 @@ describe('turns', () => {
           }
           await polled(ctx, ctx.now().getTime() + 1);
           const { block } = await holdOp(ctx, CURATOR, 'hold-1');
+          if (unlinked)
+            await ctx.apply(
+              createLinkMutations(ctx.config).remove,
+              { mode: 'session', task: KEY, session: first, reason: 'Wrong task.' },
+              'operator',
+            );
+          const holder = unlinked ? second : first;
 
           const silenced = await ctx.store.transaction((trx) => silencedTurns(trx, ctx.config));
-          expect([...silenced.executors]).toEqual([`1:${first}`]);
+          expect([...silenced.executors]).toEqual([`1:${holder}`]);
           if (!orchestrator) {
             ctx.advance(IDLE);
             await boardTick(ctx);
             const keys = await activeKeys(ctx);
+            // The hold silences the holder's own; an unlinked session gets none either way.
             expect(
               sessions.filter((session) => keys.includes(`health:1:${session}:worker_idle`)),
-            ).toEqual(sessions.filter((session) => session !== first));
+            ).toEqual(
+              sessions.filter((session) => session !== holder && !(unlinked && session === first)),
+            );
           }
 
           await unblockOp(ctx, block.id, 'operator', 'release-operator');
           // The untaken turn's own ring is due again too; read only where the release went.
           await ctx.ring();
-          expect((await removed(ctx)).map((notice) => notice.recipient_session)).toEqual([first]);
+          expect((await removed(ctx)).map((notice) => notice.recipient_session)).toEqual([holder]);
         },
       );
 
