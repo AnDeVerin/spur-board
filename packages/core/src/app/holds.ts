@@ -1,7 +1,12 @@
 import { parseActorId, type ActorId, type AddresseeRole, type Config } from '@spur-board/contracts';
 import type { Row } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
-import { closeBlockNotification, selectNotificationRecipient } from './doorbells.ts';
+import {
+  closeBlockNotification,
+  liveSession,
+  notificationAddressedTo,
+  selectNotificationRecipient,
+} from './doorbells.ts';
 
 // A hold is an open block of type `hold`: the task waits for an answer from outside the Board.
 // It silences the idle-turn signals of an open turn whose role is the hold's addressee. Not to be
@@ -63,19 +68,39 @@ export async function takenRecipient(
 }
 
 /**
- * The session an open turn is with: the agent session that took it (`takenRecipient`), or for an
- * untaken turn the live session a ring of it reaches. Undefined for a turn taken by a non-agent or
- * with no snapshot, and for an untaken turn with no live recipient. The stall scan, the hold
- * silencing and, through `takenRecipient`, the quiet-turn scan share it.
+ * The session an open turn is with: the agent session that took it (`takenRecipient`); for an
+ * untaken turn the session its last ring reached while that one is live and still addressed by
+ * the role, else the live session a ring of it reaches now. Undefined for a turn taken by a
+ * non-agent or with no snapshot, and for an untaken turn with no live recipient. The stall scan,
+ * the hold silencing, the hold release notice and, through `takenRecipient`, the quiet-turn scan
+ * share it.
  */
 export async function turnRecipient(
   trx: Trx,
-  turn: Pick<Row<'turn'>, 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
+  turn: Pick<Row<'turn'>, 'id' | 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
   config: Config,
 ): Promise<Row<'session_snapshot'> | undefined> {
   const taken = await takenRecipient(trx, turn);
   if (taken !== undefined) return taken.session;
   if (turn.acked_at !== null) return undefined;
+  // The newest ring row of the turn (`turnNotification`, which imports this module).
+  const notice = await trx
+    .selectFrom('notification')
+    .selectAll()
+    .where('turn_id', '=', turn.id)
+    .where('kind', '=', 'turn')
+    .orderBy('id', 'desc')
+    .executeTakeFirst();
+  const rung =
+    notice?.recipient_session == null
+      ? undefined
+      : await liveSession(trx, notice.recipient_session);
+  if (
+    notice !== undefined &&
+    rung !== undefined &&
+    (await notificationAddressedTo(trx, notice, `agent:${rung.spur_project}/${rung.id}`, config))
+  )
+    return rung;
   return selectNotificationRecipient(
     trx,
     { task_id: turn.task_id, role: turn.role, author_session: null },
@@ -99,7 +124,7 @@ export async function silencedTurns(db: Trx, config: Config): Promise<SilencedTu
         .onRef('turn.task_id', '=', 'block.task_id')
         .onRef('turn.role', '=', 'block.addressee_role'),
     )
-    .select(['turn.task_id', 'turn.role', 'turn.acked_by', 'turn.acked_at'])
+    .select(['turn.id', 'turn.task_id', 'turn.role', 'turn.acked_by', 'turn.acked_at'])
     .where('block.type', '=', 'hold')
     .where('block.state', '=', 'open')
     .where('turn.closed_at', 'is', null)

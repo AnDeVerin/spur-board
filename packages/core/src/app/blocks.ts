@@ -49,7 +49,7 @@ import {
   notificationAddressedTo,
 } from './doorbells.ts';
 import { clearItem, dismissItem } from './feed.ts';
-import { openHoldBlock } from './holds.ts';
+import { openHoldBlock, turnRecipient } from './holds.ts';
 import { storedKey } from './membership.ts';
 import {
   blockSubject,
@@ -1274,11 +1274,24 @@ export function createBlockMutations(config: Config) {
         decision.outcomeReason,
       );
       const closedByAddressee = input.mode === 'done' || holdsBlock(config, ctx.actor, target);
+      // A released hold tells the session its turn is with (`turnRecipient`), not a newer one.
+      const heldTurn =
+        closedByAddressee || block.type !== 'hold' || block.task_id === null
+          ? undefined
+          : await trx
+              .selectFrom('turn')
+              .selectAll()
+              .where('task_id', '=', block.task_id)
+              .where('role', '=', block.addressee_role)
+              .where('closed_at', 'is', null)
+              .executeTakeFirst();
+      const session =
+        heldTurn === undefined ? undefined : await turnRecipient(trx, heldTurn, config);
       await applyDoorbellPolicy(
         trx,
         closedByAddressee
           ? { kind: 'block_closed_by_addressee' }
-          : { kind: 'block_removed', block: updated },
+          : { kind: 'block_removed', block: updated, session: session?.id ?? null },
         new Date(ctx.at),
       );
       return { block: blockView(updated, subject) };

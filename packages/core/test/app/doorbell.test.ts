@@ -38,6 +38,7 @@ import { SpurRejectedError } from '../../src/app/sender.ts';
 import { sampleRows } from '../store/sample-rows.ts';
 import { archiveTask } from '../../src/app/archive.ts';
 import { createLinkMutations } from '../../src/app/links.ts';
+import { silencedTurns } from '../../src/app/holds.ts';
 import { quietTurns, remindStuckTurns } from '../../src/app/quiet-turns.ts';
 import { closeTurns, isTurnOpen, openTurn, turnExecutor } from '../../src/app/turns.ts';
 import { openTempStore } from '../support/store.ts';
@@ -4494,6 +4495,70 @@ describe('turns', () => {
         expect((await blockRow(ctx, own.block.id)).state).toBe('unblocked');
         expect(await removed(ctx)).toHaveLength(2);
       });
+
+      // The turn rings the first session, which then takes it or not; a second live session of
+      // the role then appears that role routing would pick. The hold silences, and its release
+      // notice reaches, the session the turn is with: the taker, else the session its ring reached.
+      const withRows = (['worker', 'orchestrator'] as const).flatMap((role) =>
+        (['taken', 'untaken'] as const).flatMap((turn) =>
+          ([1, 2] as const).map((live) => ({ role, turn, live })),
+        ),
+      );
+      it.each(withRows)(
+        'a hold on the $turn $role turn with $live live sessions follows the session it is with',
+        async ({ role, turn, live }) => {
+          const orchestrator = role === 'orchestrator';
+          const [first, second, project] = orchestrator
+            ? ['qa-1', 'qa-2', 'qa']
+            : ['worker-1', 'worker-2', 'web'];
+          const ctx = await setup({ config: policyBoard(orchestrator ? 'qa' : 'none') });
+          if (orchestrator) await addSession(ctx, first, project);
+          await open(ctx);
+          await step(ctx);
+          expect(sessionsRung(ctx)).toEqual([first]);
+          if (turn === 'taken')
+            await ctx.apply(ctx.ops.ack, T1, `agent:${project}/${first}`, 'ack-first');
+          ctx.advance(1000);
+          if (live === 2) {
+            await addSession(ctx, second, project, { firstSeen: 1000 });
+            if (!orchestrator)
+              await ctx.store.db
+                .insertInto('link')
+                .values({
+                  ...sampleRows.link,
+                  id: 2,
+                  entity: 'session',
+                  repo: null,
+                  number: null,
+                  pr_state: null,
+                  session_id: second,
+                  role: 'worker',
+                  created_at: ctx.now().toISOString(),
+                })
+                .execute();
+          }
+          const sessions = live === 2 ? [first, second] : [first];
+          for (const session of sessions) await health(ctx, session, project, 'waiting', ctx.now());
+          await polled(ctx, ctx.now().getTime() + 1);
+          const { block } = await holdOp(ctx, CURATOR, 'hold-1');
+
+          const silenced = await ctx.store.transaction((trx) => silencedTurns(trx, ctx.config));
+          expect([...silenced.executors]).toEqual([`1:${first}`]);
+          if (!orchestrator) {
+            ctx.advance(IDLE);
+            await boardTick(ctx);
+            const keys = await activeKeys(ctx);
+            expect(
+              sessions.filter((session) => keys.includes(`health:1:${session}:worker_idle`)),
+            ).toEqual(sessions.filter((session) => session !== first));
+          }
+
+          await unblockOp(ctx, block.id, 'operator', 'release-operator');
+          // The untaken turn's own ring is due again too; read only where the release went.
+          await ctx.ring();
+          expect((await removed(ctx)).map((notice) => notice.recipient_session)).toEqual([first]);
+        },
+      );
 
       it.each(['submitted', 'rerouted'] as const)(
         'ends with the turn, %s, by system and with no ring',

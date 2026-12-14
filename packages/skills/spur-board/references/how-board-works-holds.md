@@ -30,7 +30,8 @@ While it does, the turn gets:
 - no `stuck-turn:` item;
 - no `turn-stall:` question of a recipient in `needs_input`, taken or not;
 - no `worker_idle` health item of the turn's recipient, taken or not: the session that took it,
-  else the session its ring reaches; another session of the task keeps its own;
+  else the session its last ring reached while that one is live and still in the role, else the
+  session a ring reaches now; another session of the task keeps its own;
 - no `needs_input` health item of that recipient, since it waits for the outside answer;
 - no `turn-wait:` item.
 
@@ -48,7 +49,8 @@ wait: it adds nothing to the turn's wait count or wait time.
 ## How it ends
 
 - Keyed `board unblock <block> --reason <text>`, by its author, the curator, the operator or its
-  addressee. A close by anyone but the addressee rings the addressee role once:
+  addressee. A close by anyone but the addressee rings once the held turn's recipient, as above,
+  else the addressee role:
   `<KEY> block B<n> was removed by <actor>; see board task <KEY> (N<id>-<ring>)`. An operator
   addressee is not rung.
 - Any close of a turn of the task: a submit, a return, a reroute, a mode change or a correction.
