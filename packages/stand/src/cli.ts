@@ -1011,8 +1011,6 @@ export function fakeBody(
     throw new UsageError('--title goes only with fake github issue or fake jira issue');
   if (!jiraIssue && values.status !== undefined)
     throw new UsageError('--status goes only with fake jira issue');
-  if (jiraComment && values.title !== undefined)
-    throw new UsageError('--title goes only with fake github issue or fake jira issue');
   if (pr) return prBody(rest, values);
   if (issue) return issueBody(rest, values);
   if (jiraIssue) return jiraIssueBody('issue', rest, values);
