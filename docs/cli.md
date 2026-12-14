@@ -569,7 +569,7 @@ Arguments: `<task>`.
 Flags:
 
 `--reason <value>` — Whom the task waits for outside the Board, and for what.
-`--watch <value>` — Watch the task's open tracker ticket and end the hold on a new comment in it; absent, only a turn close or an unblock ends the hold.
+`--watch <value>` — comment: watch the task's open tracker ticket and end the hold on a new comment in it.
 `--key <key>` — Idempotency key for this action.
 `--json` — Print JSON output or a JSON error.
 

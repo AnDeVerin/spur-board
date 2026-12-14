@@ -1,5 +1,5 @@
 {
-  "version": "e50e22afe0d24951201cc51a9a5dacc8f5a9faa663f0cc251884a0f6f30a056e",
+  "version": "98dcb2fa3bcd3bc82d4659c2ad0ed5d0675f9b773f4882f29bf9b85b2308ccd0",
   "grants": [
     "operator",
     "project-agent",
@@ -11617,7 +11617,7 @@
             "description": "Whom the task waits for outside the Board, and for what."
           },
           "watch": {
-            "description": "Watch the task's open tracker ticket and end the hold on a new comment in it; absent, only a turn close or an unblock ends the hold.",
+            "description": "comment: watch the task's open tracker ticket and end the hold on a new comment in it.",
             "type": "string",
             "enum": ["comment"]
           }

@@ -1428,7 +1428,7 @@ describe('snapshot', () => {
     // #1066 adds the optional watch input and output of block.hold, its watch example and
     // whenToUse text, and the ticket_not_watchable and tracker_unavailable error codes.
     expect(await catalogVersion(baseline)).toBe(
-      '794834dbe9a5204224109e8086d9e02e2e23e284e5d0794ef1edaccd45e24440',
+      '175d4b658e40bc72f001cde29da415dabe1415fc31e35f256e0b0631fb18f520',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

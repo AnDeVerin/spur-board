@@ -1177,7 +1177,7 @@ export const OPERATIONS = [
         .enum(['comment'])
         .optional()
         .describe(
-          "Watch the task's open tracker ticket and end the hold on a new comment in it; absent, only a turn close or an unblock ends the hold.",
+          "comment: watch the task's open tracker ticket and end the hold on a new comment in it.",
         ),
     }),
     output: holdOutput,
