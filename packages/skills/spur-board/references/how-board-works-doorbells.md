@@ -9,6 +9,10 @@ A turn opened for you by your own confirmed submit or return is first rung only 
 A doorbell expects action: read `board inbox` for the turn, addressed
 block, answer or follow-up. Ordinary task comments do not ring; nor does a block
 tracked by its author role ring itself, nor a [hold](how-board-works-holds.md).
+A hold watched with `--watch comment` that a new ticket comment ends rings once, with the hold
+reason and the comment's author, link and an excerpt marked untrusted. With no live addressee
+it moves to the curator, then to an operator item
+([Watch the ticket](how-board-works-hold-watch.md)).
 
 Repeat up to three delivered rings;
 acknowledgement stops them. Removal notices and quiet-turn reminders ring once.

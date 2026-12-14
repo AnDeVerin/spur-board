@@ -35,7 +35,9 @@ To wait on a taken, open turn you hold, instead of sitting quiet:
 
 Hold instead when the answer comes from outside the Board (a person in the ticket) and can take
 longer than the wait limits: keyed `board hold <task> --reason <text>`
-([Holds](how-board-works-holds.md)).
+([Holds](how-board-works-holds.md)). When the answer comes in the task's ticket, ask there and
+add `--watch comment`: a new comment ends the hold and rings you
+([Watch the ticket](how-board-works-hold-watch.md)).
 
 ## While it waits
 

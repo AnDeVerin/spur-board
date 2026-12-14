@@ -59,6 +59,10 @@ wait: it adds nothing to the turn's wait count or wait time.
   A reroute ends the hold even when the same work goes on in the new turn: run `board hold`
   again on the new turn.
 - Archiving the task closes it `archived`.
+- With `--watch comment`, a new comment in the task's tracker ticket also ends it and rings the
+  held turn's recipient: see [Watch the ticket](how-board-works-hold-watch.md). A watched GitHub
+  issue closed after the hold opened keeps the hold open; the Board stops reading its comments,
+  since it reads no closed issue, until the issue reopens.
 
 ## Where it shows
 
