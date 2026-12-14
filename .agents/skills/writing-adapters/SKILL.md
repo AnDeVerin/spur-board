@@ -16,7 +16,7 @@ rule names another. A PR changing a practice named here updates this skill.
 
 ## Port and boundary
 
-- Implement `Adapter` and keep A1-A10 in its TSDoc in `packages/contracts/src/adapters.ts`;
+- Implement `Adapter` and keep A1-A11 in its TSDoc in `packages/contracts/src/adapters.ts`;
   `describe('no wire formats')` in `packages/contracts/test/adapters.test.ts` checks A1.
 - Imports: `adapterBoundaryPatterns` and `siblingPattern` in `eslint.config.js`.
 - Honour `PollContext.signal` (A7): rethrow the abort and return no batch. On
@@ -43,7 +43,8 @@ rule names another. A PR changing a practice named here updates this skill.
 - Parse normalized output with the contracts schema: `prFactsSchema.safeParse` in `normalizePr`.
   The runner re-validates each batch with `batchSchema`.
 - A missing or denied requested entity gets `not_found` or `no_access`; any other partial error
-  clears `complete` (`pollRepository` in `packages/adapters/src/github/index.ts`).
+  clears `complete` (`pollRepository` in `packages/adapters/src/github/index.ts`), except a failed
+  A11 comment read, which omits `comments`.
 - Never default a field, guess a fact, or mark a batch complete with a part missing.
 
 ## Failures, backoff and budget
