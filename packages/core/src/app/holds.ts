@@ -1,4 +1,5 @@
 import { parseActorId, type ActorId, type AddresseeRole, type Config } from '@spur-board/contracts';
+import { sql } from 'kysely';
 import type { Row } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
 import {
@@ -68,39 +69,19 @@ export async function takenRecipient(
 }
 
 /**
- * The session an open turn is with: the agent session that took it (`takenRecipient`); for an
- * untaken turn the session its last ring reached while that one is live and still addressed by
- * the role, else the live session a ring of it reaches now. Undefined for a turn taken by a
- * non-agent or with no snapshot, and for an untaken turn with no live recipient. The stall scan,
- * the hold silencing, the hold release notice and, through `takenRecipient`, the quiet-turn scan
- * share it.
+ * The session an open turn is with: the agent session that took it (`takenRecipient`), or for an
+ * untaken turn the live session a ring of it reaches. Undefined for a turn taken by a non-agent or
+ * with no snapshot, and for an untaken turn with no live recipient. The stall scan of an unheld
+ * turn and, through `takenRecipient`, the quiet-turn scan share it.
  */
 export async function turnRecipient(
   trx: Trx,
-  turn: Pick<Row<'turn'>, 'id' | 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
+  turn: Pick<Row<'turn'>, 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
   config: Config,
 ): Promise<Row<'session_snapshot'> | undefined> {
   const taken = await takenRecipient(trx, turn);
   if (taken !== undefined) return taken.session;
   if (turn.acked_at !== null) return undefined;
-  // The newest ring row of the turn (`turnNotification`, which imports this module).
-  const notice = await trx
-    .selectFrom('notification')
-    .selectAll()
-    .where('turn_id', '=', turn.id)
-    .where('kind', '=', 'turn')
-    .orderBy('id', 'desc')
-    .executeTakeFirst();
-  const rung =
-    notice?.recipient_session == null
-      ? undefined
-      : await liveSession(trx, notice.recipient_session);
-  if (
-    notice !== undefined &&
-    rung !== undefined &&
-    (await notificationAddressedTo(trx, notice, `agent:${rung.spur_project}/${rung.id}`, config))
-  )
-    return rung;
   return selectNotificationRecipient(
     trx,
     { task_id: turn.task_id, role: turn.role, author_session: null },
@@ -108,10 +89,76 @@ export async function turnRecipient(
   );
 }
 
+/**
+ * The session a held turn is with: for an untaken turn the session its last delivered ring
+ * reached while that one is live and still addressed by the role, else `turnRecipient`. A
+ * notification's `recipient_session` names the next ring's target, set before that ring is sent
+ * (`reconcileDoorbells`), so the delivered `doorbell` outbox row is read instead. The hold
+ * silencing, the stall scan of a held turn and the hold release notice share it.
+ */
+export async function heldTurnRecipient(
+  trx: Trx,
+  turn: Pick<Row<'turn'>, 'id' | 'task_id' | 'role' | 'acked_by' | 'acked_at'>,
+  config: Config,
+): Promise<Row<'session_snapshot'> | undefined> {
+  if (turn.acked_at === null) {
+    // The newest delivered ring of the turn's ring rows (`turnNotification`); a ring's outbox key
+    // starts `doorbell:<notification>:` (`enqueueDoorbell`), a range of the unique key index.
+    const notices = await trx
+      .selectFrom('notification')
+      .selectAll()
+      .where('turn_id', '=', turn.id)
+      .where('kind', '=', 'turn')
+      .execute();
+    const delivered =
+      notices.length === 0
+        ? undefined
+        : await trx
+            .selectFrom('outbox')
+            .select([
+              sql`json_extract(payload, '$.notificationId')`.as('notification'),
+              sql`json_extract(payload, '$.session')`.as('session'),
+            ])
+            .where('kind', '=', 'doorbell')
+            .where('state', '=', 'done')
+            .where((eb) =>
+              eb.or(
+                notices.map(({ id }) =>
+                  eb.and([
+                    eb('dedupe_key', '>=', `doorbell:${String(id)}:`),
+                    eb('dedupe_key', '<', `doorbell:${String(id)};`),
+                  ]),
+                ),
+              ),
+            )
+            .orderBy('id', 'desc')
+            .executeTakeFirst();
+    const ring = notices.find((notice) => notice.id === delivered?.notification);
+    const rung =
+      typeof delivered?.session === 'string'
+        ? await liveSession(trx, delivered.session)
+        : undefined;
+    // Addressed as if it were still the ring target: a worker stays a linked worker, an
+    // orchestrator in the column's project or linked.
+    if (
+      ring !== undefined &&
+      rung !== undefined &&
+      (await notificationAddressedTo(
+        trx,
+        { ...ring, recipient_session: rung.id },
+        `agent:${rung.spur_project}/${rung.id}`,
+        config,
+      ))
+    )
+      return rung;
+  }
+  return turnRecipient(trx, turn, config);
+}
+
 export interface SilencedTurns {
   /** Tasks whose one open turn has the role an open hold of the task is addressed to. */
   tasks: Set<number>;
-  /** `taskId:sessionId` of each of those turns' recipient (`turnRecipient`), taken or not. */
+  /** `taskId:sessionId` of each of those turns' recipient (`heldTurnRecipient`), taken or not. */
   executors: Set<string>;
 }
 
@@ -131,7 +178,7 @@ export async function silencedTurns(db: Trx, config: Config): Promise<SilencedTu
     .execute();
   const executors = new Set<string>();
   for (const row of rows) {
-    const recipient = await turnRecipient(db, row, config);
+    const recipient = await heldTurnRecipient(db, row, config);
     if (recipient !== undefined) executors.add(`${String(row.task_id)}:${recipient.id}`);
   }
   return { tasks: new Set(rows.map((row) => row.task_id)), executors };

@@ -30,8 +30,8 @@ While it does, the turn gets:
 - no `stuck-turn:` item;
 - no `turn-stall:` question of a recipient in `needs_input`, taken or not;
 - no `worker_idle` health item of the turn's recipient, taken or not: the session that took it,
-  else the session its last ring reached while that one is live and still in the role, else the
-  session a ring reaches now; another session of the task keeps its own;
+  else the session its last delivered ring reached while that one is live and still in the role,
+  else the session a ring reaches now; another session of the task keeps its own;
 - no `needs_input` health item of that recipient, since it waits for the outside answer;
 - no `turn-wait:` item.
 

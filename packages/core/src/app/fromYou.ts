@@ -83,7 +83,7 @@ import { reviewItems } from './review-items.ts';
 import { reviewRuleItems } from './review-rule.ts';
 import { projectSubject, taskSubject, type BlockSubject } from './subject.ts';
 import { quietTurns, stuckTurnAfterMs } from './quiet-turns.ts';
-import { silencedTurns, turnRecipient } from './holds.ts';
+import { heldTurnRecipient, silencedTurns, turnRecipient } from './holds.ts';
 import { restingHolders, turnWaitItems } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
 
@@ -832,7 +832,10 @@ export async function reconcileItems(
     const task = taskById.get(turn.task_id);
     if (task === undefined || turn.role === 'operator') continue;
     const holder = turn.acked_by === null ? null : parseActorId(turn.acked_by);
-    let executor = await turnRecipient(trx, turn, config);
+    // A held turn is diagnosed at the session its hold silences; any other at its ring target.
+    let executor = silenced.tasks.has(task.id)
+      ? await heldTurnRecipient(trx, turn, config)
+      : await turnRecipient(trx, turn, config);
     // A recipient parked for silence is a ring target, not a live executor: diagnose as before.
     if ((executor === undefined || executor.state === 'stopped') && turn.acked_at === null) {
       const target = columnOrchestrator(config, task.project, turn.column);

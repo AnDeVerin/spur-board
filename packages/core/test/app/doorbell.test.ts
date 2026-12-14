@@ -4498,15 +4498,24 @@ describe('turns', () => {
 
       // The turn rings the first session, which then takes it or not; a second live session of
       // the role then appears that role routing would pick. The hold silences, and its release
-      // notice reaches, the session the turn is with: the taker, else the session its ring reached.
+      // notice reaches, the session the turn is with: the taker, else the session its last
+      // delivered ring reached. A due ring that moved the untaken series to the second session
+      // and is not yet delivered (`moved`) leaves it with the first.
       const withRows = (['worker', 'orchestrator'] as const).flatMap((role) =>
         (['taken', 'untaken'] as const).flatMap((turn) =>
-          ([1, 2] as const).map((live) => ({ role, turn, live })),
+          ([1, 2] as const).flatMap((live) =>
+            (turn === 'untaken' && live === 2 ? [false, true] : [false]).map((moved) => ({
+              role,
+              turn,
+              live,
+              moved,
+            })),
+          ),
         ),
       );
       it.each(withRows)(
-        'a hold on the $turn $role turn with $live live sessions follows the session it is with',
-        async ({ role, turn, live }) => {
+        'a hold on the $turn $role turn with $live live sessions, ring moved $moved, follows the session it is with',
+        async ({ role, turn, live, moved }) => {
           const orchestrator = role === 'orchestrator';
           const [first, second, project] = orchestrator
             ? ['qa-1', 'qa-2', 'qa']
@@ -4539,6 +4548,15 @@ describe('turns', () => {
           }
           const sessions = live === 2 ? [first, second] : [first];
           for (const session of sessions) await health(ctx, session, project, 'waiting', ctx.now());
+          if (moved) {
+            // The next ring is due: reconcile moves the series to the second session, unsent.
+            ctx.advance(ctx.config.doorbells.firstRetryMs);
+            await ctx.ring();
+            expect(
+              (await notices(ctx)).find((notice) => notice.kind === 'turn')?.recipient_session,
+            ).toBe(second);
+            expect(sessionsRung(ctx)).toEqual([first]);
+          }
           await polled(ctx, ctx.now().getTime() + 1);
           const { block } = await holdOp(ctx, CURATOR, 'hold-1');
 
@@ -4559,6 +4577,37 @@ describe('turns', () => {
           expect((await removed(ctx)).map((notice) => notice.recipient_session)).toEqual([first]);
         },
       );
+
+      it('diagnoses an unheld untaken turn at the session a ring reaches now', async () => {
+        const ctx = await setup({ config: policyBoard('none') });
+        await open(ctx);
+        await step(ctx);
+        expect(sessionsRung(ctx)).toEqual(['worker-1']);
+        ctx.advance(1000);
+        await addSession(ctx, 'worker-2', 'web', { firstSeen: 1000 });
+        await addLink(ctx, 2, 'worker-2', 'worker');
+        // The newer link is the one role routing picks.
+        await ctx.store.db
+          .updateTable('link')
+          .set({ created_at: ctx.now().toISOString() })
+          .where('id', '=', 2)
+          .execute();
+        await health(ctx, 'worker-1', 'web', 'waiting', ctx.now());
+        await health(ctx, 'worker-2', 'web', 'needs_input', ctx.now());
+        // The stall scan reads only a session Spur still lists.
+        await ctx.store.db
+          .updateTable('session_snapshot')
+          .set({ absent_since: null })
+          .where('id', 'in', ['worker-1', 'worker-2'])
+          .execute();
+        await polled(ctx, ctx.now().getTime() + 1);
+        ctx.advance(ctx.config.health.turnStallAfterMs);
+        await boardTick(ctx);
+        const stalls = (await activeKeys(ctx)).filter((key) => key.startsWith('turn-stall:1:'));
+        expect(stalls.map((key) => key.split(':').slice(2, 4).join(':'))).toEqual([
+          'worker-2:needs_input',
+        ]);
+      });
 
       it.each(['submitted', 'rerouted'] as const)(
         'ends with the turn, %s, by system and with no ring',
