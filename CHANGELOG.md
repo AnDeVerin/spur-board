@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.37.0](https://github.com/AnDeVerin/spur-board/compare/v1.36.0...v1.37.0) (2026-12-14)
+
+### Features
+
+* **core:** [#1067](https://github.com/AnDeVerin/spur-board/issues/1067) remind the operator of each open hold once a period ([#1082](https://github.com/AnDeVerin/spur-board/issues/1082)) ([2712c6e](https://github.com/AnDeVerin/spur-board/commit/2712c6e9321e80d444bd39649690b5420253f36e))
+
 ## [1.36.0](https://github.com/AnDeVerin/spur-board/compare/v1.35.0...v1.36.0) (2026-12-14)
 
 ### Features
