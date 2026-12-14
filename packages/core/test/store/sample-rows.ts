@@ -185,6 +185,18 @@ export const sampleRows: SampleRows = {
     project: null,
     addressee_spur_project: null,
   },
+  block_watch: {
+    block_id: 1,
+    gate: '2026-01-01T00:00:00Z|1',
+    baseline_id: '100',
+    baseline_at: at,
+    comment_id: '101',
+    comment_author: 'reporter',
+    comment_at: at,
+    comment_url: 'https://github.com/o/r/issues/1#issuecomment-101',
+    comment_excerpt: 'an answer',
+    created_at: at,
+  },
   comment: {
     id: 1,
     task_id: 1,
