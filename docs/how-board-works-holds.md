@@ -15,8 +15,8 @@ for and for what.
 - The hold is a block of type `hold`, written by the caller. Its addressee is the role of the
   task's open turn; with no open turn, the caller's role (on a reviews task, as for its other
   blocks).
-- A task has one open hold: a new hold closes the open one with outcome `reason`,
-  `replaced by B<n>`.
+- A new hold closes the task's open hold, only the newer of two a merge left, with outcome
+  `reason`, `replaced by B<n>`.
 - Opening or replacing a hold rings no one. The hold gets no Slack thread or feed line of its own
   and raises no `operator-block:` or `block:` item, however long it stays open; only its
   [reminder to the operator](#reminder-to-the-operator) does.
