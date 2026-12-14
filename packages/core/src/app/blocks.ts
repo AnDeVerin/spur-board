@@ -1234,7 +1234,7 @@ export function createBlockMutations(
     if (project !== undefined && closedIssue(project, value.ticketStatus))
       throw new CommandError(
         'ticket_not_watchable',
-        `The GitHub issue is closed, and the Board reads no closed issue on its polls, so a watch would cost extra GitHub requests; ${PLAIN_HOLD}`,
+        `The GitHub issue is closed, and the Board does not watch a closed issue for comments; ${PLAIN_HOLD}`,
       );
     return value;
   }

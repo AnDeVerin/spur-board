@@ -79,8 +79,9 @@ delivered ring needs no ack:
 - `ticket_not_watchable` (exit 1) when the task has no open ticket the Board reads on its polls:
   a reviews task, a manual include not read yet, a ticket outside the project's tracker, a ticket
   the tracker reports missing or denied (Jira reports a denied ticket as missing), or a closed
-  GitHub issue. The Board reads no closed issue on its polls, so a watch on one would cost extra
-  GitHub requests. Each hint names the cause and says that a plain `board hold` still works.
+  GitHub issue. The Board stops reading a closed issue in the project's filter, so a watch on
+  one would cost extra GitHub requests; it refuses every closed issue, a manual include
+  included. Each hint names the cause and says that a plain `board hold` still works.
 - `tracker_unavailable` (exit 3) when the hold-time read of the ticket and its newest comment
   fails. The tracker gave no answer within 10 s, failed, or is throttled or below the Board's
   request reserve, or the daemon cannot read comments. Hold again later, or hold without
@@ -89,9 +90,14 @@ delivered ring needs no ack:
 ## A watched GitHub issue closes
 
 A watched GitHub issue closed after the hold opened keeps the hold open. The poll that sees the
-close still checks for a new comment. After it the Board stops reading the issue, so a later
-comment does not end the hold until the issue reopens. A reopened issue is listed again, and a
-comment posted while it was closed ends the hold on that poll.
+close still checks for a new comment. After it, what the watch reads depends on why the Board
+reads the issue:
+
+- An issue in the project's filter that is not a manual include: the Board stops reading it, so
+  a later comment does not end the hold until the issue reopens. A reopened issue is listed
+  again, and a comment posted while it was closed ends the hold on that poll.
+- A manual include, or an issue outside the project's filter: the Board still reads it on every
+  poll, so a comment on the closed issue ends the hold at the next poll, before any reopen.
 
 ## Rollback
 

@@ -471,21 +471,27 @@ describe('the poll of a watched ticket', () => {
     expect((await b.blocks()).at(-1)?.state).toBe('unblocked');
   });
 
-  it('a watched issue closed after the hold opens keeps the hold', async () => {
-    const b = await setup();
-    await b.hold();
-    await b.observe([
-      {
-        facts: fact({ status: 'closed', updatedAt: LATER }),
-        comments: { gate: 'g2', newest: BASELINE },
-      },
-    ]);
-    expect((await b.blocks()).at(-1)?.state).toBe('open');
-    const context = await b.core.context(GITHUB);
-    // The Board reads no closed issue on its polls, so the watch stops reading it.
-    expect(context.observe.tickets).toEqual([]);
-    expect(context.commentWatches).toHaveLength(1);
-  });
+  // The Board stops reading a closed issue in the filter, but still reads one outside it.
+  it.each([
+    { inFilter: true, read: 0 },
+    { inFilter: false, read: 1 },
+  ])(
+    'a watched issue closed after the hold opens keeps the hold, in filter $inFilter',
+    async ({ inFilter, read }) => {
+      const b = await setup();
+      await b.hold();
+      await b.observe([
+        {
+          facts: fact({ status: 'closed', updatedAt: LATER, inFilter }),
+          comments: { gate: 'g2', newest: BASELINE },
+        },
+      ]);
+      expect((await b.blocks()).at(-1)?.state).toBe('open');
+      const context = await b.core.context(GITHUB);
+      expect(context.observe.tickets).toHaveLength(read);
+      expect(context.commentWatches).toHaveLength(1);
+    },
+  );
 
   it('applies no comment read to a task that has no open watch', async () => {
     const b = await setup();
