@@ -2806,6 +2806,14 @@ describe('on-demand newest comment', () => {
     },
   };
 
+  /** A read that only ends when its signal aborts. */
+  const hangRead: FakeAdapterRead = (_, ctx) =>
+    new Promise((_resolve, reject) => {
+      ctx.signal.addEventListener('abort', () => {
+        reject(new Error('aborted'));
+      });
+    });
+
   /** One source on the runner whose adapter answers `newestComment` with `read`, when given. */
   function startReader(
     poll: (ctx: PollContext, n: number) => Promise<Batch>,
@@ -3020,10 +3028,7 @@ describe('on-demand newest comment', () => {
   });
 
   it('times out and aborts the read', async () => {
-    const { adapter, runner } = startReader(
-      () => Promise.resolve(batch()),
-      (_, ctx) => hang({ ...context(), signal: ctx.signal }),
-    );
+    const { adapter, runner } = startReader(() => Promise.resolve(batch()), hangRead);
     await flush();
     const call = runner.newestComment?.('github', ticket, { timeoutMs: 10_000 });
     await advanceTo(10_000);
@@ -3035,10 +3040,7 @@ describe('on-demand newest comment', () => {
   });
 
   it('stop resolves queued and in-flight reads as stopped', async () => {
-    const { adapter, runner } = startReader(
-      () => Promise.resolve(batch()),
-      (_, ctx) => hang({ ...context(), signal: ctx.signal }),
-    );
+    const { adapter, runner } = startReader(() => Promise.resolve(batch()), hangRead);
     await flush();
     const inFlight = runner.newestComment?.('github', ticket, wait);
     const queued = runner.newestComment?.('github', ticket, wait);
