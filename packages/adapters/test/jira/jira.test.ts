@@ -703,7 +703,7 @@ describe('Jira comment watch', () => {
       ],
     })),
   });
-  const page = (comments: unknown[]) => ({ startAt: 0, maxResults: 1, total: 3, comments });
+  const page = (comments: unknown[]) => ({ startAt: 0, maxResults: 20, total: 3, comments });
   const comment = (id: string, body: unknown = adf('First line', 'Second')) => ({
     id,
     author: { displayName: 'Rae Porter', accountId: 'acc-1' },
@@ -759,8 +759,8 @@ describe('Jira comment watch', () => {
     expect(batchSchema.parse(batch)).toEqual(batch);
     expect(batch.complete).toBe(true);
     expect(commentCalls().map((url) => url.pathname + url.search)).toEqual([
-      '/rest/api/3/issue/100/comment?orderBy=-created&maxResults=1',
-      '/rest/api/3/issue/101/comment?orderBy=-created&maxResults=1',
+      '/rest/api/3/issue/100/comment?orderBy=-created&maxResults=20',
+      '/rest/api/3/issue/101/comment?orderBy=-created&maxResults=20',
     ]);
     expect(batch.items.map((item) => item.kind === 'ticket' && item.comments)).toEqual([
       {
@@ -793,32 +793,55 @@ describe('Jira comment watch', () => {
     ['group', { type: 'group', value: 'jira-staff', identifier: 'g-1' }],
     ['role', { type: 'role', value: 'Administrators' }],
   ])(
-    'reports a comment restricted to a %s without its author or text',
+    'skips a newer comment restricted to a %s and reports the newest unrestricted one',
     async (_name, visibility) => {
-      const { fetcher } = routes([issue('100', 'PROJ-1')], () =>
-        page([{ ...comment('903', adf('Internal only')), visibility }]),
+      const restricted = {
+        ...comment('903', adf('Internal only')),
+        author: { displayName: 'Ira Inside', accountId: 'acc-7' },
+        created: '2025-12-31T13:00:00.000+0100',
+        visibility,
+      };
+      const { fetcher, commentCalls } = routes([issue('100', 'PROJ-1')], () =>
+        page([restricted, comment('902')]),
       );
       const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
       expect(batchSchema.parse(batch)).toEqual(batch);
+      expect(commentCalls()).toHaveLength(1);
       expect(batch.items[0]).toMatchObject({
         comments: {
           gate: GATE,
           newest: {
-            id: '903',
-            author: null,
+            id: '902',
+            author: 'Rae Porter',
             at: '2025-12-31T11:00:00.000Z',
-            url: `${BASE}/browse/PROJ-1?focusedCommentId=903`,
-            excerpt: '',
+            url: `${BASE}/browse/PROJ-1?focusedCommentId=902`,
           },
         },
       });
       const json = JSON.stringify(batch);
-      expect(json).not.toContain('Internal only');
-      expect(json).not.toContain('Rae Porter');
-      expect(json).not.toContain('acc-1');
-      expect(json).not.toContain(visibility.value);
+      for (const hidden of ['903', 'Internal only', 'Ira Inside', 'acc-7', visibility.value])
+        expect(json).not.toContain(hidden);
+      expect(json).not.toContain('2025-12-31T12:00:00.000Z');
     },
   );
+
+  it('reports no newest comment when every comment read is restricted', async () => {
+    const visibility = { type: 'group', value: 'jira-staff' };
+    const { fetcher, commentCalls } = routes([issue('100', 'PROJ-1')], () =>
+      page([
+        { ...comment('905', adf('Internal only')), visibility },
+        { ...comment('904', adf('Also internal')), visibility },
+      ]),
+    );
+    const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
+    expect(batchSchema.parse(batch)).toEqual(batch);
+    // The gate still moves, so the next poll sends no comment request for the same update.
+    expect(batch.items[0]).toMatchObject({ comments: { gate: GATE, newest: null } });
+    expect(commentCalls()).toHaveLength(1);
+    const json = JSON.stringify(batch);
+    for (const hidden of ['904', '905', 'Internal only', 'Rae Porter'])
+      expect(json).not.toContain(hidden);
+  });
 
   it('reads no ticket for a watch it neither lists nor is asked for', async () => {
     const { fetcher, calls } = routes([issue('100', 'PROJ-1')]);
@@ -896,7 +919,7 @@ describe('Jira comment watch', () => {
     // Exactly two requests: no sprint field lookup, no validation, no search.
     expect(calls.map((url) => url.pathname + url.search)).toEqual([
       '/rest/api/3/issue/100',
-      '/rest/api/3/issue/100/comment?orderBy=-created&maxResults=1',
+      '/rest/api/3/issue/100/comment?orderBy=-created&maxResults=20',
     ]);
     expect(ticketCommentValueSchema.parse(value)).toMatchObject({
       status: 'ok',
@@ -905,32 +928,37 @@ describe('Jira comment watch', () => {
     });
   });
 
-  it('newestComment reports a restricted comment without its author or text', async () => {
-    const { fetcher } = routes(
-      [],
-      () =>
-        page([
-          {
-            ...comment('904', adf('Internal only')),
-            visibility: { type: 'group', value: 'staff' },
-          },
-        ]),
-      (id) => issue(id, 'PROJ-1'),
-    );
-    const value = await adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context());
-    expect(ticketCommentValueSchema.parse(value)).toEqual({
-      status: 'ok',
-      ticketStatus: 'Ready',
-      gate: GATE,
-      newest: {
-        id: '904',
-        author: null,
-        at: '2025-12-31T11:00:00.000Z',
-        url: `${BASE}/browse/PROJ-1?focusedCommentId=904`,
-        excerpt: '',
-      },
-    });
-  });
+  it.each([
+    ['only restricted comments', [], null],
+    ['an older unrestricted comment', [comment('906', adf('Public'))], '906'],
+  ])(
+    'newestComment counts a restricted comment as absent, given %s',
+    async (_name, older, newest) => {
+      const { fetcher, commentCalls } = routes(
+        [],
+        () =>
+          page([
+            {
+              ...comment('904', adf('Internal only')),
+              visibility: { type: 'group', value: 'staff' },
+            },
+            ...older,
+          ]),
+        (id) => issue(id, 'PROJ-1'),
+      );
+      const value = await adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context());
+      expect(commentCalls()).toHaveLength(1);
+      expect(ticketCommentValueSchema.parse(value)).toMatchObject({
+        status: 'ok',
+        ticketStatus: 'Ready',
+        gate: GATE,
+        newest: newest === null ? null : { id: newest, excerpt: 'Public end' },
+      });
+      const json = JSON.stringify(value);
+      expect(json).not.toContain('904');
+      expect(json).not.toContain('Internal only');
+    },
+  );
 
   it('newestComment returns the ticket status', async () => {
     const base = issue('100', 'PROJ-1');

@@ -10,8 +10,9 @@ const API = '/rest/api/3/';
 const PAGE_SIZE = 100;
 const FIRST_ID = 10_001;
 const FIRST_COMMENT_ID = 20_001;
-/** The one comment query the adapter sends: the newest comment only. */
-const COMMENT_QUERY = '?orderBy=-created&maxResults=1';
+/** The one comment query the adapter sends: the newest `COMMENT_PAGE` comments, newest first. */
+const COMMENT_PAGE = 20;
+const COMMENT_QUERY = `?orderBy=-created&maxResults=${String(COMMENT_PAGE)}`;
 /** The sprint field id the fake's `/field` answers with; the recorder maps the live one onto it. */
 export const SPRINT_FIELD = 'customfield_10020';
 const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint';
@@ -206,7 +207,7 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
     };
   }
 
-  /** The newest comment of ticket `id`, as `orderBy=-created&maxResults=1` answers it. */
+  /** The newest comments of ticket `id`, as `orderBy=-created&maxResults=20` answers them. */
   function newestComment(id: string): () => { status: number; body: unknown } {
     if (!/^[1-9]\d*$/.test(id))
       throw new FakeViolation(`Unknown Jira issue reference ${id}: ${UNKNOWN}`);
@@ -220,30 +221,25 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
             errors: {},
           },
         };
-      const newest = ticket.comments.at(-1);
       return {
         status: 200,
         body: {
           startAt: 0,
-          maxResults: 1,
+          maxResults: COMMENT_PAGE,
           total: ticket.comments.length,
-          comments:
-            newest === undefined
-              ? []
-              : [
-                  {
-                    id: newest.id,
-                    author: { displayName: newest.author, accountId: `stand-${newest.author}` },
-                    body: {
-                      type: 'doc',
-                      version: 1,
-                      content: [
-                        { type: 'paragraph', content: [{ type: 'text', text: newest.text }] },
-                      ],
-                    },
-                    created: jiraTime(newest.created),
-                  },
-                ],
+          comments: ticket.comments
+            .slice(-COMMENT_PAGE)
+            .reverse()
+            .map((comment) => ({
+              id: comment.id,
+              author: { displayName: comment.author, accountId: `stand-${comment.author}` },
+              body: {
+                type: 'doc',
+                version: 1,
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: comment.text }] }],
+              },
+              created: jiraTime(comment.created),
+            })),
         },
       };
     };

@@ -98,7 +98,7 @@ function comment(key: string, extra: Record<string, unknown> = {}) {
 
 /** The comment request the adapter sends for the ticket with stable id `id`. */
 const newestPage = (id: string) =>
-  fakeFetch(fakes)(`${API}/issue/${id}/comment?orderBy=-created&maxResults=1`, {
+  fakeFetch(fakes)(`${API}/issue/${id}/comment?orderBy=-created&maxResults=20`, {
     headers: HEADERS,
   });
 
@@ -253,18 +253,18 @@ describe('comments', () => {
     expect(byKey(await pollJira(), 'STAND-1')?.updatedAt).toBe(new Date(NOW + 2).toISOString());
   });
 
-  it('answers the newest comment only, with the total', async () => {
+  it('answers the newest 20 comments, newest first, with the total', async () => {
     ok(ticket('STAND-1'));
-    ok(comment('STAND-1', { text: 'one' }));
-    ok(comment('STAND-1', { text: 'two' }));
+    for (let index = 1; index <= 22; index += 1)
+      ok(comment('STAND-1', { text: `comment ${String(index)}` }));
     const response = await newestPage('10001');
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      startAt: 0,
-      maxResults: 1,
-      total: 2,
-      comments: [{ id: '20002', body: { type: 'doc' } }],
-    });
+    const body = (await response.json()) as { comments: { id: string }[] };
+    expect(body).toMatchObject({ startAt: 0, maxResults: 20, total: 22 });
+    expect(body.comments[0]).toMatchObject({ id: '20022', body: { type: 'doc' } });
+    expect(body.comments.map((entry) => entry.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => String(20_022 - index)),
+    );
   });
 
   it('answers 404 for the comments of a missing ticket', async () => {
@@ -411,21 +411,22 @@ describe('matching', () => {
     ['query string on field', () => get('/field?x=1')],
     ['query string on detail', () => get('/issue/STAND-1?fields=summary')],
     ['comments without a query', () => get('/issue/10001/comment')],
-    ['comments oldest first', () => get('/issue/10001/comment?orderBy=created&maxResults=1')],
+    ['comments oldest first', () => get('/issue/10001/comment?orderBy=created&maxResults=20')],
+    ['comments with maxResults 1', () => get('/issue/10001/comment?orderBy=-created&maxResults=1')],
     [
       'comments with maxResults 50',
       () => get('/issue/10001/comment?orderBy=-created&maxResults=50'),
     ],
     [
       'comments in another order of keys',
-      () => get('/issue/10001/comment?maxResults=1&orderBy=-created'),
+      () => get('/issue/10001/comment?maxResults=20&orderBy=-created'),
     ],
-    ['comments of a key', () => get('/issue/STAND-1/comment?orderBy=-created&maxResults=1')],
+    ['comments of a key', () => get('/issue/STAND-1/comment?orderBy=-created&maxResults=20')],
     ['one comment by id', () => get('/issue/10001/comment/20001')],
     [
       'POST a comment',
       () =>
-        fakeFetch(fakes)(`${API}/issue/10001/comment?orderBy=-created&maxResults=1`, {
+        fakeFetch(fakes)(`${API}/issue/10001/comment?orderBy=-created&maxResults=20`, {
           method: 'POST',
           headers: POST_HEADERS,
           body: '{}',

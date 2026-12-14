@@ -23,17 +23,13 @@ const ticketCommentSchema = z.strictObject({
     .min(1)
     .max(256)
     .nullable()
-    .describe(
-      'Display name or login of the author; null when the tracker names none or restricts the comment.',
-    ),
+    .describe('Display name or login of the author; null when the tracker names none.'),
   at: z.iso.datetime().describe('When the comment was created.'),
   url: webUrl.describe('Web URL of the comment.'),
   excerpt: z
     .string()
     .max(COMMENT_EXCERPT_MAX)
-    .describe(
-      'Start of the comment body as plain text; untrusted ticket text. Empty for a restricted comment.',
-    ),
+    .describe('Start of the comment body as plain text; untrusted ticket text.'),
 });
 export type TicketComment = z.output<typeof ticketCommentSchema>;
 

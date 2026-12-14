@@ -33,6 +33,8 @@ export interface JiraAdapterOptions {
 
 const SEARCH_PAGE_LIMIT = 20;
 const MAX_GET_SEARCH_URL_LENGTH = 2_000;
+/** Newest comments one watch read fetches, to find the newest unrestricted one in one request. */
+const COMMENT_PAGE = 20;
 const OUTSIDE_BATCH_SIZE = 50;
 const FALLBACK_REQUEST_LIMIT = 100;
 const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint';
@@ -93,7 +95,8 @@ const commentPageWire = z.object({
         .nullish(),
       body: adfNode.nullish(),
       created: timestamp,
-      // Present when a group or role restricts who can read the comment; only its presence counts.
+      // Present when a group or role restricts who can read the comment; such a comment counts as
+      // absent, so only the key's presence is read.
       visibility: z.object({}).nullish(),
     }),
   ),
@@ -380,9 +383,9 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
   }
 
   /**
-   * The newest comment of `issue` the token can see, or null when it has none. A comment
-   * restricted to a group or role still counts, but exports no author and no excerpt: the Board
-   * cannot tell whether whoever it rings may read it.
+   * The newest unrestricted comment among the `COMMENT_PAGE` newest of `issue`, or null when
+   * there is none, in one request. A comment restricted to a group or role counts as absent: the
+   * Board cannot tell whether whoever it rings may read it, so none of it leaves the adapter.
    */
   async function readNewestComment(
     tracker: JiraTracker,
@@ -393,18 +396,19 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
       commentPageWire,
       await request(
         tracker.baseUrl,
-        `/rest/api/3/issue/${encodeURIComponent(issue.id)}/comment?orderBy=-created&maxResults=1`,
+        `/rest/api/3/issue/${encodeURIComponent(issue.id)}/comment?orderBy=-created&maxResults=${String(COMMENT_PAGE)}`,
         signal,
       ),
       INVALID,
     );
-    const newest = page.comments[0];
+    // Newest first; the first comment without `visibility` is the newest one anyone may read.
+    const newest = page.comments.find(
+      (comment) => comment.visibility === undefined || comment.visibility === null,
+    );
     if (newest === undefined) return null;
     const url = new URL(`/browse/${encodeURIComponent(issue.key)}`, tracker.baseUrl);
     url.searchParams.set('focusedCommentId', newest.id);
     const at = new Date(newest.created).toISOString();
-    if (newest.visibility !== undefined && newest.visibility !== null)
-      return { id: newest.id, author: null, at, url: url.toString(), excerpt: '' };
     const author = [newest.author?.displayName, newest.author?.accountId].find(
       (name) => name !== undefined && name !== null && name.length > 0,
     );

@@ -518,7 +518,8 @@ export const MIRROR_FAILURES: Record<MirrorFailureCode, { meaning: string; fix: 
  *   differs, it reads the newest comment once, after the ticket read. A failed comment read
  *   omits `comments` and leaves `complete` and the entity as they are, an exception to A3;
  *   only `throttled` and an abort reject the poll. Core never parses the gate. A comment the
- *   tracker restricts to a group or role counts, with a null `author` and an empty `excerpt`.
+ *   tracker restricts to a group or role counts as absent: `newest` is the newest unrestricted
+ *   comment, or null, and the read stays one request.
  *   `newestComment` reads the ticket, then its newest comment, once each, and commits nothing;
  *   A6 and A7 apply.
  */
