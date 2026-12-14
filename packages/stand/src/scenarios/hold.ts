@@ -1,7 +1,8 @@
-// The hold scenario: the worker holds its own taken Dev turn while it waits for an answer from
-// outside the Board, and the board passes after a day and after a stall window stay quiet.
+// The hold scenarios: the worker holds its own taken Dev turn while it waits for an answer from
+// outside the Board. In one the board passes after a day and after a stall window stay quiet;
+// in the other the hold watches the ticket for a new comment.
 import { randomUUID } from 'node:crypto';
-import { begin, flow, ISSUE, take } from './dispatcher.ts';
+import { begin, flow, ISSUE, REPO, take } from './dispatcher.ts';
 import { sendsTo, settledUnless, STAND_SPUR_PROJECTS } from './helpers.ts';
 import type { Board, Scenario, ScenarioFakes } from './index.ts';
 
@@ -99,6 +100,58 @@ export const holdOutsideAnswer: Scenario = {
         ? ['the control block is still open']
         : []),
       ...(await silencedSignals(board, fakes)),
+    ]);
+  },
+};
+
+const WATCHED_HOLD = 'waiting for the reporter to answer the question in the ticket';
+/** The ring a new ticket comment sends when it ends a watched hold. */
+const HOLD_COMMENT_RING = 'ended: new comment in the ticket';
+
+/**
+ * The worker asks in the ticket, then holds its taken Dev turn with a comment watch. A later
+ * comment in issue 1, by any author, ends the hold and rings the worker.
+ */
+export const holdTicketComment: Scenario = {
+  name: 'hold-ticket-comment',
+  summary:
+    'The worker asks the reporter in issue 1 and holds its taken Dev turn with --watch comment. A label change keeps the hold; a new comment in the issue (fake github issue 1 comment, then poll) ends it and rings the worker, whose turn stays open and taken.',
+  config: flow(),
+  async seed(board, fakes) {
+    const turn = await begin(board, fakes);
+    await take(board, 'worker', turn.id);
+    await fakes.spur('session', { id: board.roles.worker, state: 'waiting' });
+    await board.poll();
+    await fakes.github('issue-comment', {
+      repo: REPO,
+      number: 1,
+      author: 'stand-agent',
+      body: 'Which colour should the button be?',
+    });
+    const { block, watch } = await board.call(
+      'worker',
+      'block.hold',
+      { task: ISSUE, reason: WATCHED_HOLD, watch: 'comment' },
+      randomUUID(),
+    );
+    if (watch?.newest?.author !== 'stand-agent')
+      throw new Error(`The hold names newest comment ${JSON.stringify(watch?.newest ?? null)}`);
+    await board.poll();
+    return {
+      tasks: { hold: ISSUE },
+      blocks: { hold: block.id },
+      sessions: { worker: board.roles.worker },
+    };
+  },
+  async settled({ board, fakes, entities }) {
+    const hold = entities.blocks?.['hold'];
+    const { why, blocks } = await board.call('operator', 'task.get', { task: ISSUE, why: true });
+    const open = blocks.some((entry) => entry.id === hold && entry.state === 'open');
+    const rung = await sendsTo(fakes, board.roles.worker, HOLD_COMMENT_RING);
+    return settledUnless([
+      ...(open ? [] : [`hold ${hold ?? 'absent'} is not open`]),
+      ...(why?.holds.includes('on_hold') === true ? [] : ['why.holds has no on_hold']),
+      ...rung.map((message) => `worker rung before a new comment: ${message}`),
     ]);
   },
 };
