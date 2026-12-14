@@ -293,10 +293,10 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
     const found = new Map<number, TicketComments>();
     for (const [number, fact] of facts) {
       const watch = watches.find((entry) => entry.ref.id === fact.id);
+      if (watch === undefined) continue;
       const count = counts.get(number);
       const gate = issueCommentGate(fact.updatedAt, count);
-      if (watch === undefined || count === undefined || gate === undefined) continue;
-      if (gate === watch.gate) continue;
+      if (count === undefined || gate === undefined || gate === watch.gate) continue;
       try {
         found.set(number, {
           gate,
@@ -406,10 +406,7 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
           throw new AdapterError('transient', 'GitHub returned a different issue id');
         entities.push({ ref, status: 'ok' });
       }
-      const comments =
-        ctx.commentWatches === undefined || ctx.commentWatches.length === 0
-          ? new Map<number, TicketComments>()
-          : await watchedComments(ctx.commentWatches, facts, counts, ctx.signal);
+      const comments = await watchedComments(ctx.commentWatches ?? [], facts, counts, ctx.signal);
       if (ctx.signal.aborted) throw new AdapterError('transient', 'GitHub issue poll aborted');
       const reported = lastBudget();
       return {

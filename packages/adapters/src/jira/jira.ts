@@ -608,10 +608,7 @@ export function createJiraAdapter(options: JiraAdapterOptions): Adapter {
           if (!facts.has(item.id)) facts.set(item.id, item);
         }
       }
-      const comments =
-        ctx.commentWatches === undefined || ctx.commentWatches.length === 0
-          ? new Map<string, TicketComments>()
-          : await watchedComments(tracker, ctx.commentWatches, facts, ctx.signal);
+      const comments = await watchedComments(tracker, ctx.commentWatches ?? [], facts, ctx.signal);
       if (ctx.signal.aborted) throw new AdapterError('transient', 'Jira poll aborted');
       return {
         source: options.id,
