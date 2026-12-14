@@ -265,6 +265,7 @@ function syntheticLive(fixture: Fixture = defaultFixture()) {
             state: 'open',
             html_url: `https://github.com/${BOARD}/issues/3`,
             updated_at: iso(3),
+            comments: 2,
             labels: [{ name: 'acme-label', color: 'ffffff' }],
             assignee: { login: LOGIN, id: 5 },
             milestone: { title: 'Acme Q3', number: 1 },
@@ -595,12 +596,14 @@ describe('record:fakes', () => {
     const [issue] = issues?.response.body as Raw[];
     expect(issue).toMatchObject({
       html_url: 'https://github.com/stand-org/board/issues/3',
+      comments: 2,
       assignee: { login: 'stand-agent' },
       labels: [{ name: expect.stringMatching(/^label-\d+$/) as unknown }],
       milestone: { title: expect.stringMatching(/^recorded-milestone-\d+$/) as unknown, number: 1 },
     });
     expect(Object.keys(issue ?? {}).sort()).toEqual([
       'assignee',
+      'comments',
       'html_url',
       'labels',
       'milestone',

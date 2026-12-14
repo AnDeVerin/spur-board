@@ -8,6 +8,7 @@ const API = 'https://api.github.com';
 const GRAPHQL_URL = `${API}/graphql`;
 const PAGE_SIZE = 100;
 const REPO_ID_BASE = 100_000;
+const COMMENT_ID_BASE = 5_000_000;
 // The headers the adapter sends, written out here on purpose, as the query shapes are.
 const HEADERS = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
 /** The Status options of the stand's one GitHub Project, in the order GitHub lists them. */
@@ -22,6 +23,14 @@ export interface IssueProject {
   project: ProjectItem;
 }
 
+/** An issue comment, as `issue-comment` adds it. */
+interface Comment {
+  id: number;
+  author: string;
+  body: string;
+  createdAt: string;
+}
+
 interface Issue {
   number: number;
   nodeId: string;
@@ -31,6 +40,8 @@ interface Issue {
   milestone: string | null;
   updatedAt: string;
   project: ProjectItem;
+  /** Oldest first, as GitHub lists them. */
+  comments: Comment[];
 }
 
 interface Repo {
@@ -59,6 +70,12 @@ const issueControlSchema = z.discriminatedUnion('verb', [
     verb: z.literal('issue-project-status'),
     status: z.enum([...PROJECT_OPTIONS, 'none', 'archived', 'removed']),
   }),
+  z.strictObject({
+    ...target,
+    verb: z.literal('issue-comment'),
+    author: z.string().min(1).optional(),
+    body: z.string().optional(),
+  }),
 ]);
 const ISSUE_VERBS = new Set<string>(
   issueControlSchema.options.map((option) => option.shape.verb.value),
@@ -77,6 +94,7 @@ const ISSUES_QUERY: QueryRule = {
   required: { state: 'open', per_page: String(PAGE_SIZE) },
   optional: ['labels', 'milestone', 'page'],
 };
+const COMMENTS_QUERY: QueryRule = { required: { per_page: String(PAGE_SIZE) }, optional: ['page'] };
 const NO_QUERY: QueryRule = { required: {}, optional: [] };
 
 /** Checks the query against its rule and returns its values; anything else is a violation. */
@@ -154,6 +172,10 @@ export function createGithubIssuesFake(options: {
     issue.updatedAt = iso(Math.max(now(), Date.parse(issue.updatedAt) + 1));
   }
 
+  function issueUrl(repo: Repo, issue: Issue): string {
+    return `https://github.stand.invalid/${repo.name}/issues/${String(issue.number)}`;
+  }
+
   function issueView(repo: Repo, issue: Issue) {
     const milestone = issue.milestone;
     return {
@@ -161,8 +183,9 @@ export function createGithubIssuesFake(options: {
       number: issue.number,
       title: issue.title,
       state: issue.state,
-      html_url: `https://github.stand.invalid/${repo.name}/issues/${String(issue.number)}`,
+      html_url: issueUrl(repo, issue),
       updated_at: issue.updatedAt,
+      comments: issue.comments.length,
       labels: issue.labels.map((name) => ({ name })),
       assignee: null,
       milestone:
@@ -214,6 +237,34 @@ export function createGithubIssuesFake(options: {
     return () => paged(repo, url, 'issues', items);
   }
 
+  function listComments(repo: Repo, url: URL, number: number) {
+    readQuery(url, COMMENTS_QUERY);
+    return () => {
+      const issue = repo.issues.get(number);
+      if (issue === undefined) return { status: 404, body: { message: 'Not Found' } };
+      const link = issueUrl(repo, issue);
+      const items = issue.comments.map((comment) => ({
+        id: comment.id,
+        html_url: `${link}#issuecomment-${String(comment.id)}`,
+        user: { login: comment.author },
+        created_at: comment.createdAt,
+        body: comment.body,
+      }));
+      // The adapter reads only the last page, so no `link` header is modelled.
+      const page = Number(url.searchParams.get('page') ?? '1');
+      return { status: 200, body: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) };
+    };
+  }
+
+  /** The next comment id, above every comment of every repository, so restore keeps it. */
+  function nextCommentId(): number {
+    let max = COMMENT_ID_BASE;
+    for (const repo of repos.values())
+      for (const issue of repo.issues.values())
+        for (const comment of issue.comments) max = Math.max(max, comment.id);
+    return max + 1;
+  }
+
   function listMilestones(repo: Repo, url: URL) {
     readQuery(url, MILESTONES_QUERY);
     const items = repo.milestones.map((title, index) => ({ title, number: index + 1 }));
@@ -241,16 +292,18 @@ export function createGithubIssuesFake(options: {
       if (kind === 'issues') return listIssues(repo, url);
       if (kind === 'milestones') return listMilestones(repo, url);
     }
-    if (root === 'repos' && rest.length >= 2 && rest.length <= 4) {
-      const [owner = '', name = '', kind, number] = rest;
+    if (root === 'repos' && rest.length >= 2 && rest.length <= 5) {
+      const [owner = '', name = '', kind, number, sub] = rest;
       const repo = repoByName(owner, name);
+      const issueNumber = kind === 'issues' && number !== undefined && /^[1-9]\d*$/.test(number);
+      if (issueNumber && sub === 'comments') return listComments(repo, url, Number(number));
       if (kind === undefined) {
         readQuery(url, NO_QUERY);
         return () => ({ status: 200, body: { id: repo.id } });
       }
       if (kind === 'issues' && number === undefined) return listIssues(repo, url);
       if (kind === 'milestones' && number === undefined) return listMilestones(repo, url);
-      if (kind === 'issues' && number !== undefined && /^[1-9]\d*$/.test(number)) {
+      if (issueNumber && sub === undefined) {
         readQuery(url, NO_QUERY);
         return () => {
           const issue = repo.issues.get(Number(number));
@@ -296,6 +349,7 @@ export function createGithubIssuesFake(options: {
           milestone: null,
           updatedAt: iso(now()),
           project: null,
+          comments: [],
         };
         repo.issues.set(command.number, issue);
         return {
@@ -314,6 +368,23 @@ export function createGithubIssuesFake(options: {
         return { status: 200, body: { issue: name, project: issue.project } };
       }
       switch (command.verb) {
+        case 'issue-comment':
+          touch(issue);
+          issue.comments.push({
+            id: nextCommentId(),
+            author: command.author ?? 'stand-reporter',
+            body: command.body ?? 'A comment from the stand.',
+            createdAt: issue.updatedAt,
+          });
+          return {
+            status: 200,
+            body: {
+              issue: name,
+              comment: issue.comments.length,
+              id: issue.comments.at(-1)?.id,
+              updatedAt: issue.updatedAt,
+            },
+          };
         case 'issue-close':
           if (issue.state === 'closed')
             return { status: 409, body: { error: `Issue ${name} is closed.` } };

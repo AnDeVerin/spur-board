@@ -35,12 +35,12 @@ afterEach(() => {
 
 type Filter = { label?: string; milestone?: string };
 
-/** Polls once through the real GitHub Issues adapter; no filter is the stand's own tracker. */
-function pollIssues(filter: Filter = {}, tickets: number[] = [], repo = BOARD): Promise<Batch> {
+/** The real GitHub Issues adapter on the fakes; no filter is the stand's own tracker. */
+function issuesAdapter(filter: Filter = {}, repo = BOARD) {
   const config = configSchema.parse(standConfig(0));
   const project = config.projects.find(({ tracker }) => tracker.type === 'github-issues');
   if (project?.tracker.type !== 'github-issues') throw new Error('No GitHub Issues tracker');
-  const adapter = createGithubIssuesAdapter({
+  return createGithubIssuesAdapter({
     id: SOURCE,
     tracker: { ...project.tracker, repo, ...filter },
     token: 'dummy',
@@ -48,7 +48,11 @@ function pollIssues(filter: Filter = {}, tickets: number[] = [], repo = BOARD): 
     now: () => NOW,
     fetch: fakeFetch(fakes),
   });
-  return adapter.poll(
+}
+
+/** Polls once through the real GitHub Issues adapter. */
+function pollIssues(filter: Filter = {}, tickets: number[] = [], repo = BOARD): Promise<Batch> {
+  return issuesAdapter(filter, repo).poll(
     pollContext({
       observe: {
         prs: [],
@@ -215,6 +219,79 @@ describe('verbs', () => {
   });
 });
 
+/** The real adapter's hold-time read of issue `number` in the stand's board repository. */
+function newestComment(number: number) {
+  return issuesAdapter().newestComment?.(
+    { kind: 'ticket', trackerId: SOURCE, key: `${BOARD}#${String(number)}` },
+    { signal: new AbortController().signal },
+  );
+}
+
+describe('comments', () => {
+  it('comment adds a comment the real adapter reads as the newest, moving the gate', async () => {
+    ok(issue(fakes, 3, 'open'));
+    const before = await newestComment(3);
+    expect(before).toMatchObject({ status: 'ok', ticketStatus: 'open', newest: null });
+    const first = issue(fakes, 3, 'comment');
+    ok(first);
+    expect(first.body).toMatchObject({ comment: 1, updatedAt: new Date(NOW + 1).toISOString() });
+    ok(issue(fakes, 3, 'comment', { author: 'stand-agent', body: 'Which colour?' }));
+    const after = await newestComment(3);
+    expect(after).toMatchObject({
+      status: 'ok',
+      newest: {
+        author: 'stand-agent',
+        at: new Date(NOW + 2).toISOString(),
+        url: expect.stringMatching(
+          /^https:\/\/github\.stand\.invalid\/stand-org\/board\/issues\/3#issuecomment-\d+$/,
+        ) as unknown,
+        excerpt: 'Which colour?',
+      },
+    });
+    if (before?.status !== 'ok' || after?.status !== 'ok') throw new Error('Expected ok reads');
+    expect(after.gate).not.toBe(before.gate);
+  });
+
+  it('defaults the author to stand-reporter and works on a closed issue', async () => {
+    ok(issue(fakes, 3, 'open'));
+    ok(issue(fakes, 3, 'close'));
+    ok(issue(fakes, 3, 'comment'));
+    expect(await newestComment(3)).toMatchObject({
+      status: 'ok',
+      ticketStatus: 'closed',
+      newest: { author: 'stand-reporter' },
+    });
+  });
+
+  it('lists comments oldest first on pages of 100, so the last page holds the newest', async () => {
+    ok(issue(fakes, 3, 'open'));
+    for (let index = 0; index < 101; index += 1)
+      ok(issue(fakes, 3, 'comment', { body: `comment ${String(index)}` }));
+    const path = '/repos/stand-org/board/issues/3/comments?per_page=100';
+    const first = (await (await get(path)).json()) as { id: number; body: string }[];
+    expect(first).toHaveLength(100);
+    expect(first[0]?.body).toBe('comment 0');
+    expect(first.map(({ id }) => id)).toEqual([...first.map(({ id }) => id)].sort((a, b) => a - b));
+    const last = (await (await get(`${path}&page=2`)).json()) as { body: string }[];
+    expect(last.map(({ body }) => body)).toEqual(['comment 100']);
+    expect(await newestComment(3)).toMatchObject({ newest: { excerpt: 'comment 100' } });
+  });
+
+  it('answers 404 for the comments of a missing issue', async () => {
+    const response = await get('/repos/stand-org/board/issues/9/comments?per_page=100');
+    expect(response.status).toBe(404);
+    expect(await newestComment(9)).toEqual({ status: 'not_found' });
+  });
+
+  it('refuses a comment on a missing issue and bad comment arguments', () => {
+    expect(issue(fakes, 9, 'comment').status).toBe(404);
+    ok(issue(fakes, 1, 'open'));
+    expect(issue(fakes, 1, 'comment', { author: '' }).status).toBe(400);
+    expect(issue(fakes, 1, 'comment', { body: 7 }).status).toBe(400);
+    expect(issue(fakes, 1, 'comment', { text: 'x' }).status).toBe(400);
+  });
+});
+
 describe('detail', () => {
   it('answers a missing observed issue with 404, which the adapter turns into not_found', async () => {
     ok(issue(fakes, 1, 'open'));
@@ -270,6 +347,12 @@ describe('matching', () => {
     ['inherited key on the repo lookup', '/repos/stand-org/board?constructor=x'],
     ['inherited key on the list', `${ISSUES}?state=open&per_page=100&toString=x`],
     ['query on the detail', `${ISSUES}/1?x=1`],
+    ['comments without per_page', `${ISSUES}/1/comments`],
+    ['comments with another per_page', `${ISSUES}/1/comments?per_page=30`],
+    ['unknown query on the comments', `${ISSUES}/1/comments?per_page=100&sort=created`],
+    ['comments of a non-number', `${ISSUES}/x/comments?per_page=100`],
+    ['another issue sub-path', `${ISSUES}/1/events`],
+    ['a path under the comments', `${ISSUES}/1/comments/5`],
     ['GraphQL path with a query', '/graphql?x=1'],
     ['missing accept', ISSUES, { authorization: 'Bearer dummy' }],
     ['missing authorization', `${ISSUES}/1`, { ...HEADERS, authorization: '' }],
@@ -314,6 +397,23 @@ describe('state and restore', () => {
     fakes.restore(state);
     expect(facts(await pollIssues())).toEqual(before);
     expect(issue(fakes, 1, 'open').status).toBe(409);
+  });
+
+  it('keeps the comments, and new comment ids stay above the restored ones', async () => {
+    ok(issue(fakes, 1, 'open'));
+    ok(issue(fakes, 1, 'comment', { body: 'kept' }));
+    const before = await newestComment(1);
+    const state = fakes.state();
+    ok(issue(fakes, 1, 'comment', { body: 'dropped' }));
+
+    fakes = issueFakes();
+    fakes.restore(state);
+    expect(await newestComment(1)).toEqual(before);
+    ok(issue(fakes, 1, 'comment', { body: 'after' }));
+    const path = '/repos/stand-org/board/issues/1/comments?per_page=100';
+    const ids = ((await (await get(path)).json()) as { id: number }[]).map(({ id }) => id);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBeGreaterThan(ids[0] ?? Infinity);
   });
 
   it('keeps the Project items, unaffected by later changes', () => {

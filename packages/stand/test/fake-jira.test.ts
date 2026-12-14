@@ -92,6 +92,32 @@ function ticket(key: string, extra: Record<string, unknown> = {}) {
   return fakes.control({ system: 'jira', verb: 'issue', args: { key, ...extra } });
 }
 
+function comment(key: string, extra: Record<string, unknown> = {}) {
+  return fakes.control({ system: 'jira', verb: 'comment', args: { key, ...extra } });
+}
+
+/** The comment request the adapter sends for the ticket with stable id `id`. */
+const newestPage = (id: string) =>
+  fakeFetch(fakes)(`${API}/issue/${id}/comment?orderBy=-created&maxResults=1`, {
+    headers: HEADERS,
+  });
+
+/** The real adapter's hold-time read of the ticket with stable id `id`. */
+function newestComment(key: string, id: string) {
+  const adapter = createJiraAdapter({
+    id: SOURCE,
+    tracker: () => STAND_TRACKER,
+    credentials: { email: 'stand@stand.invalid', token: 'dummy' },
+    now: () => NOW,
+    fetch: fakeFetch(fakes),
+    warn: () => undefined,
+  });
+  return adapter.newestComment?.(
+    { kind: 'ticket', trackerId: SOURCE, key, id },
+    { signal: new AbortController().signal },
+  );
+}
+
 function ok(result: { status: number; body: unknown }): void {
   expect(result.status, JSON.stringify(result.body)).toBe(200);
 }
@@ -191,6 +217,85 @@ describe('verbs', () => {
     expect(facts(await pollJira())).toEqual([]);
     ok(ticket('STAND-7'));
     expect(byKey(await pollJira(), 'STAND-7')?.id).toBe('10001');
+  });
+});
+
+describe('comments', () => {
+  it('comment adds a comment the real adapter reads as the newest, moving updated', async () => {
+    // The first comment takes the default author and text.
+    ok(ticket('STAND-1'));
+    const before = await newestComment('STAND-1', '10001');
+    expect(before).toMatchObject({ status: 'ok', ticketStatus: 'To Do', newest: null });
+    const first = comment('STAND-1');
+    ok(first);
+    expect(first.body).toEqual({
+      ticket: 'STAND-1',
+      comment: '20001',
+      updatedAt: new Date(NOW + 1).toISOString(),
+    });
+    expect(await newestComment('STAND-1', '10001')).toMatchObject({
+      newest: { author: 'Stand Reporter', excerpt: 'A comment from the stand.' },
+    });
+    ok(comment('STAND-1', { author: 'Stand Agent', text: 'Which colour?' }));
+    const after = await newestComment('STAND-1', '10001');
+    expect(after).toEqual({
+      status: 'ok',
+      ticketStatus: 'To Do',
+      gate: new Date(NOW + 2).toISOString(),
+      newest: {
+        id: '20002',
+        author: 'Stand Agent',
+        at: new Date(NOW + 2).toISOString(),
+        url: `${BASE}/browse/STAND-1?focusedCommentId=20002`,
+        excerpt: 'Which colour?',
+      },
+    });
+    expect(byKey(await pollJira(), 'STAND-1')?.updatedAt).toBe(new Date(NOW + 2).toISOString());
+  });
+
+  it('answers the newest comment only, with the total', async () => {
+    ok(ticket('STAND-1'));
+    ok(comment('STAND-1', { text: 'one' }));
+    ok(comment('STAND-1', { text: 'two' }));
+    const response = await newestPage('10001');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      startAt: 0,
+      maxResults: 1,
+      total: 2,
+      comments: [{ id: '20002', body: { type: 'doc' } }],
+    });
+  });
+
+  it('answers 404 for the comments of a missing ticket', async () => {
+    expect(await newestComment('STAND-9', '10009')).toEqual({ status: 'not_found' });
+    const response = await newestPage('10009');
+    expect(response.status).toBe(404);
+  });
+
+  it('refuses a comment on a missing ticket and bad comment arguments', () => {
+    expect(comment('STAND-1').status).toBe(404);
+    ok(ticket('STAND-1'));
+    expect(comment('stand-1').status).toBe(400);
+    expect(comment('STAND-1', { author: '' }).status).toBe(400);
+    expect(comment('STAND-1', { status: 'Done' }).status).toBe(400);
+  });
+
+  it('keeps the comments and the comment counter through state and restore; reset clears both', async () => {
+    ok(ticket('STAND-1'));
+    ok(comment('STAND-1', { text: 'kept' }));
+    const state = fakes.state();
+    ok(comment('STAND-1', { text: 'dropped' }));
+
+    fakes = jiraFakes();
+    fakes.restore(state);
+    expect(await newestComment('STAND-1', '10001')).toMatchObject({
+      newest: { id: '20001', excerpt: 'kept' },
+    });
+    expect(comment('STAND-1').body).toMatchObject({ comment: '20002' });
+    fakes.reset();
+    ok(ticket('STAND-1'));
+    expect(comment('STAND-1').body).toMatchObject({ comment: '20001' });
   });
 });
 
@@ -305,6 +410,27 @@ describe('matching', () => {
     ['query string on statuses', () => get('/project/STAND/statuses?x=1')],
     ['query string on field', () => get('/field?x=1')],
     ['query string on detail', () => get('/issue/STAND-1?fields=summary')],
+    ['comments without a query', () => get('/issue/10001/comment')],
+    ['comments oldest first', () => get('/issue/10001/comment?orderBy=created&maxResults=1')],
+    [
+      'comments with maxResults 50',
+      () => get('/issue/10001/comment?orderBy=-created&maxResults=50'),
+    ],
+    [
+      'comments in another order of keys',
+      () => get('/issue/10001/comment?maxResults=1&orderBy=-created'),
+    ],
+    ['comments of a key', () => get('/issue/STAND-1/comment?orderBy=-created&maxResults=1')],
+    ['one comment by id', () => get('/issue/10001/comment/20001')],
+    [
+      'POST a comment',
+      () =>
+        fakeFetch(fakes)(`${API}/issue/10001/comment?orderBy=-created&maxResults=1`, {
+          method: 'POST',
+          headers: POST_HEADERS,
+          body: '{}',
+        }),
+    ],
     [
       'query string on search',
       () =>
