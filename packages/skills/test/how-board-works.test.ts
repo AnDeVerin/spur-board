@@ -453,6 +453,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       'lookup:',
       'operator-block:',
       'block:',
+      'hold:',
       'filter:',
       'health:',
       'no-session:',

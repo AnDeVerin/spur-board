@@ -25,7 +25,7 @@ const createSpurAdapter: typeof createRealSpurAdapter = (options) =>
 const T0 = Date.parse('2026-01-01T00:00:00.000Z');
 const defaults = {
   sources: { authRetryMs: 900_000, goneAfterPolls: 3 },
-  thresholds: { staleMultiplier: 3, blockOpenMs: 86_400_000 },
+  thresholds: { staleMultiplier: 3, blockOpenMs: 86_400_000, holdReminderMs: 86_400_000 },
 };
 const wire = {
   id: 'demo-worker-1',

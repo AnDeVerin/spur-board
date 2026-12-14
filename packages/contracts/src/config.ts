@@ -1216,6 +1216,13 @@ const configObject = z.strictObject({
         86_400_000,
         'How long a block may stay open before an item is raised',
       ),
+      holdReminderMs: z
+        .int()
+        .min(0)
+        .default(86_400_000)
+        .describe(
+          'How often the board reminds the operator of each open hold, in milliseconds: one `hold:` item per hold once it has been open this long, raised again at each further multiple while the hold stays open; Close on the item mutes it until the next multiple. 0 turns the reminder off. Remove the key before board rollback to a release without it.',
+        ),
     })
     .prefault({}),
   archive: z

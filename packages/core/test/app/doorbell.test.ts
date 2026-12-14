@@ -1,5 +1,6 @@
 import {
   configSchema,
+  formatInstant,
   parseRingMarker,
   sessionFactsSchema,
   type ActorId,
@@ -4663,6 +4664,110 @@ describe('turns', () => {
         expect((await query(ctx).operator()).handled.map((item) => item.id)).not.toContain(
           block.id,
         );
+      });
+
+      const holdItems = (ctx: Board) =>
+        ctx.store.db
+          .selectFrom('operator_item')
+          .selectAll()
+          .where('item_key', 'like', 'hold:%')
+          .where('cleared_at', 'is', null)
+          .orderBy('id')
+          .execute();
+      const holdKeys = async (ctx: Board) => (await holdItems(ctx)).map((item) => item.item_key);
+      const itemOps = (ctx: Board) => createItemMutations({ config: ctx.config });
+
+      it('reminds the operator of a hold once a period; Close mutes it until the next mark; a release clears it', async () => {
+        const ctx = await idleWorker();
+        const { block } = await holdOp(ctx, worker, 'hold-1');
+        const key = `hold:${block.id.slice(1)}`;
+        const silenced = await ctx.store.transaction((trx) => silencedTurns(trx, ctx.config));
+        expect(silenced.tasks.has(1)).toBe(true);
+
+        ctx.advance(DAY_MS - 1);
+        await boardTick(ctx);
+        expect(await holdItems(ctx)).toEqual([]);
+
+        ctx.advance(1);
+        await boardTick(ctx);
+        const raised = await holdItems(ctx);
+        expect(raised).toEqual([
+          expect.objectContaining({
+            item_key: key,
+            kind: 'board_observation',
+            task_id: 1,
+            block_id: null,
+            text: `${KEY}: on hold since ${formatInstant(block.at, 'UTC')} by ${worker}: ${HOLD}`,
+            url: 'https://github.com/o/r/issues/101',
+          }),
+        ]);
+        const first = raised[0]?.id ?? 0;
+        const lines = await ctx.store.db
+          .selectFrom('outbox')
+          .select('payload')
+          .where('kind', '=', 'feed.line')
+          .where(sql<string>`json_extract(payload, '$.itemKey')`, '=', key)
+          .execute();
+        expect(
+          lines.map((line) => (JSON.parse(line.payload) as { actions: unknown }).actions),
+        ).toEqual([[{ id: `item:${String(first)}:close`, label: 'Close' }]]);
+        const listed = (await query(ctx).operator()).items.find(
+          (item) => item.id === `I${String(first)}`,
+        );
+        expect(listed).toMatchObject({
+          kind: 'board_observation',
+          severity: 'attention',
+          action: `check the ticket; release ${block.id} with a reason once the answer is in, or close the item to mute it until the next reminder`,
+        });
+        expect((await query(ctx).operator()).items.map((item) => item.id)).not.toContain(block.id);
+
+        await expect(
+          ctx.apply(itemOps(ctx).retry, { item: `I${String(first)}` }, 'operator', 'retry-1'),
+        ).rejects.toMatchObject({ code: 'retry_not_applicable' });
+        await ctx.apply(itemOps(ctx).close, { item: `I${String(first)}` }, 'operator', 'close-1');
+        ctx.advance(3_600_000);
+        await boardTick(ctx);
+        expect(await holdItems(ctx)).toEqual([]);
+        expect(await blockRow(ctx, block.id)).toMatchObject({ state: 'open' });
+
+        ctx.advance(DAY_MS - 3_600_000);
+        await boardTick(ctx);
+        const again = await holdItems(ctx);
+        expect(again.map((item) => item.item_key)).toEqual([key]);
+        expect(again[0]?.id).not.toBe(first);
+
+        await unblockOp(ctx, block.id, 'operator', 'release-1');
+        await boardTick(ctx);
+        expect(await holdItems(ctx)).toEqual([]);
+      });
+
+      it('keeps one reminder per hold and none when holdReminderMs is 0', async () => {
+        const ctx = await idleWorker();
+        const first = await holdOp(ctx, worker, 'hold-1');
+        ctx.advance(DAY_MS);
+        await boardTick(ctx);
+        await boardTick(ctx);
+        expect(await holdKeys(ctx)).toEqual([`hold:${first.block.id.slice(1)}`]);
+
+        ctx.advance(1_000);
+        const second = await holdOp(ctx, worker, 'hold-2', 'waiting for the vendor');
+        await boardTick(ctx);
+        expect(await holdItems(ctx)).toEqual([]);
+        ctx.advance(DAY_MS - 1);
+        await boardTick(ctx);
+        expect(await holdItems(ctx)).toEqual([]);
+        ctx.advance(1);
+        await boardTick(ctx);
+        expect(await holdKeys(ctx)).toEqual([`hold:${second.block.id.slice(1)}`]);
+
+        const base = policyBoard('none');
+        const off = await idleWorker(
+          configSchema.parse({ ...base, thresholds: { ...base.thresholds, holdReminderMs: 0 } }),
+        );
+        await holdOp(off, worker, 'hold-off');
+        off.advance(2 * DAY_MS);
+        await boardTick(off);
+        expect(await holdItems(off)).toEqual([]);
       });
     });
   });

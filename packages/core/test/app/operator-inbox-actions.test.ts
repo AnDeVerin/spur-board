@@ -249,6 +249,10 @@ describe('inbox.operator actions', () => {
           'open the failing run; fix or revert',
         ],
         [
+          await raise('hold:7', 'board_observation'),
+          'check the ticket; release B7 with a reason once the answer is in, or close the item to mute it until the next reminder',
+        ],
+        [
           await raise(`external-quiet:${String(first)}:1`, 'board_observation'),
           'request a new external review round or approve the PR by hand',
         ],

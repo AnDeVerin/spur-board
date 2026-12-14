@@ -83,7 +83,7 @@ import { reviewItems } from './review-items.ts';
 import { reviewRuleItems } from './review-rule.ts';
 import { projectSubject, taskSubject, type BlockSubject } from './subject.ts';
 import { quietTurns, stuckTurnAfterMs } from './quiet-turns.ts';
-import { heldTurnRecipient, silencedTurns, turnRecipient } from './holds.ts';
+import { heldTurnRecipient, holdReminderItems, silencedTurns, turnRecipient } from './holds.ts';
 import { restingHolders, turnWaitItems } from './turn-waits.ts';
 import { closeTurns } from './turns.ts';
 
@@ -1179,6 +1179,8 @@ export async function reconcileItems(
       (item) => item.taskId === null || !silenced.tasks.has(item.taskId),
     ),
   );
+  // A hold silences its turn's signals, never its own reminder.
+  candidates.push(...(await holdReminderItems(trx, config, now, taskById)));
   candidates.push(...(await hostDiskItems(trx)));
   const ordered = orderItems(candidates);
   const seen = new Set([...ordered.map((item) => item.key), ...heldKeys]);

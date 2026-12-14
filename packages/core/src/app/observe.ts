@@ -76,6 +76,7 @@ import {
 import { closeTurns, rerouteDemotedWorkerTurn } from './turns.ts';
 import { countCancelledChecks, NO_CANCELS, sameRun } from './cancelled-checks.ts';
 import { countedChecks } from '../domain/gates.ts';
+import { HOLD_KEY } from '../domain/fromYou.ts';
 import { recordReviewRule } from './review-rule.ts';
 import { isOperatorReview } from './review-reports.ts';
 import { cancellingTurn, oursOf } from './review-rounds.ts';
@@ -298,7 +299,11 @@ async function moveOpenWork(trx: Trx, from: number, to: number): Promise<void> {
   for (const table of ['comment', 'conversation', 'notification', 'operator_item'] as const)
     await trx.updateTable(table).set({ task_id: to }).where('block_id', 'in', ids).execute();
   // Board-derived items have no block id; their keys name the block.
-  const keys = ids.flatMap((id) => [`operator-block:${String(id)}`, `block:${String(id)}`]);
+  const keys = ids.flatMap((id) => [
+    `operator-block:${String(id)}`,
+    `block:${String(id)}`,
+    `${HOLD_KEY}${String(id)}`,
+  ]);
   await trx
     .updateTable('operator_item')
     .set({ task_id: to })
