@@ -87,8 +87,8 @@ reminded, whoever wrote it and whether or not it silences a turn.
   raised again as a new item and feed line. An item still open at that mark is replaced so too.
 - Close leaves the hold open. When the hold ends (release, turn close, new hold, archive) the
   next reconcile, within a minute, clears it; a new hold is reminded one period after it opens.
-- A merge moves the item to the surviving task with its hold. Of two open holds a merge leaves on
-  a task, only the newer is reminded.
+- A merge moves the item to the surviving task with its hold; each open hold a merge leaves on a
+  task gets its own item.
 - `0` turns the reminder off and clears any open reminder.
 
 ## Notes on a held task

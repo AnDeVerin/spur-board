@@ -834,6 +834,59 @@ describe('task archive', () => {
     expect(lines).toEqual([{ taskId: 1 }]);
   });
 
+  it('reminds each of the two open holds a merge leaves on the surviving task', async () => {
+    const ctx = setup();
+    await ctx.poll(tracker, true, 'open', 'o/r#8');
+    await ctx.apply(ctx.ops.add, { task: KEY }, 'operator');
+    const older = await ctx.apply(
+      ctx.ops.hold,
+      { task: KEY, reason: 'waiting for the vendor' },
+      'operator',
+    );
+    now += 43_200_000;
+    const newer = await ctx.apply(
+      ctx.ops.hold,
+      { task: 'o/r#8', reason: 'waiting for legal' },
+      'operator',
+    );
+    now += 1_000;
+    await ctx.poll(tracker, true, 'open', KEY);
+    expect(
+      await ctx.store.db
+        .selectFrom('block')
+        .select(['id', 'task_id'])
+        .where('type', '=', 'hold')
+        .where('state', '=', 'open')
+        .orderBy('id')
+        .execute(),
+    ).toEqual([
+      { id: Number(older.block.id.slice(1)), task_id: 1 },
+      { id: Number(newer.block.id.slice(1)), task_id: 1 },
+    ]);
+    const active = () =>
+      ctx.store.db
+        .selectFrom('operator_item')
+        .select(['item_key', 'task_id'])
+        .where('item_key', 'like', 'hold:%')
+        .where('cleared_at', 'is', null)
+        .orderBy('item_key')
+        .execute();
+    const tick = () =>
+      tickBoard({ store: ctx.store, config, clock, completeSince: ctx.core.completeSince });
+
+    now += 43_200_000;
+    await tick();
+    expect(await active()).toEqual([{ item_key: `hold:${older.block.id.slice(1)}`, task_id: 1 }]);
+
+    now += 43_200_000;
+    await tick();
+    expect(await active()).toEqual(
+      [older, newer]
+        .map(({ block }) => ({ item_key: `hold:${block.id.slice(1)}`, task_id: 1 }))
+        .sort((a, b) => a.item_key.localeCompare(b.item_key)),
+    );
+  });
+
   it('registers a thread on the surviving task when the merge lands mid-delivery', async () => {
     const ctx = setup();
     await ctx.poll(tracker, true, 'open', 'o/r#8');

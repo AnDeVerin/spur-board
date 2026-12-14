@@ -29,11 +29,11 @@ export interface OpenHold {
   since: string;
 }
 
-/** The open hold of each task, newest per task; `taskIds` limits the read. */
-export async function readOpenHolds(
+/** Every open hold with its task, oldest first; `taskIds` limits the read. */
+async function readOpenHoldRows(
   db: Trx,
   taskIds?: readonly number[],
-): Promise<Map<number, OpenHold>> {
+): Promise<(OpenHold & { taskId: number })[]> {
   let query = db
     .selectFrom('block')
     .select(['id', 'task_id', 'reason', 'author', 'addressee_role', 'created_at'])
@@ -42,24 +42,37 @@ export async function readOpenHolds(
     .where('task_id', 'is not', null);
   if (taskIds !== undefined) query = query.where('task_id', 'in', [...taskIds]);
   const rows = await query.orderBy('id').execute();
+  return rows.flatMap((row) =>
+    row.task_id === null
+      ? []
+      : [
+          {
+            taskId: row.task_id,
+            block: `B${String(row.id)}`,
+            reason: row.reason,
+            author: row.author,
+            addressee: row.addressee_role,
+            since: row.created_at,
+          },
+        ],
+  );
+}
+
+/** The open hold of each task, newest per task; `taskIds` limits the read. */
+export async function readOpenHolds(
+  db: Trx,
+  taskIds?: readonly number[],
+): Promise<Map<number, OpenHold>> {
   const holds = new Map<number, OpenHold>();
-  for (const row of rows) {
-    if (row.task_id === null) continue;
-    holds.set(row.task_id, {
-      block: `B${String(row.id)}`,
-      reason: row.reason,
-      author: row.author,
-      addressee: row.addressee_role,
-      since: row.created_at,
-    });
-  }
+  for (const { taskId, ...hold } of await readOpenHoldRows(db, taskIds)) holds.set(taskId, hold);
   return holds;
 }
 
 /**
  * One operator reminder per open hold of an unarchived task, once the hold has been open for
- * `thresholds.holdReminderMs`. Its revision counts the whole periods since the hold opened, so a
- * closed reminder comes back at the next period mark; none when the period is 0.
+ * `thresholds.holdReminderMs`; each of two open holds a merge leaves on one task has its own. Its
+ * revision counts the whole periods since the hold opened, so a closed reminder comes back at the
+ * next period mark; none when the period is 0.
  */
 export async function holdReminderItems(
   trx: Trx,
@@ -70,7 +83,7 @@ export async function holdReminderItems(
   const period = config.thresholds.holdReminderMs;
   if (period === 0) return [];
   const candidates: ItemCandidate[] = [];
-  for (const [taskId, hold] of await readOpenHolds(trx)) {
+  for (const { taskId, ...hold } of await readOpenHoldRows(trx)) {
     const task = taskById.get(taskId);
     const periods = Math.floor((now - Date.parse(hold.since)) / period);
     if (task === undefined || !(periods >= 1)) continue;
