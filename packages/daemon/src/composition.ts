@@ -108,6 +108,7 @@ export function createDaemonModules(
     gateways: gateway === undefined ? [] : [gateway.kind],
     reapplyInbound: () => inbound?.reapply,
     prPoller: () => boardModules.pollPr,
+    commentReader: () => boardModules.newestComment,
     budgetWaits: () => boardModules.budgetWaits(),
     liveConnections: () => outbox.liveConnections(),
     ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),

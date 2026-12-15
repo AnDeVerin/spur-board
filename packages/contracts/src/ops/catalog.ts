@@ -48,6 +48,7 @@ import { blockGetInputSchema, blockGetOutputSchema } from './block-get-schemas.t
 import { configViewSchema } from './config-view-schema.ts';
 import { columnsDescribeOutputSchema } from './columns-schema.ts';
 import { BLOCK_TYPES, TOKEN_STATUSES } from '../enums.ts';
+import { webUrl } from '../facts.ts';
 import { blockIdSchema, commentIdSchema, taskKeyInputSchema, taskKeySchema } from '../ids.ts';
 import { defineOperation } from './define.ts';
 import { SCHEMA_ROLES, schemaGetOutputSchema } from './schema-get-schema.ts';
@@ -283,6 +284,27 @@ const reviewGates: GateView[] = [
 
 const taskOutput = z.strictObject({ task: taskViewSchema });
 const blockOutput = z.strictObject({ block: blockViewSchema });
+const holdOutput = z.strictObject({
+  block: blockViewSchema,
+  watch: z
+    .strictObject({
+      kind: z.literal('comment').describe('The hold ends on a new comment in the ticket.'),
+      newest: z
+        .strictObject({
+          author: z
+            .string()
+            .min(1)
+            .nullable()
+            .describe('Author of the comment; null when unknown.'),
+          at: z.iso.datetime().describe('When the comment was created.'),
+          url: webUrl.describe('Web URL of the comment.'),
+        })
+        .nullable()
+        .describe('Newest comment in the ticket when the hold opened; null when it has none.'),
+    })
+    .optional()
+    .describe('The ticket watch; absent without --watch or from an older daemon.'),
+});
 const linkOutput = z.strictObject({ task: taskKeySchema, target });
 
 const operatorOrProjectAgent = [{ grant: 'operator' }, { grant: 'project-agent' }] as const;
@@ -1144,22 +1166,34 @@ export const OPERATIONS = [
     description: 'Put a task on hold while it waits for an answer from outside the Board.',
     mcp: {
       whenToUse:
-        'Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one.',
+        'Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one. After asking in the ticket, pass watch comment (a Jira ticket or an open GitHub issue): a new comment in the ticket then ends the hold and rings the addressee.',
       whenNotToUse:
         'Use task_wait for a pause of up to two hours on what the Board cannot see, and block_ask for a question the Board can route.',
     },
     input: z.strictObject({
       task: taskKeyInputSchema,
       reason: text('Whom the task waits for outside the Board, and for what.', TEXT_MAX),
+      watch: z
+        .enum(['comment'])
+        .optional()
+        .describe(
+          "comment: watch the task's open tracker ticket and end the hold on a new comment in it.",
+        ),
     }),
-    output: blockOutput,
+    output: holdOutput,
     grants: [
       { grant: 'task-worker', flows: ['dev'] },
       { grant: 'column-orchestrator' },
       { grant: 'task-curator' },
       { grant: 'operator' },
     ],
-    errors: ['wrong_id_kind', 'not_found', 'task_archived'],
+    errors: [
+      'wrong_id_kind',
+      'not_found',
+      'task_archived',
+      'ticket_not_watchable',
+      'tracker_unavailable',
+    ],
     cli: { command: 'hold', args: ['task'] },
     slack: null,
     examples: [
@@ -1173,6 +1207,31 @@ export const OPERATIONS = [
             type: 'hold',
             addressee: 'worker',
             reason: 'Waiting for the reporter to answer in the ticket.',
+          },
+        },
+      },
+      {
+        summary: 'Hold until a new comment in the ticket',
+        input: {
+          task: 'PROJ-123',
+          reason: 'Asked the reporter in the ticket which API version to target.',
+          watch: 'comment',
+        },
+        output: {
+          block: {
+            ...question,
+            id: 'B17',
+            type: 'hold',
+            addressee: 'worker',
+            reason: 'Asked the reporter in the ticket which API version to target.',
+          },
+          watch: {
+            kind: 'comment',
+            newest: {
+              author: 'agent-login',
+              at,
+              url: 'https://example.atlassian.net/browse/PROJ-123?focusedCommentId=10042',
+            },
           },
         },
       },

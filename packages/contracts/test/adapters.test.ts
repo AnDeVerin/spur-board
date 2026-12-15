@@ -441,9 +441,9 @@ describe('PrPoller', () => {
 describe('obligation ids', () => {
   const source = readFileSync(join(root, 'packages/contracts/src/adapters.ts'), 'utf8');
 
-  it('lists A1-A10 in order, each once, in the Adapter TSDoc', () => {
+  it('lists A1-A11 in order, each once, in the Adapter TSDoc', () => {
     const ids = [...source.matchAll(/^\s*\*\s+- (A\d+):/gm)].map((match) => match[1]);
-    expect(ids).toEqual(Array.from({ length: 10 }, (_, i) => `A${String(i + 1)}`));
+    expect(ids).toEqual(Array.from({ length: 11 }, (_, i) => `A${String(i + 1)}`));
   });
 
   it('keeps the cursor and completeness out of an on-demand batch in A9', () => {
@@ -455,7 +455,7 @@ describe('obligation ids', () => {
 
   it('keeps the held history resume opaque to core in A10', () => {
     const start = source.indexOf('- A10:');
-    const a10 = source.slice(start, source.indexOf('*/', start));
+    const a10 = source.slice(start, source.indexOf('- A11:'));
     expect(a10).toContain('continuation');
     expect(a10).toContain('never parses');
     expect(a10).toContain('feedbackComplete');

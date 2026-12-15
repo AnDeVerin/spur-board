@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AdapterError, batchSchema, type PollContext } from '@spur-board/contracts';
+import {
+  AdapterError,
+  COMMENT_EXCERPT_MAX,
+  batchSchema,
+  commentGateSchema,
+  ticketCommentValueSchema,
+  type CommentGate,
+  type PollContext,
+  type TicketEntityRef,
+} from '@spur-board/contracts';
 import { createGithubIssuesAdapter } from '../../src/github/issues.ts';
 
 const id = 'github-issues:board:acme/board';
@@ -966,5 +975,302 @@ describe('GitHub Issues request timeout', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('GitHub Issues comment watch', () => {
+  const listed = '/repos/acme/board/issues';
+  const commentsOf = (number: number) => `/repos/acme/board/issues/${String(number)}/comments`;
+  const watch = (number: number, gate: string) => ({
+    ref: {
+      kind: 'ticket',
+      trackerId: id,
+      id: `issue-node-${String(number)}`,
+      key: `acme/board#${String(number)}`,
+    } as const,
+    gate: commentGateSchema.parse(gate),
+  });
+  const counted = (number: number, comments: number, state = 'open') => ({
+    ...issue(number),
+    state,
+    comments,
+  });
+  const comment = (commentId: number, body: string | null = `Comment ${String(commentId)}`) => ({
+    id: commentId,
+    html_url: `https://github.com/acme/board/issues/1#issuecomment-${String(commentId)}`,
+    user: { login: 'reporter' },
+    created_at: '2026-11-01T12:30:00Z',
+    body,
+  });
+  const watched = (
+    watches: { ref: TicketEntityRef & { id: string }; gate: CommentGate }[],
+    tickets: PollContext['observe']['tickets'] = [],
+  ): PollContext => ({ ...context(tickets), commentWatches: watches });
+  const commentCalls = (urls: URL[]) => urls.filter((url) => url.pathname.endsWith('/comments'));
+
+  it('sends no comment request while the gate is unchanged', async () => {
+    const { fetcher, urls } = routed({
+      [listed]: () => Response.json([counted(1, 2)]),
+      [commentsOf(1)]: () => Response.json([comment(1), comment(2)]),
+    });
+    const batch = await labelAdapter(fetcher).poll(
+      watched([watch(1, '2026-11-01T12:00:00.000Z|2')]),
+    );
+    expect(commentCalls(urls)).toEqual([]);
+    expect(batch.items).toEqual([{ kind: 'ticket', facts: expect.anything() as unknown }]);
+    expect(batch.complete).toBe(true);
+  });
+
+  it('reads the newest comment once when the gate moved', async () => {
+    const { fetcher, urls } = routed({
+      [listed]: () => Response.json([counted(1, 150), counted(2, 0)]),
+      [commentsOf(1)]: () => Response.json([comment(149), comment(150, 'x'.repeat(900))]),
+    });
+    const batch = await labelAdapter(fetcher).poll(
+      watched([watch(1, '2026-11-01T12:00:00.000Z|149'), watch(2, '2026-10-01T00:00:00.000Z|0')]),
+    );
+    expect(batchSchema.parse(batch)).toEqual(batch);
+    expect(batch.complete).toBe(true);
+    expect(commentCalls(urls).map((url) => url.search)).toEqual(['?per_page=100&page=2']);
+    expect(batch.items).toEqual([
+      {
+        kind: 'ticket',
+        facts: expect.objectContaining({ id: 'issue-node-1' }) as unknown,
+        comments: {
+          gate: '2026-11-01T12:00:00.000Z|150',
+          newest: {
+            id: '150',
+            author: 'reporter',
+            at: '2026-11-01T12:30:00.000Z',
+            url: 'https://github.com/acme/board/issues/1#issuecomment-150',
+            excerpt: 'x'.repeat(COMMENT_EXCERPT_MAX),
+          },
+        },
+      },
+      {
+        kind: 'ticket',
+        facts: expect.objectContaining({ id: 'issue-node-2' }) as unknown,
+        comments: { gate: '2026-11-01T12:00:00.000Z|0', newest: null },
+      },
+    ]);
+  });
+
+  it('reads the comment of a watched issue it reads by detail', async () => {
+    const ref = { kind: 'ticket', trackerId: id, id: 'issue-node-5', key: 'acme/board#5' } as const;
+    const { fetcher, urls } = routed({
+      [listed]: () => Response.json([]),
+      '/repos/acme/board/issues/5': () => Response.json(counted(5, 1, 'closed')),
+      [commentsOf(5)]: () => Response.json([comment(7, null)]),
+    });
+    const batch = await labelAdapter(fetcher).poll(
+      watched([watch(5, '2026-11-01T12:00:00.000Z|0')], [ref]),
+    );
+    expect(urls.map((url) => url.pathname)).toEqual([
+      listed,
+      '/repos/acme/board/issues/5',
+      commentsOf(5),
+    ]);
+    expect(batch.items[0]).toMatchObject({
+      comments: { gate: '2026-11-01T12:00:00.000Z|1', newest: { id: '7', excerpt: '' } },
+    });
+  });
+
+  it('reads no ticket for a watch it neither lists nor is asked for', async () => {
+    const { fetcher, urls } = routed({ [listed]: () => Response.json([counted(1, 1)]) });
+    const batch = await labelAdapter(fetcher).poll(
+      watched([watch(9, '2026-11-01T12:00:00.000Z|0')]),
+    );
+    expect(urls.map((url) => url.pathname)).toEqual([listed]);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it('sends no comment request for a watched issue without a comment count', async () => {
+    const { fetcher, urls } = routed({ [listed]: () => Response.json([issue(1)]) });
+    const batch = await labelAdapter(fetcher).poll(watched([watch(1, 'older')]));
+    expect(urls.map((url) => url.pathname)).toEqual([listed]);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it.each([
+    ['transient', () => new Response('', { status: 502 })],
+    ['an empty page', () => Response.json([])],
+  ])(
+    'keeps the poll complete and omits comments when the comment read fails %s',
+    async (_name, failure) => {
+      const { fetcher, urls } = routed({
+        [listed]: () => Response.json([counted(1, 3), counted(2, 1)]),
+        [commentsOf(1)]: failure,
+        [commentsOf(2)]: () => Response.json([comment(4)]),
+      });
+      const batch = await labelAdapter(fetcher).poll(
+        watched([watch(1, 'older'), watch(2, 'older')]),
+      );
+      expect(batchSchema.parse(batch)).toEqual(batch);
+      expect(batch.complete).toBe(true);
+      expect(commentCalls(urls)).toHaveLength(2);
+      expect(batch.items[0]).not.toHaveProperty('comments');
+      expect(batch.items[1]).toMatchObject({ comments: { newest: { id: '4' } } });
+    },
+  );
+
+  it('keeps the poll complete and omits comments when the comment read answers 403', async () => {
+    const { fetcher } = routed({
+      [listed]: () => Response.json([counted(1, 3)]),
+      [commentsOf(1)]: () => new Response('', { status: 403 }),
+    });
+    const batch = await labelAdapter(fetcher).poll(watched([watch(1, 'older')]));
+    expect(batch.complete).toBe(true);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it('keeps the poll complete and omits comments when the comment read answers 404', async () => {
+    const ref = { kind: 'ticket', trackerId: id, id: 'issue-node-1', key: 'acme/board#1' } as const;
+    const { fetcher } = routed({
+      [listed]: () => Response.json([counted(1, 3)]),
+      [commentsOf(1)]: () => new Response('', { status: 404 }),
+    });
+    const batch = await labelAdapter(fetcher).poll(watched([watch(1, 'older')], [ref]));
+    expect(batch.complete).toBe(true);
+    expect(batch.entities).toEqual([{ ref, status: 'ok' }]);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it.each([
+    ['429', () => new Response('', { status: 429 })],
+    [
+      'a rate-limited 403',
+      () => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
+    ],
+  ])('rejects the poll when the comment read is throttled: %s', async (_name, failure) => {
+    const { fetcher } = routed({
+      [listed]: () => Response.json([counted(1, 3)]),
+      [commentsOf(1)]: failure,
+    });
+    await expect(labelAdapter(fetcher).poll(watched([watch(1, 'older')]))).rejects.toMatchObject({
+      kind: 'throttled',
+    });
+  });
+
+  it('rejects the poll when it aborts during the comment read', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === listed) return Promise.resolve(Response.json([counted(1, 3)]));
+      controller.abort();
+      return Promise.reject(init?.signal?.reason as Error);
+    });
+    await expect(
+      labelAdapter(fetcher).poll({
+        ...watched([watch(1, 'older')]),
+        signal: controller.signal,
+      }),
+    ).rejects.toBeInstanceOf(AdapterError);
+  });
+
+  it('newestComment reads the issue before its comments', async () => {
+    const { fetcher, urls } = routed({
+      '/repos/acme/board/issues/1': () => Response.json(counted(1, 2)),
+      [commentsOf(1)]: () => Response.json([comment(1), comment(2)]),
+    });
+    const value = await labelAdapter(fetcher).newestComment?.(watch(1, 'x').ref, context());
+    expect(urls.map((url) => url.pathname)).toEqual(['/repos/acme/board/issues/1', commentsOf(1)]);
+    expect(ticketCommentValueSchema.parse(value)).toEqual({
+      status: 'ok',
+      ticketStatus: 'open',
+      gate: '2026-11-01T12:00:00.000Z|2',
+      newest: expect.objectContaining({ id: '2', author: 'reporter' }) as unknown,
+    });
+  });
+
+  it('newestComment returns the ticket status', async () => {
+    const { fetcher, urls } = routed({
+      '/repos/acme/board/issues/1': () => Response.json(counted(1, 0, 'closed')),
+    });
+    await expect(
+      labelAdapter(fetcher).newestComment?.(watch(1, 'x').ref, context()),
+    ).resolves.toEqual({
+      status: 'ok',
+      ticketStatus: 'closed',
+      gate: '2026-11-01T12:00:00.000Z|0',
+      newest: null,
+    });
+    expect(urls).toHaveLength(1);
+  });
+
+  it.each([
+    ['fails', () => new Response('', { status: 503 })],
+    ['is throttled', () => new Response('', { status: 429 })],
+  ])(
+    'newestComment reads no comments of a closed issue with comments, even when that read %s',
+    async (_name, comments) => {
+      const { fetcher, urls } = routed({
+        '/repos/acme/board/issues/1': () => Response.json(counted(1, 3, 'closed')),
+        [commentsOf(1)]: comments,
+      });
+      await expect(
+        labelAdapter(fetcher).newestComment?.(watch(1, 'x').ref, context()),
+      ).resolves.toEqual({
+        status: 'ok',
+        ticketStatus: 'closed',
+        gate: '2026-11-01T12:00:00.000Z|3',
+        newest: null,
+      });
+      expect(urls.map((url) => url.pathname)).toEqual(['/repos/acme/board/issues/1']);
+    },
+  );
+
+  it.each([
+    ['a missing issue', () => new Response('', { status: 404 }), undefined, 'not_found'],
+    ['a deleted issue', () => new Response('', { status: 410 }), undefined, 'not_found'],
+    ['a denied issue', () => new Response('', { status: 403 }), undefined, 'no_access'],
+    [
+      'a pull request',
+      () => Response.json({ ...counted(1, 0), pull_request: {} }),
+      undefined,
+      'not_found',
+    ],
+    [
+      'denied comments',
+      () => Response.json(counted(1, 2)),
+      () => new Response('', { status: 403 }),
+      'no_access',
+    ],
+    [
+      'missing comments',
+      () => Response.json(counted(1, 2)),
+      () => new Response('', { status: 404 }),
+      'not_found',
+    ],
+  ])('newestComment answers %s', async (_name, detail, comments, status) => {
+    const { fetcher } = routed({
+      '/repos/acme/board/issues/1': detail,
+      ...(comments === undefined ? {} : { [commentsOf(1)]: comments }),
+    });
+    await expect(
+      labelAdapter(fetcher).newestComment?.(watch(1, 'x').ref, context()),
+    ).resolves.toEqual({ status });
+  });
+
+  it.each([
+    ['another issue id', () => Response.json({ ...counted(1, 0), node_id: 'other' }), undefined],
+    ['no comment count', () => Response.json(issue(1)), undefined],
+    [
+      'a failed comment read',
+      () => Response.json(counted(1, 1)),
+      () => new Response('', { status: 500 }),
+    ],
+    [
+      'a throttled comment read',
+      () => Response.json(counted(1, 1)),
+      () => new Response('', { status: 429 }),
+    ],
+  ])('newestComment rejects %s', async (_name, detail, comments) => {
+    const { fetcher } = routed({
+      '/repos/acme/board/issues/1': detail,
+      ...(comments === undefined ? {} : { [commentsOf(1)]: comments }),
+    });
+    await expect(
+      labelAdapter(fetcher).newestComment?.(watch(1, 'x').ref, context()),
+    ).rejects.toBeInstanceOf(AdapterError);
   });
 });

@@ -8,6 +8,8 @@ import type {
   PollContext,
   PrEntityRef,
   SourceState,
+  TicketCommentValue,
+  TicketEntityRef,
 } from '@spur-board/contracts';
 
 type Context = Omit<PollContext, 'signal'>;
@@ -94,6 +96,8 @@ export interface FakeAdapter extends Adapter {
   readonly contexts: PollContext[];
   /** Every ref, signal, feedback cursor and held history `pollPr` was called with, in order. */
   readonly prRequests: ({ ref: PrEntityRef } & PollPrContext)[];
+  /** Every ref and signal `newestComment` was called with, in order. */
+  readonly commentRequests: { ref: TicketEntityRef; signal: AbortSignal }[];
 }
 
 export function createFakeAdapter(options: {
@@ -102,15 +106,22 @@ export function createFakeAdapter(options: {
   poll: (ctx: PollContext) => Promise<Batch>;
   /** Answers on-demand PR polls; without it the adapter has no `pollPr`. */
   pollPr?: (ref: PrEntityRef, ctx: PollPrContext) => Promise<Batch>;
+  /** Answers newest-comment reads; without it the adapter has no `newestComment`. */
+  newestComment?: (
+    ref: TicketEntityRef,
+    ctx: Pick<PollContext, 'signal'>,
+  ) => Promise<TicketCommentValue>;
 }): FakeAdapter {
   const contexts: PollContext[] = [];
   const prRequests: FakeAdapter['prRequests'] = [];
-  const { pollPr } = options;
+  const commentRequests: FakeAdapter['commentRequests'] = [];
+  const { pollPr, newestComment } = options;
   return {
     id: options.id,
     intervalMs: options.intervalMs,
     contexts,
     prRequests,
+    commentRequests,
     poll(ctx) {
       contexts.push(ctx);
       return options.poll(ctx);
@@ -121,6 +132,14 @@ export function createFakeAdapter(options: {
           pollPr(ref: PrEntityRef, ctx: PollPrContext) {
             prRequests.push({ ref, ...ctx });
             return pollPr(ref, ctx);
+          },
+        }),
+    ...(newestComment === undefined
+      ? {}
+      : {
+          newestComment(ref: TicketEntityRef, ctx: Pick<PollContext, 'signal'>) {
+            commentRequests.push({ ref, signal: ctx.signal });
+            return newestComment(ref, ctx);
           },
         }),
   };

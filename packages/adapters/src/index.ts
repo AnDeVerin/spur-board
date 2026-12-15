@@ -193,6 +193,7 @@ export function startAdapters(
     budgetWaits: runner.budgetWaits,
     firstAttempts: runner.firstAttempts,
     pollPr: runner.pollPr,
+    newestComment: runner.newestComment,
     async stop() {
       await runner.stop();
       await Promise.allSettled([...notices]);

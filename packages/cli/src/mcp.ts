@@ -204,12 +204,15 @@ export function createMcpServer(
                 : {}),
             },
             // Only the per-call hint of a refusal, of a pull request link conflict, which names the
-            // blocking task or pull request, or of a review action the task's state refuses, which
-            // names the reason, and the key hints of `parseArguments` say more than the catalog's
-            // MCP guidance.
+            // blocking task or pull request, of a review action the task's state refuses, of a
+            // ticket a hold cannot watch or of a failed hold-time ticket read, each of which names
+            // the reason, and the key hints of `parseArguments` say more than the catalog's MCP
+            // guidance.
             error.code === 'forbidden' ||
               error.code === 'link_conflict' ||
               error.code === 'review_not_allowed' ||
+              error.code === 'ticket_not_watchable' ||
+              error.code === 'tracker_unavailable' ||
               (error.hint && KEY_HINTS.has(error.hint))
               ? error.hint
               : undefined,

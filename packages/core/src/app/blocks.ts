@@ -2,12 +2,16 @@ import {
   eventPayloadSchemas,
   parseActorId,
   ticketFactsSchema,
+  trackerSourceId,
   VIAS,
   type ActorId,
   type AddresseeRole,
   type Config,
   type EventKind,
   type EventPayload,
+  type PollPrError,
+  type TicketCommentReader,
+  type TicketCommentResult,
   type Via,
 } from '@spur-board/contracts';
 import { sql, type Selectable } from 'kysely';
@@ -38,7 +42,7 @@ import {
   subjectCurator,
   taskCurator,
 } from './block-thread.ts';
-import { emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
+import { closedIssue, emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext, type Mutation } from './commands.ts';
 import {
   acknowledgeNotification,
@@ -1045,8 +1049,57 @@ async function queueCuratorAnswerLine(
   });
 }
 
+/** How long a hold waits for its on-demand newest-comment read. */
+const HOLD_WATCH_TIMEOUT_MS = 10_000;
+/** Ends every `--watch comment` refusal hint. */
+const PLAIN_HOLD = 'hold without --watch: a plain `board hold` still works.';
+
+/**
+ * What a `--watch comment` hold's `prepare` found: no watch asked (or no task to read), a task
+ * with no ticket the Board can watch, or the newest-comment read of its ticket (`result` null
+ * when the daemon has no reader).
+ */
+type HoldPrepared =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'no_ticket'; readonly hint: string }
+  | {
+      readonly kind: 'read';
+      readonly trackerId: string;
+      readonly result: TicketCommentResult | null;
+    };
+
+/** Why the Board cannot watch a task's ticket, or undefined when it can read one. */
+function unwatchable(config: Config, task: Task): string | undefined {
+  if (task.tracker_kind === 'pr')
+    return `A reviews task has no tracker ticket to watch; ${PLAIN_HOLD}`;
+  if (task.tracker_id === null)
+    return `The task's ticket is not read yet (a pending manual include); ${PLAIN_HOLD}`;
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (project?.tracker.type !== task.tracker_kind)
+    return `The task's ticket is not in its project's tracker; ${PLAIN_HOLD}`;
+  return undefined;
+}
+
+/** The hint of a `tracker_unavailable` hold: the read gave no answer this call. */
+function watchReadHint(error: PollPrError | null): string {
+  const retry = "hold again once the tracker answers the Board's polls, or hold without --watch.";
+  if (error === null) return `This daemon cannot read a ticket's comments; ${PLAIN_HOLD}`;
+  if (error.kind === 'timeout')
+    return `The tracker did not answer within ${String(HOLD_WATCH_TIMEOUT_MS / 1000)} s; ${retry}`;
+  if (error.kind === 'failed' && error.retryAt !== undefined)
+    return `The tracker is throttled until ${error.retryAt}; hold again after that, or hold without --watch.`;
+  const kind = error.kind === 'failed' ? error.adapterKind : error.kind;
+  return `The Board could not read the ticket and its newest comment (${kind}); ${retry}`;
+}
+
 /** Concrete block and comment mutations for the generic apply boundary. */
-export function createBlockMutations(config: Config) {
+export function createBlockMutations(
+  config: Config,
+  deps: {
+    /** Read at operation time: the adapter runner starts after the registry and may be absent. */
+    commentReader?: (() => TicketCommentReader['newestComment'] | undefined) | undefined;
+  } = {},
+) {
   /** Opens a question block on a subject with the text as its first comment. */
   async function askOn(trx: Trx, subject: BlockSubject, text: string, ctx: CommandContext) {
     const block = await openBlock(trx, subject, 'needs_input', text, ctx, config);
@@ -1078,13 +1131,36 @@ export function createBlockMutations(config: Config) {
   /**
    * Opens the task's hold, addressed to the role of its open turn, else to the caller's role. It
    * rings no one and posts no thread; a hold already open closes as replaced, also without a ring.
+   * With `watch: 'comment'` it first reads the ticket and its newest comment (`prepare`), refuses a
+   * ticket the Board cannot watch, and stores the watch with that comment as its baseline.
    */
-  const hold: Mutation<'block.hold'> = {
+  const hold: Mutation<'block.hold', HoldPrepared> = {
     id: 'block.hold',
     resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    async prepare(db, input) {
+      if (input.watch === undefined) return { kind: 'none' };
+      const task = await taskByKey(db, storedKey(config, input.task));
+      if (task === undefined) return { kind: 'none' };
+      const hint = unwatchable(config, task);
+      const project = config.projects.find((entry) => entry.id === task.project);
+      if (hint !== undefined || task.tracker_id === null || project === undefined)
+        return { kind: 'no_ticket', hint: hint ?? PLAIN_HOLD };
+      const reader = deps.commentReader?.();
+      const source = trackerSourceId(project);
+      const result =
+        reader === undefined
+          ? null
+          : await reader(
+              source,
+              { kind: 'ticket', trackerId: source, id: task.tracker_id, key: task.key },
+              { timeoutMs: HOLD_WATCH_TIMEOUT_MS },
+            );
+      return { kind: 'read', trackerId: task.tracker_id, result };
+    },
     async run(trx, input, ctx) {
       const task = found(await taskByKey(trx, storedKey(config, input.task)));
       active(task);
+      const read = input.watch === undefined ? undefined : watchRead(task, ctx.prepared);
       const subject = taskSubject(task);
       const turn = await trx
         .selectFrom('turn')
@@ -1107,9 +1183,61 @@ export function createBlockMutations(config: Config) {
           'reason',
           `replaced by ${blockId(block.id)}`,
         );
-      return { block: blockView(block, subject) };
+      if (read === undefined) return { block: blockView(block, subject) };
+      const { newest } = read;
+      await trx
+        .insertInto('block_watch')
+        .values({
+          block_id: block.id,
+          gate: read.gate,
+          baseline_id: newest?.id ?? null,
+          baseline_at: newest?.at ?? null,
+          comment_id: null,
+          comment_author: null,
+          comment_at: null,
+          comment_url: null,
+          comment_excerpt: null,
+          created_at: ctx.at,
+        })
+        .execute();
+      return {
+        block: blockView(block, subject),
+        watch: {
+          kind: 'comment' as const,
+          newest:
+            newest === null ? null : { author: newest.author, at: newest.at, url: newest.url },
+        },
+      };
     },
   };
+  /** The ticket read a watched hold stores, or the refusal of a ticket it cannot watch. */
+  function watchRead(task: Task, prepared: HoldPrepared | undefined) {
+    if (prepared?.kind === 'no_ticket')
+      throw new CommandError('ticket_not_watchable', prepared.hint);
+    const hint = unwatchable(config, task);
+    if (hint !== undefined) throw new CommandError('ticket_not_watchable', hint);
+    if (prepared?.kind !== 'read' || prepared.trackerId !== task.tracker_id)
+      throw new CommandError(
+        'tracker_unavailable',
+        "The Board has no read of the task's current ticket for this call; hold again.",
+      );
+    const { result } = prepared;
+    if (result === null || !result.ok)
+      throw new CommandError('tracker_unavailable', watchReadHint(result?.error ?? null));
+    const { value } = result;
+    if (value.status !== 'ok')
+      throw new CommandError(
+        'ticket_not_watchable',
+        `The tracker does not show the task's ticket (${value.status}); ${PLAIN_HOLD}`,
+      );
+    const project = config.projects.find((entry) => entry.id === task.project);
+    if (project !== undefined && closedIssue(project, value.ticketStatus))
+      throw new CommandError(
+        'ticket_not_watchable',
+        `The GitHub issue is closed, and the Board does not watch a closed issue for comments; ${PLAIN_HOLD}`,
+      );
+    return value;
+  }
   const escalate: Mutation<'block.escalate'> = {
     id: 'block.escalate',
     async resolveTargets(trx, input, actor) {

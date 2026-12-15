@@ -14,6 +14,15 @@
   unless the interval is longer.
 - `pollPr` retries a `transient` step-`poll` failure `DEMAND_RETRY_WAITS_MS` apart within
   `timeoutMs` (`packages/adapters/src/runner/runner.ts`).
+- `newestComment` (`packages/adapters/src/runner/runner.ts`) gets one attempt, with no retry.
+  It refuses as `failed`/`throttled` during a throttle wait, or while the last budget is under
+  `reserveRemaining` before its reset; no budget reported means no refusal. It commits nothing,
+  reports no source state, and an `auth` failure never makes the source blind.
+- An A11 comment read in `poll` rejects the poll only when `throttled` or aborted. Every other
+  failure (transient, 401/403, 404/410) omits that ticket's `comments` and leaves `complete`,
+  the entity and the source's sight alone (`watchedComments` in `github/issues.ts`, `jira/jira.ts`).
+- A ticket comment excerpt leaves an adapter only in A11 `comments` and `newestComment`, cut to
+  `COMMENT_EXCERPT_MAX`.
 - Report remaining budget in `Batch.budget` and reported consumption in optional `Batch.usage`
   (GitHub: `references/github-responses.md`). `budgetPause`
   pauses each bucket below `github.reserveRemaining`.

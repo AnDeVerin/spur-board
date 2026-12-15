@@ -1,15 +1,20 @@
 import {
+  commentGateSchema,
   formatInstant,
   parseActorId,
+  trackerSourceId,
   type ActorId,
   type AddresseeRole,
+  type CommentWatch,
   type Config,
+  type TicketComments,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { HOLD_KEY, type ItemCandidate } from '../domain/fromYou.ts';
 import type { Row } from '../store/schema.ts';
 import { emit, type Trx } from './board-utils.ts';
 import {
+  applyDoorbellPolicy,
   closeBlockNotification,
   liveSession,
   notificationAddressedTo,
@@ -294,4 +299,142 @@ export async function closeTaskHold(
     await emit(trx, 'block_unblocked', project, taskId, at.toISOString(), payload);
     await closeBlockNotification(trx, id, at, 'system');
   }
+}
+
+/** The `outcome_reason` of a watched hold that a new ticket comment ended. */
+const HOLD_COMMENT_REASON = 'new comment in the ticket';
+
+/** The open watched hold of a task with its watch, newest first; undefined when it has none. */
+async function openWatch(trx: Trx, taskId: number) {
+  return trx
+    .selectFrom('block_watch')
+    .innerJoin('block', 'block.id', 'block_watch.block_id')
+    .selectAll('block_watch')
+    .where('block.task_id', '=', taskId)
+    .where('block.type', '=', 'hold')
+    .where('block.state', '=', 'open')
+    .orderBy('block.id', 'desc')
+    .executeTakeFirst();
+}
+
+/**
+ * The comment watches of a project's open holds for its tracker poll (A11): the newest open
+ * watched hold per task not archived, keyed on the ticket's stable id.
+ */
+export async function openWatches(
+  db: Trx,
+  project: Config['projects'][number],
+): Promise<CommentWatch[]> {
+  const rows = await db
+    .selectFrom('block_watch')
+    .innerJoin('block', 'block.id', 'block_watch.block_id')
+    .innerJoin('task', 'task.id', 'block.task_id')
+    .select(['task.id as task', 'task.tracker_id', 'task.key', 'block_watch.gate'])
+    .where('block.type', '=', 'hold')
+    .where('block.state', '=', 'open')
+    .where('task.project', '=', project.id)
+    .where('task.tracker_kind', '=', project.tracker.type)
+    .where('task.membership', '!=', 'archived')
+    .where('task.tracker_id', 'is not', null)
+    .orderBy('block.id')
+    .execute();
+  const watches = new Map<number, CommentWatch>();
+  const trackerId = trackerSourceId(project);
+  for (const row of rows) {
+    const gate = commentGateSchema.safeParse(row.gate);
+    if (row.tracker_id === null || !gate.success) continue;
+    watches.set(row.task, {
+      ref: { kind: 'ticket', trackerId, id: row.tracker_id, key: row.key },
+      gate: gate.data,
+    });
+  }
+  return [...watches.values()];
+}
+
+/**
+ * Whether `newest` is newer than the hold's baseline: a later creation time, or a different
+ * comment at the same time. Any comment is new against a ticket that had none; an older newest
+ * (the baseline was deleted) never is. Times compare as instants, not text.
+ */
+function newerComment(
+  newest: TicketComments['newest'],
+  baseline: { id: string | null; at: string | null },
+): boolean {
+  if (newest === null) return false;
+  if (baseline.id === null || baseline.at === null) return true;
+  const at = Date.parse(newest.at);
+  const since = Date.parse(baseline.at);
+  return at > since || (at === since && newest.id !== baseline.id);
+}
+
+/**
+ * Applies a poll's read of a watched ticket's comments (A11) to the task's open watched hold. An
+ * old newest comment only stores the gate. A newer one also closes the hold as `system`, stores
+ * the comment on the watch and registers one `hold_comment` ring to the session the held turn is
+ * with. The comment text stays on the watch row: never in the journal or an operator item.
+ */
+export async function applyCommentRead(
+  trx: Trx,
+  config: Config,
+  task: Row<'task'>,
+  comments: TicketComments,
+  at: string,
+): Promise<void> {
+  const watch = await openWatch(trx, task.id);
+  if (watch === undefined) return;
+  const { newest } = comments;
+  if (newest === null || !newerComment(newest, { id: watch.baseline_id, at: watch.baseline_at })) {
+    await trx
+      .updateTable('block_watch')
+      .set({ gate: comments.gate })
+      .where('block_id', '=', watch.block_id)
+      .execute();
+    return;
+  }
+  const block = await trx
+    .updateTable('block')
+    .set({
+      state: 'unblocked',
+      outcome: 'reason',
+      outcome_reason: HOLD_COMMENT_REASON,
+      unblocked_by: 'system',
+      unblocked_at: at,
+    })
+    .where('id', '=', watch.block_id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const payload = {
+    block: `B${String(block.id)}`,
+    outcome: 'reason' as const,
+    reason: HOLD_COMMENT_REASON,
+  };
+  await emit(trx, 'block_unblocked', task.project, task.id, at, payload);
+  await closeBlockNotification(trx, block.id, new Date(at), 'system');
+  await trx
+    .updateTable('block_watch')
+    .set({
+      gate: comments.gate,
+      comment_id: newest.id,
+      comment_author: newest.author,
+      comment_at: newest.at,
+      comment_url: newest.url,
+      comment_excerpt: newest.excerpt,
+    })
+    .where('block_id', '=', block.id)
+    .execute();
+  // The ring goes to the session the held turn is with, as a released hold's notice does.
+  const heldTurn = await trx
+    .selectFrom('turn')
+    .selectAll()
+    .where('task_id', '=', task.id)
+    .where('role', '=', block.addressee_role)
+    .where('closed_at', 'is', null)
+    .executeTakeFirst();
+  const session =
+    heldTurn === undefined ? undefined : await heldTurnRecipient(trx, heldTurn, config);
+  await applyDoorbellPolicy(
+    trx,
+    { kind: 'hold_comment', block, session: session?.id ?? null },
+    new Date(at),
+  );
 }

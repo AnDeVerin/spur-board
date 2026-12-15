@@ -1981,14 +1981,17 @@ describe('board rollback', () => {
     expect(readdirSync(dirname(s.backup))).toEqual(['board-1.0.0.sqlite']);
   });
 
-  it('R2: restores the database when leaving the release that added block type hold', async () => {
-    // The real migrations of this package. The release before block type `hold` has the ones
-    // before its marker migration; without the marker both counts match and the database stays.
+  it.each([
+    { what: 'block type hold', file: /^\d{4}_block_hold\.sql$/ },
+    { what: 'the hold comment watch', file: /^\d{4}_block_watch\.sql$/ },
+  ])('R2: restores the database when leaving the release that added $what', async ({ file }) => {
+    // The real migrations of this package. The release before the change has the ones before
+    // its migration; without that migration both counts match and the database stays.
     const source = fileURLToPath(new URL('../../core/src/store/migrations/', import.meta.url));
     const real = readdirSync(source)
       .filter((name) => name.endsWith('.sql'))
       .sort();
-    const marker = real.findIndex((name) => /^\d{4}_block_hold\.sql$/.test(name));
+    const marker = real.findIndex((name) => file.test(name));
     expect(marker).toBeGreaterThan(0);
     const s = await stand();
     const dist = join(s.packageRoot, 'dist', 'migrations');

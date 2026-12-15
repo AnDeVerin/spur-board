@@ -166,8 +166,11 @@ const USAGE = `Usage: pnpm stand <command>
                                   the pull request's updatedAt stays
   fake github issue <n> <verb> [--repo owner/name]
                                   open [--title t] (create, or reopen a closed issue), close,
-                                  label [name...] (replaces the labels; none clears them) or
-                                  milestone [title] (none clears it); --repo as for pr
+                                  label [name...] (replaces the labels; none clears them),
+                                  milestone [title] (none clears it) or
+                                  comment [--author login] [--text t] (add a comment at the
+                                  stand clock, author stand-reporter by default; it moves the
+                                  issue's updatedAt and comment count); --repo as for pr
   fake github issue <n> project-status <Backlog|Ready|Done|none|archived|removed>
                                   set the issue's Status in the fake GitHub Project stand-org/1;
                                   none clears it, archived archives the item, removed takes the
@@ -175,6 +178,9 @@ const USAGE = `Usage: pnpm stand <command>
   fake jira issue <KEY> [--status s] [--title t]
                                   create ticket KEY (at To Do), or change its status or title;
                                   statuses: To Do, Ready for Dev, In Progress, In Review, Done
+  fake jira comment <KEY> [--author name] [--text t]
+                                  add a comment to ticket KEY at the stand clock, author
+                                  Stand Reporter by default; it moves the ticket's updated
   fake jira fail <mode> [--times n]
                                   the modes of fake github fail, for Jira alone
   violations                      print requests no fake models; exit 1 if there are any
@@ -246,7 +252,7 @@ const REVIEW_STATES = new Map([
   ['changes-requested', 'CHANGES_REQUESTED'],
   ['commented', 'COMMENTED'],
 ]);
-const FAKE_ISSUE_VERBS = ['open', 'close', 'label', 'milestone', 'project-status'];
+const FAKE_ISSUE_VERBS = ['open', 'close', 'label', 'milestone', 'project-status', 'comment'];
 
 const out = (text: string): void => {
   process.stdout.write(text);
@@ -878,7 +884,12 @@ function prBody(
 
 function issueBody(
   args: readonly string[],
-  values: { repo?: string | undefined; title?: string | undefined },
+  values: {
+    repo?: string | undefined;
+    title?: string | undefined;
+    author?: string | undefined;
+    text?: string | undefined;
+  },
 ): Record<string, unknown> {
   const [number, verb, ...names] = args;
   if (number === undefined || !/^[1-9]\d*$/.test(number))
@@ -888,6 +899,8 @@ function issueBody(
     throw new UsageError(`issue verb must be one of ${FAKE_ISSUE_VERBS.join(', ')}`);
   if (values.title !== undefined && verb !== 'open')
     throw new UsageError('--title goes only with open');
+  if ((values.author !== undefined || values.text !== undefined) && verb !== 'comment')
+    throw new UsageError('--author and --text go only with comment');
   const target = { repo: values.repo ?? DEFAULT_FAKE_REPO, number: Number(number) };
   const body = (extra: Record<string, unknown> = {}) => ({
     system: 'github',
@@ -906,16 +919,37 @@ function issueBody(
     return body({ status });
   }
   if (names.length > 0) throw new UsageError(`${verb} takes no value`);
+  if (verb === 'comment')
+    return body({
+      ...(values.author === undefined ? {} : { author: values.author }),
+      ...(values.text === undefined ? {} : { body: values.text }),
+    });
   return body(values.title === undefined ? {} : { title: values.title });
 }
 
 function jiraIssueBody(
+  verb: 'issue' | 'comment',
   args: readonly string[],
-  values: { status?: string | undefined; title?: string | undefined },
+  values: {
+    status?: string | undefined;
+    title?: string | undefined;
+    author?: string | undefined;
+    text?: string | undefined;
+  },
 ): Record<string, unknown> {
   const [key, ...extra] = args;
   if (key === undefined || !JIRA_KEY.test(key) || extra.length > 0)
-    throw new UsageError('jira issue needs one key such as STAND-1');
+    throw new UsageError(`jira ${verb} needs one key such as STAND-1`);
+  if (verb === 'comment')
+    return {
+      system: 'jira',
+      verb: 'comment',
+      args: {
+        key,
+        ...(values.author === undefined ? {} : { author: values.author }),
+        ...(values.text === undefined ? {} : { text: values.text }),
+      },
+    };
   return {
     system: 'jira',
     verb: 'issue',
@@ -936,6 +970,7 @@ export function fakeBody(
     title?: string | undefined;
     status?: string | undefined;
     author?: string | undefined;
+    text?: string | undefined;
     bot?: boolean | undefined;
     threads?: string | undefined;
     thread?: string | undefined;
@@ -951,12 +986,20 @@ export function fakeBody(
   const pr = first === 'github' && kind === 'pr';
   const issue = first === 'github' && kind === 'issue';
   const jiraIssue = first === 'jira' && kind === 'issue';
+  const jiraComment = first === 'jira' && kind === 'comment';
+  // A comment verb of an issue or a Jira ticket; its own body builder checks the verb.
+  const commentVerb = issue || jiraComment;
   if (!pr && !issue && values.repo !== undefined)
     throw new UsageError('--repo goes only with fake github pr or issue');
   if (!pr && values.seed !== undefined)
     throw new UsageError('--seed goes only with fake github pr');
-  if (!pr && (values.author !== undefined || values.bot !== undefined))
-    throw new UsageError('--author and --bot go only with fake github pr');
+  if (!pr && values.bot !== undefined) throw new UsageError('--bot goes only with fake github pr');
+  if (!pr && !commentVerb && values.author !== undefined)
+    throw new UsageError('--author goes only with fake github pr or a comment verb');
+  if (!commentVerb && values.text !== undefined)
+    throw new UsageError(
+      '--text goes only with fake github issue <n> comment or fake jira comment',
+    );
   if (
     !pr &&
     (values.threads !== undefined || values.thread !== undefined || values.inline !== undefined)
@@ -970,7 +1013,8 @@ export function fakeBody(
     throw new UsageError('--status goes only with fake jira issue');
   if (pr) return prBody(rest, values);
   if (issue) return issueBody(rest, values);
-  if (jiraIssue) return jiraIssueBody(rest, values);
+  if (jiraIssue) return jiraIssueBody('issue', rest, values);
+  if (jiraComment) return jiraIssueBody('comment', rest, values);
   if (fail) {
     const args = failureBody(rest);
     if (values.times === undefined) return { system: first, verb: 'fail', args };
@@ -982,7 +1026,8 @@ export function fakeBody(
     if (rest.length > 0) throw new UsageError('fake github inspect takes no arguments');
     return { system: 'github', verb: 'inspect', args: {} };
   }
-  if (first === 'jira') throw new UsageError('fake jira needs fail <mode> or issue <KEY>');
+  if (first === 'jira')
+    throw new UsageError('fake jira needs fail <mode>, issue <KEY> or comment <KEY>');
   throw new UsageError('fake github needs fail <mode>, inspect, pr <n> <verb> or issue <n> <verb>');
 }
 
@@ -1073,6 +1118,7 @@ async function main(argv: string[]): Promise<number | undefined> {
           title: { type: 'string' },
           status: { type: 'string' },
           author: { type: 'string' },
+          text: { type: 'string' },
           bot: { type: 'boolean' },
           threads: { type: 'string' },
           thread: { type: 'string' },

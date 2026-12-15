@@ -336,6 +336,12 @@ describe('board mcp', () => {
     ['forbidden', 403, 'Spur project "stray" is not listed in any spurProjects.'],
     ['link_conflict', 409, 'o/r#12 is tracked as a review request by task o/r#12.'],
     ['review_not_allowed', 409, 'The pull request is a draft.'],
+    [
+      'ticket_not_watchable',
+      409,
+      "The tracker does not show the task's ticket (not_found); hold without --watch.",
+    ],
+    ['tracker_unavailable', 503, 'The tracker gave no answer within 10 s; hold again later.'],
   ] as const)('carries the per-call hint of a %s refusal', async (code, status, hint) => {
     const daemon = await fakeDaemon((_request, response) => {
       response.writeHead(status, { 'content-type': 'application/problem+json' });

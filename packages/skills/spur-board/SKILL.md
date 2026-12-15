@@ -34,6 +34,8 @@ Waiting on someone outside the Board (a person in the ticket) for longer than a 
 keyed `board hold <task> --reason <text>`, not `board wait`. It ends when a turn of the task
 closes or someone runs `board unblock` on it; a hold in your inbox needs no ack. Leave notes as
 plain comments, not on the hold: [holds](references/how-board-works-holds.md).
+Answer due in the ticket (Jira, open GitHub issue): ask there, then add `--watch comment`; a new
+comment ends the hold and rings you ([watch](references/how-board-works-hold-watch.md)).
 
 Role duties: [turn roles](references/turn-roles.md); `agent-review`: [review flow](references/review-flow.md).
 
@@ -51,7 +53,7 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
   turn is yours. Ack, `not_found`, `forbidden`: worker flow.
   While `board task <task> --why` lists a hold (`submit_pending`), wait; if it does not clear,
   keyed `board ask <task> <text>`. Not for `on_hold`, your own hold: it ends on unblock, a
-  turn close or archive.
+  turn close, archive or, if watched, a new ticket comment.
 
 ## Board commands
 

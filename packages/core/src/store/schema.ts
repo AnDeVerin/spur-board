@@ -271,6 +271,23 @@ export interface BlockTable {
   addressee_spur_project: string | null;
 }
 
+/** The comment watch of a hold opened with `--watch comment`; active while its block is open. */
+export interface BlockWatchTable {
+  block_id: number;
+  /** Opaque tracker gate the adapter last confirmed (A11); core only stores and echoes it. */
+  gate: string;
+  /** Newest ticket comment when the hold opened; both null when the ticket had none. */
+  baseline_id: string | null;
+  baseline_at: string | null;
+  /** The comment that ended the hold. Untrusted ticket text: only the ring carries it. */
+  comment_id: string | null;
+  comment_author: string | null;
+  comment_at: string | null;
+  comment_url: string | null;
+  comment_excerpt: string | null;
+  created_at: string;
+}
+
 export interface CommentTable {
   id: Generated<number>;
   /** Null for a comment on a project-level block. */
@@ -379,7 +396,7 @@ export interface SpaceSlotTable {
 export interface NotificationTable {
   id: Generated<number>;
   source_key: string;
-  kind: 'answer' | 'block' | 'removed' | 'turn' | 'turn_reminder';
+  kind: 'answer' | 'block' | 'hold_comment' | 'removed' | 'turn' | 'turn_reminder';
   /** Null for a notification on a project-level block. */
   task_id: number | null;
   /** Null exactly for kinds `turn` and `turn_reminder`, which have `turn_id` instead. */
@@ -518,6 +535,7 @@ export interface Tables {
   turn: TurnTable;
   review_report: ReviewReportTable;
   block: BlockTable;
+  block_watch: BlockWatchTable;
   comment: CommentTable;
   conversation: ConversationTable;
   command: CommandTable;

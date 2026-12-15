@@ -1,4 +1,4 @@
-// A fake of Jira Cloud REST v3, driven by `stand fake jira issue ...`.
+// A fake of Jira Cloud REST v3, driven by `stand fake jira issue|comment ...`.
 import type { Config } from '@spur-board/contracts';
 import { z } from 'zod';
 import type { RouteResult } from '../control.ts';
@@ -9,6 +9,10 @@ type JiraTracker = Extract<Config['projects'][number]['tracker'], { type: 'jira'
 const API = '/rest/api/3/';
 const PAGE_SIZE = 100;
 const FIRST_ID = 10_001;
+const FIRST_COMMENT_ID = 20_001;
+/** The one comment query the adapter sends: the newest `COMMENT_PAGE` comments, newest first. */
+const COMMENT_PAGE = 20;
+const COMMENT_QUERY = `?orderBy=-created&maxResults=${String(COMMENT_PAGE)}`;
 /** The sprint field id the fake's `/field` answers with; the recorder maps the live one onto it. */
 export const SPRINT_FIELD = 'customfield_10020';
 const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint';
@@ -22,6 +26,13 @@ const KEY_IN = /^key in \(("[^"\\]+"(?:, "[^"\\]+")*)\)$/;
 const PAGE_TOKEN = /^stand-page-([1-9]\d*)$/;
 const UNKNOWN = 'if the adapter changed on purpose, update packages/stand/src/fakes/jira.ts.';
 
+interface JiraComment {
+  id: string;
+  author: string;
+  text: string;
+  created: number;
+}
+
 interface Ticket {
   id: string;
   key: string;
@@ -29,12 +40,20 @@ interface Ticket {
   title: string;
   status: string;
   updatedAt: number;
+  /** Oldest first. */
+  comments: JiraComment[];
 }
 
 const issueControlSchema = z.strictObject({
   key: z.string().regex(KEY, 'Expected a Jira key such as STAND-1.'),
   title: z.string().min(1).optional(),
   status: z.string().min(1).optional(),
+});
+
+const commentControlSchema = z.strictObject({
+  key: z.string().regex(KEY, 'Expected a Jira key such as STAND-1.'),
+  author: z.string().min(1).optional(),
+  text: z.string().optional(),
 });
 
 const searchSchema = z.strictObject({
@@ -84,6 +103,7 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
   const membershipPrefix = `(${tracker.jql.trim()}) AND `;
   const tickets = new Map<string, Ticket>();
   let nextId = FIRST_ID;
+  let nextCommentId = FIRST_COMMENT_ID;
 
   function issueView(ticket: Ticket) {
     return {
@@ -187,10 +207,46 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
     };
   }
 
+  /** The newest comments of ticket `id`, as `orderBy=-created&maxResults=20` answers them. */
+  function newestComment(id: string): () => { status: number; body: unknown } {
+    if (!/^[1-9]\d*$/.test(id))
+      throw new FakeViolation(`Unknown Jira issue reference ${id}: ${UNKNOWN}`);
+    return () => {
+      const ticket = [...tickets.values()].find((candidate) => candidate.id === id);
+      if (ticket === undefined)
+        return {
+          status: 404,
+          body: {
+            errorMessages: ['Issue does not exist or you do not have permission to see it.'],
+            errors: {},
+          },
+        };
+      return {
+        status: 200,
+        body: {
+          startAt: 0,
+          maxResults: COMMENT_PAGE,
+          total: ticket.comments.length,
+          comments: ticket.comments
+            .slice(-COMMENT_PAGE)
+            .reverse()
+            .map((comment) => ({
+              id: comment.id,
+              author: { displayName: comment.author, accountId: `stand-${comment.author}` },
+              body: {
+                type: 'doc',
+                version: 1,
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: comment.text }] }],
+              },
+              created: jiraTime(comment.created),
+            })),
+        },
+      };
+    };
+  }
+
   function route(request: FakeRequest): () => { status: number; body: unknown } {
     const { url } = request;
-    if (url.search !== '')
-      throw new FakeViolation(`Jira takes no query string on ${url.pathname}: ${UNKNOWN}`);
     let segments: string[] = [];
     if (url.pathname.startsWith(API)) {
       try {
@@ -200,6 +256,16 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
       }
     }
     const [root, id, kind, ...rest] = segments;
+    if (root === 'issue' && id !== undefined && kind === 'comment' && rest.length === 0) {
+      if (url.search !== COMMENT_QUERY)
+        throw new FakeViolation(
+          `Jira comments take exactly ${COMMENT_QUERY} on ${url.pathname}: ${UNKNOWN}`,
+        );
+      checkHeaders(request, 'GET');
+      return newestComment(id);
+    }
+    if (url.search !== '')
+      throw new FakeViolation(`Jira takes no query string on ${url.pathname}: ${UNKNOWN}`);
     if (root === 'project' && kind === 'statuses' && rest.length === 0 && id !== undefined) {
       checkHeaders(request, 'GET');
       if (!tracker.projectKeys.includes(id))
@@ -246,7 +312,30 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
     throw new FakeViolation(`Unknown Jira path ${request.method} ${url.pathname}: ${UNKNOWN}`);
   }
 
+  /** Adds a comment to an existing ticket and moves its `updated` strictly forward. */
+  function comment(args: unknown): RouteResult {
+    const parsed = commentControlSchema.safeParse(args);
+    if (!parsed.success) return { status: 400, body: { error: z.prettifyError(parsed.error) } };
+    const { key, author, text } = parsed.data;
+    const ticket = tickets.get(key);
+    if (ticket === undefined) return { status: 404, body: { error: `No ticket ${key}.` } };
+    ticket.updatedAt = Math.max(now(), ticket.updatedAt + 1);
+    const id = String(nextCommentId);
+    nextCommentId += 1;
+    ticket.comments.push({
+      id,
+      author: author ?? 'Stand Reporter',
+      text: text ?? 'A comment from the stand.',
+      created: ticket.updatedAt,
+    });
+    return {
+      status: 200,
+      body: { ticket: key, comment: id, updatedAt: new Date(ticket.updatedAt).toISOString() },
+    };
+  }
+
   function control(verb: string, args: unknown): RouteResult | undefined {
+    if (verb === 'comment') return comment(args);
     if (verb !== 'issue') return undefined;
     const parsed = issueControlSchema.safeParse(args);
     if (!parsed.success) return { status: 400, body: { error: z.prettifyError(parsed.error) } };
@@ -268,6 +357,7 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
         title: title ?? `Stand ticket ${key}`,
         status: status ?? STATUSES[0],
         updatedAt: now(),
+        comments: [],
       };
       nextId += 1;
       tickets.set(key, ticket);
@@ -298,13 +388,17 @@ export function createJiraFake(options: { now: () => number; tracker: JiraTracke
     reset() {
       tickets.clear();
       nextId = FIRST_ID;
+      nextCommentId = FIRST_COMMENT_ID;
     },
-    state: () => structuredClone({ tickets, nextId }),
+    state: () => structuredClone({ tickets, nextId, nextCommentId }),
     restore(state) {
-      const copy = structuredClone(state as { tickets: Map<string, Ticket>; nextId: number });
+      const copy = structuredClone(
+        state as { tickets: Map<string, Ticket>; nextId: number; nextCommentId: number },
+      );
       tickets.clear();
       for (const [key, ticket] of copy.tickets) tickets.set(key, ticket);
       nextId = copy.nextId;
+      nextCommentId = copy.nextCommentId;
     },
   };
 }

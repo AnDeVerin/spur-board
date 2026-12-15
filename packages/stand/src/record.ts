@@ -676,6 +676,8 @@ class Scrubber {
     keep('state', (v, p) => this.scalar(v, p));
     keep('html_url', (v, p) => this.url(v, p));
     keep('updated_at', (v, p) => this.scalar(v, p));
+    // The comment count: part of the A11 comment gate of a watched issue.
+    keep('comments', (v, p) => this.scalar(v, p));
     keep('labels', (v, p) =>
       Array.isArray(v)
         ? v.map((label, i) =>

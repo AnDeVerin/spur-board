@@ -16,6 +16,11 @@ import {
   webUrl,
 } from './facts.ts';
 import { actorPartSchema, taskKeySchema } from './ids.ts';
+import {
+  ticketCommentsSchema,
+  type CommentWatch,
+  type TicketCommentValue,
+} from './ticket-comments.ts';
 
 export const ADAPTER_ERROR_KINDS = ['auth', 'config', 'throttled', 'transient'] as const;
 export type AdapterErrorKind = (typeof ADAPTER_ERROR_KINDS)[number];
@@ -98,6 +103,11 @@ export const batchItemSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('ticket').describe('Ticket facts.'),
     facts: ticketFactsSchema,
+    comments: ticketCommentsSchema
+      .optional()
+      .describe(
+        "The watched ticket's newest comment after its gate moved (A11); omitted says nothing.",
+      ),
   }),
   z.strictObject({
     kind: z.literal('session').describe('Session facts.'),
@@ -372,6 +382,11 @@ export interface PollContext {
   continuations?:
     | readonly { ref: PrEntityRef; resume: SourceCursor | null; feedback: readonly PrFeedback[] }[]
     | undefined;
+  /**
+   * Open hold watches of this tracker, matched by stable ticket id, each with the gate core
+   * stored last (A11). Absent: none.
+   */
+  commentWatches?: readonly CommentWatch[] | undefined;
   /** Aborted when core stops the poll (A7). */
   signal: AbortSignal;
   /**
@@ -454,13 +469,15 @@ export const MIRROR_FAILURES: Record<MirrorFailureCode, { meaning: string; fix: 
  *
  * Obligations:
  * - A1: A batch carries facts only. No wire format of the source (query fields, paging
- *   tokens, response JSON, headers) reaches the batch or core, except the opaque resume of A10.
+ *   tokens, response JSON, headers) reaches the batch or core, except the opaque resume of A10
+ *   and the comment gate of A11.
  *   A request budget the source reports goes in `budget`, in source-neutral terms.
  *   A source repository's default-branch colour goes in `defaultBranch`; omitted, it says
  *   nothing. Only push-triggered workflow check runs and commit statuses decide it.
  * - A2: `observedAt` is the time the poll started, not when it finished.
  * - A3: `complete` is true only when the whole listing was read without errors. A request the
- *   adapter gave up on or deferred for budget also leaves it false. An incomplete batch still
+ *   adapter gave up on or deferred for budget also leaves it false, except a failed comment
+ *   read of A11. An incomplete batch still
  *   carries the facts it did observe. Core concludes anything from absence only after a
  *   complete batch. Only a complete batch carries `mirror`, and core moves tasks by it.
  * - A4: `entities` holds exactly one entry for each ref in `PollContext.observe`. An `ok`
@@ -494,13 +511,25 @@ export const MIRROR_FAILURES: Record<MirrorFailureCode, { meaning: string; fix: 
  *   (`null` at the start of the PR) and to return both in `PollContext.continuations`. Core
  *   never parses `resume`. `feedbackComplete` is true only for a run of comments that joins the
  *   newest one to the feedback cursor or to the start of the PR.
+ * - A11: A `ticket` item of `poll` may carry `comments` only for a ticket in
+ *   `PollContext.commentWatches`, matched by `ref.id`. The adapter reads no ticket for a
+ *   watch: only tickets it lists or core requests. It computes the opaque gate from this poll's
+ *   ticket read; while the gate equals the watch's, it sends no comment request. When the gate
+ *   differs, it reads the newest comment once, after the ticket read. A failed comment read
+ *   omits `comments` and leaves `complete` and the entity as they are, an exception to A3;
+ *   only `throttled` and an abort reject the poll. Core never parses the gate. A comment the
+ *   tracker restricts to a group or role counts as absent: `newest` is the newest unrestricted
+ *   comment, or null, and the read stays one request.
+ *   `newestComment` reads the ticket, then its newest comment, once each, and commits nothing;
+ *   A6 and A7 apply. For a closed GitHub issue, which core refuses to watch, it skips the
+ *   comment read and answers `newest: null`.
  */
 export interface Adapter {
   /** Stable id of this adapter instance; becomes `Batch.source`. */
   readonly id: string;
   /** Time between two polls in milliseconds, from `adapters.<source>.intervalMs`. */
   readonly intervalMs: number;
-  /** Observes the source once (A1-A7, A10). */
+  /** Observes the source once (A1-A7, A10, A11). */
   poll(ctx: PollContext): Promise<Batch>;
   /** Drains reported usage not yet returned in a batch or failure, including during cancellation. */
   takeUsage?(): Batch['usage'];
@@ -512,6 +541,14 @@ export interface Adapter {
     ref: PrEntityRef,
     ctx: Pick<PollContext, 'signal' | 'feedbackCursors' | 'continuations'>,
   ): Promise<Batch>;
+  /**
+   * Reads one ticket, then its newest comment, out of turn (A11). Omitted by a source that
+   * cannot; the runner then answers `unsupported`.
+   */
+  newestComment?(
+    ref: TicketEntityRef,
+    ctx: Pick<PollContext, 'signal'>,
+  ): Promise<TicketCommentValue>;
 }
 
 export const SPUR_REQUEST_TIMEOUT = 'spur_request_timeout';

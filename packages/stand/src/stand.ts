@@ -308,6 +308,12 @@ function runnerController(standFetch: typeof fetch) {
         Promise.resolve(
           err({ kind: 'unsupported', message: 'The adapter runner polls no PR on demand.' }),
         ),
+      // The same for the hold-time ticket comment read.
+      newestComment: (source, ref, readOptions) =>
+        runner?.newestComment?.(source, ref, readOptions) ??
+        Promise.resolve(
+          err({ kind: 'unsupported', message: 'The adapter runner reads no ticket comment.' }),
+        ),
       async stop() {
         stopped = true;
         await runner?.stop();

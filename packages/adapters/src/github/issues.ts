@@ -3,12 +3,15 @@ import {
   type Adapter,
   type Batch,
   type Config,
+  type PollContext,
+  type TicketComments,
   type TicketEntityRef,
   type TicketFacts,
 } from '@spur-board/contracts';
 import { z } from 'zod';
 import { classifyHttpFailure, withTimeout } from '../runner/http.ts';
 import { parseWire } from '../runner/wire.ts';
+import { issueCommentGate, readNewestComment } from './issueComments.ts';
 
 type Tracker = Extract<Config['projects'][number]['tracker'], { type: 'github-issues' }>;
 
@@ -65,6 +68,7 @@ const issueWire = z.object({
   user: z.object({ login: text }).nullish(),
   milestone: z.object({ title: text }).nullish(),
   pull_request: z.unknown().optional(),
+  comments: z.int().nonnegative().optional(),
 });
 type IssueWire = z.output<typeof issueWire>;
 const milestoneWire = z.object({ title: z.string(), number: z.int().positive() });
@@ -269,6 +273,43 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
     return { values: results, complete: true };
   }
 
+  /** True for a 404 or 410: the issue is gone. */
+  const gone = (error: unknown) =>
+    error instanceof GithubIssuesHttpError && (error.status === 404 || error.status === 410);
+  /** True for a 403 that names no rate limit: the token cannot read the issue. */
+  const denied = (error: unknown) =>
+    error instanceof GithubIssuesHttpError && error.status === 403 && error.kind === 'auth';
+
+  /**
+   * The newest comment of each watched issue in `facts` whose gate moved (A11). A failed read
+   * omits that issue; only a throttled read or an abort rejects.
+   */
+  async function watchedComments(
+    watches: NonNullable<PollContext['commentWatches']>,
+    facts: ReadonlyMap<number, TicketFacts>,
+    counts: ReadonlyMap<number, number | undefined>,
+    signal: AbortSignal,
+  ): Promise<Map<number, TicketComments>> {
+    const found = new Map<number, TicketComments>();
+    for (const [number, fact] of facts) {
+      const watch = watches.find((entry) => entry.ref.id === fact.id);
+      if (watch === undefined) continue;
+      const count = counts.get(number);
+      const gate = issueCommentGate(fact.updatedAt, count);
+      if (count === undefined || gate === undefined || gate === watch.gate) continue;
+      try {
+        found.set(number, {
+          gate,
+          newest: await readNewestComment(request, root, number, count, signal),
+        });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof AdapterError && error.kind === 'throttled') throw error;
+      }
+    }
+    return found;
+  }
+
   async function milestoneNumber(signal: AbortSignal): Promise<number | undefined> {
     if (options.tracker.milestone === undefined) return undefined;
     let milestones: unknown[];
@@ -317,10 +358,12 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
         else throw error;
       }
       const facts = new Map<number, TicketFacts>();
+      const counts = new Map<number, number | undefined>();
       for (const value of listed) {
         const issue = parseWire(issueWire, value, MALFORMED);
         if (issue.pull_request !== undefined) continue;
         facts.set(issue.number, normalize(issue, options.id, options.tracker.repo, true));
+        counts.set(issue.number, issue.comments);
       }
       const entities: Batch['entities'] = [];
       for (const ref of ctx.observe.tickets) {
@@ -346,19 +389,13 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
               matchesFilter(detail, options.tracker),
             );
             facts.set(issueNo, fact);
+            counts.set(issueNo, detail.comments);
           } catch (error) {
-            if (
-              error instanceof GithubIssuesHttpError &&
-              (error.status === 404 || error.status === 410)
-            ) {
+            if (gone(error)) {
               entities.push({ ref, status: 'not_found' });
               continue;
             }
-            if (
-              error instanceof GithubIssuesHttpError &&
-              error.status === 403 &&
-              error.kind === 'auth'
-            ) {
+            if (denied(error)) {
               entities.push({ ref, status: 'no_access' });
               continue;
             }
@@ -369,16 +406,56 @@ export function createGithubIssuesAdapter(options: GithubIssuesOptions): Adapter
           throw new AdapterError('transient', 'GitHub returned a different issue id');
         entities.push({ ref, status: 'ok' });
       }
+      const comments = await watchedComments(ctx.commentWatches ?? [], facts, counts, ctx.signal);
       if (ctx.signal.aborted) throw new AdapterError('transient', 'GitHub issue poll aborted');
       const reported = lastBudget();
       return {
         source: options.id,
         observedAt,
         complete,
-        items: [...facts.values()].map((item) => ({ kind: 'ticket', facts: item })),
+        items: [...facts].map(([number, item]) => {
+          const read = comments.get(number);
+          return { kind: 'ticket', facts: item, ...(read === undefined ? {} : { comments: read }) };
+        }),
         entities,
         ...(reported === undefined ? {} : { budget: reported }),
       };
+    },
+    async newestComment(ref, ctx) {
+      if (ref.trackerId !== options.id)
+        throw new AdapterError('transient', 'Ticket request belongs to another source');
+      const issueNo = issueNumber(ref, options.tracker.repo);
+      let detail: IssueWire;
+      try {
+        detail = parseWire(
+          issueWire,
+          (await request(`${root}/issues/${String(issueNo)}`, ctx.signal)).value,
+          MALFORMED,
+        );
+      } catch (error) {
+        if (gone(error)) return { status: 'not_found' };
+        if (denied(error)) return { status: 'no_access' };
+        throw error;
+      }
+      if (detail.pull_request !== undefined) return { status: 'not_found' };
+      if (ref.id !== undefined && detail.node_id !== ref.id)
+        throw new AdapterError('transient', 'GitHub returned a different issue id');
+      const count = detail.comments;
+      const gate = issueCommentGate(new Date(detail.updated_at).toISOString(), count);
+      if (count === undefined || gate === undefined)
+        throw new AdapterError('transient', 'GitHub issue omitted its comment count');
+      // Core refuses a watch on a closed issue, so its comments are not read: their request
+      // could only fail that refusal.
+      if (detail.state === 'closed')
+        return { status: 'ok', ticketStatus: detail.state, gate, newest: null };
+      try {
+        const newest = await readNewestComment(request, root, issueNo, count, ctx.signal);
+        return { status: 'ok', ticketStatus: detail.state, gate, newest };
+      } catch (error) {
+        if (gone(error)) return { status: 'not_found' };
+        if (denied(error)) return { status: 'no_access' };
+        throw error;
+      }
     },
   };
 }

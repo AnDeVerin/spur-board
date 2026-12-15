@@ -1,6 +1,9 @@
 import {
   AdapterError,
+  COMMENT_EXCERPT_MAX,
   batchSchema,
+  commentGateSchema,
+  ticketCommentValueSchema,
   type PollContext,
   type TicketEntityRef,
 } from '@spur-board/contracts';
@@ -679,5 +682,334 @@ describe('Jira adapter', () => {
       kind: 'transient',
       message: 'Invalid Jira response at issues.0.fields.summary',
     });
+  });
+});
+
+describe('Jira comment watch', () => {
+  const GATE = '2025-12-31T11:00:00.000Z';
+  const watch = (id: string, key: string, gate: string) => ({
+    ref: { kind: 'ticket', trackerId: 'jira-proj', id, key } as const,
+    gate: commentGateSchema.parse(gate),
+  });
+  const adf = (...paragraphs: string[]) => ({
+    type: 'doc',
+    version: 1,
+    content: paragraphs.map((line) => ({
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: line },
+        { type: 'hardBreak' },
+        { type: 'text', text: 'end', marks: [{ type: 'strong' }] },
+      ],
+    })),
+  });
+  const page = (comments: unknown[]) => ({ startAt: 0, maxResults: 20, total: 3, comments });
+  const comment = (id: string, body: unknown = adf('First line', 'Second')) => ({
+    id,
+    author: { displayName: 'Rae Porter', accountId: 'acc-1' },
+    body,
+    created: '2025-12-31T12:00:00.000+0100',
+  });
+
+  /** Routes the Jira API; `issue` answers `/issue/<id>`, `comments` answers `/issue/<id>/comment`. */
+  function routes(
+    listed: unknown[],
+    comments: (id: string) => unknown = () => page([comment('900')]),
+    single: (id: string) => unknown = () => new Response('', { status: 404 }),
+  ) {
+    const calls: URL[] = [];
+    const fetcher: typeof fetch = (input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      calls.push(url);
+      const parts = url.pathname.split('/');
+      let result: unknown;
+      if (url.pathname.endsWith('/statuses'))
+        result = [{ statuses: [{ name: 'Ready' }, { name: 'Done' }] }];
+      else if (url.pathname.endsWith('/field')) result = [];
+      else if (url.pathname.endsWith('/search/jql')) result = { issues: listed, isLast: true };
+      else if (url.pathname.endsWith('/comment')) result = comments(parts.at(-2) ?? '');
+      else if (url.pathname.startsWith('/rest/api/3/issue/')) result = single(parts.at(-1) ?? '');
+      else throw new Error(`Unexpected path ${url.pathname}`);
+      return Promise.resolve(result instanceof Response ? result : Response.json(result));
+    };
+    const commentCalls = () => calls.filter((url) => url.pathname.endsWith('/comment'));
+    return { fetcher, calls, commentCalls };
+  }
+  const watched = (
+    watches: ReturnType<typeof watch>[],
+    tickets: TicketEntityRef[] = [],
+  ): PollContext => ({ ...context(tickets), commentWatches: watches });
+
+  it('sends no comment request while the gate is unchanged', async () => {
+    const { fetcher, commentCalls } = routes([issue('100', 'PROJ-1')]);
+    const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', GATE)]));
+    expect(commentCalls()).toEqual([]);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it('reads the newest comment once when the gate moved', async () => {
+    const long = 'y'.repeat(900);
+    const { fetcher, commentCalls } = routes(
+      [issue('100', 'PROJ-1'), issue('101', 'PROJ-2')],
+      (id) => (id === '100' ? page([comment('900', adf('First line', long))]) : page([])),
+    );
+    const batch = await adapter(fetcher).source.poll(
+      watched([watch('100', 'PROJ-1', 'older'), watch('101', 'PROJ-2', 'older')]),
+    );
+    expect(batchSchema.parse(batch)).toEqual(batch);
+    expect(batch.complete).toBe(true);
+    expect(commentCalls().map((url) => url.pathname + url.search)).toEqual([
+      '/rest/api/3/issue/100/comment?orderBy=-created&maxResults=20',
+      '/rest/api/3/issue/101/comment?orderBy=-created&maxResults=20',
+    ]);
+    expect(batch.items.map((item) => item.kind === 'ticket' && item.comments)).toEqual([
+      {
+        gate: GATE,
+        newest: {
+          id: '900',
+          author: 'Rae Porter',
+          at: '2025-12-31T11:00:00.000Z',
+          url: `${BASE}/browse/PROJ-1?focusedCommentId=900`,
+          excerpt: `First line end ${long}`.slice(0, COMMENT_EXCERPT_MAX),
+        },
+      },
+      { gate: GATE, newest: null },
+    ]);
+  });
+
+  it('flattens the comment body and falls back to the account id', async () => {
+    const { fetcher } = routes([issue('100', 'PROJ-1')], () =>
+      page([
+        { ...comment('901', adf('One', 'Two')), author: { displayName: '', accountId: 'acc-9' } },
+      ]),
+    );
+    const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
+    expect(batch.items[0]).toMatchObject({
+      comments: { newest: { author: 'acc-9', excerpt: 'One end Two end' } },
+    });
+  });
+
+  it.each([
+    ['group', { type: 'group', value: 'jira-staff', identifier: 'g-1' }],
+    ['role', { type: 'role', value: 'Administrators' }],
+  ])(
+    'skips a newer comment restricted to a %s and reports the newest unrestricted one',
+    async (_name, visibility) => {
+      const restricted = {
+        ...comment('903', adf('Internal only')),
+        author: { displayName: 'Ira Inside', accountId: 'acc-7' },
+        created: '2025-12-31T13:00:00.000+0100',
+        visibility,
+      };
+      const { fetcher, commentCalls } = routes([issue('100', 'PROJ-1')], () =>
+        page([restricted, comment('902')]),
+      );
+      const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
+      expect(batchSchema.parse(batch)).toEqual(batch);
+      expect(commentCalls()).toHaveLength(1);
+      expect(batch.items[0]).toMatchObject({
+        comments: {
+          gate: GATE,
+          newest: {
+            id: '902',
+            author: 'Rae Porter',
+            at: '2025-12-31T11:00:00.000Z',
+            url: `${BASE}/browse/PROJ-1?focusedCommentId=902`,
+          },
+        },
+      });
+      const json = JSON.stringify(batch);
+      for (const hidden of ['903', 'Internal only', 'Ira Inside', 'acc-7', visibility.value])
+        expect(json).not.toContain(hidden);
+      expect(json).not.toContain('2025-12-31T12:00:00.000Z');
+    },
+  );
+
+  it('reports no newest comment when every comment read is restricted', async () => {
+    const visibility = { type: 'group', value: 'jira-staff' };
+    const { fetcher, commentCalls } = routes([issue('100', 'PROJ-1')], () =>
+      page([
+        { ...comment('905', adf('Internal only')), visibility },
+        { ...comment('904', adf('Also internal')), visibility },
+      ]),
+    );
+    const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
+    expect(batchSchema.parse(batch)).toEqual(batch);
+    // The gate still moves, so the next poll sends no comment request for the same update.
+    expect(batch.items[0]).toMatchObject({ comments: { gate: GATE, newest: null } });
+    expect(commentCalls()).toHaveLength(1);
+    const json = JSON.stringify(batch);
+    for (const hidden of ['904', '905', 'Internal only', 'Rae Porter'])
+      expect(json).not.toContain(hidden);
+  });
+
+  it('reads no ticket for a watch it neither lists nor is asked for', async () => {
+    const { fetcher, calls } = routes([issue('100', 'PROJ-1')]);
+    const batch = await adapter(fetcher).source.poll(watched([watch('555', 'PROJ-55', 'older')]));
+    expect(calls.map((url) => url.pathname)).toEqual([
+      '/rest/api/3/project/PROJ/statuses',
+      '/rest/api/3/field',
+      '/rest/api/3/search/jql',
+    ]);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it.each([
+    ['transient', () => new Response('', { status: 502 })],
+    ['403', () => new Response('', { status: 403 })],
+    ['404', () => new Response('', { status: 404 })],
+    ['malformed', () => ({ comments: [{ id: '' }] })],
+  ])(
+    'keeps the poll complete and omits comments when the comment read answers %s',
+    async (_name, failure) => {
+      const { fetcher, commentCalls } = routes(
+        [issue('100', 'PROJ-1'), issue('101', 'PROJ-2')],
+        (id) => (id === '100' ? failure() : page([comment('902')])),
+      );
+      const batch = await adapter(fetcher).source.poll(
+        watched(
+          [watch('100', 'PROJ-1', 'older'), watch('101', 'PROJ-2', 'older')],
+          [ref('100', 'PROJ-1')],
+        ),
+      );
+      expect(batchSchema.parse(batch)).toEqual(batch);
+      expect(batch.complete).toBe(true);
+      expect(batch.entities).toEqual([{ ref: ref('100', 'PROJ-1'), status: 'ok' }]);
+      expect(commentCalls()).toHaveLength(2);
+      expect(batch.items[0]).not.toHaveProperty('comments');
+      expect(batch.items[1]).toMatchObject({ comments: { newest: { id: '902' } } });
+    },
+  );
+
+  it('keeps the poll complete and omits comments when the comment read fails transient', async () => {
+    const { fetcher } = routes([issue('100', 'PROJ-1')], () => {
+      throw new TypeError('synthetic network failure');
+    });
+    const batch = await adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')]));
+    expect(batch.complete).toBe(true);
+    expect(batch.items[0]).not.toHaveProperty('comments');
+  });
+
+  it('rejects the poll when the comment read is throttled', async () => {
+    const { fetcher } = routes([issue('100', 'PROJ-1')], () => new Response('', { status: 429 }));
+    const error = await rejection(
+      adapter(fetcher).source.poll(watched([watch('100', 'PROJ-1', 'older')])),
+    );
+    expect(error.kind).toBe('throttled');
+  });
+
+  it('rejects the poll when it aborts during the comment read', async () => {
+    const controller = new AbortController();
+    const { fetcher } = routes([issue('100', 'PROJ-1')], () => {
+      controller.abort();
+      throw new DOMException('aborted', 'AbortError');
+    });
+    const error = await rejection(
+      adapter(fetcher).source.poll({
+        ...watched([watch('100', 'PROJ-1', 'older')]),
+        signal: controller.signal,
+      }),
+    );
+    expect(error.kind).toBe('transient');
+  });
+
+  it('newestComment reads the issue before its newest comment', async () => {
+    const { fetcher, calls } = routes([], undefined, (id) => issue(id, 'PROJ-1'));
+    const value = await adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context());
+    // Exactly two requests: no sprint field lookup, no validation, no search.
+    expect(calls.map((url) => url.pathname + url.search)).toEqual([
+      '/rest/api/3/issue/100',
+      '/rest/api/3/issue/100/comment?orderBy=-created&maxResults=20',
+    ]);
+    expect(ticketCommentValueSchema.parse(value)).toMatchObject({
+      status: 'ok',
+      gate: GATE,
+      newest: { id: '900', author: 'Rae Porter' },
+    });
+  });
+
+  it.each([
+    ['only restricted comments', [], null],
+    ['an older unrestricted comment', [comment('906', adf('Public'))], '906'],
+  ])(
+    'newestComment counts a restricted comment as absent, given %s',
+    async (_name, older, newest) => {
+      const { fetcher, commentCalls } = routes(
+        [],
+        () =>
+          page([
+            {
+              ...comment('904', adf('Internal only')),
+              visibility: { type: 'group', value: 'staff' },
+            },
+            ...older,
+          ]),
+        (id) => issue(id, 'PROJ-1'),
+      );
+      const value = await adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context());
+      expect(commentCalls()).toHaveLength(1);
+      expect(ticketCommentValueSchema.parse(value)).toMatchObject({
+        status: 'ok',
+        ticketStatus: 'Ready',
+        gate: GATE,
+        newest: newest === null ? null : { id: newest, excerpt: 'Public end' },
+      });
+      const json = JSON.stringify(value);
+      expect(json).not.toContain('904');
+      expect(json).not.toContain('Internal only');
+    },
+  );
+
+  it('newestComment returns the ticket status', async () => {
+    const base = issue('100', 'PROJ-1');
+    const { fetcher } = routes(
+      [],
+      () => page([]),
+      () => ({ ...base, fields: { ...base.fields, status: { name: 'Done' } } }),
+    );
+    await expect(
+      adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context()),
+    ).resolves.toEqual({ status: 'ok', ticketStatus: 'Done', gate: GATE, newest: null });
+  });
+
+  it.each([
+    ['a missing ticket', () => new Response('', { status: 404 }), undefined, 'not_found'],
+    ['a denied ticket', () => new Response('', { status: 403 }), undefined, 'not_found'],
+    [
+      'denied comments',
+      () => issue('100', 'PROJ-1'),
+      () => new Response('', { status: 403 }),
+      'no_access',
+    ],
+    [
+      'missing comments',
+      () => issue('100', 'PROJ-1'),
+      () => new Response('', { status: 404 }),
+      'not_found',
+    ],
+  ])('newestComment answers %s', async (_name, single, comments, status) => {
+    const { fetcher } = routes([], comments, single);
+    await expect(
+      adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context()),
+    ).resolves.toEqual({ status });
+  });
+
+  it.each([
+    ['another ticket id', () => issue('999', 'PROJ-1'), undefined],
+    [
+      'a failed comment read',
+      () => issue('100', 'PROJ-1'),
+      () => new Response('', { status: 500 }),
+    ],
+    [
+      'a throttled comment read',
+      () => issue('100', 'PROJ-1'),
+      () => new Response('', { status: 429 }),
+    ],
+  ])('newestComment rejects %s', async (_name, single, comments) => {
+    const { fetcher } = routes([], comments, single);
+    await expect(
+      adapter(fetcher).source.newestComment?.(ref('100', 'PROJ-1'), context()),
+    ).rejects.toBeInstanceOf(AdapterError);
   });
 });
