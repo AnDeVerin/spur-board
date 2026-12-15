@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.38.0](https://github.com/AnDeVerin/spur-board/compare/v1.37.0...v1.38.0) (2026-12-15)
+
+### Features
+
+* **core:** [#1066](https://github.com/AnDeVerin/spur-board/issues/1066) watch the tracker ticket from a hold and ring the agent on a new comment ([#1083](https://github.com/AnDeVerin/spur-board/issues/1083)) ([60a8ef1](https://github.com/AnDeVerin/spur-board/commit/60a8ef18ebdf76249ffcfca22290f010d96b94fc))
+
 ## [1.37.0](https://github.com/AnDeVerin/spur-board/compare/v1.36.0...v1.37.0) (2026-12-14)
 
 ### Features
