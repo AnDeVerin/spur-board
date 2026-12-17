@@ -27,7 +27,7 @@ A task's blocks (`task.get`) carry `answeredVia`: `web`, `slack`, `cli` or `mcp`
 for an answer from there, else null.
 Its `comments` leave out a block's opening comment that repeats its reason.
 A `hold` marks a task that waits for an answer from outside the Board: see [Holds](how-board-works-holds.md).
-With `--watch comment`, a new comment in the task's ticket ends the hold and rings the holder: see [Watch the ticket](how-board-works-hold-watch.md).
+With `--watch comment`, a new comment in the task's ticket ends the hold and rings the holder; with `--watch pr-comment`, a person's reply in, or a close of, the task's pull request does: see [Watch the ticket or the pull request](how-board-works-hold-watch.md).
 
 `projects[].columns[].orchestrator`, `projects[].spurProjects[].role`,
 `operator.slack`.

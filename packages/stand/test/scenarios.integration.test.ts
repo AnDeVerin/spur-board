@@ -371,6 +371,7 @@ describe('scenarios', () => {
       'spur-turn-stall',
       'hold-outside-answer',
       'hold-ticket-comment',
+      'hold-pr-comment',
       'card-long',
       'readme-board',
       'ready-mirror',
@@ -1478,6 +1479,125 @@ describe('curator scenarios', () => {
     expect(turn).toMatchObject({ closed: null, taken: { by: expect.any(String) as unknown } });
     expect(why.holds).not.toContain('on_hold');
   }, 90_000);
+
+  it("hold-pr-comment: the agent's, a bot's and a status comment, a push and an edit keep the watched hold; a person's comment ends it and rings the worker once; a close ends the next one", async () => {
+    const manifest = await up();
+    const { scenario } = await seed('hold-pr-comment');
+    const task = scenario.tasks?.['hold'];
+    const id = scenario.blocks?.['hold'];
+    if (task === undefined || id === undefined) throw new Error('Missing hold seed');
+    const worker = current().roles.worker;
+    const prVerb = (verb: string, args: Record<string, unknown> = {}) =>
+      ok(current(), '/fake', {
+        system: 'github',
+        verb,
+        args: { repo: 'stand-org/board', number: 1, ...args },
+      });
+    const rings = async (): Promise<string[]> =>
+      (await inspect(current())).sends
+        .filter(
+          (send) =>
+            send.session === worker && send.message.includes('pull request stand-org/board#1'),
+        )
+        .map(({ message }) => message);
+    const outcomeOf = async (block: string) =>
+      (
+        await op<{ blocks: { id: string; state: string; outcomeReason: string | null }[] }>(
+          current(),
+          'task.get',
+          { task },
+        )
+      ).blocks.find((entry) => entry.id === block);
+    expect(await blockOf(task, id)).toMatchObject({ state: 'open', addressee: 'worker' });
+
+    for (const [verb, args] of [
+      ['comment', { author: 'stand-agent', body: 'Pushed the plan.' }],
+      ['comment', { bot: true, body: 'Coverage 91%.' }],
+      [
+        'comment',
+        { author: 'stand-owner', body: 'Review completed.\n\n<!-- board-reviewer-progress:1 -->' },
+      ],
+      ['push', { sha: 'b'.repeat(40) }],
+      ['edit', { index: 0, body: 'Should the plan cover the empty list and null?' }],
+    ] as const) {
+      await prVerb(verb, args);
+      await ok(current(), '/poll');
+      await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+      expect(await blockOf(task, id), `${verb} ${JSON.stringify(args)}`).toMatchObject({
+        state: 'open',
+      });
+      expect(await rings()).toEqual([]);
+    }
+
+    await prVerb('comment', { author: 'stand-reviewer', body: 'Cover the empty list.' });
+    await ok(current(), '/poll');
+    expect(await outcomeOf(id)).toMatchObject({
+      state: 'unblocked',
+      outcomeReason: 'new reply in the pull request',
+    });
+    await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+    await vi.waitFor(
+      async () => {
+        expect(await rings()).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    const [ring = ''] = await rings();
+    expect(ring).toContain(`hold ${id} ended: new comment in pull request stand-org/board#1`);
+    expect(ring).toContain('"stand-reviewer"');
+    expect(ring).toContain('read the reply in the pull request');
+    expect(ring).not.toContain('Cover the empty list.');
+    const { turn } = await op<{
+      turn: { closed: unknown; taken: { by: string } | null } | null;
+    }>(current(), 'task.get', { task });
+    expect(turn).toMatchObject({ closed: null, taken: { by: expect.any(String) as unknown } });
+
+    // A second watched hold ends when the pull request closes.
+    await ok(current(), '/fake', {
+      system: 'spur',
+      verb: 'session',
+      args: { id: worker, state: 'waiting' },
+    });
+    await ok(current(), '/poll');
+    const held = await standCli([
+      'board',
+      '--home',
+      manifest.home,
+      '--as',
+      'worker',
+      'hold',
+      task,
+      '--reason',
+      'waiting for the reviewer to confirm the close',
+      '--watch',
+      'pr-comment',
+      '--key',
+      'hold-board-1-confirm-close-1200',
+    ]);
+    expect(held.code, held.stderr).toBe(0);
+    const second = (
+      await op<{ blocks: { id: string; type: string; state: string }[] }>(current(), 'task.get', {
+        task,
+      })
+    ).blocks.find((entry) => entry.type === 'hold' && entry.state === 'open')?.id;
+    if (second === undefined) throw new Error('the second hold did not open');
+    await prVerb('close');
+    await ok(current(), '/poll');
+    expect(await outcomeOf(second)).toMatchObject({
+      state: 'unblocked',
+      outcomeReason: 'pull request closed',
+    });
+    await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+    await vi.waitFor(
+      async () => {
+        expect(await rings()).toHaveLength(2);
+      },
+      { timeout: 20_000, interval: 100 },
+    );
+    expect((await rings())[1]).toContain(
+      `hold ${second} ended: pull request stand-org/board#1 was closed`,
+    );
+  }, 120_000);
 
   it('question-to-curator: the curator reads its inbox, answers, and the worker is rung', async () => {
     const manifest = await up();

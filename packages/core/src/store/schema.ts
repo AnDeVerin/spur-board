@@ -288,6 +288,27 @@ export interface BlockWatchTable {
   created_at: string;
 }
 
+/** The pull request watch of a hold opened with `--watch pr-comment`; active while its block is open. */
+export interface BlockPrWatchTable {
+  block_id: number;
+  /** Repository of the watched pull request, in the link's letter case. */
+  repo: string;
+  number: number;
+  /** Newest comment or review (`<kind>:<id>`) when the hold opened; both null when none. */
+  baseline_key: string | null;
+  baseline_at: string | null;
+  /** The entry that ended the hold; all null when a close or merge ended it. */
+  end_key: string | null;
+  end_kind: 'comment' | 'review' | null;
+  end_state: string | null;
+  end_author: string | null;
+  end_at: string | null;
+  end_url: string | null;
+  /** Pull request state at the read that ended the hold. */
+  end_pr_state: string | null;
+  created_at: string;
+}
+
 export interface CommentTable {
   id: Generated<number>;
   /** Null for a comment on a project-level block. */
@@ -536,6 +557,7 @@ export interface Tables {
   review_report: ReviewReportTable;
   block: BlockTable;
   block_watch: BlockWatchTable;
+  block_pr_watch: BlockPrWatchTable;
   comment: CommentTable;
   conversation: ConversationTable;
   command: CommandTable;

@@ -119,7 +119,10 @@ export function createOperationRegistry(deps: {
   const items = createItemMutations(deps);
   const membership = createMembershipMutations(config);
   const links = createLinkMutations(config, { prPoller: deps.prPoller });
-  const blocks = createBlockMutations(config, { commentReader: deps.commentReader });
+  const blocks = createBlockMutations(config, {
+    commentReader: deps.commentReader,
+    prPoller: deps.prPoller,
+  });
   const taskQueries = createTaskQueries({
     config,
     clock,

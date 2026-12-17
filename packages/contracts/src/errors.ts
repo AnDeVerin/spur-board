@@ -310,6 +310,13 @@ export const ERRORS = {
     hint: 'Hold without `--watch`: a plain `board hold` still works.',
     recovery: noRetry('Hold without --watch.'),
   }),
+  pr_not_watchable: spec('pr_not_watchable', {
+    status: 409,
+    exit: EXIT_CODES.refused,
+    message: 'The task has no open pull request the Board can watch for replies.',
+    hint: 'Hold without `--watch`: a plain `board hold` still works.',
+    recovery: noRetry('Hold without --watch.'),
+  }),
   link_conflict: spec('link_conflict', {
     status: 409,
     exit: EXIT_CODES.refused,
@@ -376,6 +383,13 @@ export const ERRORS = {
     exit: EXIT_CODES.notApplied,
     message: 'The tracker did not answer the ticket and comment read; nothing was applied.',
     hint: "Retry once the tracker answers the Board's polls, or hold without `--watch`.",
+    recovery: retry('Retry later, or hold without --watch.'),
+  }),
+  pr_unavailable: spec('pr_unavailable', {
+    status: 503,
+    exit: EXIT_CODES.notApplied,
+    message: 'GitHub did not answer the pull request read; nothing was applied.',
+    hint: "Retry once GitHub answers the Board's polls, or hold without `--watch`.",
     recovery: retry('Retry later, or hold without --watch.'),
   }),
   version_mismatch: spec('version_mismatch', {
@@ -488,27 +502,6 @@ export type ServerErrorCode = {
 }[ErrorCode];
 
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
-
-export const successEnvelopeSchema = z.strictObject({
-  ok: z.literal(true),
-  requestId: z.string().min(1),
-  value: z.unknown(),
-});
-export const errorDetailSchema = z.strictObject({
-  code: z.enum(Object.keys(ERRORS) as [ErrorCode, ...ErrorCode[]]),
-  requestId: z.string().min(1),
-  message: z.string(),
-  hint: z.string(),
-  docs: z.string(),
-  recovery: recoverySchema,
-  context: errorContextSchema,
-  trace: z.strictObject({ requestId: z.string(), logLocation: z.literal('daemon log') }).optional(),
-});
-export const errorEnvelopeSchema = z.strictObject({
-  ok: z.literal(false),
-  requestId: z.string().min(1),
-  error: errorDetailSchema,
-});
 
 export function ok<T>(value: T): { ok: true; value: T } {
   return { ok: true, value };

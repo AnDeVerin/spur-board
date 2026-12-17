@@ -1,5 +1,5 @@
 {
-  "version": "98dcb2fa3bcd3bc82d4659c2ad0ed5d0675f9b773f4882f29bf9b85b2308ccd0",
+  "version": "e548d65e011a06bb51d840fe5aee5c042999cce5d102e950f5f25c3a6d147ea0",
   "grants": [
     "operator",
     "project-agent",
@@ -888,6 +888,35 @@
         "additionalProperties": false
       }
     },
+    "pr_not_watchable": {
+      "status": 409,
+      "exit": 1,
+      "message": "The task has no open pull request the Board can watch for replies.",
+      "hint": "Hold without `--watch`: a plain `board hold` still works.",
+      "recovery": {
+        "action": "Hold without --watch.",
+        "sideEffects": "none",
+        "maxRetries": 0,
+        "retryTiming": "After fixing the cause."
+      },
+      "docs": "docs/errors.md#pr_not_watchable",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "link_conflict": {
       "status": 409,
       "exit": 1,
@@ -1103,6 +1132,35 @@
         "retryTiming": "After a short delay."
       },
       "docs": "docs/errors.md#tracker_unavailable",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pr_unavailable": {
+      "status": 503,
+      "exit": 3,
+      "message": "GitHub did not answer the pull request read; nothing was applied.",
+      "hint": "Retry once GitHub answers the Board's polls, or hold without `--watch`.",
+      "recovery": {
+        "action": "Retry later, or hold without --watch.",
+        "sideEffects": "none",
+        "maxRetries": 3,
+        "retryTiming": "After a short delay."
+      },
+      "docs": "docs/errors.md#pr_unavailable",
       "context": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11527,17 +11585,19 @@
         "not_implemented",
         "task_archived",
         "ticket_not_watchable",
+        "pr_not_watchable",
         "idempotency_key_mismatch",
         "identity_unavailable",
         "starting",
         "stopping",
-        "tracker_unavailable"
+        "tracker_unavailable",
+        "pr_unavailable"
       ],
       "cli": { "command": "hold", "args": ["task"], "modes": null, "key": "--key" },
       "mcp": {
         "name": "block_hold",
         "key": "idempotencyKey",
-        "whenToUse": "Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one. After asking in the ticket, pass watch comment (a Jira ticket or an open GitHub issue): a new comment in the ticket then ends the hold and rings the addressee.",
+        "whenToUse": "Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one. After asking in the ticket, pass watch comment (a Jira ticket or an open GitHub issue): a new comment in the ticket then ends the hold and rings the addressee. After asking a person in the task's open pull request (a draft too), pass watch pr-comment: a comment or review by a person, or a close or merge, then ends the hold and rings the addressee with the author, the kind and a link, not the text.",
         "whenNotToUse": "Use task_wait for a pause of up to two hours on what the Board cannot see, and block_ask for a question the Board can route.",
         "destructive": true
       },
@@ -11598,6 +11658,39 @@
               }
             }
           }
+        },
+        {
+          "summary": "Hold until a person replies in the pull request",
+          "input": {
+            "task": "PROJ-123",
+            "reason": "waiting for the reviewer's answer on the plan",
+            "watch": "pr-comment"
+          },
+          "output": {
+            "block": {
+              "id": "B18",
+              "task": "PROJ-123",
+              "type": "hold",
+              "state": "open",
+              "author": "agent:web/web-7",
+              "addressee": "worker",
+              "reason": "waiting for the reviewer's answer on the plan",
+              "at": "2026-01-05T09:30:00.000Z",
+              "outcome": null,
+              "outcomeReason": null,
+              "unblockedBy": null,
+              "unblockedAt": null
+            },
+            "watch": {
+              "kind": "pr-comment",
+              "pr": "example/web#9",
+              "newest": {
+                "author": "agent-login",
+                "at": "2026-01-05T09:30:00.000Z",
+                "url": "https://github.com/example/web/pull/9#issuecomment-1042"
+              }
+            }
+          }
         }
       ],
       "input": {
@@ -11617,9 +11710,9 @@
             "description": "Whom the task waits for outside the Board, and for what."
           },
           "watch": {
-            "description": "comment: watch the task's open tracker ticket and end the hold on a new comment in it.",
+            "description": "comment: end the hold on a new comment in the task's open tracker ticket; pr-comment: end it on a person's new comment or review in the task's open pull request, or when it closes.",
             "type": "string",
-            "enum": ["comment"]
+            "enum": ["comment", "pr-comment"]
           }
         },
         "required": ["task", "reason"],
@@ -11760,45 +11853,94 @@
             "description": "A block on a task."
           },
           "watch": {
-            "description": "The ticket watch; absent without --watch or from an older daemon.",
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "comment",
-                "description": "The hold ends on a new comment in the ticket."
-              },
-              "newest": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "author": {
-                        "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
-                        "description": "Author of the comment; null when unknown."
-                      },
-                      "at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "description": "When the comment was created."
-                      },
-                      "url": {
-                        "type": "string",
-                        "format": "uri",
-                        "description": "Web URL of the comment."
-                      }
-                    },
-                    "required": ["author", "at", "url"],
-                    "additionalProperties": false
+            "description": "The ticket or pull request watch; absent without --watch or from an older daemon.",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "comment",
+                    "description": "The hold ends on a new comment in the ticket."
                   },
-                  { "type": "null" }
-                ],
-                "description": "Newest comment in the ticket when the hold opened; null when it has none."
+                  "newest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "author": {
+                            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+                            "description": "Author of the comment; null when unknown."
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                            "description": "When the comment was created."
+                          },
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "description": "Web URL of the comment."
+                          }
+                        },
+                        "required": ["author", "at", "url"],
+                        "additionalProperties": false
+                      },
+                      { "type": "null" }
+                    ],
+                    "description": "Newest comment in the ticket when the hold opened; null when it has none."
+                  }
+                },
+                "required": ["kind", "newest"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "pr-comment",
+                    "description": "The hold ends on a person's new comment or review in the pull request, or when it closes."
+                  },
+                  "pr": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The watched pull request as <owner>/<repo>#<number>."
+                  },
+                  "newest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "author": {
+                            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+                            "description": "GitHub login of the author; null when unknown."
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                            "description": "When the entry was posted."
+                          },
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "description": "Web URL of the entry, or of the pull request when GitHub gave none."
+                          }
+                        },
+                        "required": ["author", "at", "url"],
+                        "additionalProperties": false
+                      },
+                      { "type": "null" }
+                    ],
+                    "description": "Newest comment or review in the pull request when the hold opened, by any author; null when it has none."
+                  }
+                },
+                "required": ["kind", "pr", "newest"],
+                "additionalProperties": false
               }
-            },
-            "required": ["kind", "newest"],
-            "additionalProperties": false
+            ]
           }
         },
         "required": ["block"],

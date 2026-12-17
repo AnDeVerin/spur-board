@@ -84,7 +84,7 @@ import { isOperatorReview } from './review-reports.ts';
 import { cancellingTurn, oursOf } from './review-rounds.ts';
 import { syncReviewTask, workedColumn } from './review-tasks.ts';
 import { recordApprovalPairs } from './approval-watch.ts';
-import { applyCommentRead, openWatches } from './holds.ts';
+import { applyCommentRead, applyPrRead, openWatches } from './holds.ts';
 
 function refKey(ref: EntityRef): string {
   switch (ref.kind) {
@@ -779,6 +779,8 @@ async function pr(
   await applyPendingReopen(trx, fact, at);
   // Before the early return: a PR stored before the reviews flow gets its task on its next read.
   await syncReviewTask(trx, project, fact, at, previous?.state);
+  // Before the early return too: a watched pull request is checked on every read of its facts.
+  await applyPrRead(trx, config, fact, at);
   if (!changed && !confirmRow) return confirmed || ruled;
   const links = await trx
     .selectFrom('link')

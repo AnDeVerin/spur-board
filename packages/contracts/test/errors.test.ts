@@ -32,7 +32,7 @@ describe('error catalog', () => {
     });
   });
 
-  it('pins the 48 codes in order, with HTTP status and exit code', () => {
+  it('pins the 50 codes in order, with HTTP status and exit code', () => {
     const table = Object.entries(ERRORS).map(([code, { status, exit }]) => [code, status, exit]);
     expect(table).toEqual([
       ['usage', 400, 2],
@@ -65,6 +65,7 @@ describe('error catalog', () => {
       ['takeover_required', 409, 1],
       ['task_archived', 409, 1],
       ['ticket_not_watchable', 409, 1],
+      ['pr_not_watchable', 409, 1],
       ['link_conflict', 409, 1],
       ['retry_not_applicable', 409, 1],
       ['idempotency_key_mismatch', 409, 1],
@@ -73,6 +74,7 @@ describe('error catalog', () => {
       ['stopping', 503, 3],
       ['github_unavailable', 503, 3],
       ['tracker_unavailable', 503, 3],
+      ['pr_unavailable', 503, 3],
       ['version_mismatch', 409, 3],
       ['daemon_unavailable', null, 3],
       ['config', null, 4],
@@ -254,6 +256,8 @@ describe('error catalog', () => {
     ['task_archived', 'Ask an operator to add the task to the board again if work continues.'],
     ['ticket_not_watchable', 'Hold without --watch.'],
     ['tracker_unavailable', 'Retry later, or hold without --watch.'],
+    ['pr_not_watchable', 'Hold without --watch.'],
+    ['pr_unavailable', 'Retry later, or hold without --watch.'],
     ['retry_not_applicable', 'Read the item and close it if no retry is needed.'],
     ['idempotency_key_mismatch', 'Use a new key for new input or repeat the original input.'],
     [

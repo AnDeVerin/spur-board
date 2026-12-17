@@ -61,7 +61,9 @@ wait: it adds nothing to the turn's wait count or wait time.
   again on the new turn.
 - Archiving the task closes it `archived`.
 - With `--watch comment`, a new comment in the task's tracker ticket also ends it and rings the
-  held turn's recipient: see [Watch the ticket](how-board-works-hold-watch.md). A watched GitHub
+  held turn's recipient; with `--watch pr-comment`, a person's reply in, or a close of, the
+  task's pull request does: see
+  [Watch the ticket or the pull request](how-board-works-hold-watch.md). A watched GitHub
   issue closed after the hold opened keeps the hold open. For an issue in the project's filter
   the Board stops reading its comments until the issue reopens; a manual include or an issue
   outside the filter is still read, so a comment can end the hold before a reopen.

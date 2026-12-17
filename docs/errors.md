@@ -1022,6 +1022,40 @@ Example:
 }
 ```
 
+## pr_not_watchable
+
+The task has no open pull request the Board can watch for replies.
+
+HTTP: 409  
+Exit code: 1  
+Hint: Hold without `--watch`: a plain `board hold` still works.  
+Recovery: Hold without --watch.  
+Side effects: none  
+Retry: maximum 0; After fixing the cause.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "pr_not_watchable",
+    "requestId": "req-example-123",
+    "message": "The task has no open pull request the Board can watch for replies.",
+    "hint": "Hold without `--watch`: a plain `board hold` still works.",
+    "docs": "docs/errors.md#pr_not_watchable",
+    "recovery": {
+      "action": "Hold without --watch.",
+      "sideEffects": "none",
+      "maxRetries": 0,
+      "retryTiming": "After fixing the cause."
+    },
+    "context": {}
+  }
+}
+```
+
 ## link_conflict
 
 An existing pull request link prevents this change.
@@ -1283,6 +1317,40 @@ Example:
     "message": "The tracker did not answer the ticket and comment read; nothing was applied.",
     "hint": "Retry once the tracker answers the Board's polls, or hold without `--watch`.",
     "docs": "docs/errors.md#tracker_unavailable",
+    "recovery": {
+      "action": "Retry later, or hold without --watch.",
+      "sideEffects": "none",
+      "maxRetries": 3,
+      "retryTiming": "After a short delay."
+    },
+    "context": {}
+  }
+}
+```
+
+## pr_unavailable
+
+GitHub did not answer the pull request read; nothing was applied.
+
+HTTP: 503  
+Exit code: 3  
+Hint: Retry once GitHub answers the Board's polls, or hold without `--watch`.  
+Recovery: Retry later, or hold without --watch.  
+Side effects: none  
+Retry: maximum 3; After a short delay.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "pr_unavailable",
+    "requestId": "req-example-123",
+    "message": "GitHub did not answer the pull request read; nothing was applied.",
+    "hint": "Retry once GitHub answers the Board's polls, or hold without `--watch`.",
+    "docs": "docs/errors.md#pr_unavailable",
     "recovery": {
       "action": "Retry later, or hold without --watch.",
       "sideEffects": "none",

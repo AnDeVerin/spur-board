@@ -1,12 +1,15 @@
 import {
   commentGateSchema,
   formatInstant,
+  isExternalAuthor,
   parseActorId,
   trackerSourceId,
   type ActorId,
   type AddresseeRole,
   type CommentWatch,
   type Config,
+  type PrFacts,
+  type PrFeedback,
   type TicketComments,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
@@ -303,6 +306,8 @@ export async function closeTaskHold(
 
 /** The `outcome_reason` of a watched hold that a new ticket comment ended. */
 const HOLD_COMMENT_REASON = 'new comment in the ticket';
+/** The `outcome_reason` of a watched hold that a person's reply in its pull request ended. */
+const HOLD_PR_REPLY_REASON = 'new reply in the pull request';
 
 /** The open watched hold of a task with its watch, newest first; undefined when it has none. */
 async function openWatch(trx: Trx, taskId: number) {
@@ -353,11 +358,11 @@ export async function openWatches(
 
 /**
  * Whether `newest` is newer than the hold's baseline: a later creation time, or a different
- * comment at the same time. Any comment is new against a ticket that had none; an older newest
- * (the baseline was deleted) never is. Times compare as instants, not text.
+ * entry at the same time. Any entry is new against a ticket or pull request that had none; an
+ * older newest (the baseline was deleted) never is. Times compare as instants, not text.
  */
 function newerComment(
-  newest: TicketComments['newest'],
+  newest: { readonly id: string; readonly at: string } | null,
   baseline: { id: string | null; at: string | null },
 ): boolean {
   if (newest === null) return false;
@@ -368,61 +373,33 @@ function newerComment(
 }
 
 /**
- * Applies a poll's read of a watched ticket's comments (A11) to the task's open watched hold. An
- * old newest comment only stores the gate. A newer one also closes the hold as `system`, stores
- * the comment on the watch and registers one `hold_comment` ring to the session the held turn is
- * with. The comment text stays on the watch row: never in the journal or an operator item.
+ * Ends a watched hold of `task` as `system` with outcome `reason`, and registers one
+ * `hold_comment` ring to the session the held turn is with, as a released hold's notice goes. The
+ * caller has stored on the watch row what ended it.
  */
-export async function applyCommentRead(
+async function endWatchedHold(
   trx: Trx,
   config: Config,
   task: Row<'task'>,
-  comments: TicketComments,
+  blockId: number,
+  reason: string,
   at: string,
 ): Promise<void> {
-  const watch = await openWatch(trx, task.id);
-  if (watch === undefined) return;
-  const { newest } = comments;
-  if (newest === null || !newerComment(newest, { id: watch.baseline_id, at: watch.baseline_at })) {
-    await trx
-      .updateTable('block_watch')
-      .set({ gate: comments.gate })
-      .where('block_id', '=', watch.block_id)
-      .execute();
-    return;
-  }
   const block = await trx
     .updateTable('block')
     .set({
       state: 'unblocked',
       outcome: 'reason',
-      outcome_reason: HOLD_COMMENT_REASON,
+      outcome_reason: reason,
       unblocked_by: 'system',
       unblocked_at: at,
     })
-    .where('id', '=', watch.block_id)
+    .where('id', '=', blockId)
     .returningAll()
     .executeTakeFirstOrThrow();
-  const payload = {
-    block: `B${String(block.id)}`,
-    outcome: 'reason' as const,
-    reason: HOLD_COMMENT_REASON,
-  };
+  const payload = { block: `B${String(block.id)}`, outcome: 'reason' as const, reason };
   await emit(trx, 'block_unblocked', task.project, task.id, at, payload);
   await closeBlockNotification(trx, block.id, new Date(at), 'system');
-  await trx
-    .updateTable('block_watch')
-    .set({
-      gate: comments.gate,
-      comment_id: newest.id,
-      comment_author: newest.author,
-      comment_at: newest.at,
-      comment_url: newest.url,
-      comment_excerpt: newest.excerpt,
-    })
-    .where('block_id', '=', block.id)
-    .execute();
-  // The ring goes to the session the held turn is with, as a released hold's notice does.
   const heldTurn = await trx
     .selectFrom('turn')
     .selectAll()
@@ -437,4 +414,122 @@ export async function applyCommentRead(
     { kind: 'hold_comment', block, session: session?.id ?? null },
     new Date(at),
   );
+}
+
+/**
+ * Applies a poll's read of a watched ticket's comments (A11) to the task's open watched hold. An
+ * old newest comment only stores the gate. A newer one also stores the comment on the watch and
+ * ends the hold (`endWatchedHold`). The comment text stays on the watch row: never in the journal
+ * or an operator item.
+ */
+export async function applyCommentRead(
+  trx: Trx,
+  config: Config,
+  task: Row<'task'>,
+  comments: TicketComments,
+  at: string,
+): Promise<void> {
+  const watch = await openWatch(trx, task.id);
+  if (watch === undefined) return;
+  const { newest } = comments;
+  const ended =
+    newest !== null && newerComment(newest, { id: watch.baseline_id, at: watch.baseline_at });
+  await trx
+    .updateTable('block_watch')
+    .set(
+      ended
+        ? {
+            gate: comments.gate,
+            comment_id: newest.id,
+            comment_author: newest.author,
+            comment_at: newest.at,
+            comment_url: newest.url,
+            comment_excerpt: newest.excerpt,
+          }
+        : { gate: comments.gate },
+    )
+    .where('block_id', '=', watch.block_id)
+    .execute();
+  if (ended) await endWatchedHold(trx, config, task, watch.block_id, HOLD_COMMENT_REASON, at);
+}
+
+/** The stable key of a pull request comment or review: its kind and id. */
+export function feedbackKey(entry: Pick<PrFeedback, 'kind' | 'id'>): string {
+  return `${entry.kind}:${entry.id}`;
+}
+
+/** A pull request's comments and reviews, oldest first by post time (as instants), then key. */
+function byPostTime(feedback: readonly PrFeedback[]): PrFeedback[] {
+  return [...feedback].sort(
+    (a, b) =>
+      Date.parse(a.postedAt) - Date.parse(b.postedAt) ||
+      (feedbackKey(a) < feedbackKey(b) ? -1 : feedbackKey(a) > feedbackKey(b) ? 1 : 0),
+  );
+}
+
+/** The newest comment or review of a pull request, of any author; undefined when it has none. */
+export function newestFeedback(feedback: readonly PrFeedback[]): PrFeedback | undefined {
+  return byPostTime(feedback).at(-1);
+}
+
+/**
+ * Applies a read of a pull request's full facts to the open holds watching it (`--watch
+ * pr-comment`), matched on the stored repo in any letter case and number, of tasks not archived.
+ * The oldest comment or review newer than the watch's baseline by a person (not a bot, not the
+ * project's `operatorGithubLogin`, not a reviewer-service status comment) ends the hold; with
+ * none, a closed or merged pull request ends it. What ended it goes on the watch row, never a
+ * body; then `endWatchedHold`.
+ */
+export async function applyPrRead(
+  trx: Trx,
+  config: Config,
+  fact: PrFacts,
+  at: string,
+): Promise<void> {
+  const watches = await trx
+    .selectFrom('block_pr_watch')
+    .innerJoin('block', 'block.id', 'block_pr_watch.block_id')
+    .innerJoin('task', 'task.id', 'block.task_id')
+    .selectAll('task')
+    .select([
+      'block_pr_watch.block_id',
+      'block_pr_watch.baseline_key',
+      'block_pr_watch.baseline_at',
+    ])
+    .where('block.type', '=', 'hold')
+    .where('block.state', '=', 'open')
+    .where('task.membership', '!=', 'archived')
+    .where(sql<boolean>`lower(block_pr_watch.repo) = ${fact.repo.toLowerCase()}`)
+    .where('block_pr_watch.number', '=', fact.number)
+    .orderBy('block.id')
+    .execute();
+  if (watches.length === 0) return;
+  const entries = byPostTime(fact.feedback ?? []);
+  for (const { block_id: blockId, baseline_key, baseline_at, ...task } of watches) {
+    const project = config.projects.find((entry) => entry.id === task.project);
+    if (project === undefined) continue;
+    const baseline = { id: baseline_key, at: baseline_at };
+    const reply = entries.find(
+      (entry) =>
+        isExternalAuthor(entry, project.operatorGithubLogin) &&
+        entry.statusComment !== true &&
+        newerComment({ id: feedbackKey(entry), at: entry.postedAt }, baseline),
+    );
+    if (reply === undefined && fact.state === 'open') continue;
+    await trx
+      .updateTable('block_pr_watch')
+      .set({
+        end_key: reply === undefined ? null : feedbackKey(reply),
+        end_kind: reply?.kind ?? null,
+        end_state: reply?.state ?? null,
+        end_author: reply?.author?.login ?? null,
+        end_at: reply?.postedAt ?? null,
+        end_url: reply?.url ?? fact.url,
+        end_pr_state: fact.state,
+      })
+      .where('block_id', '=', blockId)
+      .execute();
+    const reason = reply === undefined ? `pull request ${fact.state}` : HOLD_PR_REPLY_REASON;
+    await endWatchedHold(trx, config, task, blockId, reason, at);
+  }
 }

@@ -11,7 +11,8 @@ Choose the topic for the decision or action in front of you:
 - [Task history](how-board-works-history.md): read the journal events of a task.
 - [Blocks and escalation](how-board-works-blocks.md): route a question or escalate a block, see who gets a reviews task's blocks, and read the operator inbox.
 - [Holds](how-board-works-holds.md): put a task on hold while it waits for an answer from outside the Board.
-- [Watch the ticket](how-board-works-hold-watch.md): end a hold on a new comment in the task's tracker ticket, and read its ring.
+- [Watch the ticket or the pull request](how-board-works-hold-watch.md): end a hold on a new comment in the task's tracker ticket, or a person's reply in or close of its pull request.
+- [Watched holds: ring, cost and refusals](how-board-works-hold-watch-details.md): where a watched hold's ring goes when no session reads it, what a watch costs, its refusals and limits.
 - [Hold reminder](how-board-works-hold-reminder.md): the operator's reminder of each open hold, once a period.
 - [Board observation rules](how-board-works-observation-rules.md): red default branch, turns without a session, review rule items and stalled reviews.
 - [Operator inbox items](how-board-works-inbox.md): what to do about each item kind and when it clears.

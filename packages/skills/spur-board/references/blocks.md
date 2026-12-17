@@ -17,10 +17,10 @@ Other errors: `wrong_id_kind`, `not_found`, `task_archived`, `idempotency_key_mi
 Purpose: Put a task on hold while it waits for an answer from outside the Board.
 Arguments: `<task>`.
 Flags: `--reason <value>`, `--watch <value>`, `--key <key>`, `--json`.
-Use when: Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one. After asking in the ticket, pass watch comment (a Jira ticket or an open GitHub issue): a new comment in the ticket then ends the hold and rings the addressee.
+Use when: Someone outside the Board (a person in the ticket, another team) has to answer, and it can take longer than a turn wait allows. Give whom the task waits for and for what. The hold stops the reminders on the open turn of its addressee, and its stall questions while that session needs input; a session error still reaches the operator; it ends when a turn of the task closes or someone unblocks it. A new hold replaces the open one. After asking in the ticket, pass watch comment (a Jira ticket or an open GitHub issue): a new comment in the ticket then ends the hold and rings the addressee. After asking a person in the task's open pull request (a draft too), pass watch pr-comment: a comment or review by a person, or a close or merge, then ends the hold and rings the addressee with the author, the kind and a link, not the text.
 Avoid when: Use `board wait <turn>` for a pause of up to two hours on what the Board cannot see, and `board ask <task> <text>` for a question the Board can route.
 Example: `board hold PROJ-123 --reason "Waiting for the reporter to answer in the ticket." --key hold-PROJ-123-reporter-in-1432` — Wait for the reporter to answer in the ticket.
-Other errors: `wrong_id_kind`, `not_found`, `task_archived`, `ticket_not_watchable`, `idempotency_key_mismatch`, `tracker_unavailable`.
+Other errors: `wrong_id_kind`, `not_found`, `task_archived`, `ticket_not_watchable`, `pr_not_watchable`, `idempotency_key_mismatch`, `tracker_unavailable`, `pr_unavailable`.
 
 ### `board escalate`
 

@@ -1067,7 +1067,13 @@ describe('grants', () => {
         operator,
       ],
       null,
-      [...archived, 'ticket_not_watchable', 'tracker_unavailable'],
+      [
+        ...archived,
+        'ticket_not_watchable',
+        'tracker_unavailable',
+        'pr_not_watchable',
+        'pr_unavailable',
+      ],
     ],
     [
       'block.escalate',
@@ -1427,8 +1433,10 @@ describe('snapshot', () => {
     // grant rule description, and names in block.hold the stall questions it stops.
     // #1066 adds the optional watch input and output of block.hold, its watch example and
     // whenToUse text, and the ticket_not_watchable and tracker_unavailable error codes.
+    // #1085 adds the pr-comment watch input and output of block.hold, its example and whenToUse
+    // text, and the pr_not_watchable and pr_unavailable error codes.
     expect(await catalogVersion(baseline)).toBe(
-      '175d4b658e40bc72f001cde29da415dabe1415fc31e35f256e0b0631fb18f520',
+      'e9b5621927993a2271f2a9efb3e93638e13a3f4dd3d1d3d16810e8f98ccb1a00',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

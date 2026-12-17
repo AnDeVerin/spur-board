@@ -19,7 +19,9 @@
 - `idempotency_key_mismatch`: Use a new key for a new command, or repeat the earlier input with the same key.
 - `task_archived`: Ask an operator to add the task to the board again if work continues.
 - `ticket_not_watchable`: Hold without `--watch`: a plain `board hold` still works.
+- `pr_not_watchable`: Hold without `--watch`: a plain `board hold` still works.
 - `tracker_unavailable`: Retry once the tracker answers the Board's polls, or hold without `--watch`.
+- `pr_unavailable`: Retry once GitHub answers the Board's polls, or hold without `--watch`.
 - `block_not_open`: Read the task with `board task <KEY>` to see the current blocks.
 - `wrong_block_type`: Read the block type with `board task <KEY>` and use the operation for that type.
 - `turn_closed`: Read your open turns with `board inbox` and act only on a turn listed there.
