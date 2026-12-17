@@ -450,7 +450,7 @@ describe('the poll of a watched pull request', () => {
   ])('keeps the hold on $name', async ({ over }) => {
     const b = await setup();
     await b.hold();
-    await b.poll(over as Partial<PrFacts>);
+    await b.poll(over);
     expect((await lastBlock(b))?.state).toBe('open');
     expect(await b.watches()).toEqual([expect.objectContaining({ end_key: null })]);
   });

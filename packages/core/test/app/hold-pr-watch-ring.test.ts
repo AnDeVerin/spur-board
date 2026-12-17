@@ -90,7 +90,8 @@ function prFact(over: Partial<PrFacts> = {}): PrFacts {
 
 /** Inserts the live session `id`: in Spur project `cur` for a `cur-` id, else a linked worker. */
 async function addSession(trx: Trx, id: string, index: number): Promise<void> {
-  const project = id.startsWith('cur-') ? 'cur' : 'worker';
+  const linked = !id.startsWith('cur-');
+  const project = linked ? 'worker' : 'cur';
   await trx
     .insertInto('session_snapshot')
     .values({
@@ -117,7 +118,7 @@ async function addSession(trx: Trx, id: string, index: number): Promise<void> {
       absent_since: null,
     })
     .execute();
-  if (project === 'worker')
+  if (linked)
     await trx
       .insertInto('link')
       .values({
