@@ -383,6 +383,25 @@ describe('the hold pull request ring', () => {
     expect(JSON.stringify(items)).not.toContain('reviewer');
   });
 
+  it('neither ends nor rings a watched hold of an archived task', async () => {
+    const b = await setup({ sessions: ['worker-1'], turnBy: 'worker-1' });
+    await b.store.db
+      .updateTable('task')
+      .set({ membership: 'archived', archive_reason: 'manual' })
+      .execute();
+    await b.poll({ state: 'merged', feedback: [reply()] });
+    await b.ring();
+    expect(b.sent).toEqual([]);
+    expect(await b.notices()).toEqual([]);
+    const block = await b.store.db.selectFrom('block').select('state').executeTakeFirst();
+    expect(block?.state).toBe('open');
+    const watch = await b.store.db
+      .selectFrom('block_pr_watch')
+      .select(['end_key', 'end_pr_state'])
+      .executeTakeFirst();
+    expect(watch).toEqual({ end_key: null, end_pr_state: null });
+  });
+
   it('names the close in the operator item', async () => {
     const b = await setup();
     await b.poll({ state: 'closed' });

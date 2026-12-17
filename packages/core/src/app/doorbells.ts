@@ -45,7 +45,10 @@ type DoorbellEvent =
     }
   /** `session`: the session the notice prefers, ahead of the addressee's role routing. */
   | { kind: 'block_removed'; block: Block; session?: string | null }
-  /** A new ticket comment ended a watched hold; `session` is the held turn's, rung first. */
+  /**
+   * A new ticket comment, or a person's reply in or close of a watched pull request, ended a
+   * watched hold; `session` is the held turn's, rung first.
+   */
   | { kind: 'hold_comment'; block: Block; session: string | null }
   | { kind: 'course_note'; block: Block; comment: Pick<Row<'comment'>, 'id' | 'revision'> }
   | { kind: 'block_closed_by_addressee' }
@@ -374,10 +377,11 @@ async function registerRemovedNotification(
 }
 
 /**
- * Register the one ring that a new ticket comment ended a watched hold, for `role`. A live
- * `session` is rung ahead of the role routing. An operator addressee's ring goes to the live
- * session of the project's operator Spur project; with none it ends at once in the operator item
- * (`endNotification`), whose Retry looks for that session again.
+ * Register the one ring that a new ticket comment, or a person's reply in or close of a watched
+ * pull request, ended a watched hold, for `role`. A live `session` is rung ahead of the role
+ * routing. An operator addressee's ring goes to the live session of the project's operator Spur
+ * project; with none it ends at once in the operator item (`endNotification`), whose Retry looks
+ * for that session again.
  */
 async function registerHoldCommentNotification(
   trx: Trx,
@@ -1213,7 +1217,10 @@ async function holdPrText(trx: Trx, blockId: number, key: string): Promise<strin
   return `${head}: new ${what} in pull request ${pr}, ${url}. ${reason}. ${REPLY_AUTHOR_MARKER}: ${by}; read the reply in the pull request${now}; see board task ${key}`;
 }
 
-/** The ring that a new ticket comment ended a watched hold; its text is untrusted. */
+/**
+ * The ring that a new ticket comment, or a person's reply in or close of a watched pull request,
+ * ended a watched hold; its text is untrusted.
+ */
 async function holdCommentText(trx: Trx, blockId: number, key: string): Promise<string> {
   const pr = await holdPrText(trx, blockId, key);
   if (pr !== undefined) return pr;
