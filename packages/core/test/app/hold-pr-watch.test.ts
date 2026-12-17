@@ -300,7 +300,10 @@ describe('block.hold --watch pr-comment', () => {
     },
     { name: 'a failed read', code: 'pr_unavailable', hint: '(auth)', answer: failed('auth') },
   ])('refuses with $code: $name', async ({ code, hint, linked, edit, task, answer }) => {
-    const b = await setup({ ...(answer === undefined ? {} : { answer }), linked });
+    const b = await setup({
+      ...(answer === undefined ? {} : { answer }),
+      ...(linked === undefined ? {} : { linked }),
+    });
     if (edit !== undefined)
       await b.store.db
         .updateTable('link')

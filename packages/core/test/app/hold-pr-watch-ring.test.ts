@@ -329,7 +329,7 @@ describe('the hold pull request ring', () => {
     await b.poll({ state: 'merged' });
     await b.store.db
       .updateTable('turn')
-      .set({ closed_at: LATER, closed_reason: 'merged' })
+      .set({ closed_at: LATER, closed_reason: 'moved' })
       .execute();
     await b.ring();
     expect(b.sent.map((entry) => entry.session)).toEqual(['worker-1']);
