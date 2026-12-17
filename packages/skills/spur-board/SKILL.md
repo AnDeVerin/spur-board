@@ -29,6 +29,7 @@ checks, rebasing): work holding the turn, so a stall reaches the operator; a wai
 Not on what the Board watches (CI runs in any state, reviews, approvals, mergeability, merges):
 submit the head and stop; red checks or other needs bring a new Dev turn.
 If your next step needs it (you merge, or shadow mode), wait for it.
+A person's answer to your question in the task's PR is not that: hold (below).
 Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.
 Waiting on someone outside the Board (a person in the ticket) for longer than a wait allows:
 keyed `board hold <task> --reason <text>`, not `board wait`. It ends when a turn of the task
@@ -36,6 +37,8 @@ closes or someone runs `board unblock` on it; a hold in your inbox needs no ack.
 plain comments, not on the hold: [holds](references/how-board-works-holds.md).
 Answer due in the ticket (Jira, open GitHub issue): ask there, then add `--watch comment`; a new
 comment ends the hold and rings you ([watch](references/how-board-works-hold-watch.md)).
+Answer due from a person in the task's open PR: ask there, then add `--watch pr-comment`; their
+comment or review, or a close, ends the hold and rings you.
 
 Role duties: [turn roles](references/turn-roles.md); `agent-review`: [review flow](references/review-flow.md).
 
@@ -53,7 +56,7 @@ Links, asks, exit codes, own-session answers, QA turns: [worker flow](references
   turn is yours. Ack, `not_found`, `forbidden`: worker flow.
   While `board task <task> --why` lists a hold (`submit_pending`), wait; if it does not clear,
   keyed `board ask <task> <text>`. Not for `on_hold`, your own hold: it ends on unblock, a
-  turn close, archive or, if watched, a new ticket comment.
+  turn close, archive or, if watched, a new ticket comment or PR reply.
 
 ## Board commands
 

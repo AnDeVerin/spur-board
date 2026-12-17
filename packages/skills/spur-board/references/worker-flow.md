@@ -33,13 +33,20 @@
   checks or escalates it with keyed `board escalate <block>`, up to the operator
   ([Blocks and escalation](how-board-works-blocks.md)). This does not cover `on_hold`, a hold
   you opened with `board hold`: waiting never clears it; it ends on keyed `board unblock`, a
-  close of the turn, archive or, if watched, a new ticket comment
+  close of the turn, archive or, if watched, a new ticket comment or PR reply
   ([Holds](how-board-works-holds.md)).
 - Waiting on an answer in the ticket (Jira, open GitHub issue): ask in the ticket first, then
   keyed `board hold <task> --reason <text> --watch comment`. A new comment there, by anyone,
   ends the hold and rings you with an excerpt marked untrusted: read the comment in the ticket,
   then go on with your open turn. On `ticket_not_watchable`, hold without `--watch`
   ([Watch the ticket](how-board-works-hold-watch.md)).
+- Waiting on a person's answer in the task's open pull request, a draft included:
+  ask first, hold second. Ask with `gh pr comment <n> --body "<question>"`, then keyed
+  `board hold <task> --reason "waiting for the reviewer's answer on the plan" --watch pr-comment`.
+  A person's comment or review, or a close, ends the hold and rings you with the author, kind
+  and link, no text: read the reply in the pull request, then go on with your open turn. On
+  `pr_not_watchable`, hold without `--watch`
+  ([Watch the ticket or the pull request](how-board-works-hold-watch.md)).
 - Exit 3: not applied. Ask in your own session; when the Board returns, retry identically.
 - Exit 4: no Board config; report in your session; keep the key.
 - Exit 5 (unknown): retry up to 3 times in a minute, then ask in your own session.

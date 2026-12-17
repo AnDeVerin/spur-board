@@ -10,6 +10,8 @@ checks, rebasing): work holding the turn, so a stall reaches the operator; a wai
 Not on what the Board watches (CI runs in any state, reviews, approvals, mergeability, merges):
 submit the head and stop; red checks or other needs bring a new Dev turn.
 If your next step needs it (you merge, or shadow mode), wait for it.
+A person's answer to a question you asked in the task's pull request is not that: ask there,
+then hold with `--watch pr-comment` (below).
 
 A submit needs no green checks. Running checks hold the task at the `checksGate` column's exit
 (Dev by default); red checks, a cancelled run included, return it to Dev with a new turn. With
@@ -37,8 +39,10 @@ Hold instead when the answer comes from outside the Board (a person in the ticke
 longer than the wait limits: keyed `board hold <task> --reason <text>`
 ([Holds](how-board-works-holds.md)). The operator is reminded of an open hold once a
 `thresholds.holdReminderMs`, a day by default. When the answer comes in the task's ticket, ask
-there and add `--watch comment`: a new comment ends the hold and rings you
-([Watch the ticket](how-board-works-hold-watch.md)).
+there and add `--watch comment`: a new comment ends the hold and rings you. When it is due from a
+person in the task's pull request, ask there and add `--watch pr-comment`: their comment or
+review, or a close, ends the hold and rings you
+([Watch the ticket or the pull request](how-board-works-hold-watch.md)).
 
 ## While it waits
 

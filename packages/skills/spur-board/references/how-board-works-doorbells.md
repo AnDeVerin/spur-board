@@ -11,8 +11,10 @@ block, answer or follow-up. Ordinary task comments do not ring; nor does a block
 tracked by its author role ring itself, nor a [hold](how-board-works-holds.md).
 A hold watched with `--watch comment` that a new ticket comment ends rings once, with the link,
 the hold reason marked as its author's data, and the comment's author and excerpt marked
-untrusted. With no live addressee it moves to the curator, then to an operator item
-([Watch the ticket](how-board-works-hold-watch.md)).
+untrusted. A hold watched with `--watch pr-comment` that a person's reply in, or a close of, the
+task's pull request ends rings once, with the link, the hold reason and, for a reply, its
+author's login, never its text. With no live addressee it moves to the curator, then to an
+operator item ([Watch the ticket or the pull request](how-board-works-hold-watch.md)).
 
 Repeat up to three delivered rings;
 acknowledgement stops them. Removal notices and quiet-turn reminders ring once.
