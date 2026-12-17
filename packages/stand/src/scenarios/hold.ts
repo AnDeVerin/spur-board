@@ -1,8 +1,9 @@
 // The hold scenarios: the worker holds its own taken Dev turn while it waits for an answer from
 // outside the Board. In one the board passes after a day and after a stall window stay quiet but
-// for the operator's one hold reminder; in the other the hold watches the ticket for a new comment.
+// for the operator's one hold reminder; in the others the hold watches the ticket or the pull
+// request.
 import { randomUUID } from 'node:crypto';
-import { begin, flow, ISSUE, REPO, take } from './dispatcher.ts';
+import { begin, flow, ISSUE, openPr, PR, REPO, take } from './dispatcher.ts';
 import { sendsTo, settledUnless, STAND_SPUR_PROJECTS } from './helpers.ts';
 import type { Board, Scenario, ScenarioFakes } from './index.ts';
 
@@ -155,6 +156,77 @@ export const holdTicketComment: Scenario = {
       ...(open ? [] : [`hold ${hold ?? 'absent'} is not open`]),
       ...(why?.holds.includes('on_hold') === true ? [] : ['why.holds has no on_hold']),
       ...rung.map((message) => `worker rung before a new comment: ${message}`),
+    ]);
+  },
+};
+
+const PR_HOLD = "waiting for the reviewer's answer on the plan";
+/** Text every pull request watch ring carries, a reply ring or a close ring. */
+const HOLD_PR_RING = `pull request ${PR}`;
+
+/**
+ * The worker holds with a pull request watch before it has a pull request and is refused. It
+ * then opens draft PR #1, asks there and holds again with `--watch pr-comment`.
+ */
+export const holdPrComment: Scenario = {
+  name: 'hold-pr-comment',
+  summary:
+    "The worker's --watch pr-comment hold is refused (pr_not_watchable) before PR #1 exists; then it asks in draft PR #1 and holds with --watch pr-comment. Comments by stand-agent, a bot or a reviewer service's status comment, a push and an edit keep the hold; a person's comment (fake github pr 1 comment, then poll) ends it and rings the worker, whose turn stays open and taken. A close ends a new watched hold too.",
+  config: flow(),
+  async seed(board, fakes) {
+    const turn = await begin(board, fakes);
+    await take(board, 'worker', turn.id);
+    await fakes.spur('session', { id: board.roles.worker, state: 'waiting' });
+    await board.poll();
+    const refusal = await board
+      .call(
+        'worker',
+        'block.hold',
+        { task: ISSUE, reason: PR_HOLD, watch: 'pr-comment' },
+        randomUUID(),
+      )
+      .then(
+        () => 'answered',
+        (error: unknown) => String(error),
+      );
+    if (!refusal.includes('answered 409') || !refusal.includes('pr_not_watchable'))
+      throw new Error(`The hold without a pull request was not refused: ${refusal}`);
+    const { blocks } = await board.call('operator', 'task.get', { task: ISSUE });
+    if (blocks.some((entry) => entry.type === 'hold' && entry.state === 'open'))
+      throw new Error('The refused hold left an open hold');
+    await openPr(board, fakes);
+    await fakes.github('draft', { repo: REPO, number: 1 });
+    await fakes.github('comment', {
+      repo: REPO,
+      number: 1,
+      author: 'stand-agent',
+      body: 'Should the plan cover the empty list?',
+    });
+    await board.poll();
+    const { block, watch } = await board.call(
+      'worker',
+      'block.hold',
+      { task: ISSUE, reason: PR_HOLD, watch: 'pr-comment' },
+      randomUUID(),
+    );
+    if (watch?.kind !== 'pr-comment' || watch.newest?.author !== 'stand-agent')
+      throw new Error(`The hold answers watch ${JSON.stringify(watch ?? null)}`);
+    await board.poll();
+    return {
+      tasks: { hold: ISSUE },
+      blocks: { hold: block.id },
+      sessions: { worker: board.roles.worker },
+    };
+  },
+  async settled({ board, fakes, entities }) {
+    const hold = entities.blocks?.['hold'];
+    const { why, blocks } = await board.call('operator', 'task.get', { task: ISSUE, why: true });
+    const open = blocks.some((entry) => entry.id === hold && entry.state === 'open');
+    const rung = await sendsTo(fakes, board.roles.worker, HOLD_PR_RING);
+    return settledUnless([
+      ...(open ? [] : [`hold ${hold ?? 'absent'} is not open`]),
+      ...(why?.holds.includes('on_hold') === true ? [] : ['why.holds has no on_hold']),
+      ...rung.map((message) => `worker rung before a reply: ${message}`),
     ]);
   },
 };
