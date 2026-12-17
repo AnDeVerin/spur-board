@@ -1079,17 +1079,18 @@ type HoldPrepared =
       readonly result: PollPrResult | null;
     };
 
-/** Why the Board cannot watch a task's pull request, or undefined when it has an open one. */
-function prUnwatchable(
+/** The task's open pull request, or why the Board cannot watch one. */
+async function watchablePr(
+  db: Trx,
   task: Task,
-  pr: { repo: string; number: number; open: boolean } | null,
-): string | undefined {
+): Promise<{ repo: string; number: number } | string> {
   if (task.tracker_kind === 'pr')
     return `A reviews task cannot watch a pull request for replies; ${PLAIN_HOLD}`;
+  const pr = await taskPr(db, task.id);
   if (pr === null) return `The task has no active pull request link; ${PLAIN_HOLD}`;
   if (!pr.open)
     return `The task's pull request ${pr.repo}#${String(pr.number)} is not open; ${PLAIN_HOLD}`;
-  return undefined;
+  return pr;
 }
 
 /** The hint of a `pr_unavailable` hold: the pull request read gave no answer this call. */
@@ -1187,10 +1188,8 @@ export function createBlockMutations(
       const task = await taskByKey(db, storedKey(config, input.task));
       if (task === undefined) return { kind: 'none' };
       if (input.watch === 'pr-comment') {
-        const pr = task.tracker_kind === 'pr' ? null : await taskPr(db, task.id);
-        const refusal = prUnwatchable(task, pr);
-        if (refusal !== undefined || pr === null)
-          return { kind: 'no_pr', hint: refusal ?? PLAIN_HOLD };
+        const pr = await watchablePr(db, task);
+        if (typeof pr === 'string') return { kind: 'no_pr', hint: pr };
         const poll = deps.prPoller?.();
         const result =
           poll === undefined
@@ -1316,10 +1315,8 @@ export function createBlockMutations(
    */
   async function prWatchRead(trx: Trx, task: Task, prepared: HoldPrepared | undefined) {
     if (prepared?.kind === 'no_pr') throw new CommandError('pr_not_watchable', prepared.hint);
-    const pr = task.tracker_kind === 'pr' ? null : await taskPr(trx, task.id);
-    const refusal = prUnwatchable(task, pr);
-    if (refusal !== undefined || pr === null)
-      throw new CommandError('pr_not_watchable', refusal ?? PLAIN_HOLD);
+    const pr = await watchablePr(trx, task);
+    if (typeof pr === 'string') throw new CommandError('pr_not_watchable', pr);
     const name = `${pr.repo}#${String(pr.number)}`;
     if (
       prepared?.kind !== 'pr' ||
