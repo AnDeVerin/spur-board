@@ -1084,8 +1084,6 @@ async function watchablePr(
   db: Trx,
   task: Task,
 ): Promise<{ repo: string; number: number } | string> {
-  if (task.tracker_kind === 'pr')
-    return `A reviews task cannot watch a pull request for replies; ${PLAIN_HOLD}`;
   const pr = await taskPr(db, task.id);
   if (pr === null) return `The task has no active pull request link; ${PLAIN_HOLD}`;
   if (!pr.open)
@@ -1331,6 +1329,11 @@ export function createBlockMutations(
     if (result === null || !result.ok)
       throw new CommandError('pr_unavailable', prReadHint(result?.error ?? null, name));
     const { value } = result;
+    if (value.status === 'no_access')
+      throw new CommandError(
+        'pr_unavailable',
+        `GitHub denies the Board's token access to ${name} or a field of it (no_access); hold again once the token can read it, or hold without --watch.`,
+      );
     if (value.status !== 'ok')
       throw new CommandError(
         'pr_not_watchable',

@@ -89,12 +89,13 @@ reads the issue:
 
 `--watch pr-comment` stores nothing and opens no hold when it answers:
 
-- `pr_not_watchable` (exit 1) when the task has no open pull request the Board can watch: a
-  reviews task, no linked pull request, only a link in conflict (claimed by another task) or
-  banned, since the Board watches only the task's active link, or a pull request that GitHub
-  reports missing or denied, or that is closed or merged. The hint names the cause and says that
-  a plain `board hold` still works.
+- `pr_not_watchable` (exit 1) when the task has no open pull request the Board can watch: no
+  linked pull request, only a link in conflict (claimed by another task) or banned, since the
+  Board watches only the task's active link, or a pull request that GitHub reports missing, or
+  that is closed or merged. The hint names the cause and says that a plain `board hold` still
+  works. A reviews task watches the open pull request it was created for.
 - `pr_unavailable` (exit 3) when the hold-time read of the pull request and its comments and
-  reviews fails: GitHub gave no answer within 10 s, failed, or is throttled or blind, the daemon
-  cannot read a pull request on demand, or the task's link changed during the call. Hold again
-  later, or hold without `--watch`.
+  reviews fails: GitHub gave no answer within 10 s, failed, denied the Board's token the pull
+  request or a field of it, or is throttled or blind, the daemon cannot read a pull request on
+  demand, or the task's link changed during the call. Hold again later, or hold without
+  `--watch`.

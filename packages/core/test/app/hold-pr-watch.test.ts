@@ -1,196 +1,23 @@
-import {
-  commentGateSchema,
-  configSchema,
-  err,
-  ok,
-  type PollPrResult,
-  type PrFacts,
-  type PrFeedback,
-  type PrPoller,
-  type TicketFacts,
-} from '@spur-board/contracts';
+import type { PrFeedback } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  createApply,
-  createObservationCore,
-  createOperationRegistry,
-  type Store,
-} from '../../src/index.ts';
-import { sampleRows } from '../store/sample-rows.ts';
-import { openTempStore } from '../support/store.ts';
+  AT,
+  closeStores,
+  EARLIER,
+  entry,
+  FEEDBACK,
+  KEY,
+  LATER,
+  lastBlock,
+  PR_URL,
+  PRS,
+  prFact,
+  QUESTION,
+  read,
+  setup,
+} from '../support/hold-pr.ts';
 
-const AT = '2026-12-01T10:00:00.000Z';
-const LATER = '2026-12-01T10:05:00.000Z';
-const EARLIER = '2026-12-01T09:00:00.000Z';
-const TICKETS = 'github-issues:board:o/r';
-const PRS = 'github:board:org/repo';
-const KEY = 'o/r#9';
-const PR_URL = 'https://github.com/Org/Repo/pull/5';
-const config = configSchema.parse({
-  projects: [
-    {
-      id: 'board',
-      tracker: { type: 'github-issues', repo: 'o/r', label: 'board' },
-      repos: ['org/repo'],
-      operatorGithubLogin: 'operator',
-      spurProjects: [{ name: 'worker', role: 'worker' }],
-    },
-  ],
-  digest: { tz: 'UTC' },
-});
-
-/** A comment or review on the pull request; `login` null for a deleted account. */
-function entry(
-  id: string,
-  at: string,
-  over: Partial<PrFeedback> & { login?: string | null; bot?: boolean } = {},
-): PrFeedback {
-  const { login = 'reviewer', bot = false, ...rest } = over;
-  return {
-    kind: 'comment',
-    id,
-    author: login === null ? null : { login, type: bot ? 'bot' : 'user' },
-    postedAt: at,
-    url: `${PR_URL}#issuecomment-${id}`,
-    ...rest,
-  };
-}
-// The newest entry is the agent's own question: the baseline takes any author.
-const QUESTION = entry('100', AT, { login: 'operator' });
-const FEEDBACK = [entry('90', EARLIER), QUESTION];
-
-function prFact(over: Partial<PrFacts> = {}): PrFacts {
-  return {
-    repo: 'Org/Repo',
-    number: 5,
-    url: PR_URL,
-    title: 'o/r#9 work',
-    author: 'operator',
-    headSha: 'a'.repeat(40),
-    headBranch: 'o/r#9-work',
-    state: 'open',
-    draft: true,
-    mergeable: 'mergeable',
-    mergeState: 'clean',
-    requiredChecks: [],
-    checks: [],
-    reviews: [],
-    reviewThreads: [],
-    reviewRequests: [],
-    ticketKeys: [KEY],
-    updatedAt: AT,
-    feedback: FEEDBACK,
-    ...over,
-  };
-}
-
-function ticket(): TicketFacts {
-  return {
-    trackerId: TICKETS,
-    id: 'node-9',
-    key: KEY,
-    title: 'A ticket',
-    status: 'open',
-    assignee: null,
-    sprint: null,
-    labels: ['board'],
-    inFilter: true,
-    url: 'https://github.com/o/r/issues/9',
-    updatedAt: AT,
-  };
-}
-
-const read = (facts: PrFacts = prFact()): PollPrResult =>
-  ok({ status: 'ok', facts, observedAt: AT });
-
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) await store.close();
-});
-
-/**
- * A board with task `o/r#9` and, unless `linked` is false, its draft pull request Org/Repo#5 read
- * by a poll; the registry's pull request poller answers `answer` (no poller when null).
- */
-async function setup(options: { answer?: PollPrResult | null; linked?: boolean } = {}) {
-  const { store } = openTempStore('core-hold-pr-watch-');
-  stores.push(store);
-  const clock = { now: () => Date.parse(AT) };
-  const core = createObservationCore({ store, config, clock });
-  const apply = createApply({ store, config, clock });
-  const calls: Parameters<PrPoller['pollPr']>[] = [];
-  let answer = options.answer === undefined ? read() : options.answer;
-  let during: (() => Promise<void>) | undefined;
-  const poller: PrPoller['pollPr'] = async (...args) => {
-    calls.push(args);
-    await during?.();
-    return answer ?? read();
-  };
-  const registry = createOperationRegistry({
-    config,
-    clock,
-    completeSince: new Map(),
-    ...(options.answer === null ? {} : { prPoller: () => poller }),
-  });
-  const observe = (
-    source: string,
-    item:
-      | { kind: 'pr'; facts: PrFacts }
-      | {
-          kind: 'ticket';
-          facts: TicketFacts;
-          comments?: { gate: ReturnType<typeof commentGateSchema.parse>; newest: null };
-        },
-  ) =>
-    core.observe(source, {
-      batch: { source, observedAt: LATER, complete: true, items: [item], entities: [] },
-      effectiveComplete: true,
-      state: { lastCompleteAt: LATER, gone: [] },
-      outcomes: [],
-    });
-  await observe(TICKETS, { kind: 'ticket', facts: ticket() });
-  if (options.linked !== false) await observe(PRS, { kind: 'pr', facts: prFact() });
-  let keys = 0;
-  return {
-    store,
-    calls,
-    answer(next: PollPrResult) {
-      answer = next;
-    },
-    during(hook: () => Promise<void>) {
-      during = hook;
-    },
-    /** A later poll of the pull request with `over` applied. */
-    poll: (over: Partial<PrFacts> = {}) =>
-      observe(PRS, { kind: 'pr', facts: prFact({ updatedAt: LATER, ...over }) }),
-    /** A poll of the ticket with its comments read. */
-    pollTicket: () =>
-      observe(TICKETS, {
-        kind: 'ticket',
-        facts: { ...ticket(), updatedAt: LATER },
-        comments: { gate: commentGateSchema.parse('g2'), newest: null },
-      }),
-    /** Holds `task` with `--watch pr-comment`, or plain. */
-    hold: (task = KEY, plain = false) =>
-      apply(
-        registry['block.hold'],
-        {
-          task,
-          reason: "waiting for the reviewer's answer on the plan",
-          ...(plain ? {} : { watch: 'pr-comment' as const }),
-        },
-        'operator',
-        `hold-${String(++keys)}`,
-      ),
-    watches: () => store.db.selectFrom('block_pr_watch').selectAll().execute(),
-    blocks: () => store.db.selectFrom('block').selectAll().orderBy('id').execute(),
-  };
-}
-
-type Board = Awaited<ReturnType<typeof setup>>;
-/** The newest hold block. */
-const lastBlock = async (b: Board) =>
-  (await b.blocks()).filter((row) => row.type === 'hold').at(-1);
+afterEach(closeStores);
 
 describe('block.hold --watch pr-comment', () => {
   it('stores the watch with the newest entry of any author as baseline, draft included', async () => {
@@ -248,90 +75,25 @@ describe('block.hold --watch pr-comment', () => {
     expect(await b.watches()).toEqual([]);
   });
 
-  const failed = (adapterKind: 'transient' | 'auth', retryAt?: string) =>
-    err({ kind: 'failed' as const, adapterKind, message: 'x', retryAt });
+  // The demand read's classification is in hold-pr-watch-read.test.ts.
   it.each([
-    { name: 'no linked pull request', code: 'pr_not_watchable', hint: 'no active', linked: false },
-    { name: 'only a conflict-state link', code: 'pr_not_watchable', hint: 'no active', edit: 'c' },
-    { name: 'a closed linked pull request', code: 'pr_not_watchable', hint: 'not open', edit: 'x' },
-    { name: 'a reviews task', code: 'pr_not_watchable', hint: 'reviews task', task: 'o/r#50' },
-    {
-      name: 'a pull request GitHub reports missing',
-      code: 'pr_not_watchable',
-      hint: 'not_found',
-      answer: ok({ status: 'not_found' as const, observedAt: AT }),
-    },
-    {
-      name: 'a pull request GitHub denies',
-      code: 'pr_not_watchable',
-      hint: 'no_access',
-      answer: ok({ status: 'no_access' as const, observedAt: AT }),
-    },
-    {
-      name: 'a pull request the read shows closed',
-      code: 'pr_not_watchable',
-      hint: 'is closed',
-      answer: read(prFact({ state: 'closed' })),
-    },
-    {
-      name: 'a pull request the read shows merged',
-      code: 'pr_not_watchable',
-      hint: 'is merged',
-      answer: read(prFact({ state: 'merged' })),
-    },
-    { name: 'no poller', code: 'pr_unavailable', hint: 'cannot read', answer: null },
-    {
-      name: 'a timed-out read',
-      code: 'pr_unavailable',
-      hint: 'within 10 s',
-      answer: err({ kind: 'timeout' as const, message: 'x' }),
-    },
-    {
-      name: 'a throttled read',
-      code: 'pr_unavailable',
-      hint: `throttled until ${LATER}`,
-      answer: failed('transient', LATER),
-    },
-    {
-      name: 'a stale source',
-      code: 'pr_unavailable',
-      hint: '(stale)',
-      answer: err({ kind: 'blind' as const, reason: 'stale' as const, message: 'x' }),
-    },
-    { name: 'a failed read', code: 'pr_unavailable', hint: '(auth)', answer: failed('auth') },
-  ])('refuses with $code: $name', async ({ code, hint, linked, edit, task, answer }) => {
-    const b = await setup({
-      ...(answer === undefined ? {} : { answer }),
-      ...(linked === undefined ? {} : { linked }),
-    });
+    { name: 'no linked pull request', hint: 'no active', linked: false },
+    { name: 'only a conflict-state link', hint: 'no active', edit: 'c' },
+    { name: 'a closed linked pull request', hint: 'not open', edit: 'x' },
+  ])('refuses with pr_not_watchable before any read: $name', async ({ hint, linked, edit }) => {
+    const b = await setup(linked === undefined ? {} : { linked });
     if (edit !== undefined)
       await b.store.db
         .updateTable('link')
         .set(edit === 'c' ? { pr_state: 'conflict' } : { pr_open: 0 })
         .where('entity', '=', 'pr')
         .execute();
-    if (task !== undefined)
-      await b.store.db
-        .insertInto('task')
-        .values({
-          ...sampleRows.task,
-          id: 50,
-          project: 'board',
-          tracker_kind: 'pr',
-          tracker_id: task,
-          key: task,
-          membership: 'active',
-          archive_reason: null,
-          flow: 'reviews',
-          position: 50,
-        })
-        .execute();
     const before = await b.store.db.selectFrom('event').select('id').execute();
-    const refused = b.hold(task);
-    await expect(refused).rejects.toMatchObject({ code });
+    const refused = b.hold();
+    await expect(refused).rejects.toMatchObject({ code: 'pr_not_watchable' });
     const error = (await refused.catch((caught: unknown) => caught)) as { hint: string };
     expect(error.hint).toContain(hint);
-    if (code === 'pr_not_watchable' && answer === undefined) expect(b.calls).toEqual([]);
+    expect(b.calls).toEqual([]);
     expect(await b.watches()).toEqual([]);
     expect((await b.blocks()).filter((row) => row.type === 'hold')).toEqual([]);
     expect(await b.store.db.selectFrom('event').select('id').execute()).toEqual(before);
