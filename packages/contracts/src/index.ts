@@ -53,10 +53,7 @@ export {
   EXIT_CODES,
   ERRORS,
   errorContextSchema,
-  errorDetailSchema,
-  errorEnvelopeSchema,
   recoverySchema,
-  successEnvelopeSchema,
   err,
   ok,
   type ErrorCode,
@@ -64,6 +61,11 @@ export {
   type Result,
   type ServerErrorCode,
 } from './errors.ts';
+export {
+  errorDetailSchema,
+  errorEnvelopeSchema,
+  successEnvelopeSchema,
+} from './error-envelopes.ts';
 export {
   errorInputSchema,
   renderHttpProblem,
