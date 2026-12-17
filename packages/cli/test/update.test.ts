@@ -1984,6 +1984,7 @@ describe('board rollback', () => {
   it.each([
     { what: 'block type hold', file: /^\d{4}_block_hold\.sql$/ },
     { what: 'the hold comment watch', file: /^\d{4}_block_watch\.sql$/ },
+    { what: 'the hold pull request watch', file: /^\d{4}_block_pr_watch\.sql$/ },
   ])('R2: restores the database when leaving the release that added $what', async ({ file }) => {
     // The real migrations of this package. The release before the change has the ones before
     // its migration; without that migration both counts match and the database stays.

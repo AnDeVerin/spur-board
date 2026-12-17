@@ -1,6 +1,7 @@
 import {
   eventPayloadSchemas,
   parseActorId,
+  prSourceId,
   ticketFactsSchema,
   trackerSourceId,
   VIAS,
@@ -10,6 +11,8 @@ import {
   type EventKind,
   type EventPayload,
   type PollPrError,
+  type PollPrResult,
+  type PrPoller,
   type TicketCommentReader,
   type TicketCommentResult,
   type Via,
@@ -42,7 +45,7 @@ import {
   subjectCurator,
   taskCurator,
 } from './block-thread.ts';
-import { closedIssue, emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
+import { closedIssue, emit, openReturnBlock, taskPr, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext, type Mutation } from './commands.ts';
 import {
   acknowledgeNotification,
@@ -53,7 +56,7 @@ import {
   notificationAddressedTo,
 } from './doorbells.ts';
 import { clearItem, dismissItem } from './feed.ts';
-import { heldTurnRecipient, openHoldBlock } from './holds.ts';
+import { feedbackKey, heldTurnRecipient, newestFeedback, openHoldBlock } from './holds.ts';
 import { storedKey } from './membership.ts';
 import {
   blockSubject,
@@ -1055,9 +1058,10 @@ const HOLD_WATCH_TIMEOUT_MS = 10_000;
 const PLAIN_HOLD = 'hold without --watch: a plain `board hold` still works.';
 
 /**
- * What a `--watch comment` hold's `prepare` found: no watch asked (or no task to read), a task
- * with no ticket the Board can watch, or the newest-comment read of its ticket (`result` null
- * when the daemon has no reader).
+ * What a watched hold's `prepare` found: no watch asked (or no task to read), a task with no
+ * ticket the Board can watch, the newest-comment read of its ticket (`result` null when the
+ * daemon has no reader), a task with no open pull request to watch, or the full read of its pull
+ * request (`result` null when the daemon has no poller; `repo` in the link's letter case).
  */
 type HoldPrepared =
   | { readonly kind: 'none' }
@@ -1066,7 +1070,44 @@ type HoldPrepared =
       readonly kind: 'read';
       readonly trackerId: string;
       readonly result: TicketCommentResult | null;
+    }
+  | { readonly kind: 'no_pr'; readonly hint: string }
+  | {
+      readonly kind: 'pr';
+      readonly repo: string;
+      readonly number: number;
+      readonly result: PollPrResult | null;
     };
+
+/** Why the Board cannot watch a task's pull request, or undefined when it has an open one. */
+function prUnwatchable(
+  task: Task,
+  pr: { repo: string; number: number; open: boolean } | null,
+): string | undefined {
+  if (task.tracker_kind === 'pr')
+    return `A reviews task cannot watch a pull request for replies; ${PLAIN_HOLD}`;
+  if (pr === null) return `The task has no active pull request link; ${PLAIN_HOLD}`;
+  if (!pr.open)
+    return `The task's pull request ${pr.repo}#${String(pr.number)} is not open; ${PLAIN_HOLD}`;
+  return undefined;
+}
+
+/** The hint of a `pr_unavailable` hold: the pull request read gave no answer this call. */
+function prReadHint(error: PollPrError | null, pr: string): string {
+  const retry = "hold again once GitHub answers the Board's polls, or hold without --watch.";
+  if (error === null) return `This daemon cannot read a pull request on demand; ${PLAIN_HOLD}`;
+  if (error.kind === 'timeout')
+    return `GitHub did not answer for ${pr} within ${String(HOLD_WATCH_TIMEOUT_MS / 1000)} s; ${retry}`;
+  if (error.kind === 'failed' && error.retryAt !== undefined)
+    return `GitHub is throttled until ${error.retryAt}; hold again after that, or hold without --watch.`;
+  const kind =
+    error.kind === 'failed'
+      ? error.adapterKind
+      : error.kind === 'blind'
+        ? error.reason
+        : error.kind;
+  return `The Board could not read ${pr} and its comments and reviews (${kind}); ${retry}`;
+}
 
 /** Why the Board cannot watch a task's ticket, or undefined when it can read one. */
 function unwatchable(config: Config, task: Task): string | undefined {
@@ -1098,6 +1139,8 @@ export function createBlockMutations(
   deps: {
     /** Read at operation time: the adapter runner starts after the registry and may be absent. */
     commentReader?: (() => TicketCommentReader['newestComment'] | undefined) | undefined;
+    /** Read at operation time, as `commentReader`: the on-demand read of a pull request. */
+    prPoller?: (() => PrPoller['pollPr'] | undefined) | undefined;
   } = {},
 ) {
   /** Opens a question block on a subject with the text as its first comment. */
@@ -1132,7 +1175,9 @@ export function createBlockMutations(
    * Opens the task's hold, addressed to the role of its open turn, else to the caller's role. It
    * rings no one and posts no thread; a hold already open closes as replaced, also without a ring.
    * With `watch: 'comment'` it first reads the ticket and its newest comment (`prepare`), refuses a
-   * ticket the Board cannot watch, and stores the watch with that comment as its baseline.
+   * ticket the Board cannot watch, and stores the watch with that comment as its baseline. With
+   * `watch: 'pr-comment'` it first reads the task's open pull request in full, refuses one it
+   * cannot watch or read, and stores the watch with its newest comment or review as the baseline.
    */
   const hold: Mutation<'block.hold', HoldPrepared> = {
     id: 'block.hold',
@@ -1141,6 +1186,22 @@ export function createBlockMutations(
       if (input.watch === undefined) return { kind: 'none' };
       const task = await taskByKey(db, storedKey(config, input.task));
       if (task === undefined) return { kind: 'none' };
+      if (input.watch === 'pr-comment') {
+        const pr = task.tracker_kind === 'pr' ? null : await taskPr(db, task.id);
+        const refusal = prUnwatchable(task, pr);
+        if (refusal !== undefined || pr === null)
+          return { kind: 'no_pr', hint: refusal ?? PLAIN_HOLD };
+        const poll = deps.prPoller?.();
+        const result =
+          poll === undefined
+            ? null
+            : await poll(
+                prSourceId(task.project, pr.repo.toLowerCase()),
+                { kind: 'pr', repo: pr.repo, number: pr.number },
+                { timeoutMs: HOLD_WATCH_TIMEOUT_MS },
+              );
+        return { kind: 'pr', repo: pr.repo, number: pr.number, result };
+      }
       const hint = unwatchable(config, task);
       const project = config.projects.find((entry) => entry.id === task.project);
       if (hint !== undefined || task.tracker_id === null || project === undefined)
@@ -1160,7 +1221,9 @@ export function createBlockMutations(
     async run(trx, input, ctx) {
       const task = found(await taskByKey(trx, storedKey(config, input.task)));
       active(task);
-      const read = input.watch === undefined ? undefined : watchRead(task, ctx.prepared);
+      const read = input.watch === 'comment' ? watchRead(task, ctx.prepared) : undefined;
+      const prRead =
+        input.watch === 'pr-comment' ? await prWatchRead(trx, task, ctx.prepared) : undefined;
       const subject = taskSubject(task);
       const turn = await trx
         .selectFrom('turn')
@@ -1183,6 +1246,43 @@ export function createBlockMutations(
           'reason',
           `replaced by ${blockId(block.id)}`,
         );
+      if (prRead !== undefined) {
+        const { repo, number, facts } = prRead;
+        const newest = newestFeedback(facts.feedback ?? []);
+        await trx
+          .insertInto('block_pr_watch')
+          .values({
+            block_id: block.id,
+            repo,
+            number,
+            baseline_key: newest === undefined ? null : feedbackKey(newest),
+            baseline_at: newest?.postedAt ?? null,
+            end_key: null,
+            end_kind: null,
+            end_state: null,
+            end_author: null,
+            end_at: null,
+            end_url: null,
+            end_pr_state: null,
+            created_at: ctx.at,
+          })
+          .execute();
+        return {
+          block: blockView(block, subject),
+          watch: {
+            kind: 'pr-comment' as const,
+            pr: `${repo}#${String(number)}`,
+            newest:
+              newest === undefined
+                ? null
+                : {
+                    author: newest.author?.login ?? null,
+                    at: newest.postedAt,
+                    url: newest.url ?? facts.url,
+                  },
+          },
+        };
+      }
       if (read === undefined) return { block: blockView(block, subject) };
       const { newest } = read;
       await trx
@@ -1210,6 +1310,42 @@ export function createBlockMutations(
       };
     },
   };
+  /**
+   * The pull request read a `--watch pr-comment` hold stores, or its refusal: the task's open
+   * pull request is checked again in this transaction and must be the one `prepare` read.
+   */
+  async function prWatchRead(trx: Trx, task: Task, prepared: HoldPrepared | undefined) {
+    if (prepared?.kind === 'no_pr') throw new CommandError('pr_not_watchable', prepared.hint);
+    const pr = task.tracker_kind === 'pr' ? null : await taskPr(trx, task.id);
+    const refusal = prUnwatchable(task, pr);
+    if (refusal !== undefined || pr === null)
+      throw new CommandError('pr_not_watchable', refusal ?? PLAIN_HOLD);
+    const name = `${pr.repo}#${String(pr.number)}`;
+    if (
+      prepared?.kind !== 'pr' ||
+      prepared.repo.toLowerCase() !== pr.repo.toLowerCase() ||
+      prepared.number !== pr.number
+    )
+      throw new CommandError(
+        'pr_unavailable',
+        "The Board has no read of the task's current pull request for this call; hold again.",
+      );
+    const { result } = prepared;
+    if (result === null || !result.ok)
+      throw new CommandError('pr_unavailable', prReadHint(result?.error ?? null, name));
+    const { value } = result;
+    if (value.status !== 'ok')
+      throw new CommandError(
+        'pr_not_watchable',
+        `GitHub does not show ${name} (${value.status}); ${PLAIN_HOLD}`,
+      );
+    if (value.facts.state !== 'open')
+      throw new CommandError(
+        'pr_not_watchable',
+        `The pull request ${name} is ${value.facts.state}; ${PLAIN_HOLD}`,
+      );
+    return { repo: pr.repo, number: pr.number, facts: value.facts };
+  }
   /** The ticket read a watched hold stores, or the refusal of a ticket it cannot watch. */
   function watchRead(task: Task, prepared: HoldPrepared | undefined) {
     if (prepared?.kind === 'no_ticket')
