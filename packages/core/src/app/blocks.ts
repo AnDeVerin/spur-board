@@ -1079,15 +1079,17 @@ type HoldPrepared =
       readonly result: PollPrResult | null;
     };
 
-/** The task's open pull request, or why the Board cannot watch one. */
+/**
+ * The task's active linked pull request, or why the Board cannot watch one. Its stored open state
+ * is not checked: the hold-time read decides open or closed, so a reopen the Board has not polled
+ * yet is watchable.
+ */
 async function watchablePr(
   db: Trx,
   task: Task,
 ): Promise<{ repo: string; number: number } | string> {
   const pr = await taskPr(db, task.id);
   if (pr === null) return `The task has no active pull request link; ${PLAIN_HOLD}`;
-  if (!pr.open)
-    return `The task's pull request ${pr.repo}#${String(pr.number)} is not open; ${PLAIN_HOLD}`;
   return pr;
 }
 
@@ -1308,8 +1310,9 @@ export function createBlockMutations(
     },
   };
   /**
-   * The pull request read a `--watch pr-comment` hold stores, or its refusal: the task's open
-   * pull request is checked again in this transaction and must be the one `prepare` read.
+   * The pull request read a `--watch pr-comment` hold stores, or its refusal: the task's linked
+   * pull request is checked again in this transaction and must be the one `prepare` read; the
+   * read, not the stored link, decides whether it is open.
    */
   async function prWatchRead(trx: Trx, task: Task, prepared: HoldPrepared | undefined) {
     if (prepared?.kind === 'no_pr') throw new CommandError('pr_not_watchable', prepared.hint);

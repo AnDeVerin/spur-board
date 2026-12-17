@@ -40,8 +40,9 @@ describe('the hold-time read of the pull request', () => {
       hint: "denies the Board's token access to Org/Repo#5",
     },
     {
-      name: 'a pull request the read shows closed',
+      name: 'a link stored closed that the read shows closed',
       answer: read(prFact({ state: 'closed' })),
+      storedClosed: true,
       code: 'pr_not_watchable',
       hint: 'is closed',
     },
@@ -94,8 +95,11 @@ describe('the hold-time read of the pull request', () => {
       code: 'pr_unavailable',
       hint: '(stopped)',
     },
-  ] as const)('$name refuses with $code', async ({ answer, code, hint }) => {
+  ] as const)('$name refuses with $code', async (row) => {
+    const { answer, code, hint } = row;
     const b = await setup({ answer });
+    if ('storedClosed' in row)
+      await b.store.db.updateTable('link').set({ pr_open: 0 }).where('entity', '=', 'pr').execute();
     const before = await b.store.db.selectFrom('event').select('id').execute();
     const refused = b.hold();
     const error = (await refused.catch((caught: unknown) => caught)) as {

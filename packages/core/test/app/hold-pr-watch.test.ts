@@ -79,13 +79,12 @@ describe('block.hold --watch pr-comment', () => {
   it.each([
     { name: 'no linked pull request', hint: 'no active', linked: false },
     { name: 'only a conflict-state link', hint: 'no active', edit: 'c' },
-    { name: 'a closed linked pull request', hint: 'not open', edit: 'x' },
   ])('refuses with pr_not_watchable before any read: $name', async ({ hint, linked, edit }) => {
     const b = await setup(linked === undefined ? {} : { linked });
     if (edit !== undefined)
       await b.store.db
         .updateTable('link')
-        .set(edit === 'c' ? { pr_state: 'conflict' } : { pr_open: 0 })
+        .set({ pr_state: 'conflict' })
         .where('entity', '=', 'pr')
         .execute();
     const before = await b.store.db.selectFrom('event').select('id').execute();
@@ -99,6 +98,22 @@ describe('block.hold --watch pr-comment', () => {
     expect(await b.store.db.selectFrom('event').select('id').execute()).toEqual(before);
     const commands = await b.store.db.selectFrom('command').selectAll().execute();
     expect(commands.filter((row) => row.operation === 'block.hold')).toEqual([]);
+  });
+
+  it('holds on a link stored closed when the read shows it open, and commits the reopen', async () => {
+    const b = await setup();
+    await b.store.db.updateTable('link').set({ pr_open: 0 }).where('entity', '=', 'pr').execute();
+    // The runner commits the demand read's observation before it answers.
+    b.during(() => b.poll());
+    const result = await b.hold();
+    expect(result.watch).toMatchObject({ kind: 'pr-comment', pr: 'Org/Repo#5' });
+    expect(await b.watches()).toEqual([expect.objectContaining({ repo: 'Org/Repo', number: 5 })]);
+    const links = await b.store.db
+      .selectFrom('link')
+      .select('pr_open')
+      .where('entity', '=', 'pr')
+      .execute();
+    expect(links).toEqual([{ pr_open: 1 }]);
   });
 
   it('refuses with pr_unavailable when the link changed during the read', async () => {
