@@ -111,6 +111,8 @@ describe('the hold-time read of the pull request', () => {
     expect(await b.watches()).toEqual([]);
     expect((await b.blocks()).filter((row) => row.type === 'hold')).toEqual([]);
     expect(await b.store.db.selectFrom('event').select('id').execute()).toEqual(before);
+    const commands = await b.store.db.selectFrom('command').selectAll().execute();
+    expect(commands.filter((row) => row.operation === 'block.hold')).toEqual([]);
   });
 });
 
