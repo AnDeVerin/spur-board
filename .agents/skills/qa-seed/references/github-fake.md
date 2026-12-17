@@ -66,6 +66,8 @@
   and comment count; `issues/<n>/comments` lists comments oldest first, 100 a page, each
   `html_url` ending `#issuecomment-<id>`. Follow it with `pnpm stand poll`. Scenario
   `hold-ticket-comment` holds with `--watch comment` and waits for such a comment.
+- Scenario `hold-pr-comment` holds with `--watch pr-comment` on draft PR 1: drive it with
+  `fake github pr 1` `comment`, `push`, `edit`, `draft` and `close`, each followed by a poll.
 - `fake github issue <n> project-status <Backlog|Ready|Done|none|archived|removed>` sets the
   issue's Status in the one fake GitHub Project, `stand-org/1` ("Stand roadmap", field `Status`);
   `none` clears the field, `archived` archives the item, `removed` takes the issue out; follow it
