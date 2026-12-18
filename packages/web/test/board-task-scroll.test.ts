@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
+import { createElement, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { block, comment, daemon, envelope, taskGet } from './board-fixtures.ts';
-import { mount, mountEachTest, one, press, settle } from './board-harness.ts';
+import { block, comment, daemon, envelope, never, parsedTask, taskGet } from './board-fixtures.ts';
+import { createBoardData } from '../src/board/data.ts';
+import { TaskView } from '../src/board/TaskView.tsx';
+import taskStyles from '../src/board/TaskView.module.css';
+import { mount, mountEachTest, one, press, renderInto, settle } from './board-harness.ts';
 
 mountEachTest();
 afterEach(() => {
@@ -9,11 +13,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The px of the real styles, with small heights for the parts that depend on text.
 const TOP = 50;
-const HEADER = 30;
-const FORM = 80;
-const ITEM = 100;
+const HEADER = 32;
+const FORM = 40;
+const ITEM = 40;
 const SHOW_ALL = 20;
+const GAP = 12;
+const PADDING = { body: [8, 16], form: [8, 8], none: [0, 0] } as const;
 
 const inDialog = (selector: string) => {
   const found = document.querySelector<HTMLElement>(`[role="dialog"] ${selector}`);
@@ -32,33 +39,72 @@ const item = (id: string) => {
 };
 const sticky = (element: Element) => (element as HTMLElement).style.position === 'sticky';
 
-/** happy-dom has no layout: elements stack, with fixed heights for headers, items and the form. */
+/** A section body and the box around the comment form are padded. */
+const padding = (element: Element) =>
+  PADDING[
+    element.parentElement?.localName === 'section'
+      ? 'body'
+      : element.firstElementChild?.localName === 'form'
+        ? 'form'
+        : 'none'
+  ];
+/** Blocks are spaced boxes; comments touch. */
+const gap = (element: Element) => (element.classList.contains(taskStyles.blocks ?? '') ? GAP : 0);
+
+/**
+ * happy-dom has no layout: elements stack, with fixed heights for headers, items and the form, the
+ * paddings and gaps above, and section headers that stick until their section ends.
+ */
 function height(element: Element): number {
   if (element.hasAttribute('hidden')) return 0;
   if (sticky(element)) return HEADER;
   if (element.matches('form')) return FORM;
   if (element.matches('article'))
     return ITEM + (element.textContent.includes('… Show all') ? SHOW_ALL : 0);
-  if (element.children.length === 0) return 10;
-  return [...element.children].reduce((sum, child) => sum + height(child), 0);
+  const { children } = element;
+  if (children.length === 0) return 10;
+  const [above, below] = padding(element);
+  return [...children].reduce(
+    (sum, child) => sum + height(child),
+    above + below + gap(element) * (children.length - 1),
+  );
 }
-function naturalTop(element: Element): number {
-  if (element === scroller()) return TOP;
-  const parent = element.parentElement;
-  if (!parent) return 0;
-  let top = naturalTop(parent) - (parent === scroller() ? parent.scrollTop : 0);
-  for (const child of parent.children) {
-    if (child === element) break;
-    top += height(child);
+/** Offsets from the top of the panel content, laid out again when its text changes. */
+const offsets = new Map<Element, number>();
+let laidOut = '';
+function offset(element: Element): number {
+  const text = scroller().textContent;
+  if (text !== laidOut) {
+    offsets.clear();
+    place(scroller(), 0);
+    laidOut = text;
   }
-  return top;
+  const own = offsets.get(element);
+  if (own !== undefined) return own;
+  // happy-dom hands out a form as a proxy or as itself, so it is found by its box.
+  if (element.localName === 'form' && element.parentElement)
+    return offset(element.parentElement) + padding(element.parentElement)[0];
+  throw new Error(`no place for ${element.outerHTML.slice(0, 80)}`);
 }
+function place(element: Element, at: number): void {
+  offsets.set(element, at);
+  let top = at + padding(element)[0];
+  for (const child of element.children) {
+    place(child, top);
+    top += height(child) + gap(element);
+  }
+}
+const naturalTop = (element: Element) =>
+  TOP + (element === scroller() ? 0 : offset(element) - scroller().scrollTop);
 function stubLayout() {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const top = sticky(this) ? Math.max(naturalTop(this), TOP) : naturalTop(this);
-    return new DOMRect(0, top, 100, height(this));
+    const own = height(this);
+    let top = naturalTop(this);
+    const section = this.parentElement;
+    if (sticky(this) && section) top = Math.min(Math.max(top, TOP), top + height(section) - HEADER);
+    return new DOMRect(0, top, 100, own);
   });
 }
 const y = (element: Element) => element.getBoundingClientRect().top;
@@ -80,6 +126,70 @@ const newShut = block({ id: 'B21', ...closed, ...at(51) });
 const newComment = comment({ id: 'C9', ...at(52) });
 const before = { blocks: [...shut, ...open], comments };
 
+/** The styles the component reads, which happy-dom does not get from the stylesheets. */
+function styleScroll() {
+  scroller().style.overflowY = 'auto';
+  for (const header of document.querySelectorAll<HTMLElement>('[role="dialog"] section > [title]'))
+    header.style.position = 'sticky';
+  laidOut = '';
+}
+
+/** The task view alone, for many re-reads: `show` renders it with another `task.get` answer. */
+async function taskView(start: Record<string, unknown>) {
+  vi.stubGlobal('CSS', { supports: () => false });
+  stubLayout();
+  const data = createBoardData({
+    fetch: never,
+    storage: () => ({ getItem: () => null, setItem: () => undefined }),
+    now: () => 0,
+  });
+  const props: Omit<ComponentProps<typeof TaskView>, 'task'> = {
+    history: undefined,
+    title: { state: 'none' },
+    row: undefined,
+    columns: [],
+    spurUiOrigin: null,
+    ticketBrowseBase: null,
+    now: Date.parse('2026-11-15T14:00:00.000Z'),
+    statusReadAt: undefined,
+    offline: false,
+    config: undefined,
+    unavailable: undefined,
+    moveIntent: data.moveIntent,
+    moveUnavailable: undefined,
+    notice: null,
+    answerIntent: data.answerIntent,
+    followUpIntent: data.followUpIntent,
+    commentIntent: data.commentIntent,
+    submitTurnIntent: data.submitTurnIntent,
+    returnTurnIntent: data.returnTurnIntent,
+    endWaitIntent: data.endWaitIntent,
+    takeOverIntent: data.takeOverIntent,
+    roundAsks: data.roundAsks,
+    reviewUnavailable: undefined,
+    described: undefined,
+    drafts: data.drafts,
+    refreshTask: data.refreshTask,
+    sections: { get: (_, fallback) => fallback, set: () => undefined },
+    onClose: () => undefined,
+    onRetry: () => undefined,
+    onHistory: () => undefined,
+    onRetryHistory: () => undefined,
+  };
+  const show = async (answer: Record<string, unknown>) => {
+    const value = parsedTask({}, answer);
+    await renderInto(
+      createElement(TaskView, {
+        ...props,
+        task: { key: value.task.key, state: 'ready', value, retrying: false },
+      }),
+    );
+  };
+  await show(start);
+  styleScroll();
+  return show;
+}
+
 /** Opens the task, then scrolls `target` to `past` pixels above the stuck header's lower edge. */
 async function reading(target: () => Element, past: number, native = false, start = before) {
   vi.stubGlobal('CSS', { supports: () => native });
@@ -90,9 +200,7 @@ async function reading(target: () => Element, past: number, native = false, star
   await settle();
   press(one('main a[title="ex/repo#7"]'), 'click');
   await settle();
-  scroller().style.overflowY = 'auto';
-  for (const header of document.querySelectorAll<HTMLElement>('[role="dialog"] section > [title]'))
-    header.style.position = 'sticky';
+  styleScroll();
   scroller().scrollTop = naturalTop(target()) - TOP - HEADER + past;
   return async (after: Record<string, unknown>) => {
     d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ ...start, ...after })));
@@ -134,15 +242,21 @@ describe('reading place without native scroll anchoring', () => {
       },
     },
     {
+      name: 'an open block arrives with the first one wholly in view under the stuck header',
+      read: 'B13',
+      past: -5,
+      after: { blocks: [...before.blocks, newOpen] },
+    },
+    {
       name: 'a block arrives with only the end of Blocks left above Comments',
       read: 'C3',
-      past: -100,
+      past: -84,
       after: { blocks: [...before.blocks, newOpen] },
     },
     {
       name: 'the first block replaces an empty line cut by the stuck header',
       read: 'C3',
-      past: -115,
+      past: -117,
       start: { ...before, blocks: [] },
       after: { blocks: [newOpen] },
     },
@@ -183,7 +297,7 @@ describe('reading place without native scroll anchoring', () => {
     {
       name: 'the first block replaces an empty line wholly in view',
       target: () => item('C3'),
-      past: -120,
+      past: -122,
       start: { ...before, blocks: [] },
       after: { blocks: [newOpen] },
     },
@@ -192,7 +306,13 @@ describe('reading place without native scroll anchoring', () => {
       target: () => item('B13'),
       after: { blocks: [...shut, open[0], block({ id: 'B13', ...closed, ...at(13) })] },
     },
-  ])('$name: scrollTop does not change', async ({ target, past = 40, native, start, after }) => {
+    {
+      name: 'the block being read closes while it is wholly in view under the stuck header',
+      target: () => item('B13'),
+      past: -5,
+      after: { blocks: [...shut, open[0], block({ id: 'B13', ...closed, ...at(13) })] },
+    },
+  ])('$name: scrollTop does not change', async ({ target, past = 20, native, start, after }) => {
     const reread = await reading(target, past, native, start);
     const { scrollTop } = scroller();
     expect(scrollTop).toBeGreaterThan(0);
@@ -206,6 +326,76 @@ describe('reading place without native scroll anchoring', () => {
     const place = y(item('B13'));
     await reread(arrivals);
     expect(scroller().scrollTop).toBe(0);
-    expect(y(item('B13'))).toBe(place + ITEM);
+    expect(y(item('B13'))).toBe(place + ITEM + GAP);
   });
+
+  /** The Blocks and Comments sections, and what a reader reads in each, in screen order. */
+  const lists = () =>
+    [...document.querySelectorAll('[role="dialog"] section')].slice(-2).map((section) => ({
+      section,
+      items: [
+        ...section.querySelectorAll(
+          `article, .${taskStyles.item ?? ''} > form, p.${taskStyles.empty ?? ''}`,
+        ),
+      ].filter((found) => found.parentElement?.closest('article') === null),
+    }));
+  /**
+   * What has to stay in place at the current offset, by the first of the two sections with a part
+   * in view:
+   * - not cut by the panel edge: the section itself. Its header does not stick, so an item that
+   *   arrives inside it arrives in view, and only one that arrives above it is corrected;
+   * - cut: its first item with a part below the stuck header, also when that item is wholly in
+   *   view and only the padding or the gap above it lies under the header;
+   * - cut, with only its bottom padding left: the next section decides.
+   */
+  function kept(): { target: Element; next?: Element | undefined; whole: boolean } {
+    const [blocks, below] = lists();
+    for (const list of [blocks, below]) {
+      if (!list) break;
+      if (y(list.section) >= TOP) return { target: list.section, whole: true };
+      const header = list.section.firstElementChild?.getBoundingClientRect().bottom ?? TOP;
+      const target = list.items.find((found) => found.getBoundingClientRect().bottom > header);
+      if (target) return { target, next: below?.section, whole: y(target) >= header };
+    }
+    throw new Error('nothing in view');
+  }
+
+  const starts = [
+    { start: before, from: 'blocks' },
+    { start: { ...before, blocks: [] }, from: 'no blocks' },
+  ];
+  it.each(
+    starts.flatMap(({ start, from }) =>
+      [
+        { arrival: 'a comment', after: { comments: arrivals.comments } },
+        { arrival: 'an open block', after: { blocks: [...start.blocks, newOpen] } },
+        { arrival: 'a closed block', after: { blocks: [...start.blocks, newShut] } },
+        {
+          arrival: 'an open block and a comment',
+          after: { blocks: [...start.blocks, newOpen], comments: arrivals.comments },
+        },
+      ].map((row) => ({ ...row, start, from })),
+    ),
+  )(
+    'every offset, $arrival on a task with $from: what is read stays at the same y',
+    async ({ start, after }) => {
+      const show = await taskView(start);
+      const end = naturalTop(item('C1')) + scroller().scrollTop - TOP;
+      const wrong: string[] = [];
+      for (let offset = 0; offset <= end; offset++) {
+        scroller().scrollTop = offset;
+        const { target, next, whole } = kept();
+        const tops = new Map([target, ...(next ? [next] : [])].map((found) => [found, y(found)]));
+        await show({ ...start, ...after });
+        // The first block replaces the empty line: cut by the header, the next section stays; in
+        // view, the block arrives in view and `scrollTop` stays.
+        const held = target.isConnected ? target : whole ? undefined : next;
+        const moved = held ? y(held) - (tops.get(held) ?? NaN) : scroller().scrollTop - offset;
+        if (moved !== 0) wrong.push(`${String(offset)}: ${String(moved)}`);
+        await show(start);
+      }
+      expect(wrong).toEqual([]);
+    },
+    60_000,
+  );
 });

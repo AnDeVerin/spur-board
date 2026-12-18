@@ -3,7 +3,7 @@ import { Component, createRef, type ReactNode } from 'react';
 /** What the reader sees first, with its place before a commit. */
 interface Place {
   scroller: HTMLElement;
-  /** The anchor, then the next part in view in case the commit drops the anchor. */
+  /** The anchor; when it is cut, also the next one, in case the commit replaces the anchor. */
   anchors: { element: Element; top: number }[];
   /** The list items after the anchor: one that now comes before it means the anchor moved. */
   after: Element[];
@@ -16,19 +16,27 @@ function scrollerOf(element: Element | null): HTMLElement | undefined {
 }
 
 /**
- * The parts of `parent` in view below `edge`, in document order. An element wholly in view counts
- * as it is; one cut by the edge is searched for its own parts, and skipped when only its padding
- * is in view. A list item, a form or an element without children is not split. A stuck section
- * header covers what is under it.
+ * What can be read in `parent` below `edge`, in document order: a section wholly in view, else a
+ * list item, a form or an element without children. A box around them never counts, as an item
+ * can arrive inside it. A stuck section header covers what is under it. `cut` tells that the edge
+ * or the header hides the start.
  */
-function* inView(parent: Element, edge: number): Generator<Element> {
+function* inView(
+  parent: Element,
+  edge: number,
+): Generator<{ element: Element; top: number; cut: boolean }> {
   let visible = edge;
   for (const element of parent.children) {
     const { top, bottom } = element.getBoundingClientRect();
+    const cut = top < visible;
     if (getComputedStyle(element).position === 'sticky') visible = Math.max(visible, bottom);
     else if (bottom <= visible) continue;
-    else if (top >= visible || element.children.length === 0 || element.matches('article, form'))
-      yield element;
+    else if (
+      element.children.length === 0 ||
+      element.matches('article, form') ||
+      (!cut && element.matches('section'))
+    )
+      yield { element, top, cut };
     else yield* inView(element, visible);
   }
 }
@@ -38,13 +46,10 @@ function readingPlace(inside: Element | null): Place | null {
   if (!scroller) return null;
   const [first, next] = inView(scroller, scroller.getBoundingClientRect().top);
   if (!first) return null;
-  const anchors = [first, ...(next ? [next] : [])].map((element) => ({
-    element,
-    top: element.getBoundingClientRect().top,
-  }));
+  const anchors = first.cut && next ? [first, next] : [first];
   const after: Element[] = [];
-  if (first.matches('article'))
-    for (let item = first.nextElementSibling; item; item = item.nextElementSibling)
+  if (first.element.matches('article'))
+    for (let item = first.element.nextElementSibling; item; item = item.nextElementSibling)
       after.push(item);
   return { scroller, anchors, after };
 }

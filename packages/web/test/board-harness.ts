@@ -1,7 +1,7 @@
 // Shared by the happy-dom board screen tests: board.test.ts, board-card.test.ts and
 // board-task-history.test.ts. A test file calls mountEachTest() once, then mounts a Board on a
 // fake daemon with mount().
-import { act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { Board } from '../src/board/Board.tsx';
@@ -90,6 +90,13 @@ export function mount(
     data.start();
   });
   return values;
+}
+/** Renders `element` alone, in place of a Board, and lets its microtasks run. */
+export async function renderInto(element: ReactElement): Promise<void> {
+  await act(async () => {
+    root?.render(element);
+    await Promise.resolve();
+  });
 }
 /** The board data the last `mount()` started. */
 export function mounted(): BoardData {
