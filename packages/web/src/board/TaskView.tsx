@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -448,6 +448,14 @@ function TaskDiscussion({
   const metadata = (author: string, at: string) => `${name(author)} · ${age(at, now)}`;
   // Blocks whose follow-up was opened: their answer's "Answer sent." line gives way to it.
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
+  // The operator's own comment comes into view once a re-read shows it, by the smallest scroll:
+  // none when it is in view already, or when History or a folded section hides it.
+  const [sent, setSent] = useState<string>();
+  const sentItem = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const item = sentItem.current;
+    if (item?.closest('[hidden]') === null) item.scrollIntoView({ block: 'nearest' });
+  }, [sent]);
   return (
     <KeepReadingPlace value={value}>
       {!(hideEmptyBlocks && blocks.length === 0) && (
@@ -494,6 +502,7 @@ function TaskDiscussion({
               kind="comment"
               unavailable={unavailable}
               createIntent={(text) => commentIntent(taskKey, text)}
+              onSent={setSent}
               refreshTask={refreshTask}
               drafts={drafts}
               draftId={JSON.stringify(['comment', taskKey, null])}
@@ -501,7 +510,11 @@ function TaskDiscussion({
           </div>
           {comments.length === 0 && <p className={styles.empty}>No comments on this task.</p>}
           {comments.map((comment) => (
-            <article key={comment.id} className={`${quiet} ${styles.item ?? ''}`}>
+            <article
+              key={comment.id}
+              ref={comment.id === sent ? sentItem : undefined}
+              className={`${quiet} ${styles.item ?? ''}`}
+            >
               <div className={styles.metadata}>
                 {comment.id} · {metadata(comment.author, comment.at)}
               </div>

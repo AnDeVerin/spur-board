@@ -354,15 +354,11 @@ export function createBoardData(options: BoardDataOptions) {
     epoch !== taskEpoch ||
     state.readFailed ||
     state.stream === 'offline';
-  const writeIntent = <K extends 'block.answer' | 'block.followup' | 'comment.add'>(
-    key: string,
-    id: K,
-    input: Parameters<typeof createMutationIntent<K>>[2],
-  ) => {
+  const writeIntent = (key: string, intent: { run(): Promise<{ comment: { id: string } }> }) => {
     const epoch = taskEpoch;
-    const intent = createMutationIntent(api, id, input);
-    let pending: Promise<{ refresh: Promise<boolean> }> | undefined;
-    let confirmed: { refresh: Promise<boolean> } | undefined;
+    // `comment` is the id of the comment the write added.
+    let pending: Promise<{ refresh: Promise<boolean>; comment?: string }> | undefined;
+    let confirmed: Awaited<typeof pending>;
     return {
       run() {
         if (confirmed) return Promise.resolve(confirmed);
@@ -377,8 +373,8 @@ export function createBoardData(options: BoardDataOptions) {
           );
         pending = intent
           .run()
-          .then(() => {
-            confirmed = { refresh: refreshWrittenTask(key, epoch) };
+          .then(({ comment }) => {
+            confirmed = { refresh: refreshWrittenTask(key, epoch), comment: comment.id };
             return confirmed;
           })
           .finally(() => {
@@ -455,11 +451,13 @@ export function createBoardData(options: BoardDataOptions) {
     now: () => options.now(),
     /** The three task-view writes; each object owns one idempotent intent. */
     answerIntent: (key: string, block: string, text: string) =>
-      writeIntent(key, 'block.answer', { block, text }),
+      writeIntent(key, createMutationIntent(api, 'block.answer', { block, text })),
     followUpIntent: (key: string, block: string, text: string) =>
-      writeIntent(key, 'block.followup', { block, text }),
-    commentIntent: (key: string, text: string) =>
-      writeIntent(key, 'comment.add', { task: state.task?.value?.task.key ?? key, text }),
+      writeIntent(key, createMutationIntent(api, 'block.followup', { block, text })),
+    commentIntent: (key: string, text: string) => {
+      const task = state.task?.value?.task.key ?? key;
+      return writeIntent(key, createMutationIntent(api, 'comment.add', { task, text }));
+    },
     /** The Turn section's writes: take an orchestrator turn of the open task, then close it. */
     submitTurnIntent: (
       key: string,

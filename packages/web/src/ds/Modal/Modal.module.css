@@ -27,8 +27,10 @@
   padding-top: calc(var(--width-ring) + var(--offset-ring));
 }
 /* The top padding keeps the ring of the first focusable child inside the scrolling body; the
-   sides and bottom give back the body's ring margin. */
+   sides and bottom give back the body's ring margin. The scroll padding keeps what is under a
+   stuck section header out of the browser's scroll anchor, and focus and scrolls clear of it. */
 .body {
+  scroll-padding-top: var(--size-section-header);
   padding: calc(var(--width-ring) + var(--offset-ring))
     calc(var(--space-4) - var(--width-ring) - var(--offset-ring))
     calc(var(--space-4) - var(--width-ring) - var(--offset-ring));

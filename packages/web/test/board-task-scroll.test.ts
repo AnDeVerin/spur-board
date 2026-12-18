@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { block, comment, daemon, envelope, taskGet } from './board-fixtures.ts';
+import { block, comment, daemon, deferred, envelope, problem, taskGet } from './board-fixtures.ts';
 import taskStyles from '../src/board/TaskView.module.css';
 import { mount, mountEachTest, one, press, settle } from './board-harness.ts';
 
@@ -12,6 +13,7 @@ afterEach(() => {
 
 // The px of the real styles, with small heights for the parts that depend on text.
 const TOP = 50;
+const VIEW = 200;
 const HEADER = 32;
 const FORM = 40;
 const ITEM = 40;
@@ -93,6 +95,18 @@ function stubLayout() {
     return new DOMRect(0, top, 100, height(this));
   });
 }
+/** The browser's `nearest`: no scroll for a part in view below the scroll padding. */
+function stubScrollIntoView() {
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+    this: Element,
+    options,
+  ) {
+    expect(options).toEqual({ block: 'nearest' });
+    const { top, bottom } = this.getBoundingClientRect();
+    if (top < TOP + HEADER) scroller().scrollTop -= TOP + HEADER - top;
+    else if (bottom > TOP + VIEW) scroller().scrollTop += bottom - TOP - VIEW;
+  });
+}
 const y = (element: Element) => element.getBoundingClientRect().top;
 
 const at = (minute: number) => ({ at: `2026-11-15T13:${String(minute)}:00.000Z` });
@@ -115,6 +129,27 @@ const aClosedBlock = { blocks: [...blocks, block({ id: 'B21', ...closed, ...at(5
 const theFirstBlock = { blocks: [block({ id: 'B20', ...at(50) })] };
 const aComment = { comments: [...comments, comment({ id: 'C9', ...at(52) })] };
 const b13Closes = { blocks: [...shut, b12, block({ id: 'B13', ...closed, ...at(13) })] };
+
+/** Opens the task on a fake daemon that answers `start`. */
+async function openTask(start: Record<string, unknown>, native = false) {
+  vi.stubGlobal('CSS', { supports: () => native });
+  stubLayout();
+  const d = daemon();
+  d.routes['task.get'] = () => Promise.resolve(envelope(taskGet(start)));
+  mount(d, {}, () => Date.parse('2026-11-15T14:00:00.000Z'));
+  await settle();
+  press(one('main a[title="ex/repo#7"]'), 'click');
+  await settle();
+  // The styles the component reads, which happy-dom does not get from the stylesheets.
+  scroller().style.overflowY = 'auto';
+  for (const header of scroller().querySelectorAll<HTMLElement>('section > [title]'))
+    header.style.position = 'sticky';
+  return d;
+}
+/** Scrolls the panel until the part is `below` px under its top. */
+const scrollTo = (name: string, below: number) => {
+  scroller().scrollTop = y(part(name)) - TOP - below;
+};
 
 interface Row {
   /** Where the panel is scrolled to. */
@@ -175,20 +210,9 @@ describe('reading place without native scroll anchoring', () => {
   ])(
     '$position, $arrival: $keeps stays',
     async ({ to, after, keeps, noBlocks = false, native = false }) => {
-      vi.stubGlobal('CSS', { supports: () => native });
-      stubLayout();
       const start = { blocks: noBlocks ? [] : blocks, comments };
-      const d = daemon();
-      d.routes['task.get'] = () => Promise.resolve(envelope(taskGet(start)));
-      mount(d, {}, () => Date.parse('2026-11-15T14:00:00.000Z'));
-      await settle();
-      press(one('main a[title="ex/repo#7"]'), 'click');
-      await settle();
-      // The styles the component reads, which happy-dom does not get from the stylesheets.
-      scroller().style.overflowY = 'auto';
-      for (const header of scroller().querySelectorAll<HTMLElement>('section > [title]'))
-        header.style.position = 'sticky';
-      if (to) scroller().scrollTop = y(part(to[0])) - TOP - to[1];
+      const d = await openTask(start, native);
+      if (to) scrollTo(...to);
       // At the top Blocks comes first, so only the rule for the top keeps the panel from scrolling.
       else {
         const lists = part('Blocks').parentElement;
@@ -212,4 +236,83 @@ describe('reading place without native scroll anchoring', () => {
       expect(scroller().scrollTop).not.toBe(scrollTop);
     },
   );
+});
+
+describe('the sent comment', () => {
+  const C9 = comment({ id: 'C9', ...at(52) });
+  const typeDraft = (text: string) => {
+    const field = part('form').querySelector('textarea');
+    if (!field) throw new Error('no comment field');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        field,
+        text,
+      );
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    return field;
+  };
+  /** Sends a comment with the form `below` px under the top of the panel; the send is held. */
+  async function sending(below: number) {
+    stubScrollIntoView();
+    const d = await openTask({ blocks, comments });
+    const held = deferred();
+    d.routes['comment.add'] = () => held.promise;
+    const field = typeDraft('sent');
+    field.focus();
+    scrollTo('form', below);
+    act(() => {
+      part('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+    // The re-read shows C9 in every case, also when it is someone else's.
+    d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ blocks, ...aComment })));
+    return { d, held, field, scrollTop: scroller().scrollTop };
+  }
+  // The form is 40 high in a view of 200: at 155 a comment under it starts below the view.
+  const BOTTOM = 155;
+
+  it('comes into view from below it, with the next draft and the focus kept', async () => {
+    const { held, field, scrollTop } = await sending(BOTTOM);
+    typeDraft('next');
+    held.resolve(envelope({ comment: C9 }));
+    await settle();
+    expect(y(part('C9')) + ITEM).toBe(TOP + VIEW);
+    expect(scroller().scrollTop).toBeGreaterThan(scrollTop);
+    expect(field.value).toBe('next');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('does not scroll the panel when it is in view', async () => {
+    const { held, scrollTop } = await sending(60);
+    held.resolve(envelope({ comment: C9 }));
+    await settle();
+    expect(part('C9').isConnected).toBe(true);
+    expect(scroller().scrollTop).toBe(scrollTop);
+  });
+
+  it("does not scroll the panel for someone else's comment or a failed send", async () => {
+    const { d, held, scrollTop } = await sending(BOTTOM);
+    d.send('event: reset\ndata: {}\n\n');
+    await settle();
+    expect(part('C9').isConnected).toBe(true);
+    expect(scroller().scrollTop).toBe(scrollTop);
+    held.resolve(await problem('outcome_unknown', 500));
+    await settle();
+    expect(part('form').textContent).toContain('outcome_unknown');
+    expect(scroller().scrollTop).toBe(scrollTop);
+  });
+
+  it('does not scroll the panel once History shows', async () => {
+    const { held, scrollTop } = await sending(BOTTOM);
+    const history = [...document.querySelectorAll('[role="tab"]')].find(
+      (tab) => tab.textContent === 'History',
+    );
+    if (!history) throw new Error('no History tab');
+    press(history, 'click');
+    held.resolve(envelope({ comment: C9 }));
+    await settle();
+    expect(part('C9').isConnected).toBe(true);
+    expect(scroller().scrollTop).toBe(scrollTop);
+  });
 });

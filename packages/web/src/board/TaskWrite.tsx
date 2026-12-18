@@ -17,7 +17,8 @@ const cancelIn = (root: HTMLElement | null) =>
  * starts closed as a `Follow up` button; its form closes on Cancel or once a send is reread.
  * `superseded` hides an answer's `sent` line while idle. `onHeldChange` hears whether the writer
  * holds text or a send its block must keep in view: a draft, a retained draft, an open follow-up
- * form or a send in flight. It is called only when that answer changes.
+ * form or a send in flight. It is called only when that answer changes. `onSent` hears the id of
+ * the comment a confirmed send added, once a re-read after the send has answered.
  */
 export function TaskWrite({
   label,
@@ -29,6 +30,7 @@ export function TaskWrite({
   onOpen,
   superseded = false,
   onHeldChange,
+  onSent,
   drafts,
   draftId,
   subject = 'task',
@@ -42,6 +44,7 @@ export function TaskWrite({
   onOpen?: () => void;
   superseded?: boolean;
   onHeldChange?: ((held: boolean) => void) | undefined;
+  onSent?: (comment: string) => void;
   /** Where the unsent text is kept across a reload after a board update. */
   drafts: BoardData['drafts'];
   draftId: string;
@@ -59,6 +62,7 @@ export function TaskWrite({
   const [phase, setPhase] = useState<'idle' | 'sending' | 'refreshing' | 'refresh-failed'>('idle');
   const busy = useRef(false);
   const confirmed = useRef(false);
+  const added = useRef<string>(undefined);
   const mounted = useRef(true);
   const intent = useRef<
     { text: string; value: ReturnType<BoardData['commentIntent']> } | undefined
@@ -109,6 +113,7 @@ export function TaskWrite({
     busy.current = false;
     intent.current = undefined;
     setPhase('idle');
+    if (added.current !== undefined) onSent?.(added.current);
   };
   const submittedRevision = useRef(0);
   const status =
@@ -225,6 +230,7 @@ export function TaskWrite({
           (result) => {
             if (!mounted.current) return;
             confirmed.current = true;
+            added.current = result.comment;
             setSent(true);
             setPhase('refreshing');
             void reconcile(result.refresh, submittedRevision.current);
