@@ -452,15 +452,15 @@ function TaskDiscussion({
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
   // The operator's own comment comes into view once a re-read shows it, by the smallest scroll:
   // none when it is in view already, when History or a folded section hides it, or when the
-  // operator has gone on to another control. A click in the panel focuses a box around the item.
+  // focus has left the form for another control or the panel, which the arrow keys then scroll.
   const [sent, setSent] = useState<string>();
   const sentItem = useRef<HTMLElement>(null);
   const commentForm = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const item = sentItem.current;
     const focused = document.activeElement;
-    const elsewhere = focused && !focused.contains(item) && !commentForm.current?.contains(focused);
-    if (item?.closest('[hidden]') === null && !elsewhere) item.scrollIntoView({ block: 'nearest' });
+    const free = !focused || focused === document.body || commentForm.current?.contains(focused);
+    if (free && item?.closest('[hidden]') === null) item.scrollIntoView({ block: 'nearest' });
   }, [sent]);
   return (
     <>

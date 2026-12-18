@@ -26,6 +26,8 @@ const TOP = 50;
 const VIEW = 200;
 const HEADER = 32;
 const FORM = 40;
+const FIELD = 20;
+const REPLY = 30;
 const ITEM = 40;
 const SHOW_ALL = 20;
 const GAP = 12;
@@ -36,8 +38,16 @@ const scroller = () => {
   if (!found) throw new Error('no panel body');
   return found;
 };
-/** A section by its title, the comment form, a block or comment by its id, or the first Why row. */
+/**
+ * A section by its title, the comment form, a block or comment by its id, the first Why row, or the
+ * text field of one of these (`B13 field`).
+ */
 const part = (name: string): Element => {
+  if (name.endsWith(' field')) {
+    const field = part(name.slice(0, -6)).querySelector('textarea');
+    if (!field) throw new Error(`no ${name}`);
+    return field;
+  }
   const found =
     name === 'form'
       ? [...scroller().querySelectorAll('form')].at(-1)
@@ -75,7 +85,11 @@ function height(element: Element): number {
   if (sticky(element)) return HEADER;
   if (element.matches('form')) return FORM;
   if (element.matches('article'))
-    return ITEM + (element.textContent.includes('… Show all') ? SHOW_ALL : 0);
+    return (
+      ITEM +
+      (element.textContent.includes('… Show all') ? SHOW_ALL : 0) +
+      REPLY * element.querySelectorAll(`:not([hidden]) > .${taskStyles.reply ?? ''}`).length
+    );
   const { children } = element;
   if (children.length === 0) return 10;
   const [above, below] = padding(element);
@@ -102,6 +116,13 @@ function stubLayout() {
     this: HTMLElement,
   ) {
     if (this.closest('[hidden]')) return new DOMRect();
+    if (this === scroller()) return new DOMRect(0, TOP, 100, VIEW);
+    // A block's field is at its end, under the replies; the comment field is first in its form.
+    if (this.matches('textarea')) {
+      const box = this.closest('article');
+      const end = box && naturalTop(box) + height(box);
+      return new DOMRect(0, end === null ? naturalTop(part('form')) : end - FIELD, 100, FIELD);
+    }
     let top = naturalTop(this);
     const section = this.parentElement;
     if (sticky(this) && section) top = Math.min(Math.max(top, TOP), top + height(section) - HEADER);
@@ -142,6 +163,9 @@ const aClosedBlock = { blocks: [...blocks, block({ id: 'B21', ...closed, ...at(5
 const theFirstBlock = { blocks: [block({ id: 'B20', ...at(50) })] };
 const aComment = { comments: [...comments, comment({ id: 'C9', ...at(52) })] };
 const aLink = { links: [...taskGet().links, { kind: 'session', ref: 's2', role: 'worker' }] };
+const aReplyTo = (id: string) => ({
+  comments: [...comments, comment({ id: 'C9', block: id, ...at(52) })],
+});
 const b13Closes = { blocks: [...shut, b12, block({ id: 'B13', ...closed, ...at(13) })] };
 
 /** Opens the task on a fake daemon that answers `start`. */
@@ -160,6 +184,16 @@ async function openTask(start: Record<string, unknown>, native = false) {
     header.style.position = 'sticky';
   return d;
 }
+/** Re-reads the task with `after`. */
+const reread = async (
+  d: Awaited<ReturnType<typeof openTask>>,
+  start: Record<string, unknown>,
+  after: Record<string, unknown>,
+) => {
+  d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ ...start, ...after })));
+  d.send('event: reset\ndata: {}\n\n');
+  await settle();
+};
 const tab = (name: string) => {
   const found = [...document.querySelectorAll('[role="tab"]')].find(
     (candidate) => candidate.textContent === name,
@@ -183,8 +217,8 @@ interface Row {
   keeps: string;
   /** The blocks before the arrival; the four above when not given. */
   from?: unknown[];
-  /** The browser anchors what is outside Blocks and Comments. */
-  native?: boolean;
+  /** Instead of `keeps`, where the browser anchors what is outside Blocks and Comments. */
+  nativeKeeps?: string;
 }
 const row = (
   position: string,
@@ -192,12 +226,12 @@ const row = (
   arrival: string,
   after: Row['after'],
   keeps: string,
-  extra: Pick<Row, 'from' | 'native'> = {},
+  extra: Pick<Row, 'from' | 'nativeKeeps'> = {},
 ): Row => ({ position, ...(to ? { to } : {}), arrival, after, keeps, ...extra });
 
 describe('reading place', () => {
   // An item at 22 is cut by a stuck header, which ends at 32.
-  it.each([
+  const positions = [
     row('the top, Blocks first', undefined, 'a block', aBlock, 'scrollTop'),
     row('the top, Blocks first', undefined, 'a comment', aComment, 'scrollTop'),
     row('Why in view above Blocks', ['Blocks', 60], 'a block', aBlock, 'scrollTop'),
@@ -218,23 +252,19 @@ describe('reading place', () => {
     row('mid Comments', ['C2', 22], 'a block', aBlock, 'C2'),
     row('mid Comments', ['C2', 22], 'a comment', aComment, 'C2'),
     row('mid Comments', ['C2', 22], 'both', { ...aBlock, ...aComment }, 'C2'),
-    row('native, mid Comments', ['C2', 22], 'both', { ...aBlock, ...aComment }, 'C2', {
-      native: true,
-    }),
     row(
-      'native, Blocks header 20px below the edge, one open block',
+      'Blocks header 20px below the edge, one open block',
       ['Blocks', 20],
       'a block',
       { blocks: [b12, block({ id: 'B20', ...at(50) })] },
       'B12',
-      { from: [b12], native: true },
+      { from: [b12] },
     ),
     // Outside the two lists the browser corrects by itself where it can, so the panel must not.
-    row('a Why row first', ['a Why row', 37], 'a link above it', aLink, 'a Why row'),
-    row('native, a Why row first', ['a Why row', 37], 'a link above it', aLink, 'scrollTop', {
-      native: true,
+    row('a Why row first', ['a Why row', 37], 'a link above it', aLink, 'a Why row', {
+      nativeKeeps: 'scrollTop',
     }),
-    row('native, mid Comments', ['C2', 22], 'a link above Why', aLink, 'C2', { native: true }),
+    row('mid Comments', ['C2', 22], 'a link above Why', aLink, 'C2'),
     row('the empty line cut', ['Comments', 53], 'the first block', theFirstBlock, 'form', {
       from: [],
     }),
@@ -244,9 +274,13 @@ describe('reading place', () => {
     row('B13 cut', ['B13', 22], 'B13 closing', b13Closes, 'scrollTop'),
     row('B13 whole', ['B13', 37], 'B13 closing', b13Closes, 'scrollTop'),
     row('mid Blocks', ['B12', 22], 'B13 closing', b13Closes, 'B12'),
+  ];
+  it.each([
+    ...positions.map((each) => ({ ...each, native: false })),
+    ...positions.map((each) => ({ ...each, native: true, keeps: each.nativeKeeps ?? each.keeps })),
   ])(
-    '$position, $arrival: $keeps stays',
-    async ({ to, after, keeps, from = blocks, native = false }) => {
+    '$position, $arrival, native=$native: $keeps stays',
+    async ({ to, after, keeps, from = blocks, native }) => {
       const start = { blocks: from, comments };
       const d = await openTask(start, native);
       if (to) scrollTo(...to);
@@ -260,9 +294,7 @@ describe('reading place', () => {
       const { scrollTop } = scroller();
       const kept = keeps === 'scrollTop' ? undefined : part(keeps);
       const place = kept && y(kept);
-      d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ ...start, ...after })));
-      d.send('event: reset\ndata: {}\n\n');
-      await settle();
+      await reread(d, start, after);
 
       if (!kept) {
         expect(scroller().scrollTop).toBe(scrollTop);
@@ -271,6 +303,95 @@ describe('reading place', () => {
       expect(kept.isConnected).toBe(true);
       expect(y(kept)).toBe(place);
       expect(scroller().scrollTop).not.toBe(scrollTop);
+    },
+  );
+});
+
+describe('reading place with a text field in use', () => {
+  const b12Closes = {
+    blocks: [
+      ...shut,
+      block({ id: 'B12', ...closed, ...at(12) }),
+      block({ id: 'B13', ...at(13) }),
+      block({ id: 'B20', ...at(50) }),
+    ],
+  };
+  // The view goes from the stuck header's lower edge, 32, to 200. A field is 20 high.
+  const cases = [
+    { field: 'B13 field', below: 100, arrival: 'a reply', after: aReplyTo('B13') },
+    { field: 'B13 field', below: 13, arrival: 'a reply', after: aReplyTo('B13') },
+    { field: 'B13 field', below: 199, arrival: 'a reply', after: aReplyTo('B13') },
+    { field: 'B11 field', below: 100, arrival: 'a reply', after: aReplyTo('B11') },
+    { field: 'form field', below: 100, arrival: 'a reply to B10', after: aReplyTo('B10') },
+    // Out of view, or not in use: the first visible item.
+    {
+      field: 'B11 field',
+      below: 12,
+      arrival: 'a block between B11 and B10',
+      after: { blocks: [...blocks, block({ id: 'B21', ...closed, ...at(10) })] },
+      keeps: 'B10',
+    },
+    { field: 'B13 field', below: 12, arrival: 'a reply', after: aReplyTo('B13'), keeps: 'B12' },
+    {
+      field: 'B13 field',
+      below: 200,
+      arrival: 'a reply',
+      after: aReplyTo('B13'),
+      keeps: 'scrollTop',
+    },
+    {
+      field: 'B13 field',
+      below: 100,
+      arrival: 'a reply',
+      after: aReplyTo('B13'),
+      keeps: 'scrollTop',
+      unused: true,
+    },
+    // The question is answered elsewhere, so its field goes: the first visible item again.
+    {
+      field: 'B12 field',
+      below: 84,
+      arrival: 'B12 closing and a block',
+      after: b12Closes,
+      keeps: 'B13',
+    },
+    {
+      field: 'B13 field',
+      below: 60,
+      arrival: 'B13 closing',
+      after: b13Closes,
+      keeps: 'scrollTop',
+    },
+  ];
+  it.each(
+    cases.flatMap(({ keeps, unused = false, ...each }) =>
+      [false, true].map((native) => ({ ...each, keeps: keeps ?? each.field, unused, native })),
+    ),
+  )(
+    '$field at $below, $arrival, unused=$unused, native=$native: $keeps stays',
+    async ({ field, below, after, keeps, unused, native }) => {
+      const start = { blocks, comments };
+      const d = await openTask(start, native);
+      if (field === 'B11 field') {
+        const open = [...part('B11').querySelectorAll('button')].find(
+          (button) => button.textContent === 'Follow up',
+        );
+        if (!open) throw new Error('no Follow up');
+        press(open, 'click');
+      }
+      const input = part(field) as HTMLTextAreaElement;
+      if (unused) input.blur();
+      else input.focus();
+      scrollTo(field, below);
+      const { scrollTop } = scroller();
+      const kept = keeps === 'scrollTop' ? undefined : part(keeps);
+      const place = kept && y(kept);
+      await reread(d, start, after);
+      if (kept) {
+        expect(kept.isConnected).toBe(true);
+        expect(y(kept)).toBe(place);
+        expect(scroller().scrollTop).not.toBe(scrollTop);
+      } else expect(scroller().scrollTop).toBe(scrollTop);
     },
   );
 });
@@ -363,7 +484,7 @@ describe('the sent comment', () => {
 
   it.each([
     { focus: 'nothing', scrolls: true },
-    { focus: 'the panel', scrolls: true },
+    { focus: 'the panel', scrolls: false },
     { focus: 'an answer field', scrolls: false },
   ])('with the focus on $focus, scrolls: $scrolls', async ({ focus, scrolls }) => {
     const { held, field, scrollTop } = await sending(BOTTOM);
