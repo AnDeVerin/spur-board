@@ -81,11 +81,11 @@ const newComment = comment({ id: 'C9', ...at(52) });
 const before = { blocks: [...shut, ...open], comments };
 
 /** Opens the task, then scrolls `target` to `past` pixels above the stuck header's lower edge. */
-async function reading(target: () => Element, past: number, native = false) {
+async function reading(target: () => Element, past: number, native = false, start = before) {
   vi.stubGlobal('CSS', { supports: () => native });
   stubLayout();
   const d = daemon();
-  d.routes['task.get'] = () => Promise.resolve(envelope(taskGet(before)));
+  d.routes['task.get'] = () => Promise.resolve(envelope(taskGet(start)));
   mount(d, {}, () => Date.parse('2026-11-15T14:00:00.000Z'));
   await settle();
   press(one('main a[title="ex/repo#7"]'), 'click');
@@ -95,7 +95,7 @@ async function reading(target: () => Element, past: number, native = false) {
     header.style.position = 'sticky';
   scroller().scrollTop = naturalTop(target()) - TOP - HEADER + past;
   return async (after: Record<string, unknown>) => {
-    d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ ...before, ...after })));
+    d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ ...start, ...after })));
     d.send('event: reset\ndata: {}\n\n');
     await settle();
   };
@@ -134,12 +134,25 @@ describe('reading place without native scroll anchoring', () => {
       },
     },
     {
+      name: 'a block arrives with only the end of Blocks left above Comments',
+      read: 'C3',
+      past: -100,
+      after: { blocks: [...before.blocks, newOpen] },
+    },
+    {
+      name: 'the first block replaces an empty line cut by the stuck header',
+      read: 'C3',
+      past: -115,
+      start: { ...before, blocks: [] },
+      after: { blocks: [newOpen] },
+    },
+    {
       name: 'an open block above closes and goes below',
       read: 'B12',
       after: { blocks: [...shut, open[0], block({ id: 'B13', ...closed, ...at(13) })] },
     },
-  ])('$name: $read stays at the same y', async ({ read, past = 10, after }) => {
-    const reread = await reading(() => item(read), past);
+  ])('$name: $read stays at the same y', async ({ read, past = 10, start, after }) => {
+    const reread = await reading(() => item(read), past, false, start);
     const node = item(read);
     const place = y(node);
     const { scrollTop } = scroller();
@@ -168,12 +181,19 @@ describe('reading place without native scroll anchoring', () => {
       after: arrivals,
     },
     {
+      name: 'the first block replaces an empty line wholly in view',
+      target: () => item('C3'),
+      past: -120,
+      start: { ...before, blocks: [] },
+      after: { blocks: [newOpen] },
+    },
+    {
       name: 'the block being read closes and changes its group',
       target: () => item('B13'),
       after: { blocks: [...shut, open[0], block({ id: 'B13', ...closed, ...at(13) })] },
     },
-  ])('$name: scrollTop does not change', async ({ target, native, after }) => {
-    const reread = await reading(target, 40, native);
+  ])('$name: scrollTop does not change', async ({ target, past = 40, native, start, after }) => {
+    const reread = await reading(target, past, native, start);
     const { scrollTop } = scroller();
     expect(scrollTop).toBeGreaterThan(0);
     await reread(after);

@@ -3,8 +3,8 @@ import { Component, createRef, type ReactNode } from 'react';
 /** What the reader sees first, with its place before a commit. */
 interface Place {
   scroller: HTMLElement;
-  anchor: Element;
-  top: number;
+  /** The anchor, then the next part in view in case the commit drops the anchor. */
+  anchors: { element: Element; top: number }[];
   /** The list items after the anchor: one that now comes before it means the anchor moved. */
   after: Element[];
 }
@@ -16,43 +16,50 @@ function scrollerOf(element: Element | null): HTMLElement | undefined {
 }
 
 /**
- * The first element of `parent` in view below `edge`, as the browser picks its own scroll anchor:
- * one wholly in view counts as it is, one cut by the edge is searched for its first part in view.
- * A list item or the comment form is not split. A stuck section header covers what is under it.
+ * The parts of `parent` in view below `edge`, in document order. An element wholly in view counts
+ * as it is; one cut by the edge is searched for its own parts, and skipped when only its padding
+ * is in view. A list item, a form or an element without children is not split. A stuck section
+ * header covers what is under it.
  */
-function firstInView(parent: Element, edge: number): Element | undefined {
+function* inView(parent: Element, edge: number): Generator<Element> {
   let visible = edge;
-  for (const child of parent.children) {
-    const { top, bottom } = child.getBoundingClientRect();
-    if (getComputedStyle(child).position === 'sticky') visible = Math.max(visible, bottom);
-    else if (bottom > visible)
-      return top >= visible || child.matches('article, form')
-        ? child
-        : (firstInView(child, visible) ?? child);
+  for (const element of parent.children) {
+    const { top, bottom } = element.getBoundingClientRect();
+    if (getComputedStyle(element).position === 'sticky') visible = Math.max(visible, bottom);
+    else if (bottom <= visible) continue;
+    else if (top >= visible || element.children.length === 0 || element.matches('article, form'))
+      yield element;
+    else yield* inView(element, visible);
   }
-  return undefined;
 }
 
 function readingPlace(inside: Element | null): Place | null {
   const scroller = scrollerOf(inside);
   if (!scroller) return null;
-  const anchor = firstInView(scroller, scroller.getBoundingClientRect().top);
-  if (!anchor) return null;
+  const [first, next] = inView(scroller, scroller.getBoundingClientRect().top);
+  if (!first) return null;
+  const anchors = [first, ...(next ? [next] : [])].map((element) => ({
+    element,
+    top: element.getBoundingClientRect().top,
+  }));
   const after: Element[] = [];
-  if (anchor.matches('article'))
-    for (let next = anchor.nextElementSibling; next; next = next.nextElementSibling)
-      after.push(next);
-  return { scroller, anchor, top: anchor.getBoundingClientRect().top, after };
+  if (first.matches('article'))
+    for (let item = first.nextElementSibling; item; item = item.nextElementSibling)
+      after.push(item);
+  return { scroller, anchors, after };
 }
 
-function restore({ scroller, anchor, top, after }: Place): void {
+function restore({ scroller, anchors, after }: Place): void {
+  const anchor = anchors.find(({ element }) => element.isConnected);
+  if (!anchor) return;
+  // A block that closed while it was read went to the closed group: the view does not follow it.
   const moved = after.some(
     (item) =>
-      item.isConnected && anchor.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING,
+      item.isConnected &&
+      anchor.element.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING,
   );
-  // A block that closed while it was read went to the closed group: the view does not follow it.
-  if (!anchor.isConnected || moved) return;
-  const shift = anchor.getBoundingClientRect().top - top;
+  if (moved) return;
+  const shift = anchor.element.getBoundingClientRect().top - anchor.top;
   if (shift !== 0) scroller.scrollTop += shift;
 }
 
