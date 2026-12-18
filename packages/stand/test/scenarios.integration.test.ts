@@ -5360,7 +5360,7 @@ it('review-round: a take-over rings the holder once, its confirmation hands the 
 }, 60_000);
 
 describe('card scenario', () => {
-  it('card-long: one row carries a long title, the operator and code blocks, returned findings and two PRs', async () => {
+  it('card-long: one row carries a long title, the operator and code blocks, a newer answered block, three comments, returned findings and two PRs', async () => {
     await up();
     const { scenario } = await seed('card-long');
     const task = 'stand-org/board#1';
@@ -5408,6 +5408,23 @@ describe('card scenario', () => {
       threads: { unresolved: 3, total: 3 },
       reviewsOnHead: { changesRequested: ['stand-reviewer'] },
     });
+
+    // `task.get` keeps its oldest-first order; only the web panel shows the newest first.
+    const { blocks, comments } = await op<{
+      blocks: { id: string; state: string; at: string }[];
+      comments: { block: string | null; author: string; at: string; text: string }[];
+    }>(current(), 'task.get', { task });
+    expect(blocks.map(({ id, state }) => [id, state])).toEqual([
+      [scenario.blocks?.['code'], 'open'],
+      [scenario.blocks?.['question'], 'open'],
+      [scenario.blocks?.['answered'], 'unblocked'],
+    ]);
+    expect(Date.parse(blocks[1]?.at ?? '')).toBeLessThan(Date.parse(blocks[2]?.at ?? ''));
+    expect(comments.filter(({ block }) => block === null).map(({ text }) => text)).toEqual([
+      'The wait line also needs the source name.',
+      'Added the source name to the wait line.',
+      'Thanks, keep the status bar text short.',
+    ]);
   }, 90_000);
 });
 
