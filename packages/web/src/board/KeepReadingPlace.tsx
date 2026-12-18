@@ -16,10 +16,10 @@ function scrollerOf(element: Element | null): HTMLElement | undefined {
 }
 
 /**
- * What can be read in `parent` below `edge`, in document order: a section wholly in view, else a
- * list item, a form or an element without children. A box around them never counts, as an item
- * can arrive inside it. A stuck section header covers what is under it. `cut` tells that the edge
- * or the header hides the start.
+ * The items of `parent` in view below `edge`, in document order: a list item, a form or an element
+ * without children. A section or a box around items never counts, as an item can arrive inside it.
+ * A section header is skipped, and covers what is under it when it sticks. `cut` tells that the
+ * edge or the header hides the start.
  */
 function* inView(
   parent: Element,
@@ -28,22 +28,18 @@ function* inView(
   let visible = edge;
   for (const element of parent.children) {
     const { top, bottom } = element.getBoundingClientRect();
-    const cut = top < visible;
     if (getComputedStyle(element).position === 'sticky') visible = Math.max(visible, bottom);
     else if (bottom <= visible) continue;
-    else if (
-      element.children.length === 0 ||
-      element.matches('article, form') ||
-      (!cut && element.matches('section'))
-    )
-      yield { element, top, cut };
+    else if (element.children.length === 0 || element.matches('article, form'))
+      yield { element, top, cut: top < visible };
     else yield* inView(element, visible);
   }
 }
 
 function readingPlace(inside: Element | null): Place | null {
   const scroller = scrollerOf(inside);
-  if (!scroller) return null;
+  // At its very top the panel stays there, as with the browser's own anchoring.
+  if (!scroller || scroller.scrollTop <= 0) return null;
   const [first, next] = inView(scroller, scroller.getBoundingClientRect().top);
   if (!first) return null;
   const anchors = first.cut && next ? [first, next] : [first];
@@ -70,8 +66,7 @@ function restore({ scroller, anchors, after }: Place): void {
 
 /**
  * Keeps what the reader sees in place when a new `value` puts items above it, in a browser
- * without scroll anchoring (Safari 26 and older). Elsewhere it does nothing. Like the browser's
- * own anchoring, it leaves a panel scrolled to its very top alone. A class, because only
+ * without scroll anchoring (Safari 26 and older). Elsewhere it does nothing. A class, because only
  * `getSnapshotBeforeUpdate` reads the layout right before the commit changes it.
  */
 export class KeepReadingPlace extends Component<{ value: unknown; children: ReactNode }> {
