@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react';
+import styles from './TaskView.module.css';
 
 /** What the reader sees first, with its place before a commit. */
 interface Place {
@@ -36,12 +37,15 @@ function* inView(
   }
 }
 
-function readingPlace(inside: Element | null): Place | null {
-  const scroller = scrollerOf(inside);
-  // At its very top the panel stays there, as with the browser's own anchoring.
-  if (!scroller || scroller.scrollTop <= 0) return null;
+function readingPlace(lists: Element | null): Place | null {
+  const scroller = scrollerOf(lists);
+  // At its very top the panel stays there, as with the browser's own anchoring; History, shown
+  // while the lists are hidden, is the browser's.
+  if (!scroller || scroller.scrollTop <= 0 || lists?.closest('[hidden]')) return null;
   const [first, next] = inView(scroller, scroller.getBoundingClientRect().top);
   if (!first) return null;
+  // Outside the lists the browser keeps its own anchor in place where it can.
+  if (!lists?.contains(first.element) && CSS.supports('overflow-anchor', 'auto')) return null;
   const anchors = first.cut && next ? [first, next] : [first];
   const after: Element[] = [];
   if (first.element.matches('article'))
@@ -52,7 +56,8 @@ function readingPlace(inside: Element | null): Place | null {
 
 function restore({ scroller, anchors, after }: Place): void {
   const anchor = anchors.find(({ element }) => element.isConnected);
-  if (!anchor) return;
+  // Nothing to hold once the commit hid the lists for History.
+  if (!anchor || anchor.element.closest('[hidden]')) return;
   // A block that closed while it was read went to the closed group: the view does not follow it.
   const moved = after.some(
     (item) =>
@@ -65,15 +70,18 @@ function restore({ scroller, anchors, after }: Place): void {
 }
 
 /**
- * Keeps what the reader sees in place when a new `value` puts items above it, in a browser
- * without scroll anchoring (Safari 26 and older). Elsewhere it does nothing. A class, because only
- * `getSnapshotBeforeUpdate` reads the layout right before the commit changes it.
+ * Wraps the Blocks and Comments lists and keeps the first visible item of the panel in place when
+ * a render of the task view adds or grows something above it. The browser's scroll anchoring is
+ * off inside (`.lists`): it may anchor on a box, and an item that arrives in that box then pushes
+ * down the one being read. When the first visible item is above the lists, the browser keeps it
+ * in place, and this does so only in a browser without scroll anchoring (Safari 26 and older).
+ * What a part of the lists changes by itself, such as a block unfolding, is not corrected.
+ * A class, because only `getSnapshotBeforeUpdate` reads the layout right before the commit.
  */
-export class KeepReadingPlace extends Component<{ value: unknown; children: ReactNode }> {
+export class KeepReadingPlace extends Component<{ children: ReactNode }> {
   private readonly root = createRef<HTMLDivElement>();
 
-  override getSnapshotBeforeUpdate(previous: { value: unknown }): Place | null {
-    if (previous.value === this.props.value || CSS.supports('overflow-anchor', 'auto')) return null;
+  override getSnapshotBeforeUpdate(): Place | null {
     return readingPlace(this.root.current);
   }
 
@@ -86,6 +94,10 @@ export class KeepReadingPlace extends Component<{ value: unknown; children: Reac
   }
 
   override render(): ReactNode {
-    return <div ref={this.root}>{this.props.children}</div>;
+    return (
+      <div ref={this.root} className={styles.lists}>
+        {this.props.children}
+      </div>
+    );
   }
 }

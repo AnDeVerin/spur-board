@@ -347,23 +347,25 @@ export function TaskView({
                   </TaskSection>
                 )}
                 {value !== undefined && (
-                  <TaskDiscussion
-                    value={value}
-                    hideEmptyBlocks={request}
-                    taskKey={task.key}
-                    config={config}
-                    now={now}
-                    unavailable={
-                      value.task.membership === 'archived'
-                        ? 'This task is archived. Answers and comments cannot be sent.'
-                        : unavailable
-                    }
-                    answerIntent={answerIntent}
-                    followUpIntent={followUpIntent}
-                    commentIntent={commentIntent}
-                    drafts={drafts}
-                    refreshTask={refreshTask}
-                  />
+                  <KeepReadingPlace>
+                    <TaskDiscussion
+                      value={value}
+                      hideEmptyBlocks={request}
+                      taskKey={task.key}
+                      config={config}
+                      now={now}
+                      unavailable={
+                        value.task.membership === 'archived'
+                          ? 'This task is archived. Answers and comments cannot be sent.'
+                          : unavailable
+                      }
+                      answerIntent={answerIntent}
+                      followUpIntent={followUpIntent}
+                      commentIntent={commentIntent}
+                      drafts={drafts}
+                      refreshTask={refreshTask}
+                    />
+                  </KeepReadingPlace>
                 )}
               </>
             )}
@@ -449,15 +451,19 @@ function TaskDiscussion({
   // Blocks whose follow-up was opened: their answer's "Answer sent." line gives way to it.
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
   // The operator's own comment comes into view once a re-read shows it, by the smallest scroll:
-  // none when it is in view already, or when History or a folded section hides it.
+  // none when it is in view already, when History or a folded section hides it, or when the
+  // operator has gone on to another control. A click in the panel focuses a box around the item.
   const [sent, setSent] = useState<string>();
   const sentItem = useRef<HTMLElement>(null);
+  const commentForm = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const item = sentItem.current;
-    if (item?.closest('[hidden]') === null) item.scrollIntoView({ block: 'nearest' });
+    const focused = document.activeElement;
+    const elsewhere = focused && !focused.contains(item) && !commentForm.current?.contains(focused);
+    if (item?.closest('[hidden]') === null && !elsewhere) item.scrollIntoView({ block: 'nearest' });
   }, [sent]);
   return (
-    <KeepReadingPlace value={value}>
+    <>
       {!(hideEmptyBlocks && blocks.length === 0) && (
         <TaskSection
           id="blocks"
@@ -496,7 +502,7 @@ function TaskDiscussion({
       )}
       <TaskSection id="comments" title="Comments" count={comments.length}>
         <div className={styles.items}>
-          <div className={`${quiet} ${styles.item ?? ''}`}>
+          <div ref={commentForm} className={`${quiet} ${styles.item ?? ''}`}>
             <TaskWrite
               label="Comment"
               kind="comment"
@@ -523,6 +529,6 @@ function TaskDiscussion({
           ))}
         </div>
       </TaskSection>
-    </KeepReadingPlace>
+    </>
   );
 }

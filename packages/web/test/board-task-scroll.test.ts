@@ -1,9 +1,19 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { block, comment, daemon, deferred, envelope, problem, taskGet } from './board-fixtures.ts';
+import {
+  block,
+  comment,
+  daemon,
+  deferred,
+  envelope,
+  historyEvent,
+  problem,
+  taskGet,
+  taskHistory,
+} from './board-fixtures.ts';
 import taskStyles from '../src/board/TaskView.module.css';
-import { mount, mountEachTest, one, press, settle } from './board-harness.ts';
+import { mount, mounted, mountEachTest, one, press, settle } from './board-harness.ts';
 
 mountEachTest();
 afterEach(() => {
@@ -26,17 +36,19 @@ const scroller = () => {
   if (!found) throw new Error('no panel body');
   return found;
 };
-/** A section by its title, the comment form, or a block or comment by its id. */
-const part = (name: string) => {
+/** A section by its title, the comment form, a block or comment by its id, or the first Why row. */
+const part = (name: string): Element => {
   const found =
     name === 'form'
       ? [...scroller().querySelectorAll('form')].at(-1)
-      : [...scroller().querySelectorAll('section, article')].find((element) =>
-          element.localName === 'section'
-            ? element.firstElementChild?.textContent.startsWith(name)
-            : element.querySelector('strong')?.textContent === name ||
-              element.textContent.startsWith(`${name} · `),
-        );
+      : name === 'a Why row'
+        ? part('Why it is here').querySelector('[data-status]')
+        : [...scroller().querySelectorAll('section, article')].find((element) =>
+            element.localName === 'section'
+              ? element.firstElementChild?.textContent.startsWith(name)
+              : element.querySelector('strong')?.textContent === name ||
+                element.textContent.startsWith(`${name} · `),
+          );
   if (!found) throw new Error(`no ${name}`);
   return found;
 };
@@ -89,6 +101,7 @@ function stubLayout() {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
+    if (this.closest('[hidden]')) return new DOMRect();
     let top = naturalTop(this);
     const section = this.parentElement;
     if (sticky(this) && section) top = Math.min(Math.max(top, TOP), top + height(section) - HEADER);
@@ -128,6 +141,7 @@ const aBlock = { blocks: [...blocks, block({ id: 'B20', ...at(50) })] };
 const aClosedBlock = { blocks: [...blocks, block({ id: 'B21', ...closed, ...at(51) })] };
 const theFirstBlock = { blocks: [block({ id: 'B20', ...at(50) })] };
 const aComment = { comments: [...comments, comment({ id: 'C9', ...at(52) })] };
+const aLink = { links: [...taskGet().links, { kind: 'session', ref: 's2', role: 'worker' }] };
 const b13Closes = { blocks: [...shut, b12, block({ id: 'B13', ...closed, ...at(13) })] };
 
 /** Opens the task on a fake daemon that answers `start`. */
@@ -146,6 +160,13 @@ async function openTask(start: Record<string, unknown>, native = false) {
     header.style.position = 'sticky';
   return d;
 }
+const tab = (name: string) => {
+  const found = [...document.querySelectorAll('[role="tab"]')].find(
+    (candidate) => candidate.textContent === name,
+  );
+  if (!found) throw new Error(`no ${name} tab`);
+  return found;
+};
 /** Scrolls the panel until the part is `below` px under its top. */
 const scrollTo = (name: string, below: number) => {
   scroller().scrollTop = y(part(name)) - TOP - below;
@@ -160,7 +181,9 @@ interface Row {
   after: Record<string, unknown>;
   /** The item that stays at the same y, or `scrollTop` when the panel must not scroll. */
   keeps: string;
-  noBlocks?: boolean;
+  /** The blocks before the arrival; the four above when not given. */
+  from?: unknown[];
+  /** The browser anchors what is outside Blocks and Comments. */
   native?: boolean;
 }
 const row = (
@@ -169,10 +192,10 @@ const row = (
   arrival: string,
   after: Row['after'],
   keeps: string,
-  extra: Pick<Row, 'noBlocks' | 'native'> = {},
+  extra: Pick<Row, 'from' | 'native'> = {},
 ): Row => ({ position, ...(to ? { to } : {}), arrival, after, keeps, ...extra });
 
-describe('reading place without native scroll anchoring', () => {
+describe('reading place', () => {
   // An item at 22 is cut by a stuck header, which ends at 32.
   it.each([
     row('the top, Blocks first', undefined, 'a block', aBlock, 'scrollTop'),
@@ -195,22 +218,36 @@ describe('reading place without native scroll anchoring', () => {
     row('mid Comments', ['C2', 22], 'a block', aBlock, 'C2'),
     row('mid Comments', ['C2', 22], 'a comment', aComment, 'C2'),
     row('mid Comments', ['C2', 22], 'both', { ...aBlock, ...aComment }, 'C2'),
-    row('native anchoring', ['C2', 22], 'both', { ...aBlock, ...aComment }, 'scrollTop', {
+    row('native, mid Comments', ['C2', 22], 'both', { ...aBlock, ...aComment }, 'C2', {
       native: true,
     }),
+    row(
+      'native, Blocks header 20px below the edge, one open block',
+      ['Blocks', 20],
+      'a block',
+      { blocks: [b12, block({ id: 'B20', ...at(50) })] },
+      'B12',
+      { from: [b12], native: true },
+    ),
+    // Outside the two lists the browser corrects by itself where it can, so the panel must not.
+    row('a Why row first', ['a Why row', 37], 'a link above it', aLink, 'a Why row'),
+    row('native, a Why row first', ['a Why row', 37], 'a link above it', aLink, 'scrollTop', {
+      native: true,
+    }),
+    row('native, mid Comments', ['C2', 22], 'a link above Why', aLink, 'C2', { native: true }),
     row('the empty line cut', ['Comments', 53], 'the first block', theFirstBlock, 'form', {
-      noBlocks: true,
+      from: [],
     }),
     row('the empty line whole', ['Comments', 58], 'the first block', theFirstBlock, 'scrollTop', {
-      noBlocks: true,
+      from: [],
     }),
     row('B13 cut', ['B13', 22], 'B13 closing', b13Closes, 'scrollTop'),
     row('B13 whole', ['B13', 37], 'B13 closing', b13Closes, 'scrollTop'),
     row('mid Blocks', ['B12', 22], 'B13 closing', b13Closes, 'B12'),
   ])(
     '$position, $arrival: $keeps stays',
-    async ({ to, after, keeps, noBlocks = false, native = false }) => {
-      const start = { blocks: noBlocks ? [] : blocks, comments };
+    async ({ to, after, keeps, from = blocks, native = false }) => {
+      const start = { blocks: from, comments };
       const d = await openTask(start, native);
       if (to) scrollTo(...to);
       // At the top Blocks comes first, so only the rule for the top keeps the panel from scrolling.
@@ -236,6 +273,47 @@ describe('reading place without native scroll anchoring', () => {
       expect(scroller().scrollTop).not.toBe(scrollTop);
     },
   );
+});
+
+describe('reading place without a re-read', () => {
+  it('keeps the comment when a failed read puts a banner above', async () => {
+    const d = await openTask({ blocks, comments }, true);
+    scrollTo('C2', 22);
+    const { scrollTop } = scroller();
+    d.routes['task.get'] = () => problem('unexpected', 500);
+    act(() => {
+      mounted().retry();
+    });
+    await settle();
+    expect(scroller().textContent).toContain('Could not load the task.');
+    expect(y(part('C2'))).toBe(TOP + 22);
+    expect(scroller().scrollTop).toBeGreaterThan(scrollTop);
+  });
+
+  it.each([false, true])('does not scroll when History shows (native=%s)', async (native) => {
+    await openTask({ blocks, comments }, native);
+    scrollTo('C2', 22);
+    const { scrollTop } = scroller();
+    for (const name of ['History', 'Now']) {
+      press(tab(name), 'click');
+      await settle();
+      expect(scroller().scrollTop).toBe(scrollTop);
+    }
+  });
+
+  it('leaves History alone when an event arrives above', async () => {
+    const d = await openTask({ blocks, comments });
+    press(tab('History'), 'click');
+    await settle();
+    scroller().scrollTop = 60;
+    const { events } = taskHistory();
+    const added = historyEvent('2026-11-15T15:00:00.000Z', 'comment_added', 'operator', 'Later.');
+    d.routes['task.history'] = () => Promise.resolve(envelope(taskHistory([...events, added])));
+    d.send('event: reset\ndata: {}\n\n');
+    await settle();
+    expect(scroller().textContent).toContain('Later.');
+    expect(scroller().scrollTop).toBe(60);
+  });
 });
 
 describe('the sent comment', () => {
@@ -283,6 +361,23 @@ describe('the sent comment', () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it.each([
+    { focus: 'nothing', scrolls: true },
+    { focus: 'the panel', scrolls: true },
+    { focus: 'an answer field', scrolls: false },
+  ])('with the focus on $focus, scrolls: $scrolls', async ({ focus, scrolls }) => {
+    const { held, field, scrollTop } = await sending(BOTTOM);
+    if (focus === 'nothing') field.blur();
+    else if (focus === 'the panel') scroller().focus();
+    else part('B13').querySelector('textarea')?.focus();
+    const { activeElement } = document;
+    expect(activeElement).not.toBe(field);
+    held.resolve(envelope({ comment: C9 }));
+    await settle();
+    expect(scroller().scrollTop > scrollTop).toBe(scrolls);
+    expect(document.activeElement).toBe(activeElement);
+  });
+
   it('does not scroll the panel when it is in view', async () => {
     const { held, scrollTop } = await sending(60);
     held.resolve(envelope({ comment: C9 }));
@@ -305,11 +400,7 @@ describe('the sent comment', () => {
 
   it('does not scroll the panel once History shows', async () => {
     const { held, scrollTop } = await sending(BOTTOM);
-    const history = [...document.querySelectorAll('[role="tab"]')].find(
-      (tab) => tab.textContent === 'History',
-    );
-    if (!history) throw new Error('no History tab');
-    press(history, 'click');
+    press(tab('History'), 'click');
     held.resolve(envelope({ comment: C9 }));
     await settle();
     expect(part('C9').isConnected).toBe(true);
