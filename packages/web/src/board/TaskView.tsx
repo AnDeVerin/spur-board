@@ -12,6 +12,7 @@ import {
   Tabs,
 } from '../ds/index.ts';
 import type { BoardConfig, BoardData, BoardTask, HistoryState, TaskState } from './data.ts';
+import { KeepReadingPlace } from './KeepReadingPlace.tsx';
 import { TaskBlock } from './TaskBlock.tsx';
 import { TaskWrite } from './TaskWrite.tsx';
 import { TaskHistory } from './TaskHistory.tsx';
@@ -448,7 +449,7 @@ function TaskDiscussion({
   // Blocks whose follow-up was opened: their answer's "Answer sent." line gives way to it.
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
   return (
-    <>
+    <KeepReadingPlace value={value}>
       {!(hideEmptyBlocks && blocks.length === 0) && (
         <TaskSection
           id="blocks"
@@ -509,6 +510,6 @@ function TaskDiscussion({
           ))}
         </div>
       </TaskSection>
-    </>
+    </KeepReadingPlace>
   );
 }
