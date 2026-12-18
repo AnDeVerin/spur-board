@@ -96,6 +96,12 @@ const submit = (input: HTMLTextAreaElement) => {
 };
 const writes = () =>
   calls.filter(({ path }) => path.endsWith('/block.answer') || path.endsWith('/comment.add'));
+const RESET = 'event: reset\ndata: {}\n\n';
+/** Block and task comment ids in screen order. */
+const shown = () =>
+  [...(dialog()?.querySelectorAll('article') ?? [])].map(
+    (item) => item.querySelector('strong')?.textContent ?? item.textContent.split(' · ')[0],
+  );
 async function discussion(extra: Record<string, unknown> = {}) {
   const d = daemon();
   d.routes['task.get'] = () => Promise.resolve(envelope(taskGet(extra)));
@@ -318,29 +324,82 @@ describe('task discussion', () => {
     });
     const items = [...(dialog()?.querySelectorAll('article') ?? [])];
     expect(items.map((item) => item.querySelector('strong')?.textContent).slice(0, 7)).toEqual([
-      'B12',
       'B13',
-      'B10',
-      'B14',
-      'B15',
-      'B16',
+      'B12',
       'B17',
+      'B16',
+      'B15',
+      'B14',
+      'B10',
     ]);
     expect(dialog()?.querySelectorAll('textarea')).toHaveLength(2);
-    expect(items[2]?.querySelector('form')).toBeNull();
-    expect(items[2]?.textContent).toContain('answered via Slack');
+    expect(items[6]?.querySelector('form')).toBeNull();
+    expect(items[6]?.textContent).toContain('answered via Slack');
     expect(
-      [...(items[2]?.querySelectorAll(`.${taskStyles.reply ?? ''} > p`) ?? [])].map(
+      [...(items[6]?.querySelectorAll(`.${taskStyles.reply ?? ''} > p`) ?? [])].map(
         (reply) => reply.textContent,
       ),
     ).toEqual(['old reply', 'latest reply']);
-    expect(items[3]?.textContent).toContain('withdrawn');
-    expect(items[3]?.textContent).not.toContain('answered');
+    expect(items[5]?.textContent).toContain('withdrawn');
+    expect(items[5]?.textContent).not.toContain('answered');
     expect(items[4]?.textContent).toContain('answered via web');
-    expect(items[5]?.textContent).toContain('answered via cli');
-    expect(items[6]?.textContent).toContain('answered via mcp');
+    expect(items[3]?.textContent).toContain('answered via cli');
+    expect(items[2]?.textContent).toContain('answered via mcp');
     expect(items[7]?.textContent).toContain('C3 · you');
     expect(dialog()?.textContent).not.toContain('No comments on this task.');
+  });
+
+  it('sorts each block group and the comments newest first, a later record first on a tie', async () => {
+    const at = (minute: number) => ({ at: `2026-11-15T13:${String(minute)}:00.000Z` });
+    const closed = { state: 'unblocked', outcome: 'done', answeredVia: 'web' };
+    const { d } = await discussion({
+      blocks: [
+        block({ id: 'B8', ...closed, ...at(20) }),
+        block({ id: 'B9', ...at(10) }),
+        block({ id: 'B10', ...at(10) }),
+        block({ id: 'B11', ...closed, ...at(15) }),
+      ],
+      comments: [
+        comment({ id: 'C8', ...at(50) }),
+        comment({ id: 'C9', ...at(40) }),
+        comment({ id: 'C10', ...at(40) }),
+        comment({ id: 'C11', ...at(30) }),
+      ],
+    });
+    const order = ['B10', 'B9', 'B8', 'B11', 'C8', 'C10', 'C9', 'C11'];
+    expect(shown()).toEqual(order);
+    d.send(RESET);
+    await settle();
+    expect(shown()).toEqual(order);
+  });
+
+  it('puts arriving items on top under the form, keeping the draft, focus and nodes', async () => {
+    const { d } = await discussion({ blocks: [block()], comments: [comment()] });
+    const input = [...(dialog()?.querySelectorAll('textarea') ?? [])].at(-1);
+    if (!input) throw new Error('no comment field');
+    const articles = () => [...(dialog()?.querySelectorAll('article') ?? [])];
+    const before = articles();
+    input.focus();
+    typeText(input, 'sent');
+    const blocks = [block(), block({ id: 'B13', at: '2026-11-15T13:50:00.000Z' })];
+    const comments = [comment(), comment({ id: 'C2', at: '2026-11-15T13:50:00.000Z' })];
+    d.routes['task.get'] = () => Promise.resolve(envelope(taskGet({ blocks, comments })));
+    d.send(RESET);
+    await settle();
+    expect(shown()).toEqual(['B13', 'B12', 'C2', 'C1']);
+    expect(articles()[1]).toBe(before[0]);
+    expect(articles()[3]).toBe(before[1]);
+    expect(input.isConnected && document.activeElement === input).toBe(true);
+    expect(input.value).toBe('sent');
+    comments.push(comment({ id: 'C3', at: '2026-11-15T13:55:00.000Z', text: 'sent' }));
+    submit(input);
+    await settle();
+    expect(shown().slice(2)).toEqual(['C3', 'C2', 'C1']);
+    const form = input.closest('form');
+    const sent = articles()[2];
+    if (!form || !sent) throw new Error('no form or sent comment');
+    expect(form.querySelector('[role="status"]')?.textContent).toBe('Comment added.');
+    expect(form.compareDocumentPosition(sent)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it.each([false, true])(

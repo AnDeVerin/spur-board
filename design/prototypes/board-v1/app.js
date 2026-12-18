@@ -427,18 +427,21 @@ fetch('fixture.json')
   <div class="sec-head" title="Double-click to collapse"><button class="chev" data-toggle aria-label="Collapse ${title}">${ic('caret')}</button>
     <span class="label">${title}</span>${n === '' ? '' : `<span class="n" data-n>${n}</span>`}<span class="sum">${sum}</span></div>
   <div class="sec-body">${body}</div></section>`;
+    /* As in the app: newest `at` first, the later record first on a tie. */
+    const newestFirst = (items) =>
+      [...items].reverse().sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
     function openTask(key) {
       const e = byKey[key];
       if (!e || !TG[key]) return;
       const { t, col } = e,
         d = TG[key],
         events = TH[key] ? TH[key].events : [];
-      const blocks = [...d.blocks].sort(
+      const blocks = newestFirst(d.blocks).sort(
         (x, y) => (x.state === 'open' ? 0 : 1) - (y.state === 'open' ? 0 : 1),
       );
-      const comments = d.comments.filter((c) => !c.block);
+      const comments = newestFirst(d.comments.filter((c) => !c.block));
       const move = d.why.moves.filter((m) => m.to === d.task.column).pop();
-      const why = whyRows(d.why, t, blocks);
+      const why = whyRows(d.why, t, d.blocks);
       const openMine = blocks.filter(
         (b) => b.state === 'open' && b.addressee === 'operator',
       ).length;
@@ -466,14 +469,13 @@ fetch('fixture.json')
         'Comments',
         comments.length,
         '',
-        `<div class="box" id="c-list">${comments
+        `<div class="box" id="c-list"><div class="item"><form class="form" data-comment><textarea placeholder="Add a comment to ${esc(shortKey(key))}" aria-label="Comment" required></textarea>
+        <div class="actions"><button class="btn">Add comment</button></div></form></div>${comments
           .map(
             (c) =>
               `<div class="item"><div class="meta"><b>${esc(c.id)}</b>${esc(who(c.author))}<span class="age">${age(c.at)}</span></div><p>${esc(c.text)}</p></div>`,
           )
-          .join('')}
-        <div class="item"><form class="form" data-comment><textarea placeholder="Add a comment to ${esc(shortKey(key))}" aria-label="Comment" required></textarea>
-        <div class="actions"><button class="btn">Add comment</button></div></form></div></div>`,
+          .join('')}</div>`,
       )}
     </div>
     <div class="m-body" data-pane="history" hidden>${
@@ -765,7 +767,7 @@ fetch('fixture.json')
         const n = modal.querySelector('[data-sec="comments"] [data-n]');
         n.textContent = +n.textContent + 1;
         it.insertAdjacentHTML(
-          'beforebegin',
+          'afterend',
           `<div class="item"><div class="meta"><b>new</b>you<span class="age">just now</span></div><p>${esc(text)}</p></div>`,
         );
         form.reset();

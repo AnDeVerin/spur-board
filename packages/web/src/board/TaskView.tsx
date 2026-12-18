@@ -30,6 +30,7 @@ import {
   age,
   linkChips,
   type LinkChip,
+  newestFirst,
   submissionSummary,
   timeInColumn,
   whyRows,
@@ -439,10 +440,10 @@ function TaskDiscussion({
   refreshTask: BoardData['refreshTask'];
 }) {
   const name = (actor: string) => actorDisplayName(actor, config);
-  const blocks = [...value.blocks].sort(
+  const blocks = newestFirst(value.blocks).sort(
     (a, b) => Number(b.state === 'open') - Number(a.state === 'open'),
   );
-  const comments = value.comments.filter((comment) => comment.block === null);
+  const comments = newestFirst(value.comments.filter((comment) => comment.block === null));
   const metadata = (author: string, at: string) => `${name(author)} · ${age(at, now)}`;
   // Blocks whose follow-up was opened: their answer's "Answer sent." line gives way to it.
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
@@ -486,15 +487,6 @@ function TaskDiscussion({
       )}
       <TaskSection id="comments" title="Comments" count={comments.length}>
         <div className={styles.items}>
-          {comments.length === 0 && <p className={styles.empty}>No comments on this task.</p>}
-          {comments.map((comment) => (
-            <article key={comment.id} className={`${quiet} ${styles.item ?? ''}`}>
-              <div className={styles.metadata}>
-                {comment.id} · {metadata(comment.author, comment.at)}
-              </div>
-              <p className={styles.text}>{comment.text}</p>
-            </article>
-          ))}
           <div className={`${quiet} ${styles.item ?? ''}`}>
             <TaskWrite
               label="Comment"
@@ -506,6 +498,15 @@ function TaskDiscussion({
               draftId={JSON.stringify(['comment', taskKey, null])}
             />
           </div>
+          {comments.length === 0 && <p className={styles.empty}>No comments on this task.</p>}
+          {comments.map((comment) => (
+            <article key={comment.id} className={`${quiet} ${styles.item ?? ''}`}>
+              <div className={styles.metadata}>
+                {comment.id} · {metadata(comment.author, comment.at)}
+              </div>
+              <p className={styles.text}>{comment.text}</p>
+            </article>
+          ))}
         </div>
       </TaskSection>
     </>
