@@ -36,11 +36,11 @@ catalog:
   commander: ^15.0.0
   '@commander-js/extra-typings': ^15.0.0
   '@slack/socket-mode': 3.2.0
-  '@slack/web-api': 8.4.0
+  '@slack/web-api': 8.8.0
   ws: 8.23.1
   '@types/ws': 8.18.2
-  '@secretlint/core': 14.0.1
-  '@secretlint/profiler': 14.0.1
+  '@secretlint/core': 14.1.0
+  '@secretlint/profiler': 14.1.0
   '@secretlint/secretlint-rule-preset-recommend': 13.1.0
   '@modelcontextprotocol/server': ^2.4.0
   '@modelcontextprotocol/client': ^2.4.0
