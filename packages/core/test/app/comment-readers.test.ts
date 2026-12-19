@@ -147,6 +147,7 @@ async function board(links: Readonly<Record<string, readonly string[]>> = {}) {
       .execute();
   }
   let keys = 0;
+  const key = () => `k${String(++keys)}`;
   /** The board running with `used`: a changed binding is a restart on the same store. */
   const running = (used: Config = config) => {
     const registry = createOperationRegistry({ config: used, clock, completeSince: new Map() });
@@ -174,30 +175,21 @@ async function board(links: Readonly<Record<string, readonly string[]>> = {}) {
       comments,
       inbox,
       caller,
-      add: async (actor: ActorId, task: string) =>
+      add: async (actor: ActorId, task: string, block?: string) =>
         (
           await apply(
             registry['comment.add'],
-            { task, text: 'A note.' },
+            { task, text: 'A note.', ...(block === undefined ? {} : { block }) },
             actor,
-            `k${String(++keys)}`,
+            key(),
           )
         ).comment.id,
       edit: (actor: ActorId, comment: string) =>
-        apply(registry['comment.edit'], { comment, text: 'Changed.' }, actor, `k${String(++keys)}`),
+        apply(registry['comment.edit'], { comment, text: 'Changed.' }, actor, key()),
       ack: (actor: ActorId, id: string, revision = 1) =>
-        apply(registry['inbox.ack'], { entries: [{ id, revision }] }, actor, `k${String(++keys)}`),
+        apply(registry['inbox.ack'], { entries: [{ id, revision }] }, actor, key()),
       ask: (actor: ActorId, task: string) =>
-        apply(registry['block.ask'], { task, text: 'Why?' }, actor, `k${String(++keys)}`),
-      reply: async (actor: ActorId, task: string, block: string) =>
-        (
-          await apply(
-            registry['comment.add'],
-            { task, block, text: 'A reply.' },
-            actor,
-            `k${String(++keys)}`,
-          )
-        ).comment.id,
+        apply(registry['block.ask'], { task, text: 'Why?' }, actor, key()),
       /**
        * The `unreadBy` of each comment without a block on `task`, after checking that it names
        * exactly the readers whose inbox lists the comment. `undefined` and `[]` both list nowhere.
@@ -300,7 +292,7 @@ describe('readers of a comment on a dev task', () => {
   it('leaves a comment in a block without the field', async () => {
     const b = await board({ [DEV]: ['w-1'] });
     const { block } = await b.ask(W1, DEV);
-    const reply = await b.reply('operator', DEV, block.id);
+    const reply = await b.add('operator', DEV, block.id);
     const task = await b.add('operator', DEV);
     const views = await b.comments(DEV);
     expect(views.find(({ id }) => id === reply)).not.toHaveProperty('unreadBy');
@@ -440,7 +432,7 @@ describe('the operator token acknowledging a comment', () => {
       await b.add('operator', DEV),
       await b.add('operator', BOUND),
       await b.add('operator', UNBOUND),
-      await b.reply(REV, BOUND, block.id),
+      await b.add(REV, BOUND, block.id),
     ];
     for (const id of refused)
       await expect(b.ack('operator', id), id).rejects.toMatchObject({

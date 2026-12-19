@@ -7,12 +7,7 @@ import {
   type Config,
 } from '@spur-board/contracts';
 import type { Selectable } from 'kysely';
-import type {
-  CommentTable,
-  NotificationTable,
-  SessionSnapshotTable,
-  TaskTable,
-} from '../store/schema.ts';
+import type { CommentTable, SessionSnapshotTable, TaskTable } from '../store/schema.ts';
 import { isOperator } from './authorize.ts';
 import { reviewsAddressee } from './block-thread.ts';
 import type { Trx } from './board-utils.ts';
@@ -64,16 +59,6 @@ function sessionReader(
     project.spurProjects.some((spur) => spur.name === snapshot.spur_project)
     ? { name: name.data, session: id }
     : null;
-}
-
-/** Whether an answer ring is addressed to session `id`; a course note's ring reads only the ID. */
-function ringsSession(
-  trx: Trx,
-  config: Config,
-  notice: Selectable<NotificationTable>,
-  id: string,
-): Promise<boolean> {
-  return notificationAddressedTo(trx, notice, `agent:worker/${id}`, config);
 }
 
 /**
@@ -141,9 +126,11 @@ async function addressedReaders(
         const reader = sessionReader(project, id, snapshots.get(id));
         if (reader === null) continue;
         const own = author?.actor === 'agent' && author.actorRef.session === id;
+        // A course note's ring is matched by session ID only, so any Spur project name will do.
         if (
           (task.flow !== 'reviews' && linked.includes(id) && !own) ||
-          (notice !== undefined && (await ringsSession(trx, config, notice, id)))
+          (notice !== undefined &&
+            (await notificationAddressedTo(trx, notice, `agent:worker/${id}`, config)))
         )
           readers.push(reader);
       }
