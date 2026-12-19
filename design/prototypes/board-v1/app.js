@@ -423,6 +423,22 @@ fetch('fixture.json')
     }
     ${answered ? `<div class="fu">${FU_BTN}</div>` : ''}</div>`;
     }
+    /* As in the app: new or read, then id, author and age, who it waits for, and the control. */
+    const commentMeta = (c) => {
+      const forYou = (c.unreadBy || []).includes('operator');
+      const mark = !c.unreadBy
+        ? ''
+        : c.unreadBy.length
+          ? `<span class="chip${forYou ? ' you' : ''}">new</span>`
+          : '<span>read</span>';
+      return `${mark}<span id="${esc(c.id)}-by">${esc(c.id)} · ${esc(who(c.author))} · <span class="nobr">${age(c.at)}</span></span>${
+        c.unreadBy && c.unreadBy.length
+          ? `<span>waiting for ${esc(c.unreadBy.map(who).join(', '))}</span>`
+          : ''
+      }${forYou ? `<button class="btn" data-read="${esc(c.id)}" aria-describedby="${esc(c.id)}-by">Mark as read</button>` : ''}`;
+    };
+    const commentHtml = (c) =>
+      `<div class="item"><div class="meta line">${commentMeta(c)}</div><p>${esc(c.text)}</p></div>`;
     const sec = (id, title, n, sum, body) => `<section class="sec2" data-sec="${id}">
   <div class="sec-head" title="Double-click to collapse"><button class="chev" data-toggle aria-label="Collapse ${title}">${ic('caret')}</button>
     <span class="label">${title}</span>${n === '' ? '' : `<span class="n" data-n>${n}</span>`}<span class="sum">${sum}</span></div>
@@ -471,10 +487,7 @@ fetch('fixture.json')
         '',
         `<div class="box" id="c-list"><div class="item"><form class="form" data-comment><textarea placeholder="Add a comment to ${esc(shortKey(key))}" aria-label="Comment" required></textarea>
         <div class="actions"><button class="btn">Add comment</button></div></form></div>${comments
-          .map(
-            (c) =>
-              `<div class="item"><div class="meta"><b>${esc(c.id)}</b>${esc(who(c.author))}<span class="age">${age(c.at)}</span></div><p>${esc(c.text)}</p></div>`,
-          )
+          .map(commentHtml)
           .join('')}</div>`,
       )}
     </div>
@@ -489,6 +502,7 @@ fetch('fixture.json')
             .join('')}</tbody></table>`
         : '<div class="empty-note">No journal events for this task.</div>'
     }</div>`;
+      modal.dataset.task = key;
       modal.hidden = false;
       mscrim.hidden = false;
       modal.querySelector('[data-close]').focus();
@@ -738,6 +752,15 @@ fetch('fixture.json')
           .forEach((pn) => (pn.hidden = pn.dataset.pane !== tab.dataset.tab));
         return;
       }
+      const read = e.target.closest('[data-read]');
+      if (read) {
+        const c = TG[modal.dataset.task].comments.find((x) => x.id === read.dataset.read);
+        c.unreadBy = [];
+        const item = read.closest('.item');
+        item.querySelector('.meta').innerHTML = commentMeta(c);
+        item.tabIndex = -1;
+        return item.focus({ preventScroll: true });
+      }
       const fu = e.target.closest('[data-followup]');
       if (fu) {
         const it = fu.closest('.item');
@@ -766,10 +789,18 @@ fetch('fixture.json')
       } else {
         const n = modal.querySelector('[data-sec="comments"] [data-n]');
         n.textContent = +n.textContent + 1;
-        it.insertAdjacentHTML(
-          'afterend',
-          `<div class="item"><div class="meta"><b>new</b>you<span class="age">just now</span></div><p>${esc(text)}</p></div>`,
-        );
+        const key = modal.dataset.task;
+        const workers = byKey[key].t.links.sessions.map((s) => `agent:crew/${s.id}`);
+        const c = {
+          id: `C${90 + +n.textContent}`,
+          block: null,
+          author: 'operator',
+          at: new Date(NOW).toISOString(),
+          text,
+          ...(workers.length ? { unreadBy: workers } : {}),
+        };
+        TG[key].comments.push(c);
+        it.insertAdjacentHTML('afterend', commentHtml(c));
         form.reset();
       }
     });

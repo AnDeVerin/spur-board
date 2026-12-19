@@ -28,7 +28,7 @@ import { linkView, moveViews, parsePr, taskView, type Trx } from './board-utils.
 import { CommandError } from './commands.ts';
 import { holdBlocks } from './hold-blocks.ts';
 import { readOpenHolds } from './holds.ts';
-import { orchestratedReviewTasks, reviewsReader } from './block-thread.ts';
+import { unreadBy, unreadComments } from './comment-readers.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
@@ -318,6 +318,7 @@ export function createTaskQueries(deps: {
         if (views.length > 0) approvals.set(link.id, views);
       }
       const subject = taskSubject(task);
+      const readers = await unreadBy(trx, config, task, comments);
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
@@ -334,7 +335,7 @@ export function createTaskQueries(deps: {
         }),
         blocks,
         comments: withoutBlockOpenings(comments, blocks).map((comment) =>
-          commentView(comment, subject),
+          commentView(comment, subject, readers.get(comment.id)),
         ),
         ...(input.why === true ? { why: await why(trx, task) } : {}),
       };
@@ -406,9 +407,10 @@ export function createTaskQueries(deps: {
         .where('acked_at', 'is', null)
         .orderBy('id', 'desc')
         .execute();
-      const comments = [];
+      const comments = (await unreadComments(trx, config, projects, actor)).map(
+        ({ comment, task }) => commentView(comment, taskSubject(task)),
+      );
       const seen = new Set<number>();
-      const listed = new Set<number>();
       for (const notice of notices) {
         if (notice.comment_id === null || seen.has(notice.comment_id)) continue;
         const subject = await rowSubject(trx, notice);
@@ -420,49 +422,14 @@ export function createTaskQueries(deps: {
           .selectAll()
           .where('id', '=', notice.comment_id)
           .executeTakeFirst();
-        if (comment === undefined || comment.acked_revision === comment.revision) continue;
-        listed.add(comment.id);
+        // `unreadComments` lists a comment without a block, which only a course note's notice names.
+        if (
+          comment === undefined ||
+          comment.block_id === null ||
+          comment.acked_revision === comment.revision
+        )
+          continue;
         comments.push(commentView(comment, subject));
-      }
-      const parsedActor = parseActorId(actor);
-      if (parsedActor?.actor === 'agent') {
-        // A reviews task has no worker: its orchestrator reads its comments (`reviewsReader`).
-        const linkedTasks = await trx
-          .selectFrom('task')
-          .innerJoin('link', 'link.task_id', 'task.id')
-          .selectAll('task')
-          .where('task.project', 'in', [...projects])
-          .where('task.flow', '!=', 'reviews')
-          .where('link.entity', '=', 'session')
-          .where('link.role', '=', 'worker')
-          .where('link.banned', '=', 0)
-          .where('link.session_id', '=', parsedActor.actorRef.session)
-          .execute();
-        const reviewTasks = await orchestratedReviewTasks(trx, config, projects, actor);
-        const tasksById = new Map([...linkedTasks, ...reviewTasks].map((task) => [task.id, task]));
-        if (tasksById.size > 0) {
-          const taskComments = await trx
-            .selectFrom('comment')
-            .selectAll()
-            .where('task_id', 'in', [...tasksById.keys()])
-            .where('block_id', 'is', null)
-            .orderBy('id')
-            .execute();
-          for (const comment of taskComments) {
-            const task = comment.task_id === null ? undefined : tasksById.get(comment.task_id);
-            // A course note is also an answer notice: list it once, and to a linked worker its
-            // notice does not address (a worker linked after the note rang another).
-            if (
-              task === undefined ||
-              listed.has(comment.id) ||
-              comment.author === actor ||
-              comment.acked_revision === comment.revision ||
-              !reviewsReader(config, task, comment.author)
-            )
-              continue;
-            comments.push(commentView(comment, taskSubject(task)));
-          }
-        }
       }
       comments.sort((left, right) => Number(left.id.slice(1)) - Number(right.id.slice(1)));
       const rows = await trx

@@ -1278,9 +1278,12 @@ describe('comment shape', () => {
       'text',
       'revision',
       'ackedRevision',
+      'unreadBy',
       'untrusted',
     ]);
-    expect(comment['required']).toEqual(Object.keys(properties));
+    expect(comment['required']).toEqual(
+      Object.keys(properties).filter((key) => key !== 'unreadBy'),
+    );
     expect(properties['untrusted']).toMatchObject({ const: true });
   });
 
@@ -1435,8 +1438,10 @@ describe('snapshot', () => {
     // whenToUse text, and the ticket_not_watchable and tracker_unavailable error codes.
     // #1085 adds the pr-comment watch input and output of block.hold, its example and whenToUse
     // text, and the pr_not_watchable and pr_unavailable error codes.
+    // #1088 adds the optional unreadBy of a comment, filled by task.get, and names in inbox.ack
+    // which comments the operator token acks.
     expect(await catalogVersion(baseline)).toBe(
-      'e9b5621927993a2271f2a9efb3e93638e13a3f4dd3d1d3d16810e8f98ccb1a00',
+      '0afb0abb606a6a565b037e7c9d0d77acff57f90e9f727a6f981084da18be96ce',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

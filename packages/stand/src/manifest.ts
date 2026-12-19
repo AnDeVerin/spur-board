@@ -51,6 +51,7 @@ export const standManifest = z.strictObject({
       tasks: named,
       prs: named,
       blocks: named,
+      comments: named,
       sessions: named,
       sources: named,
       items: named,

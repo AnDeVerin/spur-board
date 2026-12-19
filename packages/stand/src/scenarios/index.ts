@@ -22,6 +22,7 @@ import {
   approvalUncounted,
 } from './approval-freshness.ts';
 import { cardLong } from './card.ts';
+import { commentRead } from './comment-read.ts';
 import { curatorAcrossProjects } from './curator-across-projects.ts';
 import { columnsBasic, columnsBasicJira, columnsUnknown } from './columns-basic.ts';
 import { dispatchCourseCheck, dispatchCourseCheckTo } from './course-check.ts';
@@ -332,6 +333,7 @@ export const SCENARIOS: readonly Scenario[] = [
   holdTicketComment,
   holdPrComment,
   cardLong,
+  commentRead,
   readmeBoard,
   readyMirror,
   showcase,

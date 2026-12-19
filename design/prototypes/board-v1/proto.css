@@ -677,6 +677,17 @@ a.chip:hover {
   margin-left: auto;
   color: var(--color-text-tertiary);
 }
+/* A comment's line: as `.metadata` of the app's task view. */
+.item .meta.line {
+  color: var(--color-text-tertiary);
+  overflow-wrap: anywhere;
+}
+.item .meta .nobr {
+  white-space: nowrap;
+}
+.item .meta .btn {
+  margin-left: auto;
+}
 .item p {
   margin: 0;
   overflow-wrap: anywhere;

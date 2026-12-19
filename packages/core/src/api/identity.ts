@@ -1,6 +1,7 @@
 import { SESSION_STATUSES, actorIdSchema, type ActorId, type Config } from '@spur-board/contracts';
 import type { Store } from '../store/store.ts';
 import { CommandError } from '../app/commands.ts';
+import { sessionEnded } from '../app/comment-readers.ts';
 
 /** A normalized response from the live session-detail endpoint. A null result means 404. */
 export interface LiveSession {
@@ -53,15 +54,7 @@ export async function identifyCaller(
       .where('id', '=', session)
       .executeTakeFirst();
     if (snapshot !== undefined) {
-      if (
-        snapshot.ended_at !== null ||
-        snapshot.raw_state === 'completed' ||
-        snapshot.raw_state === 'killed' ||
-        snapshot.state === 'completed' ||
-        snapshot.state === 'killed'
-      ) {
-        throw new CommandError('forbidden', 'The session has ended.');
-      }
+      if (sessionEnded(snapshot)) throw new CommandError('forbidden', 'The session has ended.');
       return { actor: sessionActor(snapshot.spur_project, session, ports.config) };
     }
     let live: LiveSession | null;

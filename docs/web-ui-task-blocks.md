@@ -1,7 +1,8 @@
 # Web UI: task blocks and comments
 
-The **Blocks** and **Comments** sections of the [task view](web-ui-task-view.md) and its three
-writes: answer, follow up and comment, and the inbox's block panel.
+The **Blocks** and **Comments** sections of the [task view](web-ui-task-view.md) and their
+writes: answer, follow up, comment and mark as read. A block without a task opens in the
+[block panel](web-ui-block-panel.md).
 
 **Blocks** shows the total and the number open, with open blocks first, each
 group newest first by opening time. Each item names its
@@ -29,6 +30,30 @@ ages, excluding block replies. Empty comments read `No comments on this task.` E
 use the same inner padding as Why rows. **Add comment** calls `comment.add` for the task.
 When scrolled, new items do not move the field in use, else the first item shown. A sent comment comes into view if Comments shows and its form kept focus. Answering agent
 blocks, and editing or deleting comments remain outside this view.
+
+## New and read comments
+
+A task comment's line starts with `new` or `read`, as `board inbox` sees it, then its id, author
+and age. A new one names everyone it waits for after `waiting for`: `you`, `<project> / <session>`,
+`orchestrator:agent-review`, or `worker` for a session the Board has not seen. The first
+acknowledgement makes it `read`, an edit `new` again. An unread comment that waits for nobody,
+such as a lone worker's own, has no mark. Opening the view marks nothing. Who reads a comment and who may
+acknowledge it: [addressees](how-board-works-blocks.md#addressees).
+
+**Mark as read** shows only on a comment that waits for you, which is on a review request. It
+calls `inbox.ack` for the revision shown and reads `Marking as read` until the task is reread.
+
+- Board unavailable: disabled, `Cannot mark as read while the board is unavailable.`
+- Failed: `Could not mark the comment as read: <reason>`. Press again to repeat the request.
+- Edited meanwhile: `This comment changed. Read it again, then mark it as read.` The next press
+  marks the new text.
+- Marked, but the reread failed or took over 15 seconds:
+  `Marked as read. Could not refresh the task.` **Refresh task** only rereads (`Refreshing task`);
+  it never marks again.
+
+If the control goes or is disabled while focused, the comment takes focus.
+
+## Forms
 
 The forms retain exact text on failure and announce the error. Blank or whitespace-only text
 and text longer than 20,000 characters are rejected locally. Sending guards against duplicate
@@ -61,27 +86,3 @@ Archived tasks show `This task is archived. Answers and comments cannot be sent.
 and send actions are disabled, preserving pending, failed and newer drafts. Reactivating the
 task enables still-eligible forms again. History and read-only **Refresh task** recovery for an already
 confirmed write remain available while archived.
-
-## Block panel
-
-A task-less block row of the inbox, active or handled, opens the block panel over the retained
-inbox at `?open=block:B<n>` (links write `block%3A`); opening that address opens it alone. Its
-title is `Block B<n>` and its detail the block's project. A box above the block names who raised
-it (Raised by), who it is addressed to (To), when (Since, `hh:mm dd/mm/yy` UTC) and, on a task
-block, its Task. The panel reads `block.get`, then again on its project's changes, on every full
-re-read and on **Retry**; a block not found re-reads only on a full re-read, and a non-block id
-is never read.
-
-The block shows unfolded in the same box as in the task view, with its replies and the same
-rules: an open question to you has an answer form and an answered one **Follow up**. After a send
-the panel says `Refreshing block…`, and **Refresh block** retries a failed read. Any other block
-is read-only with one line saying why: a task block (`On task #7. Answer and follow up in its
-task view.`), one addressed to an agent (`Addressed to curator. Only blocks addressed to you take
-an answer or follow-up here.`), a closed one (`Closed as withdrawn. A closed block takes no
-answer.`) or an open block that is not a question. An unknown id reads `Block not found.`; a
-failed read shows `Could not load the block.` with **Retry** and keeps the shown data.
-
-Close or Escape returns to `?open=inbox` with focus on the row, or on the inbox Close when the
-row is gone; a panel opened from its address closes to the board. Focus stays in the panel while
-it is open, also when its row moves to handled. Back and Forward restore both layers, and a row's
-project is selected once configuration arrives.

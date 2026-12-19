@@ -474,6 +474,46 @@ function Block({ block, replies, now, first }) {
 const newestFirst = (items) =>
   [...items].reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
+/** As in the app: new or read, then id, author and age, who it waits for, and the control. */
+function Comment({ entry, now }) {
+  const [unreadBy, setUnreadBy] = useState(entry.unreadBy);
+  const article = useRef(null);
+  const forYou = unreadBy?.includes('operator') ?? false;
+  const by = `${entry.id}-by`;
+  return (
+    <article
+      ref={article}
+      className={`item ${DS.quiet} ${DS.focusRing}`}
+      aria-labelledby={by}
+      tabIndex={-1}
+    >
+      <div className="block-meta">
+        {unreadBy?.length > 0 && <DS.Chip tone={forYou ? 'you' : 'default'}>new</DS.Chip>}
+        {unreadBy?.length === 0 && <span>read</span>}
+        <span id={by}>
+          {entry.id} · {actorName(entry.author)} ·{' '}
+          <span className="comment-age">{age(entry.at, now)}</span>
+        </span>
+        {unreadBy?.length > 0 && <span>waiting for {unreadBy.map(actorName).join(', ')}</span>}
+        {forYou && (
+          <span className="comment-control">
+            <DS.Button
+              describedBy={by}
+              onClick={() => {
+                setUnreadBy([]);
+                article.current.focus({ preventScroll: true });
+              }}
+            >
+              Mark as read
+            </DS.Button>
+          </span>
+        )}
+      </div>
+      <p className="block-text">{entry.text}</p>
+    </article>
+  );
+}
+
 function NowTab({ value, now }) {
   const blocks = newestFirst(value.blocks).sort(
     (a, b) => Number(b.state === 'open') - Number(a.state === 'open'),
@@ -528,12 +568,7 @@ function NowTab({ value, now }) {
               <DS.Button disabled={comment.trim() === ''}>Add comment</DS.Button>
             </div>
             {comments.map((entry) => (
-              <article key={entry.id} className={`item ${DS.quiet}`}>
-                <div className="block-meta">
-                  {entry.id} · {actorName(entry.author)} · {age(entry.at, now)}
-                </div>
-                <p className="block-text">{entry.text}</p>
-              </article>
+              <Comment key={entry.id} entry={entry} now={now} />
             ))}
           </div>
         </DS.CollapsibleSection>

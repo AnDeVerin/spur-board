@@ -46,7 +46,7 @@ submission.
 
 ## Blocks and comments
 
-**Blocks**, **Comments** and their three writes (answer, follow up, comment):
+**Blocks**, **Comments** and their writes (answer, follow up, comment, mark as read):
 [blocks and comments](web-ui-task-blocks.md).
 
 ## States

@@ -705,7 +705,24 @@
           "block": null,
           "author": "operator",
           "at": "2026-11-15T13:55:00Z",
-          "text": "The spec covers both bindings. A project-level binding wins over the board-wide one."
+          "text": "The spec covers both bindings. A project-level binding wins over the board-wide one.",
+          "unreadBy": ["agent:crew/crew-ada"]
+        },
+        {
+          "id": "C30",
+          "block": null,
+          "author": "operator",
+          "at": "2026-11-15T13:20:00Z",
+          "text": "Keep the config key short: it shows in every error message.",
+          "unreadBy": []
+        },
+        {
+          "id": "C32",
+          "block": null,
+          "author": "agent:conductor/conductor-1",
+          "at": "2026-11-15T14:20:00Z",
+          "text": "The docs page for the binding is ready to read.",
+          "unreadBy": ["operator"]
         }
       ],
       "why": {

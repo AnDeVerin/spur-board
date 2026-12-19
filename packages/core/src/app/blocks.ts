@@ -7,6 +7,7 @@ import {
   VIAS,
   type ActorId,
   type AddresseeRole,
+  type Comment as CommentOutput,
   type Config,
   type EventKind,
   type EventPayload,
@@ -47,6 +48,7 @@ import {
 } from './block-thread.ts';
 import { closedIssue, emit, openReturnBlock, taskPr, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext, type Mutation } from './commands.ts';
+import { addressedToOperator } from './comment-readers.ts';
 import {
   acknowledgeNotification,
   ackConversationNotifications,
@@ -270,7 +272,12 @@ export function answeredVia(value: string | null): Via | null {
   return VIAS.find((via) => via === value) ?? null;
 }
 
-export function commentView(comment: Comment, subject: BlockSubject) {
+/** `unreadBy` is set only by `task.get`, for a comment that has readers or was read. */
+export function commentView(
+  comment: Comment,
+  subject: BlockSubject,
+  unreadBy?: CommentOutput['unreadBy'],
+) {
   return {
     id: commentId(comment.id),
     task: subject.task?.key ?? null,
@@ -280,6 +287,7 @@ export function commentView(comment: Comment, subject: BlockSubject) {
     text: comment.text,
     revision: comment.revision,
     ackedRevision: comment.acked_revision,
+    ...(unreadBy === undefined ? {} : { unreadBy }),
     untrusted: true as const,
   };
 }
@@ -1761,12 +1769,22 @@ export function createBlockMutations(
     return 'handled';
   }
 
+  /** A comment as an ack target; for the operator token it says whether it may be acked. */
+  async function ackCommentTarget(trx: Trx, id: string, actor: ActorId): Promise<ResolvedTarget> {
+    const target = await commentTarget(trx, id);
+    if (actor !== 'operator' || target.kind === 'missing') return target;
+    const comment = await commentById(trx, id);
+    if (comment === undefined || comment.task_id === null) return target;
+    const task = await taskById(trx, comment.task_id);
+    return { ...target, operatorComment: await addressedToOperator(trx, config, task, comment) };
+  }
+
   const ack: Mutation<'inbox.ack'> = {
     id: 'inbox.ack',
-    async resolveTargets(trx, input) {
+    async resolveTargets(trx, input, actor) {
       return Promise.all(
         input.entries.map(async ({ id }) => {
-          if (id.startsWith('C')) return commentTarget(trx, id);
+          if (id.startsWith('C')) return ackCommentTarget(trx, id, actor);
           if (id.startsWith('T')) return turnTarget(trx, id);
           if (id.startsWith('N')) {
             const notice = await notificationByRingId(trx, id);

@@ -1,5 +1,5 @@
 {
-  "version": "e548d65e011a06bb51d840fe5aee5c042999cce5d102e950f5f25c3a6d147ea0",
+  "version": "c24573ccfa6388c9c971fd9269c0b5da6d2a49e148aa9d9e6b3ba02e950f0a5d",
   "grants": [
     "operator",
     "project-agent",
@@ -5081,6 +5081,18 @@
                 "revision": 1,
                 "ackedRevision": null,
                 "untrusted": true
+              },
+              {
+                "id": "C4",
+                "task": "PROJ-123",
+                "block": null,
+                "author": "operator",
+                "at": "2026-01-05T09:30:00.000Z",
+                "text": "Target v2.",
+                "revision": 1,
+                "ackedRevision": null,
+                "untrusted": true,
+                "unreadBy": ["agent:web/web-7"]
               }
             ]
           }
@@ -6758,6 +6770,44 @@
                   ],
                   "description": "Last acknowledged revision, or null."
                 },
+                "unreadBy": {
+                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          { "type": "string", "const": "operator" },
+                          { "type": "string", "const": "system" },
+                          {
+                            "type": "string",
+                            "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                          }
+                        ],
+                        "description": "Actor: operator, system, or agent:<project>/<session>."
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "operator",
+                          "curator",
+                          "orchestrator:todo",
+                          "orchestrator:triage",
+                          "orchestrator:ready-for-dev",
+                          "orchestrator:dev",
+                          "orchestrator:review",
+                          "orchestrator:product-review",
+                          "orchestrator:external-review",
+                          "orchestrator:qa",
+                          "orchestrator:ready-to-merge",
+                          "orchestrator:done",
+                          "orchestrator:agent-review",
+                          "worker"
+                        ]
+                      }
+                    ]
+                  }
+                },
                 "untrusted": {
                   "type": "boolean",
                   "const": true,
@@ -8407,6 +8457,44 @@
                   ],
                   "description": "Last acknowledged revision, or null."
                 },
+                "unreadBy": {
+                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          { "type": "string", "const": "operator" },
+                          { "type": "string", "const": "system" },
+                          {
+                            "type": "string",
+                            "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                          }
+                        ],
+                        "description": "Actor: operator, system, or agent:<project>/<session>."
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "operator",
+                          "curator",
+                          "orchestrator:todo",
+                          "orchestrator:triage",
+                          "orchestrator:ready-for-dev",
+                          "orchestrator:dev",
+                          "orchestrator:review",
+                          "orchestrator:product-review",
+                          "orchestrator:external-review",
+                          "orchestrator:qa",
+                          "orchestrator:ready-to-merge",
+                          "orchestrator:done",
+                          "orchestrator:agent-review",
+                          "worker"
+                        ]
+                      }
+                    ]
+                  }
+                },
                 "untrusted": {
                   "type": "boolean",
                   "const": true,
@@ -9456,7 +9544,7 @@
       "mcp": {
         "name": "inbox_ack",
         "key": "idempotencyKey",
-        "whenToUse": "Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not, except a reviews-flow turn (takeover_required). Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet.",
+        "whenToUse": "Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not, except a reviews-flow turn (takeover_required). Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet. The operator token acks a comment only when it is a task comment addressed to the operator.",
         "whenNotToUse": "Use inbox_get to inspect them first; the operator finds the turns addressed to it with inbox_operator.",
         "destructive": true
       },
@@ -11162,6 +11250,41 @@
                 ],
                 "description": "Last acknowledged revision, or null."
               },
+              "unreadBy": {
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        { "type": "string", "const": "operator" },
+                        { "type": "string", "const": "system" },
+                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      ],
+                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "operator",
+                        "curator",
+                        "orchestrator:todo",
+                        "orchestrator:triage",
+                        "orchestrator:ready-for-dev",
+                        "orchestrator:dev",
+                        "orchestrator:review",
+                        "orchestrator:product-review",
+                        "orchestrator:external-review",
+                        "orchestrator:qa",
+                        "orchestrator:ready-to-merge",
+                        "orchestrator:done",
+                        "orchestrator:agent-review",
+                        "worker"
+                      ]
+                    }
+                  ]
+                }
+              },
               "untrusted": {
                 "type": "boolean",
                 "const": true,
@@ -11322,6 +11445,41 @@
                   { "type": "null" }
                 ],
                 "description": "Last acknowledged revision, or null."
+              },
+              "unreadBy": {
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        { "type": "string", "const": "operator" },
+                        { "type": "string", "const": "system" },
+                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      ],
+                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "operator",
+                        "curator",
+                        "orchestrator:todo",
+                        "orchestrator:triage",
+                        "orchestrator:ready-for-dev",
+                        "orchestrator:dev",
+                        "orchestrator:review",
+                        "orchestrator:product-review",
+                        "orchestrator:external-review",
+                        "orchestrator:qa",
+                        "orchestrator:ready-to-merge",
+                        "orchestrator:done",
+                        "orchestrator:agent-review",
+                        "worker"
+                      ]
+                    }
+                  ]
+                }
               },
               "untrusted": {
                 "type": "boolean",
@@ -12492,6 +12650,41 @@
                 ],
                 "description": "Last acknowledged revision, or null."
               },
+              "unreadBy": {
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        { "type": "string", "const": "operator" },
+                        { "type": "string", "const": "system" },
+                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      ],
+                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "operator",
+                        "curator",
+                        "orchestrator:todo",
+                        "orchestrator:triage",
+                        "orchestrator:ready-for-dev",
+                        "orchestrator:dev",
+                        "orchestrator:review",
+                        "orchestrator:product-review",
+                        "orchestrator:external-review",
+                        "orchestrator:qa",
+                        "orchestrator:ready-to-merge",
+                        "orchestrator:done",
+                        "orchestrator:agent-review",
+                        "worker"
+                      ]
+                    }
+                  ]
+                }
+              },
               "untrusted": {
                 "type": "boolean",
                 "const": true,
@@ -12648,6 +12841,41 @@
                   { "type": "null" }
                 ],
                 "description": "Last acknowledged revision, or null."
+              },
+              "unreadBy": {
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        { "type": "string", "const": "operator" },
+                        { "type": "string", "const": "system" },
+                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      ],
+                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "operator",
+                        "curator",
+                        "orchestrator:todo",
+                        "orchestrator:triage",
+                        "orchestrator:ready-for-dev",
+                        "orchestrator:dev",
+                        "orchestrator:review",
+                        "orchestrator:product-review",
+                        "orchestrator:external-review",
+                        "orchestrator:qa",
+                        "orchestrator:ready-to-merge",
+                        "orchestrator:done",
+                        "orchestrator:agent-review",
+                        "worker"
+                      ]
+                    }
+                  ]
+                }
               },
               "untrusted": {
                 "type": "boolean",
@@ -12960,6 +13188,44 @@
                     { "type": "null" }
                   ],
                   "description": "Last acknowledged revision, or null."
+                },
+                "unreadBy": {
+                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          { "type": "string", "const": "operator" },
+                          { "type": "string", "const": "system" },
+                          {
+                            "type": "string",
+                            "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                          }
+                        ],
+                        "description": "Actor: operator, system, or agent:<project>/<session>."
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "operator",
+                          "curator",
+                          "orchestrator:todo",
+                          "orchestrator:triage",
+                          "orchestrator:ready-for-dev",
+                          "orchestrator:dev",
+                          "orchestrator:review",
+                          "orchestrator:product-review",
+                          "orchestrator:external-review",
+                          "orchestrator:qa",
+                          "orchestrator:ready-to-merge",
+                          "orchestrator:done",
+                          "orchestrator:agent-review",
+                          "worker"
+                        ]
+                      }
+                    ]
+                  }
                 },
                 "untrusted": {
                   "type": "boolean",

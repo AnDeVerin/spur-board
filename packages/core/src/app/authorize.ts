@@ -35,7 +35,13 @@ export interface AuthorizationTarget {
  * `id` identifies the object actually resolved for an input ID in a batch.
  */
 export type ResolvedTarget =
-  | { readonly kind: 'found'; readonly value: AuthorizationTarget; readonly id?: string }
+  | {
+      readonly kind: 'found';
+      readonly value: AuthorizationTarget;
+      readonly id?: string;
+      /** Set on an `inbox.ack` comment of the operator token: whether it is addressed to it. */
+      readonly operatorComment?: boolean;
+    }
   | { readonly kind: 'missing'; readonly id?: string };
 
 export interface AuthorizationState {

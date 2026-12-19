@@ -77,7 +77,10 @@ opens the one task of the fixture. Narrow screen: the same URLs at 375px.
 - A closed block whose reason fits three lines and that has no replies and no outcome line has
   no fold control and no caret.
 - Blocks keep the app's order: open first, then newest first by opening time.
-- Comments put the form on top, then the comments newest first.
+- Comments put the form on top, then the comments newest first. Each line starts with `new` or `read`
+  and names who a new one waits for: `C238` is read, `C240` waits for the worker, `C242` waits for
+  the operator and has **Mark as read**. The fixture holds dev tasks only; in the app the control
+  shows only where the board addresses a comment to the operator, which is on a review request.
 
 ### History
 

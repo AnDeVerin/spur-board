@@ -68,6 +68,9 @@ On the live board:
   (`#523`), mergeability unknown (`#510`), a pull request linked but not observed yet (`#515`).
 - Blocks: in `#509`, `B89` is open for the operator and `B84` was answered in Slack; in `#511`, `B81` was answered
   on the board. Answer `B89` to see "answered on the board".
+- Comments: in `#509`, `C30` is read, `C31` is new and waits for the worker, `C32` is new, waits for the operator
+  and has **Mark as read**. The fixture holds dev tasks only; in the app the control shows only where the board
+  addresses a comment to the operator, which is on a review request.
 - Every task has its own History tab, from its journal events.
 
 ## Proposed parts
@@ -179,7 +182,7 @@ issue are pending there; the rest are on `main`. The fixture carries no field th
 | Why it is here                                                   | `task.get` `why.column` (the shadow column in shadow mode), `why.gates[].column`, `.conditions[].condition`, `.state`, `.reason`, `why.holds[]`; next column from `config.get` column order                                                                          | main                             |
 | Blocks                                                           | `task.get` `blocks[].id`, `.author`, `.addressee`, `.reason`, `.at`, `.state`, `.outcome`, `.unblockedAt`                                                                                                                                                            | main                             |
 | Block answered via                                               | `task.get` `blocks[].answeredVia`                                                                                                                                                                                                                                    | #532                             |
-| Block answer, comments                                           | `task.get` `comments[].id`, `.block`, `.author`, `.at`, `.text`                                                                                                                                                                                                      | main                             |
+| Block answer, comments                                           | `task.get` `comments[].id`, `.block`, `.author`, `.at`, `.text`, `.unreadBy`                                                                                                                                                                                         | main                             |
 | History (per task key)                                           | `task.history` `events[].at`, `.kind`, `.actor`, `.summary`                                                                                                                                                                                                          | main (#526)                      |
 | Inbox items                                                      | `inbox.operator` `items[].id`, `.project`, `.kind`, `.text`, `.at`, `.task` (full key), `.severity`, `.column`                                                                                                                                                       | #532                             |
 | Recently handled                                                 | `inbox.operator` `handled[]`, the same fields plus `.answeredVia`                                                                                                                                                                                                    | #532                             |
