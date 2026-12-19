@@ -14,6 +14,7 @@ import {
 import type { BoardConfig, BoardData, BoardTask, HistoryState, TaskState } from './data.ts';
 import { KeepReadingPlace } from './KeepReadingPlace.tsx';
 import { TaskBlock } from './TaskBlock.tsx';
+import { TaskComment } from './TaskComment.tsx';
 import { TaskWrite } from './TaskWrite.tsx';
 import { TaskHistory } from './TaskHistory.tsx';
 import { TaskMove } from './MoveForm.tsx';
@@ -28,7 +29,6 @@ import { isReviewRow, requestRef, sameRef } from './reviews.ts';
 import { isDevColumn, mirrorRefusal, shortKey, type BoardColumnConfig } from './model.ts';
 import {
   actorDisplayName,
-  age,
   linkChips,
   type LinkChip,
   newestFirst,
@@ -46,6 +46,12 @@ const tabs = (now: string) => [
   { value: 'now', label: now },
   { value: 'history', label: 'History' },
 ];
+
+/** The writes of Blocks and Comments, and the read after them. */
+type DiscussionWrites = Pick<
+  BoardData,
+  'answerIntent' | 'followUpIntent' | 'commentIntent' | 'readCommentIntent' | 'refreshTask'
+>;
 
 /** The ticket title line: a skeleton until `status.get` settles, none without a held row. */
 export type TaskTitle = { state: 'loading' } | { state: 'ready'; text: string } | { state: 'none' };
@@ -78,6 +84,7 @@ export function TaskView({
   answerIntent,
   followUpIntent,
   commentIntent,
+  readCommentIntent,
   submitTurnIntent,
   returnTurnIntent,
   endWaitIntent,
@@ -97,9 +104,6 @@ export function TaskView({
   unavailable: string | undefined;
   /** A board banner the view repeats on both tabs, since the board behind it is inert. */
   notice: ReactNode;
-  answerIntent: BoardData['answerIntent'];
-  followUpIntent: BoardData['followUpIntent'];
-  commentIntent: BoardData['commentIntent'];
   submitTurnIntent: BoardData['submitTurnIntent'];
   returnTurnIntent: BoardData['returnTurnIntent'];
   endWaitIntent: BoardData['endWaitIntent'];
@@ -110,7 +114,6 @@ export function TaskView({
   /** `columns.describe` of the chosen project, which names the reviews columns. */
   described: BoardColumns | undefined;
   drafts: BoardData['drafts'];
-  refreshTask: BoardData['refreshTask'];
   moveIntent: BoardData['moveIntent'];
   /** Why moves cannot be sent now; undefined while they can. */
   moveUnavailable: string | undefined;
@@ -132,7 +135,7 @@ export function TaskView({
   onRetry: () => void;
   onHistory: (shown: boolean) => void;
   onRetryHistory: () => void;
-}) {
+} & DiscussionWrites) {
   const [tab, setTab] = useState('now');
   // The Turn section's re-read after a write has not answered: Why names no holder either.
   const [turnStale, setTurnStale] = useState(false);
@@ -362,6 +365,7 @@ export function TaskView({
                       answerIntent={answerIntent}
                       followUpIntent={followUpIntent}
                       commentIntent={commentIntent}
+                      readCommentIntent={readCommentIntent}
                       drafts={drafts}
                       refreshTask={refreshTask}
                     />
@@ -426,6 +430,7 @@ function TaskDiscussion({
   answerIntent,
   followUpIntent,
   commentIntent,
+  readCommentIntent,
   drafts,
   refreshTask,
 }: {
@@ -436,18 +441,13 @@ function TaskDiscussion({
   config: BoardConfig | undefined;
   now: number;
   unavailable: string | undefined;
-  answerIntent: BoardData['answerIntent'];
-  followUpIntent: BoardData['followUpIntent'];
-  commentIntent: BoardData['commentIntent'];
   drafts: BoardData['drafts'];
-  refreshTask: BoardData['refreshTask'];
-}) {
+} & DiscussionWrites) {
   const name = (actor: string) => actorDisplayName(actor, config);
   const blocks = newestFirst(value.blocks).sort(
     (a, b) => Number(b.state === 'open') - Number(a.state === 'open'),
   );
   const comments = newestFirst(value.comments.filter((comment) => comment.block === null));
-  const metadata = (author: string, at: string) => `${name(author)} · ${age(at, now)}`;
   // Blocks whose follow-up was opened: their answer's "Answer sent." line gives way to it.
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
   // The operator's own comment comes into view once a re-read shows it, by the smallest scroll:
@@ -516,16 +516,16 @@ function TaskDiscussion({
           </div>
           {comments.length === 0 && <p className={styles.empty}>No comments on this task.</p>}
           {comments.map((comment) => (
-            <article
+            <TaskComment
               key={comment.id}
               ref={comment.id === sent ? sentItem : undefined}
-              className={`${quiet} ${styles.item ?? ''}`}
-            >
-              <div className={styles.metadata}>
-                {comment.id} · {metadata(comment.author, comment.at)}
-              </div>
-              <p className={styles.text}>{comment.text}</p>
-            </article>
+              comment={comment}
+              name={name}
+              now={now}
+              unavailable={unavailable}
+              readCommentIntent={readCommentIntent}
+              refreshTask={refreshTask}
+            />
           ))}
         </div>
       </TaskSection>

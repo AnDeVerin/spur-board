@@ -16,7 +16,13 @@ export class BoardUnavailableError extends Error {
 export function createBoardIntent(api: ReturnType<typeof createApi>, unavailable: () => boolean) {
   return <
     K extends
-      'item.close' | 'task.move' | 'task.order' | 'task.wait' | 'review.take' | 'review.round',
+      | 'inbox.ack'
+      | 'item.close'
+      | 'task.move'
+      | 'task.order'
+      | 'task.wait'
+      | 'review.take'
+      | 'review.round',
   >(
     id: K,
     input: Parameters<typeof createMutationIntent<K>>[2],

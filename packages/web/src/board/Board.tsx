@@ -507,6 +507,7 @@ export function Board({ data }: { data: BoardData }) {
           answerIntent={data.answerIntent}
           followUpIntent={data.followUpIntent}
           commentIntent={data.commentIntent}
+          readCommentIntent={data.readCommentIntent}
           submitTurnIntent={data.submitTurnIntent}
           returnTurnIntent={data.returnTurnIntent}
           endWaitIntent={data.endWaitIntent}

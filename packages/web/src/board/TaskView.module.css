@@ -76,8 +76,9 @@
   border: var(--size-hairline) solid var(--color-border-default);
 }
 /* The margin keeps a sent comment clear of the section header, which sticks below the ring the
-   panel leaves at its top. */
+   panel leaves at its top. Positioned, so a comment's hidden status line stays inside it. */
 .item {
+  position: relative;
   scroll-margin-top: calc(var(--width-ring) + var(--offset-ring) + var(--size-section-header));
   padding: var(--space-2) var(--space-2-5);
   display: flex;
@@ -96,6 +97,16 @@
   color: var(--color-text-tertiary);
   font-size: var(--text-micro);
   overflow-wrap: anywhere;
+}
+/* Names in the line wrap, anywhere in a long one; a comment's age never breaks. */
+.age {
+  white-space: nowrap;
+}
+/* Why a comment cannot be marked as read now, or that its mark is not shown yet. */
+.message {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
 }
 .text {
   margin: 0;
