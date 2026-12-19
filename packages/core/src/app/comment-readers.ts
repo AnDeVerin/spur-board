@@ -157,7 +157,7 @@ function readsAs(config: Config, project: string, reader: CommentReader, actor: 
 
 /**
  * The `unreadBy` of each comment without a block on `task`, by comment ID: empty once the current
- * revision is acknowledged, whoever did it. A comment nobody can acknowledge has no entry.
+ * revision is acknowledged, whoever did it. A comment that waits for nobody has no entry.
  */
 export async function unreadBy(
   trx: Trx,

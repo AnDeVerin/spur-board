@@ -36,8 +36,8 @@ blocks, and editing or deleting comments remain outside this view.
 A task comment's line starts with `new` or `read`, as `board inbox` sees it, then its id, author
 and age. A new one names everyone it waits for after `waiting for`: `you`, `<project> / <session>`,
 `orchestrator:agent-review`, or `worker` for a session the Board has not seen. The first
-acknowledgement makes it `read`, an edit `new` again. An unread comment nobody can acknowledge, such
-as a lone worker's own, has no mark. Opening the view marks nothing. Who reads a comment and who may
+acknowledgement makes it `read`, an edit `new` again. An unread comment that waits for nobody,
+such as a lone worker's own, has no mark. Opening the view marks nothing. Who reads a comment and who may
 acknowledge it: [addressees](how-board-works-blocks.md#addressees).
 
 **Mark as read** shows only on a comment that waits for you, which is on a review request. It

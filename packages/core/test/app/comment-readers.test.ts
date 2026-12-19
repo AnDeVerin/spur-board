@@ -266,7 +266,7 @@ describe('readers of a comment on a dev task', () => {
     expect(await b.marks(DEV_ARCHIVED)).toEqual({ [archived]: everyone });
   });
 
-  it('has no mark without a reader that can acknowledge', async () => {
+  it('has no mark when it waits for nobody', async () => {
     const b = await board({ [DEV]: ['w-1', 'banned', 'ended', 'completed', 'killed', 'foreign'] });
     const own = await b.add(W1, DEV);
     const other = await b.add('operator', DEV_ARCHIVED);

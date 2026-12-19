@@ -24,7 +24,7 @@ export const commentSchema = z
       .array(z.union([actorIdSchema, z.enum(ADDRESSEE_ROLES)]))
       .optional()
       .describe(
-        'In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.',
+        'In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.',
       ),
     untrusted: z
       .literal(true)

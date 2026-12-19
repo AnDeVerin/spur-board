@@ -1441,7 +1441,7 @@ describe('snapshot', () => {
     // #1088 adds the optional unreadBy of a comment, filled by task.get, and names in inbox.ack
     // which comments the operator token acks.
     expect(await catalogVersion(baseline)).toBe(
-      '2292af732244cc994611ee0ceda9bf538bd89efe2b6ae294868a5b094cdb3255',
+      '0afb0abb606a6a565b037e7c9d0d77acff57f90e9f727a6f981084da18be96ce',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

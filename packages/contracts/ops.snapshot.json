@@ -1,5 +1,5 @@
 {
-  "version": "85c3762df81f2666814949c79b401ba0ebdc1709209682a66c67bdfde0191d24",
+  "version": "c24573ccfa6388c9c971fd9269c0b5da6d2a49e148aa9d9e6b3ba02e950f0a5d",
   "grants": [
     "operator",
     "project-agent",
@@ -6771,7 +6771,7 @@
                   "description": "Last acknowledged revision, or null."
                 },
                 "unreadBy": {
-                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                   "type": "array",
                   "items": {
                     "anyOf": [
@@ -8458,7 +8458,7 @@
                   "description": "Last acknowledged revision, or null."
                 },
                 "unreadBy": {
-                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                   "type": "array",
                   "items": {
                     "anyOf": [
@@ -11251,7 +11251,7 @@
                 "description": "Last acknowledged revision, or null."
               },
               "unreadBy": {
-                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                 "type": "array",
                 "items": {
                   "anyOf": [
@@ -11447,7 +11447,7 @@
                 "description": "Last acknowledged revision, or null."
               },
               "unreadBy": {
-                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                 "type": "array",
                 "items": {
                   "anyOf": [
@@ -12651,7 +12651,7 @@
                 "description": "Last acknowledged revision, or null."
               },
               "unreadBy": {
-                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                 "type": "array",
                 "items": {
                   "anyOf": [
@@ -12843,7 +12843,7 @@
                 "description": "Last acknowledged revision, or null."
               },
               "unreadBy": {
-                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                 "type": "array",
                 "items": {
                   "anyOf": [
@@ -13190,7 +13190,7 @@
                   "description": "Last acknowledged revision, or null."
                 },
                 "unreadBy": {
-                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when nobody can acknowledge it, on a comment in a block, in other operations and from an older daemon.",
+                  "description": "In task.get, for a comment without a block: who has the current revision unread in board inbox, where operator is the token and every operator session, and worker is a linked session the board has not seen yet. Empty once anyone acknowledged that revision; absent when it waits for nobody, on a comment in a block, in other operations and from an older daemon.",
                   "type": "array",
                   "items": {
                     "anyOf": [
