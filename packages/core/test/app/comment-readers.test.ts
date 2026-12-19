@@ -5,6 +5,7 @@ import {
   type Comment,
   type Config,
 } from '@spur-board/contracts';
+import type { KyselyPlugin } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createApply,
@@ -171,9 +172,24 @@ async function board(links: Readonly<Record<string, readonly string[]>> = {}) {
         expect((error as CommandError).code).toBe('forbidden');
         return null;
       });
+    /** The `C<n>` of every comment row the queries of `actor`'s `inbox.get` return. */
+    const loaded = async (actor: ActorId) => {
+      const ids = new Set<string>();
+      const recorder: KyselyPlugin = {
+        transformQuery: ({ node }) => node,
+        transformResult: ({ result }) => {
+          for (const row of result.rows)
+            if ('acked_revision' in row) ids.add(`C${String(row['id'])}`);
+          return Promise.resolve(result);
+        },
+      };
+      await registry['inbox.get'].run(store.db.withPlugin(recorder), {}, actor);
+      return [...ids];
+    };
     return {
       comments,
       inbox,
+      loaded,
       caller,
       add: async (actor: ActorId, task: string, block?: string) =>
         (
@@ -391,6 +407,37 @@ describe('readers of a comment on a reviews task', () => {
       [byOrchestrator]: undefined,
     });
     await expect(b.ack('operator', byOrchestrator)).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
+describe('the comments inbox.get loads', () => {
+  it('leaves reviews tasks out for a worker, and loads them only where a role reads them', async () => {
+    const b = await board({ [DEV]: ['w-1'], [BOUND]: ['w-1'] });
+    const dev = await b.add('operator', DEV);
+    const bound = await b.add('operator', BOUND);
+    const unbound = await b.add('agent:free-web/foreign', UNBOUND);
+    expect(await b.loaded(W1)).toEqual([dev]);
+    expect(await b.loaded(W2)).toEqual([]);
+    expect(await b.loaded(REV)).toEqual([bound]);
+    expect(await b.loaded(REV_B)).toEqual([]);
+    expect(await b.loaded('operator')).toEqual([bound, unbound]);
+  });
+
+  it('covers a Spur project that is the operator of one project and reviews for another', async () => {
+    const b = await board();
+    const toOperator = await b.add(REV, BOUND);
+    await b.add('operator', BOUND);
+    const toReviewer = await b.add('operator', UNBOUND);
+    const reviewing = {
+      ...free,
+      spurProjects: [
+        { name: 'free-web', role: 'worker' },
+        { name: 'boss', role: 'orchestrator' },
+      ],
+      flows: { reviews: { mode: 'on', orchestrator: 'boss' } },
+    };
+    const both = b.running(boardOf(proj('rev'), reviewing));
+    expect(await both.inbox(BOSS)).toEqual([toOperator, toReviewer]);
   });
 });
 

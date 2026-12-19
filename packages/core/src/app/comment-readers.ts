@@ -30,6 +30,9 @@ interface CommentReader {
   readonly session?: string;
 }
 
+/** The roles `reviewsAddressee` can address a comment on a reviews task to. */
+const REVIEWS_READERS = ['operator', 'orchestrator:agent-review'] as const;
+
 /** Whether the board refuses every call of a session as ended (`identifyCaller`). */
 export function sessionEnded(
   snapshot: Pick<Snapshot, 'ended_at' | 'raw_state' | 'state'>,
@@ -112,35 +115,41 @@ async function addressedReaders(
             .execute()
         ).map((row) => [row.id, row]),
   );
-  for (const { task, project } of configured) {
-    const linked = links.flatMap((link) =>
-      link.task_id === task.id && link.session_id !== null ? [link.session_id] : [],
-    );
-    for (const comment of comments) {
-      if (comment.task_id !== task.id || comment.block_id !== null) continue;
-      const readers: CommentReader[] = [];
-      const notice = notices.find((entry) => entry.comment_id === comment.id);
-      const rung = notice?.recipient_session ?? null;
-      const author = parseActorId(comment.author);
-      for (const id of new Set(rung === null ? linked : [...linked, rung])) {
-        const reader = sessionReader(project, id, snapshots.get(id));
-        if (reader === null) continue;
-        const own = author?.actor === 'agent' && author.actorRef.session === id;
-        // A course note's ring is matched by session ID only, so any Spur project name will do.
-        if (
-          (task.flow !== 'reviews' && linked.includes(id) && !own) ||
-          (notice !== undefined &&
-            (await notificationAddressedTo(trx, notice, `agent:worker/${id}`, config)))
-        )
-          readers.push(reader);
-      }
-      if (task.flow === 'reviews' && task.membership === 'active') {
-        const role = reviewsAddressee(config, task, 'worker', comment.author);
-        if (role !== 'operator' || !isOperator(comment.author, config, task.project))
-          readers.push({ name: role });
-      }
-      result.set(comment.id, readers);
+  const byTask = new Map(
+    configured.map(({ task, project }) => [task.id, { task, project, linked: new Set<string>() }]),
+  );
+  for (const link of links)
+    if (link.session_id !== null) byTask.get(link.task_id)?.linked.add(link.session_id);
+  const newest = new Map<number, (typeof notices)[number]>();
+  for (const notice of notices)
+    if (notice.comment_id !== null && !newest.has(notice.comment_id))
+      newest.set(notice.comment_id, notice);
+  for (const comment of comments) {
+    const on = comment.task_id === null ? undefined : byTask.get(comment.task_id);
+    if (on === undefined || comment.block_id !== null) continue;
+    const { task, project, linked } = on;
+    const readers: CommentReader[] = [];
+    const notice = newest.get(comment.id);
+    const rung = notice?.recipient_session ?? null;
+    const author = parseActorId(comment.author);
+    for (const id of rung === null ? linked : new Set([...linked, rung])) {
+      const reader = sessionReader(project, id, snapshots.get(id));
+      if (reader === null) continue;
+      const own = author?.actor === 'agent' && author.actorRef.session === id;
+      // A course note's ring is matched by session ID only, so any Spur project name will do.
+      if (
+        (task.flow !== 'reviews' && linked.has(id) && !own) ||
+        (notice !== undefined &&
+          (await notificationAddressedTo(trx, notice, `agent:worker/${id}`, config)))
+      )
+        readers.push(reader);
     }
+    if (task.flow === 'reviews' && task.membership === 'active') {
+      const role = reviewsAddressee(config, task, 'worker', comment.author);
+      if (role !== 'operator' || !isOperator(comment.author, config, task.project))
+        readers.push({ name: role });
+    }
+    result.set(comment.id, readers);
   }
   return result;
 }
@@ -153,6 +162,11 @@ function readsAs(config: Config, project: string, reader: CommentReader, actor: 
   return reader.session === undefined
     ? parsed.actorRef.project === columnOrchestrator(config, project, 'agent-review')
     : parsed.actorRef.session === reader.session;
+}
+
+/** Whether `actor` can read comments on reviews tasks of `project` by its role there. */
+function readsReviews(config: Config, project: string, actor: ActorId): boolean {
+  return REVIEWS_READERS.some((name) => readsAs(config, project, { name }, actor));
 }
 
 /**
@@ -187,25 +201,34 @@ export async function unreadComments(
   if (projects.size === 0) return [];
   const parsed = parseActorId(actor);
   const session = parsed?.actor === 'agent' ? parsed.actorRef.session : null;
-  // Only tasks that can have a reader in `actor`; `addressedReaders` then decides per comment.
+  const reviewing = [...projects].filter((id) => readsReviews(config, id, actor));
+  // Only tasks that can have a reader in `actor`, so a worker never loads the comments of reviews
+  // tasks; `addressedReaders` then decides per comment.
   const tasks = await trx
     .selectFrom('task')
     .selectAll()
     .where('project', 'in', [...projects])
     .where((eb) =>
       eb.or([
-        eb.and([eb('flow', '=', 'reviews'), eb('membership', '=', 'active')]),
-        eb(
-          'id',
-          'in',
-          eb
-            .selectFrom('link')
-            .select('task_id')
-            .where('entity', '=', 'session')
-            .where('role', '=', 'worker')
-            .where('banned', '=', 0)
-            .where('session_id', '=', session),
-        ),
+        eb.and([
+          eb('project', 'in', reviewing),
+          eb('flow', '=', 'reviews'),
+          eb('membership', '=', 'active'),
+        ]),
+        eb.and([
+          eb('flow', '!=', 'reviews'),
+          eb(
+            'id',
+            'in',
+            eb
+              .selectFrom('link')
+              .select('task_id')
+              .where('entity', '=', 'session')
+              .where('role', '=', 'worker')
+              .where('banned', '=', 0)
+              .where('session_id', '=', session),
+          ),
+        ]),
         eb(
           'id',
           'in',
