@@ -1,7 +1,8 @@
 /** Browser-safe `block.get` schemas: one block, a project-level block too, with its replies. */
 import { z } from 'zod';
 import { blockIdSchema } from '../ids.ts';
-import { commentSchema, taskBlockViewSchema } from './schemas.ts';
+import { commentSchema } from './comment-schema.ts';
+import { taskBlockViewSchema } from './schemas.ts';
 
 export const blockGetInputSchema = z.strictObject({ block: blockIdSchema });
 export const blockGetOutputSchema = z.strictObject({

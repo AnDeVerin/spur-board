@@ -45,6 +45,7 @@ import {
 } from './review-schemas.ts';
 import { z } from 'zod';
 import { blockGetInputSchema, blockGetOutputSchema } from './block-get-schemas.ts';
+import { commentSchema } from './comment-schema.ts';
 import { configViewSchema } from './config-view-schema.ts';
 import { columnsDescribeOutputSchema } from './columns-schema.ts';
 import { BLOCK_TYPES, TOKEN_STATUSES } from '../enums.ts';
@@ -52,7 +53,7 @@ import { webUrl } from '../facts.ts';
 import { blockIdSchema, commentIdSchema, taskKeyInputSchema, taskKeySchema } from '../ids.ts';
 import { defineOperation } from './define.ts';
 import { SCHEMA_ROLES, schemaGetOutputSchema } from './schema-get-schema.ts';
-import { blockViewSchema, commentSchema, taskViewSchema, taskWhySchema } from './schemas.ts';
+import { blockViewSchema, taskViewSchema, taskWhySchema } from './schemas.ts';
 import { type turnHandedSchema, turnViewSchema } from './turn-schemas.ts';
 
 /** Longest free text an input takes: comments, questions, answers and reasons. */
@@ -508,7 +509,7 @@ export const OPERATIONS = [
             { ...question, answeredVia: null },
             { ...codeBlock, answeredVia: null },
           ],
-          comments: [comment],
+          comments: [comment, { ...comment, id: 'C4', block: null, unreadBy: ['agent:web/web-7'] }],
         },
       },
       {
@@ -802,7 +803,7 @@ export const OPERATIONS = [
       'Mark comments, blocks addressed to the caller, turns or doorbell rings as read; acking a turn makes the caller its taker.',
     mcp: {
       whenToUse:
-        'Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not, except a reviews-flow turn (takeover_required). Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet.',
+        'Mark handled inbox items or a ring ID like N18-1 read; an item handled before comes back under alreadyHandled. The operator acks a turn ID, with or without Slack, to take a turn addressed to the operator or to take over an open orchestrator turn, taken or not, except a reviews-flow turn (takeover_required). Without Slack and with an operator Spur project, it also acks a block ID addressed to the operator, whether or not its ring was sent yet. The operator token acks a comment only when it is a task comment addressed to the operator.',
       whenNotToUse:
         'Use inbox_get to inspect them first; the operator finds the turns addressed to it with inbox_operator.',
     },

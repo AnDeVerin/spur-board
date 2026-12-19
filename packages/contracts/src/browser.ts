@@ -13,6 +13,7 @@ import { EVENT_KINDS } from './events.ts';
 import { actorIdSchema, blockIdSchema, itemIdSchema, taskKeyInputSchema } from './ids.ts';
 import { SPACE_IDS } from './gateway/schemas.ts';
 import { blockReadOperations } from './ops/block-get-schemas.ts';
+import { commentSchema } from './ops/comment-schema.ts';
 import { statusBindingsSchema } from './ops/bindings-schema.ts';
 import { configViewSchema } from './ops/config-view-schema.ts';
 import { columnsDescribeOutputSchema } from './ops/columns-schema.ts';
@@ -21,7 +22,6 @@ import { inboxEntrySchema, inboxHandledSchema } from './ops/inbox-schemas.ts';
 import { sourceViewSchema } from './ops/source-view-schema.ts';
 import {
   blockViewSchema,
-  commentSchema,
   itemViewSchema,
   linkViewSchema,
   statusItemSchema,
