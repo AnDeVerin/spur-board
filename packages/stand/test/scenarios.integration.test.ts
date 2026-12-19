@@ -373,6 +373,7 @@ describe('scenarios', () => {
       'hold-ticket-comment',
       'hold-pr-comment',
       'card-long',
+      'comment-read',
       'readme-board',
       'ready-mirror',
       'showcase',
@@ -5425,6 +5426,102 @@ describe('card scenario', () => {
       'Added the source name to the wait line.',
       'Thanks, keep the status bar text short.',
     ]);
+  }, 90_000);
+});
+
+describe('comment read scenario', () => {
+  interface Comment {
+    id: string;
+    text: string;
+    revision: number;
+    unreadBy?: string[];
+  }
+  /** One operation as `session`, or as the operator token, through the public API. */
+  async function call<T>(caller: string, id: string, input: object, key?: string): Promise<T> {
+    if (caller === 'operator') return op<T>(current(), id, input, key);
+    const response = await fetch(`${current().daemonUrl}/v1/ops/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-board-session': caller },
+      body: JSON.stringify({ input, ...(key === undefined ? {} : { key }) }),
+    });
+    const body = (await response.json()) as { value: T };
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    return body.value;
+  }
+  const comment = async (task: string, id: string): Promise<Comment> => {
+    const { comments } = await op<{ comments: Comment[] }>(current(), 'task.get', { task });
+    const found = comments.find((entry) => entry.id === id);
+    if (found === undefined) throw new Error(`no comment ${id} on ${task}`);
+    return found;
+  };
+  /** The comments `board inbox` lists to `caller`. */
+  const inbox = async (caller: string): Promise<string[]> =>
+    (await call<{ comments: Comment[] }>(caller, 'inbox.get', {})).comments.map(({ id }) => id);
+  const ack = (caller: string, id: string, revision: number) =>
+    call(caller, 'inbox.ack', { entries: [{ id, revision }] }, randomUUID());
+
+  it('comment-read: a comment is new in its reader’s inbox until the reader acks it, and new again after an edit', async () => {
+    await up();
+    const { scenario } = await seed('comment-read');
+    const [dev, shared, review] = [1, 2, 3].map((n) => `stand-org/board#${String(n)}`) as [
+      string,
+      string,
+      string,
+    ];
+    expect(scenario.tasks).toEqual({ flow: dev, shared });
+    expect(scenario.prs).toEqual({ review });
+    const id = (name: string): string => {
+      const found = scenario.comments?.[name];
+      if (found === undefined) throw new Error(`no comment ${name}`);
+      return found;
+    };
+    const { worker, orchestrator } = current().roles;
+    const second = String(scenario.sessions?.['secondWorker']);
+    const workerName = `agent:stand-worker/${worker}`;
+
+    // Each inbox lists what the marks name it for. The operator's holds the review request only.
+    expect((await inbox(worker)).sort()).toEqual(
+      ['edited', 'unread', 'long', 'shared'].map(id).sort(),
+    );
+    expect((await inbox(second)).sort()).toEqual(['long', 'shared'].map(id).sort());
+    expect(await inbox(orchestrator)).toEqual([id('toOrchestrator')]);
+    expect((await inbox('operator')).sort()).toEqual(['review', 'reviewLong'].map(id).sort());
+
+    // (a) The operator's comment to a worker: new, then read by the worker's ack.
+    expect((await comment(dev, id('unread'))).unreadBy).toEqual([workerName]);
+    await ack(worker, id('unread'), 1);
+    expect((await comment(dev, id('unread'))).unreadBy).toEqual([]);
+    expect(await inbox(worker)).not.toContain(id('unread'));
+    // The worker's own comment waits for nobody.
+    expect(await comment(dev, id('own'))).not.toHaveProperty('unreadBy');
+
+    // (b) On the review request the operator's ack clears the mark and the operator's inbox.
+    expect((await comment(review, id('review'))).unreadBy).toEqual(['operator']);
+    await ack('operator', id('review'), 1);
+    expect((await comment(review, id('review'))).unreadBy).toEqual([]);
+    expect(await inbox('operator')).toEqual([id('reviewLong')]);
+
+    // (c) An edit makes a read comment new again, for the new revision only.
+    await op(
+      current(),
+      'comment.edit',
+      { comment: id('unread'), text: 'Check the narrow screen and the light theme.' },
+      randomUUID(),
+    );
+    expect(await comment(dev, id('unread'))).toMatchObject({ revision: 2, unreadBy: [workerName] });
+    expect(await inbox(worker)).toContain(id('unread'));
+    await ack(worker, id('unread'), 2);
+    expect((await comment(dev, id('unread'))).unreadBy).toEqual([]);
+
+    // Two workers read one comment: the first ack clears it for both.
+    expect((await comment(shared, id('shared'))).unreadBy).toEqual([
+      workerName,
+      `agent:stand-worker/${second}`,
+    ]);
+    await ack(second, id('shared'), 1);
+    expect((await comment(shared, id('shared'))).unreadBy).toEqual([]);
+    expect(await inbox(worker)).not.toContain(id('shared'));
+    expect(await ok(current(), '/violations')).toEqual({ total: 0, items: [] });
   }, 90_000);
 });
 
