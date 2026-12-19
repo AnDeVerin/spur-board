@@ -245,6 +245,39 @@ describe('Mark as read', () => {
   });
 });
 
+describe('an edit that arrives while the ack is in flight', () => {
+  it('gives the new revision a fresh control, and the old answer does not mark it read', async () => {
+    const { d, acks } = await open(waiting());
+    const accepted = d.routes['inbox.ack'];
+    const ack = deferred();
+    d.routes['inbox.ack'] = () => ack.promise;
+    await click();
+    expect(busy()).toBe(true);
+    const fresh = () => {
+      expect(line()[0]).toBe('new');
+      expect(button().textContent).toBe('Mark as read');
+      expect(busy()).toBe(false);
+      expect(message()).toBeUndefined();
+      expect(alert()).toBeUndefined();
+      expect(announced()).toBe('');
+    };
+    await reread(d, waiting(2));
+    fresh();
+    ack.resolve(envelope({ acked: ['C1'] }));
+    await settle();
+    fresh();
+    d.routes['inbox.ack'] = accepted;
+    setTask(d, read(2));
+    await click();
+    const [first, second] = acks();
+    expect(acks()).toHaveLength(2);
+    expect(second?.input).toEqual({ entries: [{ id: 'C1', revision: 2 }] });
+    expect(second?.key).not.toBe(first?.key);
+    expect(line()[0]).toBe('read');
+    expect(announced()).toBe('Marked as read.');
+  });
+});
+
 describe('Mark as read while the board is unavailable', () => {
   it('is disabled with the reason and hands focus over', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
