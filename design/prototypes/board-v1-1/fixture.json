@@ -584,7 +584,24 @@
         "block": null,
         "author": "agent:notes/bn-1c4b",
         "at": "2026-11-17T13:40:00Z",
-        "text": "Follow-up ticket #434 covers the widened inbox item."
+        "text": "Follow-up ticket #434 covers the widened inbox item.",
+        "unreadBy": ["agent:web/wb-6c6c"]
+      },
+      {
+        "id": "C238",
+        "block": null,
+        "author": "operator",
+        "at": "2026-11-17T13:10:00Z",
+        "text": "Leave the changelog line to the follow-up ticket.",
+        "unreadBy": []
+      },
+      {
+        "id": "C242",
+        "block": null,
+        "author": "agent:notes/bn-1c4b",
+        "at": "2026-11-17T14:05:00Z",
+        "text": "The docs row is ready for a last look.",
+        "unreadBy": ["operator"]
       }
     ],
     "why": {

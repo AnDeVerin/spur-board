@@ -409,8 +409,19 @@ body {
   border-top: var(--size-hairline) solid var(--color-border-default);
 }
 .block-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
   color: var(--color-text-tertiary);
   font-size: var(--text-micro);
+  overflow-wrap: anywhere;
+}
+.comment-age {
+  white-space: nowrap;
+}
+.comment-control {
+  margin-left: auto;
 }
 .block-text {
   margin: 0;
