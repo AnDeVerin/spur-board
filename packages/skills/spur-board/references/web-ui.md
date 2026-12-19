@@ -1,6 +1,6 @@
 # Web UI
 
-View the Board and freshness, answer operator questions, follow up on them, comment, close
+View the Board and freshness, answer operator questions, follow up on them, comment, mark a comment as read, close
 an operator inbox item, submit or return an orchestrator or operator turn, take over a review
 request or ask for a review round, move a task between Backlog parts, and reorder a column's cards by
 hand.
@@ -35,8 +35,9 @@ open-task `task.get`/`task.history`, open-block `block.get` and `/v1/events`. Th
   **Approvals**, **Blocks**, **Comments** and **History** (journal events with channel, e.g.
   `operator (web)`).
 - [Task view details](web-ui-task-view-details.md): **Why it is here**, latest submission, remembered sections, states and closing.
-- [Task blocks and comments](web-ui-task-blocks.md): answers, follow-ups and comments in the task
-  view and the block panel.
+- [Task blocks and comments](web-ui-task-blocks.md): answers, follow-ups, comments and
+  their `new` or `read` mark.
+- [Block panel](web-ui-block-panel.md): a block without a task, opened from the inbox.
 - [Turn](web-ui-task-turn.md): take an orchestrator or operator turn and submit it or return it
   to Dev.
 - [Turn refusals and closes](web-ui-task-turn-closes.md): refusals, a turn closed elsewhere or by you, unavailable tasks and the folded section.

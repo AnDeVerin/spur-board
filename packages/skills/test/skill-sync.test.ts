@@ -31,7 +31,7 @@ const guideTopics =
     ' ',
   );
 const webUiPages =
-  ' -board -board-header -reviews -reviews-card -status -status-services -task-view -task-view-details -task-blocks -task-turn -task-turn-closes -board-move -task-approvals'.split(
+  ' -board -board-header -reviews -reviews-card -status -status-services -task-view -task-view-details -task-blocks -block-panel -task-turn -task-turn-closes -board-move -task-approvals'.split(
     ' ',
   );
 const guideNames = guideTopics
@@ -258,7 +258,7 @@ describe('product skill sync', () => {
 
   it('ships the identical bounded manual guide and links it from the skill', () => {
     // guideDocs reads every listed guide, so the count rules out an unlisted docs page.
-    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(39);
+    expect(readdirSync(docsPath).filter((n) => /^(how-board|web-ui)/.test(n))).toHaveLength(40);
     for (const [index, reference] of guideTexts.entries()) {
       expect(reference).toBe(guideDocs[index]);
       expect(Buffer.byteLength(reference)).toBeLessThan(8192);

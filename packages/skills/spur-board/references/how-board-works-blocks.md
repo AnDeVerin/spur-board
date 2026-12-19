@@ -47,6 +47,16 @@ no live orchestrator session for `noRecipientAfterMs`, a `no-session:<project>:a
 asks you to start a session in its Spur project. When the holder of a taken turn ends, its
 `worker_ended` item asks for the same: the new session takes the turn and finishes the round.
 
+A task comment without a block is read by the linked worker sessions of a dev task, its author
+excepted; on an active reviews task by the orchestrator or the operator, as above. An ended session
+reads nothing, so its unread comments lose their mark; the mark returns when a new session links as
+a worker, which through `board link` needs the dead worker's link removed first. `unreadBy` in
+`task.get` names who a comment waits for; `[]` is read, absent is nobody. The first ack makes it
+read for all, an edit new again. Any project agent
+may ack it, even its author; but while a course note's ring is unread, only the session that ring
+is addressed to. The operator token acks only comments addressed to the operator; the operator's
+`board inbox` lists them.
+
 The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
 with `takeover_required` and changes nothing; the web [Turn](web-ui-task-turn.md) section has
 no take. To review the pull request yourself, take the task over with keyed
