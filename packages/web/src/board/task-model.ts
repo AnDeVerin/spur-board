@@ -165,6 +165,14 @@ export function historyRuns(events: BoardHistory['events']) {
 }
 
 /**
+ * A copy of `items`, read oldest record first, with the newest `at` first. Equal times put the
+ * later record first, as History does.
+ */
+export function newestFirst<T extends { at: string }>(items: readonly T[]): T[] {
+  return [...items].reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+/**
  * Time in the task's `column`, from its held `status.get` row: `columnEnteredAt` skips shadow
  * moves and shadow corrections and falls back to when the task was added. It counts to
  * `statusReadAt`, the last good status read, with the card's `age`, so the header and the card

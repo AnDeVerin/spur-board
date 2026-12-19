@@ -76,7 +76,8 @@ opens the one task of the fixture. Narrow screen: the same URLs at 375px.
 - Fold again: the band, or "Collapse B<n>" at the end of the block, beside "Follow up".
 - A closed block whose reason fits three lines and that has no replies and no outcome line has
   no fold control and no caret.
-- Blocks keep the app's order: open first.
+- Blocks keep the app's order: open first, then newest first by opening time.
+- Comments put the form on top, then the comments newest first.
 
 ### History
 

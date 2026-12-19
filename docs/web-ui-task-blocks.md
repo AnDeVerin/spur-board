@@ -3,7 +3,8 @@
 The **Blocks** and **Comments** sections of the [task view](web-ui-task-view.md) and its three
 writes: answer, follow up and comment, and the inbox's block panel.
 
-**Blocks** shows the total and the number open, with open blocks first. Each item names its
+**Blocks** shows the total and the number open, with open blocks first, each
+group newest first by opening time. Each item names its
 author, addressee, age and reason, its resolution and question-answer channel when known, and
 its replies, oldest first. Completed code blocks retain their completion reference.
 Agent names use configured Spur project display names, with project and
@@ -22,10 +23,11 @@ Only an open question (`needs_input`) addressed to the operator has an answer fo
 `block.answer`. An answered question shows **Follow up**. It opens the same field,
 `Follow-up on B<n>`, with **Send follow-up**, which calls `block.followup`, and an icon
 **Cancel** that closes it and sends nothing. A sent follow-up closes the field and shows as the
-block's next reply. Cancel after a failed send keeps the text and its key. **Comments** lists
-task comments with their authors, ids and ages, excluding block replies. Empty comments read
-`No comments on this task.` above the usable composer. Empty Blocks, Comments and History lines
-use the same inner padding as Why rows. **Add comment** calls `comment.add` for the task. Answering agent
+block's next reply. Cancel after a failed send keeps the text and its key. **Comments** has
+the composer on top, then task comments newest first, with their authors, ids and
+ages, excluding block replies. Empty comments read `No comments on this task.` Empty Blocks, Comments and History lines
+use the same inner padding as Why rows. **Add comment** calls `comment.add` for the task.
+When scrolled, new items do not move the field in use, else the first item shown. A sent comment comes into view if Comments shows and its form kept focus. Answering agent
 blocks, and editing or deleting comments remain outside this view.
 
 The forms retain exact text on failure and announce the error. Blank or whitespace-only text

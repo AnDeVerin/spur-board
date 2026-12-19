@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -12,6 +12,7 @@ import {
   Tabs,
 } from '../ds/index.ts';
 import type { BoardConfig, BoardData, BoardTask, HistoryState, TaskState } from './data.ts';
+import { KeepReadingPlace } from './KeepReadingPlace.tsx';
 import { TaskBlock } from './TaskBlock.tsx';
 import { TaskWrite } from './TaskWrite.tsx';
 import { TaskHistory } from './TaskHistory.tsx';
@@ -30,6 +31,7 @@ import {
   age,
   linkChips,
   type LinkChip,
+  newestFirst,
   submissionSummary,
   timeInColumn,
   whyRows,
@@ -345,23 +347,25 @@ export function TaskView({
                   </TaskSection>
                 )}
                 {value !== undefined && (
-                  <TaskDiscussion
-                    value={value}
-                    hideEmptyBlocks={request}
-                    taskKey={task.key}
-                    config={config}
-                    now={now}
-                    unavailable={
-                      value.task.membership === 'archived'
-                        ? 'This task is archived. Answers and comments cannot be sent.'
-                        : unavailable
-                    }
-                    answerIntent={answerIntent}
-                    followUpIntent={followUpIntent}
-                    commentIntent={commentIntent}
-                    drafts={drafts}
-                    refreshTask={refreshTask}
-                  />
+                  <KeepReadingPlace>
+                    <TaskDiscussion
+                      value={value}
+                      hideEmptyBlocks={request}
+                      taskKey={task.key}
+                      config={config}
+                      now={now}
+                      unavailable={
+                        value.task.membership === 'archived'
+                          ? 'This task is archived. Answers and comments cannot be sent.'
+                          : unavailable
+                      }
+                      answerIntent={answerIntent}
+                      followUpIntent={followUpIntent}
+                      commentIntent={commentIntent}
+                      drafts={drafts}
+                      refreshTask={refreshTask}
+                    />
+                  </KeepReadingPlace>
                 )}
               </>
             )}
@@ -439,13 +443,25 @@ function TaskDiscussion({
   refreshTask: BoardData['refreshTask'];
 }) {
   const name = (actor: string) => actorDisplayName(actor, config);
-  const blocks = [...value.blocks].sort(
+  const blocks = newestFirst(value.blocks).sort(
     (a, b) => Number(b.state === 'open') - Number(a.state === 'open'),
   );
-  const comments = value.comments.filter((comment) => comment.block === null);
+  const comments = newestFirst(value.comments.filter((comment) => comment.block === null));
   const metadata = (author: string, at: string) => `${name(author)} · ${age(at, now)}`;
   // Blocks whose follow-up was opened: their answer's "Answer sent." line gives way to it.
   const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
+  // The operator's own comment comes into view once a re-read shows it, by the smallest scroll:
+  // none when it is in view already, when History or a folded section hides it, or when the
+  // focus has left the form for another control or the panel, which the arrow keys then scroll.
+  const [sent, setSent] = useState<string>();
+  const sentItem = useRef<HTMLElement>(null);
+  const commentForm = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const item = sentItem.current;
+    const focused = document.activeElement;
+    const free = !focused || focused === document.body || commentForm.current?.contains(focused);
+    if (free && item?.closest('[hidden]') === null) item.scrollIntoView({ block: 'nearest' });
+  }, [sent]);
   return (
     <>
       {!(hideEmptyBlocks && blocks.length === 0) && (
@@ -486,26 +502,31 @@ function TaskDiscussion({
       )}
       <TaskSection id="comments" title="Comments" count={comments.length}>
         <div className={styles.items}>
+          <div ref={commentForm} className={`${quiet} ${styles.item ?? ''}`}>
+            <TaskWrite
+              label="Comment"
+              kind="comment"
+              unavailable={unavailable}
+              createIntent={(text) => commentIntent(taskKey, text)}
+              onSent={setSent}
+              refreshTask={refreshTask}
+              drafts={drafts}
+              draftId={JSON.stringify(['comment', taskKey, null])}
+            />
+          </div>
           {comments.length === 0 && <p className={styles.empty}>No comments on this task.</p>}
           {comments.map((comment) => (
-            <article key={comment.id} className={`${quiet} ${styles.item ?? ''}`}>
+            <article
+              key={comment.id}
+              ref={comment.id === sent ? sentItem : undefined}
+              className={`${quiet} ${styles.item ?? ''}`}
+            >
               <div className={styles.metadata}>
                 {comment.id} · {metadata(comment.author, comment.at)}
               </div>
               <p className={styles.text}>{comment.text}</p>
             </article>
           ))}
-          <div className={`${quiet} ${styles.item ?? ''}`}>
-            <TaskWrite
-              label="Comment"
-              kind="comment"
-              unavailable={unavailable}
-              createIntent={(text) => commentIntent(taskKey, text)}
-              refreshTask={refreshTask}
-              drafts={drafts}
-              draftId={JSON.stringify(['comment', taskKey, null])}
-            />
-          </div>
         </div>
       </TaskSection>
     </>

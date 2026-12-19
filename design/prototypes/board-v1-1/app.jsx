@@ -470,11 +470,15 @@ function Block({ block, replies, now, first }) {
   );
 }
 
+// As in the app: newest `at` first, the later record first on a tie.
+const newestFirst = (items) =>
+  [...items].reverse().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
 function NowTab({ value, now }) {
-  const blocks = [...value.blocks].sort(
+  const blocks = newestFirst(value.blocks).sort(
     (a, b) => Number(b.state === 'open') - Number(a.state === 'open'),
   );
-  const comments = value.comments.filter((comment) => comment.block === null);
+  const comments = newestFirst(value.comments.filter((comment) => comment.block === null));
   const openCount = blocks.filter((block) => block.state === 'open').length;
   const [comment, setComment] = useState('');
   return (
@@ -519,6 +523,10 @@ function NowTab({ value, now }) {
         </DS.CollapsibleSection>
         <DS.CollapsibleSection title="Comments" count={comments.length}>
           <div className="items">
+            <div className="item block-form">
+              <DS.TextArea value={comment} onChange={setComment} label="Comment" />
+              <DS.Button disabled={comment.trim() === ''}>Add comment</DS.Button>
+            </div>
             {comments.map((entry) => (
               <article key={entry.id} className={`item ${DS.quiet}`}>
                 <div className="block-meta">
@@ -527,10 +535,6 @@ function NowTab({ value, now }) {
                 <p className="block-text">{entry.text}</p>
               </article>
             ))}
-            <div className="item block-form">
-              <DS.TextArea value={comment} onChange={setComment} label="Comment" />
-              <DS.Button disabled={comment.trim() === ''}>Add comment</DS.Button>
-            </div>
           </div>
         </DS.CollapsibleSection>
       </div>

@@ -1,6 +1,7 @@
 // The long task card of the board prototype (`/?state=long`): one Dev row with a long title, the
-// worker's taken turn, the operator's and the worker's blocks, a return with findings and two
-// pull requests, the first conflicting with changes requested.
+// worker's taken turn, the operator's and the worker's blocks, a newer answered block, three task
+// comments, a return with findings and two pull requests, the first conflicting with changes
+// requested.
 import { randomUUID } from 'node:crypto';
 import { awaitTurn, entities, flow, ISSUE, PR, REPO, take, toReview } from './dispatcher.ts';
 import { settledUnless } from './helpers.ts';
@@ -14,7 +15,7 @@ const SECOND_PR = `${REPO}#2`;
 
 export const cardLong: Scenario = {
   name: 'card-long',
-  summary: `${ISSUE} in Dev with a long title, the worker's taken turn, a block to the operator, a return with ${String(FINDINGS)} findings and two PRs, the first conflicting.`,
+  summary: `${ISSUE} in Dev with a long title, the worker's taken turn, a block to the operator and a newer answered one, three task comments, a return with ${String(FINDINGS)} findings and two PRs, the first conflicting.`,
   config: flow(),
   async seed(board, fakes) {
     // PR 1 is mergeable here: a conflict would fail the Dev gate before Review.
@@ -34,6 +35,25 @@ export const cardLong: Scenario = {
       { task: ISSUE, text: 'Should the wait show in seconds or as a time?' },
       randomUUID(),
     );
+    await board.shiftClock(10);
+    const { block: answered } = await board.call(
+      'worker',
+      'block.ask',
+      { task: ISSUE, text: 'Should History name the source that waits?' },
+      randomUUID(),
+    );
+    await board.call(
+      'operator',
+      'block.answer',
+      { block: answered.id, text: 'Yes, by its source name.' },
+      randomUUID(),
+    );
+    for (const [role, text] of [
+      ['operator', 'The wait line also needs the source name.'],
+      ['worker', 'Added the source name to the wait line.'],
+      ['operator', 'Thanks, keep the status bar text short.'],
+    ] as const)
+      await board.call(role, 'comment.add', { task: ISSUE, text }, randomUUID());
     await fakes.github('review', {
       repo: REPO,
       number: 1,
@@ -46,10 +66,10 @@ export const cardLong: Scenario = {
     await board.poll();
     return entities(board, {
       prs: { flow: PR, second: SECOND_PR },
-      blocks: { code: code.id, question: question.id },
+      blocks: { code: code.id, question: question.id, answered: answered.id },
     });
   },
-  async settled({ board }) {
+  async settled({ board, entities: named }) {
     const { tasks } = await board.call('operator', 'status.get', {
       project: 'stand',
       detail: true,
@@ -69,6 +89,16 @@ export const cardLong: Scenario = {
     if (prs.length !== 2) problems.push(`${String(prs.length)} PR summaries, not 2`);
     if (prs[0]?.mergeable !== 'conflicting')
       problems.push(`PR ${String(prs[0]?.number)} is ${prs[0]?.mergeable ?? 'missing'}`);
+    const task = await board.call('operator', 'task.get', { task: ISSUE });
+    const question = task.blocks.find(({ id }) => id === named.blocks?.['question']);
+    const answered = task.blocks.find(({ id }) => id === named.blocks?.['answered']);
+    if (question?.state !== 'open') problems.push(`question is ${question?.state ?? 'missing'}`);
+    if (answered?.state !== 'unblocked')
+      problems.push(`answered is ${answered?.state ?? 'missing'}`);
+    if (question && answered && Date.parse(question.at) >= Date.parse(answered.at))
+      problems.push('the open question is not older than the answered block');
+    const comments = task.comments.filter(({ block }) => block === null);
+    if (comments.length < 3) problems.push(`${String(comments.length)} task comments, not 3`);
     return settledUnless(problems);
   },
 };
