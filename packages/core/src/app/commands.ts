@@ -179,12 +179,13 @@ function emptyAllowed(entry: CatalogMutation): boolean {
   return true;
 }
 
-// The `operator` grant on `inbox.ack` exists for turn takeover and for a block addressed to the
-// operator, which rings its Spur session without Slack: the operator token acking any other
-// entry is refused at authorization, so the denial is journaled as before the grant.
+// The `operator` grant on `inbox.ack` exists for turn takeover, for a task comment addressed to
+// the operator and for a block addressed to the operator, which rings its Spur session without
+// Slack: the operator token acking any other entry is refused at authorization, so the denial is
+// journaled as before the grant.
 function operatorAckRefused(entry: CatalogMutation, actor: ActorId, target: ResolvedTarget) {
   if (entry.id !== 'inbox.ack' || actor !== 'operator' || target.kind !== 'found') return false;
-  if (target.id?.startsWith('T') === true) return false;
+  if (target.id?.startsWith('T') === true || target.operatorComment === true) return false;
   const block = target.value.block;
   const operatorBlock =
     target.id?.startsWith('B') === true &&
@@ -273,7 +274,7 @@ export function createApply(deps: { store: Store; clock: Clock; config: Config }
               const decision = operatorAckRefused(entry, actor, target)
                 ? {
                     status: 'denied' as const,
-                    hint: 'The operator token acks turns (board inbox ack T<number>) and, without Slack, blocks addressed to the operator (B<number>).',
+                    hint: 'The operator token acks turns (board inbox ack T<number>), task comments addressed to the operator (C<number>@<revision>) and, without Slack, blocks addressed to the operator (B<number>).',
                   }
                 : authorize(entry.grants, actor, {
                     config,
