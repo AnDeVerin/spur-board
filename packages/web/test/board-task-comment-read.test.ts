@@ -68,8 +68,10 @@ const click = async () => {
   await settle();
 };
 const alert = () => item().querySelector('[role="alert"]')?.textContent;
+/** The hidden status line of the comment. */
+const hiddenStatus = () => item().querySelector(`.${cardStyles.hidden ?? ''}`);
 const announced = () => {
-  const found = item().querySelector(`.${cardStyles.hidden ?? ''}`);
+  const found = hiddenStatus();
   expect(found?.getAttribute('role')).toBe('status');
   return found?.textContent;
 };
@@ -165,13 +167,13 @@ describe('Mark as read', () => {
     await settle();
     expect(busy()).toBe(true);
     expect(announced()).toBe('');
-    const status = item().querySelector(`.${cardStyles.hidden ?? ''}`);
+    const status = hiddenStatus();
     answer.resolve(envelope(read(3)));
     await settle();
     expect(line()[0]).toBe('read');
     expect(control()).toBeNull();
     expect(announced()).toBe('Marked as read.');
-    expect(item().querySelector(`.${cardStyles.hidden ?? ''}`)).toBe(status);
+    expect(hiddenStatus()).toBe(status);
     expect(acks()).toHaveLength(1);
   });
 

@@ -200,9 +200,7 @@ export function TaskComment({
               if (confirmed) void showRead(current, 'refreshing');
               else markRead();
             }}
-            onFocusLost={() => {
-              setFocused(true);
-            }}
+            setFocused={setFocused}
           >
             {confirmed
               ? refreshing
@@ -238,34 +236,32 @@ export function TaskComment({
   );
 }
 
-/** The button at the end of the line; `onFocusLost` hears that it left or was disabled in focus. */
+/** The button at the end of the line; `setFocused` hears that it left or was disabled in focus. */
 function ReadControl({
   disabled,
   busy,
   describedBy,
   onClick,
-  onFocusLost,
+  setFocused,
   children,
 }: {
   disabled: boolean;
   busy: boolean;
   describedBy: string;
   onClick: () => void;
-  onFocusLost: () => void;
+  setFocused: (focused: boolean) => void;
   children: ReactNode;
 }) {
   const box = useRef<HTMLSpanElement>(null);
-  const lost = useRef(onFocusLost);
   useLayoutEffect(() => {
     const element = box.current;
-    const handOver = lost.current;
     return () => {
-      if (element?.contains(document.activeElement)) handOver();
+      if (element?.contains(document.activeElement)) setFocused(true);
     };
-  }, []);
+  }, [setFocused]);
   useLayoutEffect(() => {
-    if (disabled && box.current?.contains(document.activeElement)) lost.current();
-  }, [disabled]);
+    if (disabled && box.current?.contains(document.activeElement)) setFocused(true);
+  }, [disabled, setFocused]);
   return (
     <span ref={box} className={styles.status}>
       <Button disabled={disabled} busy={busy} describedBy={describedBy} onClick={onClick}>
