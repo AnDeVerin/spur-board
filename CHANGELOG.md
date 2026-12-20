@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.41.1](https://github.com/AnDeVerin/spur-board/compare/v1.41.0...v1.41.1) (2026-12-20)
+
+### Bug Fixes
+
+* **core:** [#1092](https://github.com/AnDeVerin/spur-board/issues/1092) count a skipped required check as passed; resubmit the same head if it sent a task to Dev ([#1093](https://github.com/AnDeVerin/spur-board/issues/1093)) ([20312e5](https://github.com/AnDeVerin/spur-board/commit/20312e585f86cef774f42eb4bf495c11f3d56b8b))
+
 ## [1.41.0](https://github.com/AnDeVerin/spur-board/compare/v1.40.0...v1.41.0) (2026-12-19)
 
 ### Features
