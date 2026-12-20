@@ -60,9 +60,10 @@
   the prior result when the suite is `COMPLETED`. A null suite in the list disables suite
   selection. Wherever the prior result stays, a skipped required check gives way to runs of its
   workflow created no earlier than its own, with the same event or an unknown one: the newest
-  such run of the check decides, and without a failed one the check reads pending while any of
-  those runs is unfinished. A listed suite with a null `workflowRun` takes it from a check run
-  with the same suite `id`.
+  such run of the check decides. When the newest suite is unknown, and not when it is
+  `COMPLETED`, the check also reads pending while any of those runs is unfinished, unless a
+  failed one decides. For a skipped required check only, a listed suite with a null
+  `workflowRun` takes it from a check run with the same suite `id`.
 - A PR's commits are read only once core requests it: a PR created after its issue is only
   discovered on the first poll, so poll twice before reading its `approvals`.
 - `fake github issue <n> comment [--author login] [--text t]` adds a comment at the stand clock,
