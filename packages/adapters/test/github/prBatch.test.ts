@@ -798,7 +798,7 @@ describe('GitHub PR batch', () => {
       others?: Json[];
       commit?: { checkSuites: ReturnType<typeof suites>['checkSuites'] | null } | null;
       check: typeof red | typeof pending;
-      // What `SKIPPED` reads when it differs from `check`: the result of a newer run, or pending
+      // What `SKIPPED` reads when it differs from `check`: a newer run's failure, or pending
       // beside a visible unfinished suite.
       skipped?: typeof red | typeof pending;
       // Conclusions the case runs for; all four by default.
@@ -911,7 +911,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED'), suite('COMPLETED', newest, 'W_1', 'pull_request', 3)]),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'null suite nodes',
@@ -919,7 +918,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites(null),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'no newer suite',
@@ -987,7 +985,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED'), suite('COMPLETED', newest, 'W_1', null, 3)]),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'suite without its event could tie the suite that passed the job',
@@ -995,7 +992,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED'), suite('COMPLETED', late, 'W_1', null, 3, null)]),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'lower run number at the same time lacks event and attempt',
@@ -1013,7 +1009,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED', late, 'W_1', null, 3, 2, null), suite('COMPLETED')]),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'higher run number at the same time lacks event and attempt',
@@ -1021,7 +1016,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([suite('COMPLETED'), suite('COMPLETED', late, 'W_1', null, 3, 3, null)]),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'another workflow lacks its event after the newest matching suite passed the job',
@@ -1098,7 +1092,6 @@ describe('GitHub PR batch', () => {
         others: [newerRun('COMPLETED', 'SUCCESS')],
         commit: suites([null, suite('COMPLETED')]),
         check: lateResult,
-        skipped: ran('success'),
       },
       {
         name: 'two newer suites created together with one run number and attempt',
@@ -1234,7 +1227,7 @@ describe('GitHub PR batch', () => {
         name: 'newer run passed the job but still runs, the newest finished without it',
         others: [job(2, 'SUCCESS')],
         commit: list([own, suite(2, 'IN_PROGRESS'), suite(3, 'COMPLETED')]),
-        skipped: 'success',
+        skipped: 'skipped',
       },
       {
         name: 'no suite list, newer run failed',
@@ -1264,7 +1257,7 @@ describe('GitHub PR batch', () => {
         name: 'newer run failed, an even newer one passed',
         others: [job(2, 'FAILURE'), job(3, 'SUCCESS')],
         commit: truncated(suite(2, 'COMPLETED'), suite(3, 'COMPLETED')),
-        skipped: 'success',
+        skipped: 'skipped',
       },
       {
         name: 'newer run passed, an even newer one failed',
@@ -1294,7 +1287,7 @@ describe('GitHub PR batch', () => {
         name: 'newer runs created together, the higher run number passed',
         others: [job(2, 'FAILURE'), job(3, 'SUCCESS', { at: 2 })],
         commit: null,
-        skipped: 'success',
+        skipped: 'skipped',
       },
       {
         name: 'failed run created together with the own one under a lower run number',
@@ -1460,6 +1453,29 @@ describe('GitHub PR batch', () => {
         commit: { checkSuites: null },
         expected: 'failure',
       },
+      ...[truncated(suite(2, 'COMPLETED')), { checkSuites: null }].flatMap((commit) => {
+        const unknown = commit.checkSuites === null ? 'no' : 'a truncated';
+        return [
+          {
+            name: `failed, its own newer run passed, with ${unknown} suite list`,
+            others: [job(2, 'SUCCESS'), job(3, 'FAILURE', push)],
+            commit,
+            expected: 'failure',
+          },
+          {
+            name: `still running, its own newer run passed, with ${unknown} suite list`,
+            others: [job(2, 'SUCCESS'), job(3, null, push)],
+            commit,
+            expected: 'pending',
+          },
+        ];
+      }),
+      {
+        name: 'failed, its own newest run known and passed',
+        others: [job(2, 'SUCCESS'), job(3, 'FAILURE', push)],
+        commit: finished(suite(2, 'COMPLETED'), suite(3, 'COMPLETED', push)),
+        expected: 'success',
+      },
       {
         name: 'failed in another workflow',
         others: [job(2, 'FAILURE', { ...push, workflow: 'W_2' })],
@@ -1607,7 +1623,7 @@ describe('GitHub PR batch', () => {
         },
       },
       ['statusCheckRollup', 'commit', 'checkSuites', 'nodes', 0, 'workflowRun'],
-      'success',
+      'skipped',
     ],
     [
       'suite list beside a failure from another event',

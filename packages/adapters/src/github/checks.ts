@@ -225,12 +225,11 @@ function isNewer(a: Suite, b: Suite): boolean {
   if (a.number !== b.number) return a.number > b.number;
   return a.attempt !== null && b.attempt !== null && a.attempt > b.attempt;
 }
-/** How far a result is from a plain skip; of runs that cannot be ordered the highest counts. */
+/** 0 for a result that passes the gate, 1 for an unfinished one, 2 for a failed one. */
 function severity(node: ContextWire): number {
   const state = checkState(node);
-  if (state === 'skipped') return 0;
-  if (state === 'success' || state === 'neutral') return 1;
-  return state === 'pending' || state === 'expected' ? 2 : 3;
+  if (state === 'skipped' || state === 'success' || state === 'neutral') return 0;
+  return state === 'pending' || state === 'expected' ? 1 : 2;
 }
 /**
  * The result of the check `key` in the newest of `suites` that has it. A suite loses to a newer
@@ -251,11 +250,11 @@ function newestResult(
     .sort((a, b) => severity(b) - severity(a))[0];
 }
 /**
- * What replaces a skipped required check that would keep its state, since a skip passes the gate.
- * Of the suites not certainly older than `own`, the newest with the check decides
- * (`newestResult`). A green or no result is `pending` while any of these suites is unfinished,
+ * What replaces a skipped required check that would keep its state, since a skip passes the gate:
+ * the failed or unfinished result of the newest suite with the check (`newestResult`) among those
+ * not certainly older than `own`. Otherwise `pending` while any of these suites is unfinished,
  * unless the newest suite is known and `finished`: then an older run that never ends must not
- * hold the check.
+ * hold the check. A green result leaves the skip, which passes too.
  */
 function newerThanSkip(
   own: Suite,
@@ -266,14 +265,12 @@ function newerThanSkip(
 ): ContextWire | 'pending' | undefined {
   const newer = candidates.filter((suite) => suite !== own && !isNewer(own, suite));
   const worst = newestResult(newer, event, key);
-  const result = worst === undefined ? 0 : severity(worst);
-  if (result > 1) return worst;
+  if (worst !== undefined && severity(worst) > 0) return worst;
   // Without a listed status, a check run still in progress shows the suite unfinished.
   const unfinished = newer.some(({ status, runs }) =>
     status === undefined ? runs.some((run) => run.status !== 'COMPLETED') : status !== 'COMPLETED',
   );
-  if (unfinished && !finished) return 'pending';
-  return result === 0 ? undefined : worst;
+  return unfinished && !finished ? 'pending' : undefined;
 }
 /**
  * A failed or timed-out check from `latestContexts`, required or not, and a skipped or cancelled
@@ -287,8 +284,8 @@ function newerThanSkip(
  * The prior state also stays when the newest suite cannot be told: a missing, denied or truncated
  * list, a null suite, an invalid time, an unresolved tie, or an unknown event on the check's own
  * run or on a suite that could be newest. Wherever the prior state stays, a skipped check first
- * gives way to what the response shows of newer runs (`newerThanSkip`). A check without a workflow
- * run always keeps its state.
+ * gives way to a newer run the response shows failed or unfinished (`newerThanSkip`). A check
+ * without a workflow run always keeps its state.
  *
  * A required check that would end up skipped takes the failed or unfinished result of the same
  * check in a run of another event, if there is one. Each event's newest suite with the check
@@ -315,7 +312,7 @@ export function replacementSuiteDecision(
   const event = suites.find((suite) => suite.runs.includes(node))?.event ?? null;
   const others = suites.filter((suite) => suite.event !== null && suite.event !== event);
   const other = newestResult(others, event, checkKey(node));
-  return other !== undefined && severity(other) > 1 ? other : decided;
+  return other !== undefined && severity(other) > 0 ? other : decided;
 }
 /** The part of `replacementSuiteDecision` that reads only the runs of the check's own event. */
 function ownEventDecision(
