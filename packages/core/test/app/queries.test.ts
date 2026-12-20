@@ -1447,6 +1447,13 @@ describe('task history summaries', () => {
       summary: 'Checks on o/r#7: 1/2 green, 1 pending',
     },
     {
+      name: 'a skipped required check as green',
+      rows: [
+        ['checks_changed', checks([], [check('build', 'success'), check('frontend', 'skipped')])],
+      ],
+      summary: 'Checks on o/r#7: 2/2 green',
+    },
+    {
       name: 'more than three failed required checks',
       rows: [
         [
@@ -1458,7 +1465,7 @@ describe('task history summaries', () => {
               check('b', 'error'),
               check('ok', 'success'),
               check('c', 'cancelled'),
-              check('d', 'skipped'),
+              check('d', 'timed_out'),
             ],
           ),
         ],

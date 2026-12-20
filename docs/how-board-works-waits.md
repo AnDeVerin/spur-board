@@ -20,7 +20,7 @@ first. Only the latest run of each check counts, so a rerun on the same head rep
 cancelled run. A skipped, cancelled, failed or timed-out required check, and a failed or timed-out
 check that is not required, follows the newest run of its workflow for the same event on the PR head. If that run has the check, its result counts. If the check
 has yet to appear, it counts as running until that run finishes. If the run finishes without
-the check, the prior result counts again. When the PR has required checks, only those count, and the Board does not watch the
+the check, the prior result counts again. A skipped required check passes. When the PR has required checks, only those count, and the Board does not watch the
 others. While GitHub computes mergeability, the task waits where it is (at Dev's exit while in Dev); a conflict returns it to
 Dev with a new turn. In a repo with `ignoreChecks: true`, checks never hold the task or return it to Dev, except that External Review under `approvalRule: github-rules` still waits for GitHub's required checks.
 

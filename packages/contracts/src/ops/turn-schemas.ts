@@ -337,12 +337,12 @@ export const prSummarySchema = z
     number: prFactsSchema.shape.number,
     checks: z
       .strictObject({
-        pass: summaryCount('Successful or neutral checks.'),
-        fail: summaryCount('Failed checks, including skipped.'),
+        pass: summaryCount('Successful, neutral or skipped required checks.'),
+        fail: summaryCount('Failed checks.'),
         pending: summaryCount('Expected or pending checks.'),
       })
       .describe(
-        'Required checks when nonempty, otherwise all reported checks; a factual rollup, not a gate verdict.',
+        'Required checks when nonempty, otherwise all reported checks except skipped; a factual rollup, not a gate verdict.',
       ),
     mergeable: prFactsSchema.shape.mergeable,
     threads: z

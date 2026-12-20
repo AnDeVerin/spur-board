@@ -48,8 +48,8 @@ A review of your account on a reviews task is marked as yours only when, as the 
 reads it, no report names it, no running round awaits its report and no cancellation waits for its
 confirmation.
 
-Checks count the required ones, else all but skipped. With `checksGate` right of
-Dev, a check that still reads cancelled after workflow run selection counts as
+Checks count the required ones, else all but skipped. A skipped required check counts as green.
+With `checksGate` right of Dev, a check that still reads cancelled after workflow run selection counts as
 pending until the second complete poll after its sighting turns it red. That
 poll adds one checks row. See [how checks affect a submit](how-board-works-waits.md).
 

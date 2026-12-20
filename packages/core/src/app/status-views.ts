@@ -17,6 +17,7 @@ import {
 } from '@spur-board/contracts';
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import type { z } from 'zod';
+import { VERDICT, countedChecks } from '../domain/gates.ts';
 import type { Store } from '../store/store.ts';
 import type { ApprovalView } from './approval-watch.ts';
 import { eventActor, parseDefaultBranch, projectForSource } from './board-utils.ts';
@@ -38,17 +39,14 @@ export function summarizePr(
   unconfirmed: boolean,
   approvals: ApprovalView[],
 ) {
-  const checks = fact.requiredChecks.length > 0 ? fact.requiredChecks : fact.checks;
+  const verdicts = countedChecks(fact).map((check) => VERDICT[check.state]);
   return {
     repo: fact.repo,
     number: fact.number,
     checks: {
-      pass: checks.filter((check) => check.state === 'success' || check.state === 'neutral').length,
-      pending: checks.filter((check) => check.state === 'expected' || check.state === 'pending')
-        .length,
-      fail: checks.filter(
-        (check) => !['success', 'neutral', 'expected', 'pending'].includes(check.state),
-      ).length,
+      pass: verdicts.filter((verdict) => verdict === 'green').length,
+      pending: verdicts.filter((verdict) => verdict === 'pending').length,
+      fail: verdicts.filter((verdict) => verdict === 'red').length,
     },
     mergeable: fact.mergeable,
     threads: {

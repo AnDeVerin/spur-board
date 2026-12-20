@@ -1440,8 +1440,10 @@ describe('snapshot', () => {
     // text, and the pr_not_watchable and pr_unavailable error codes.
     // #1088 adds the optional unreadBy of a comment, filled by task.get, and names in inbox.ack
     // which comments the operator token acks.
+    // #1092 rewords the prSummary checks descriptions of status.get: a skipped required check
+    // passes, and skipped checks are left out when none is required.
     expect(await catalogVersion(baseline)).toBe(
-      '0afb0abb606a6a565b037e7c9d0d77acff57f90e9f727a6f981084da18be96ce',
+      'e775d42d15afabf2a7ef8133b2202ebbfb8bd8eb073925edbcecb6273f93a10c',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

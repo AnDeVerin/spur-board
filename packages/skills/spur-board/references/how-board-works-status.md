@@ -34,9 +34,9 @@ warm-up or staleness.
 `sources[].healthySince` is when a source became usable (not blind) in this daemon run, so it
 and a healthy `since` reset on restart: read them beside `daemon.startedAt`.
 `prSummary` is an array with one entry per observed effective PR, or null when none is observed.
-It counts required checks when present, otherwise all reported checks: success and neutral pass,
-expected and pending wait, and every other state, including skipped, fails. It preserves unknown
-mergeability, counts review threads and lists only latest reviews on the current head.
+It counts required checks when present, otherwise all reported checks except skipped: success,
+neutral and a skipped required check pass, expected and pending wait, and every other state fails.
+It preserves unknown mergeability, counts review threads and lists only latest reviews on the current head.
 These are facts, not gate verdicts. `factAt` is the observation time; `unconfirmed` marks stale
 facts or a blind or missing source. Use `board task PROJ-123 --why` for gate explanations.
 An open PR with an approval also has `approvals[]`, one per latest approval in review order:

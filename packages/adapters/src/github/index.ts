@@ -54,6 +54,7 @@ import {
   type Discovery,
   type ReviewSelection,
 } from './discovery.ts';
+import { partialSuites } from './checks.ts';
 import {
   commentWire,
   normalizePr,
@@ -571,7 +572,7 @@ async function processPr(
 ): Promise<Pick<CachedPr, 'facts' | 'reviewRule'> | undefined> {
   // A denied base branch rule keeps the PR's facts; its review rule goes out unreadable.
   const ruleDenied = scopedErrors.some(deniedBranchRule);
-  // A denied head commit, suite list or suite leaves a partial list: the PR folds no check.
+  // A denied head commit, suite list or suite leaves no list or a partial one: no newest suite.
   const suitesDenied = scopedErrors.some(deniedSuites);
   const errors = withoutDeniedReferences(scopedErrors).filter(
     (entry) => !deniedBranchRule(entry) && !deniedSuites(entry) && !droppedTimelineEvent(entry),
@@ -636,7 +637,9 @@ async function processPr(
   const pr = {
     ...full.pr,
     comments: { ...full.pr.comments, nodes: feedback.nodes },
-    ...(suitesDenied && rollup ? { statusCheckRollup: { ...rollup, commit: null } } : {}),
+    ...(suitesDenied && rollup
+      ? { statusCheckRollup: { ...rollup, commit: partialSuites(rollup.commit) } }
+      : {}),
   };
   const normalized = content(() =>
     normalizePr(

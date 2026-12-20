@@ -134,13 +134,16 @@ type ChecksWaiver = Extract<keyof Config['projects'][number], 'reposWithoutCi'>;
 
 type Verdict = 'green' | 'pending' | 'red';
 
-/** Neutral passes like success. Skipped is red: a skipped required check reports no more. */
+/**
+ * Neutral and skipped pass like success: GitHub counts a skipped required check as satisfied.
+ * Skipped checks that are not required never get here (`countedChecks`).
+ */
 export const VERDICT = {
   success: 'green',
   neutral: 'green',
   expected: 'pending',
   pending: 'pending',
-  skipped: 'red',
+  skipped: 'green',
   failure: 'red',
   error: 'red',
   cancelled: 'red',
@@ -171,8 +174,8 @@ function checksIgnored(pr: TaskGateFacts['pr'], project: GateProject): boolean {
 }
 
 /**
- * The checks the gate and History count: the required checks on head, or, when none is required,
- * every check on head except skipped ones.
+ * The checks the gate and History count: the required checks on head, skipped ones included, or,
+ * when none is required, every check on head except skipped ones.
  */
 export function countedChecks<T extends { state: CheckState }>(pr: {
   checks: readonly T[];
@@ -317,7 +320,7 @@ const CONDITION_DEFINITIONS: Record<GateCondition, ConditionDefinition> = {
     reasons: ({ pr }) => (pr?.draft ? ['pr_draft'] : []),
   },
   checks_green: {
-    text: 'Required checks, or all non-skipped checks when none are required, are green. For an open PR, reposWithoutCi additionally waives absent checks only when there are no checks and no required checks. In a repo with ignoreChecks: true it passes whatever the checks read.',
+    text: 'Required checks, or all non-skipped checks when none are required, are green; a skipped required check passes. For an open PR, reposWithoutCi additionally waives absent checks only when there are no checks and no required checks. In a repo with ignoreChecks: true it passes whatever the checks read.',
     reasons: (facts, _project, _column, waived) => gateCheckReasons(facts, waived),
   },
   checks_not_red: {

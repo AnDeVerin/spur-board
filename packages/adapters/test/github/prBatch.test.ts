@@ -797,6 +797,9 @@ describe('GitHub PR batch', () => {
       others?: Json[];
       commit?: { checkSuites: ReturnType<typeof suites>['checkSuites'] | null } | null;
       check: typeof red | typeof pending;
+      // What `SKIPPED` reads when it differs from `check`: an unknown newest run beside a visible
+      // unfinished suite.
+      skipped?: typeof pending;
       // Conclusions the case runs for; all four by default.
       conclusions?: string[];
     }[] = [
@@ -874,6 +877,7 @@ describe('GitHub PR batch', () => {
           suite('IN_PROGRESS', late, 'W_1', 'pull_request', null),
         ]),
         check: lateResult,
+        skipped: pending,
       },
       {
         name: 'three newer suites created together, one without a run number',
@@ -888,6 +892,7 @@ describe('GitHub PR batch', () => {
           suite('IN_PROGRESS', late, 'W_1', 'pull_request', 3),
         ]),
         check: lateResult,
+        skipped: pending,
       },
       {
         name: 'middle suite passed the job, newest runs without it yet',
@@ -942,6 +947,7 @@ describe('GitHub PR batch', () => {
         node: originalRun(),
         commit: suites([suite('IN_PROGRESS')], true),
         check: red,
+        skipped: pending,
       },
       { name: 'no commit', node: originalRun(), commit: null, check: red },
       { name: 'no suite list', node: originalRun(), commit: { checkSuites: null }, check: red },
@@ -951,6 +957,7 @@ describe('GitHub PR batch', () => {
         node: originalRun(),
         commit: suites([suite('IN_PROGRESS', early, 'W_1', 'pull_request', null)]),
         check: red,
+        skipped: pending,
       },
       {
         name: 'original run without workflow',
@@ -969,6 +976,7 @@ describe('GitHub PR batch', () => {
         node: originalRun(),
         commit: suites([suite('IN_PROGRESS', late, 'W_1', null)]),
         check: red,
+        skipped: pending,
       },
       {
         name: 'newest suite lacks its event after a middle suite passed the job',
@@ -1037,6 +1045,7 @@ describe('GitHub PR batch', () => {
         node: originalRun(true, { workflow: { id: 'W_1' } }),
         commit: suites([suite('IN_PROGRESS')]),
         check: red,
+        skipped: pending,
       },
       {
         name: 'newer pull request run',
@@ -1074,6 +1083,7 @@ describe('GitHub PR batch', () => {
         node: originalRun(),
         commit: suites([null, suite('IN_PROGRESS')]),
         check: red,
+        skipped: pending,
       },
       {
         name: 'null suite beside a middle suite that passed the job',
@@ -1090,6 +1100,7 @@ describe('GitHub PR batch', () => {
           suite('IN_PROGRESS', late, 'W_1', 'pull_request', 3, 2),
         ]),
         check: lateResult,
+        skipped: pending,
       },
     ];
     // A failed or timed-out check follows the newest suite whether or not it is required.
@@ -1100,7 +1111,7 @@ describe('GitHub PR batch', () => {
       ['TIMED_OUT', [true, false]],
     ] as const)
       for (const required of flags)
-        for (const { name, node, others = [], commit, check, conclusions } of cases) {
+        for (const { name, node, others = [], commit, check, skipped, conclusions } of cases) {
           if (conclusions !== undefined && !conclusions.includes(conclusion)) continue;
           const isRequired = node.isRequired && required;
           const contexts = [
@@ -1114,10 +1125,11 @@ describe('GitHub PR batch', () => {
           const reversedCommit = list?.nodes
             ? suites(list.nodes.toReversed(), list.pageInfo.hasNextPage)
             : commit;
+          const shown = conclusion === 'SKIPPED' ? (skipped ?? check) : check;
           const expected = [
             {
-              ...check,
-              state: check.state === 'original' ? conclusion.toLowerCase() : check.state,
+              ...shown,
+              state: shown.state === 'original' ? conclusion.toLowerCase() : shown.state,
             },
           ];
           for (const [order, nodes, suiteCommit] of [
@@ -1149,11 +1161,12 @@ describe('GitHub PR batch', () => {
     expect(indexQuery([7])).not.toContain('checkSuites');
   });
   it.each([
-    ['commit', { commit: null }, ['statusCheckRollup', 'commit']],
+    ['commit', { commit: null }, ['statusCheckRollup', 'commit'], 'skipped'],
     [
       'suite list',
       { commit: { checkSuites: null } },
       ['statusCheckRollup', 'commit', 'checkSuites'],
+      'skipped',
     ],
     [
       'suite beside a newer run',
@@ -1187,8 +1200,60 @@ describe('GitHub PR batch', () => {
         },
       },
       ['statusCheckRollup', 'commit', 'checkSuites', 'nodes', 0],
+      // Neither suite has an id: two missing ids are not one suite.
+      'pending',
     ],
-  ])('keeps the PR complete when its head %s is denied', async (_name, denied, path) => {
+    [
+      'suite workflow run beside a finished run that passed the job',
+      {
+        contexts: conn(
+          [
+            { conclusion: 'SUCCESS', id: 'CS_2', suiteAt: '2026-01-04T00:00:00.000Z', at: time },
+            {
+              conclusion: 'SKIPPED',
+              id: 'CS_1',
+              suiteAt: '2026-01-03T00:00:00.000Z',
+              at: '2026-01-05T00:00:00.000Z',
+            },
+          ].map(({ conclusion, id, suiteAt, at }) => ({
+            __typename: 'CheckRun',
+            name: 'build',
+            status: 'COMPLETED',
+            conclusion,
+            startedAt: at,
+            completedAt: time,
+            checkSuite: {
+              id,
+              createdAt: suiteAt,
+              workflowRun: { event: 'pull_request', workflow: { id: 'W_1' } },
+            },
+            isRequired: true,
+          })),
+        ),
+        commit: {
+          checkSuites: {
+            nodes: [
+              {
+                id: 'CS_3',
+                status: 'COMPLETED',
+                createdAt: '2026-01-05T00:00:00.000Z',
+                workflowRun: null,
+              },
+              {
+                id: 'CS_2',
+                status: 'COMPLETED',
+                createdAt: '2026-01-04T00:00:00.000Z',
+                workflowRun: { event: 'pull_request', workflow: { id: 'W_1' } },
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+      ['statusCheckRollup', 'commit', 'checkSuites', 'nodes', 0, 'workflowRun'],
+      'skipped',
+    ],
+  ])('keeps the PR complete when its head %s is denied', async (_name, denied, path, state) => {
     const pr = wire();
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       response(
@@ -1211,7 +1276,7 @@ describe('GitHub PR batch', () => {
     expect(batch.complete).toBe(true);
     expect(batch.entities).toEqual([{ ref, status: 'ok' }]);
     expect((factsFor(batch, 7) as { requiredChecks: unknown }).requiredChecks).toEqual([
-      { name: 'build', state: 'skipped', completedAt: time },
+      { name: 'build', state, completedAt: state === 'pending' ? null : time },
     ]);
   });
   it('keeps the suite list when check contexts span two pages', async () => {
