@@ -1,5 +1,5 @@
 {
-  "version": "c24573ccfa6388c9c971fd9269c0b5da6d2a49e148aa9d9e6b3ba02e950f0a5d",
+  "version": "a12ad7ce9dc394d91e22a90c65e5efb0e6a6e26ca8cdddd8c9ddffcf7eb5821d",
   "grants": [
     "operator",
     "project-agent",
@@ -3815,13 +3815,13 @@
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 9007199254740991,
-                                "description": "Successful or neutral checks."
+                                "description": "Successful, neutral or skipped required checks."
                               },
                               "fail": {
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 9007199254740991,
-                                "description": "Failed checks, including skipped."
+                                "description": "Failed checks."
                               },
                               "pending": {
                                 "type": "integer",
@@ -3832,7 +3832,7 @@
                             },
                             "required": ["pass", "fail", "pending"],
                             "additionalProperties": false,
-                            "description": "Required checks when nonempty, otherwise all reported checks; a factual rollup, not a gate verdict."
+                            "description": "Required checks when nonempty, otherwise all reported checks except skipped; a factual rollup, not a gate verdict."
                           },
                           "mergeable": {
                             "type": "string",

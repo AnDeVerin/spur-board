@@ -22,8 +22,8 @@ const indexAliasWire = z.object({
     // Selected only for a source of a github-rules project: a new review decision forces a full
     // read, which carries the review rule.
     reviewDecision: z.string().nullish(),
-    // Each check by name and state: a SUCCESS rollup also covers skipped checks, which core
-    // judges red when required, and `isRequired` is not read here.
+    // Each check by name and state: a SUCCESS rollup also covers skipped checks. A newer run may
+    // not list such a check yet, so only a full read shows it pending. `isRequired` is not read.
     statusCheckRollup: z
       .object({
         state: z.string(),
@@ -83,9 +83,9 @@ export interface IndexEntry {
   rollup: string | null;
   /**
    * Whether every listed check is green whether or not it is required: a completed check run
-   * that succeeded or was neutral, or a successful status. The index omits `isRequired`, so a
-   * skipped check could turn required with the fingerprint unchanged. Read for a PR held only for
-   * review only while `cancelled` is set.
+   * that succeeded or was neutral, or a successful status. A skipped check is not green here: a
+   * newer run may not list it yet, so only a full read shows it pending. Read for a PR held only
+   * for review only while `cancelled` is set.
    */
   green: boolean;
   /**
@@ -147,11 +147,11 @@ export function indexEntry(alias: unknown): IndexEntry | undefined {
  * The cached facts when the index shows the PR unchanged since its last full read and lists
  * every check, review, review thread and review request. An open PR is reused only with no
  * rollup or a `SUCCESS` one and every listed check green: a rollup that stays failed or pending
- * can hide a check that finished since, and a skipped check can turn required unseen. A
- * `reviewOnly` PR, requested only because it was found for review, skips that check rule while
- * no check run is cancelled: no dev gate reads its checks. The open refresh is a reuse cutoff:
- * the first poll at or after it attempts a full read instead. A cancelled run keeps the rule, so
- * core never counts a cancel twice from one read.
+ * can hide a check that finished since, and a newer run may not list a skipped check yet, so only
+ * a full read shows it pending. A `reviewOnly` PR, requested only because it was found for review,
+ * skips that check rule while no check run is cancelled: no dev gate reads its checks. The open
+ * refresh is a reuse cutoff: the first poll at or after it attempts a full read instead. A
+ * cancelled run keeps the rule, so core never counts a cancel twice from one read.
  */
 export function reusable(
   cached: CachedPr | undefined,

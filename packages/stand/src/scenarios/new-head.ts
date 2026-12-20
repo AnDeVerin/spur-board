@@ -182,6 +182,61 @@ export const dispatchCancelledRequiredNewerRun = dispatchNewerRun('CANCELLED');
 export const dispatchFailedRequiredNewerRun = dispatchNewerRun('FAILURE');
 export const dispatchFailedOptionalNewerRun = dispatchNewerRun('FAILURE', false);
 
+/** A required check of PR #1 that concluded in the one finished suite of `W_stand_ci`. */
+const finishedCheck = (name: string, conclusion: 'SUCCESS' | 'SKIPPED') => ({
+  __typename: 'CheckRun',
+  name,
+  status: 'COMPLETED',
+  conclusion,
+  startedAt: FIRST_RUN_AT,
+  completedAt: FIRST_RUN_AT,
+  checkSuite: { createdAt: FIRST_RUN_AT, id: 'CS_stand_1', workflowRun: STAND_CI },
+  isRequired: true,
+});
+
+export const dispatchRequiredCheckSkipped: Scenario = {
+  name: 'dispatch-required-check-skipped',
+  summary: `PR #1 of ${ISSUE} has two required checks from one finished run, build passed and frontend skipped: the worker's submit of A moves the task to Review, with no checks_red turn.`,
+  config: flow(),
+  async seed(board, fakes) {
+    const dev = await begin(board, fakes);
+    await take(board, 'worker', dev.id);
+    await openPr(board, fakes, {
+      green: false,
+      seed: {
+        contexts: [finishedCheck('build', 'SUCCESS'), finishedCheck('frontend', 'SKIPPED')],
+        checkSuites: [
+          {
+            id: 'CS_stand_1',
+            status: 'COMPLETED',
+            createdAt: FIRST_RUN_AT,
+            workflowRun: STAND_CI,
+          },
+        ],
+      },
+    });
+    const submitted = await submit(board, 'worker', dev.id, A);
+    if (submitted.task.column !== 'review') {
+      const turn = await turnOf(board, 'worker');
+      throw new Error(
+        `the submit left the task in ${submitted.task.column}: ${turn?.reason ?? 'no worker turn'}`,
+      );
+    }
+    await awaitTurn(board, 'orchestrator', 'review: no_review_on_head');
+    return entities(board);
+  },
+  async settled({ board }) {
+    const problems = await check(board, {
+      column: 'review',
+      role: 'orchestrator',
+      reason: 'review: no_review_on_head',
+      taken: false,
+    });
+    if ((await turnOf(board, 'worker')) !== undefined) problems.push('a worker turn');
+    return settledUnless(problems);
+  },
+};
+
 /** Throws unless the worker's submit of A on `turn` was accepted pending. */
 async function submitPending(board: Board, turn: string): Promise<void> {
   const submitted = await submit(board, 'worker', turn, A);

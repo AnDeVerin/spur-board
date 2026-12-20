@@ -14424,6 +14424,37 @@ describe('checksGate', () => {
     ]);
   });
 
+  it('checksGate external-review: a submit of the same head passes a skipped required check that had returned the task', async () => {
+    const ctx = await inReview(GATED);
+    await ctx.ack(REV, 'T2');
+    await ctx.submit(REV, 'T2', A);
+    await ctx.pr(ci('failure', 20));
+    expect((await ctx.moves()).at(-1)).toEqual({
+      from: 'product-review',
+      to: 'dev',
+      reason: 'gate_broken',
+      gate: ['checks_red'],
+    });
+    const repair = await ctx.openTurn();
+    expect(repair).toMatchObject({ column: 'dev' });
+    // What an earlier release stored when it judged a skipped required check red.
+    await ctx.store.db
+      .updateTable('pr_snapshot')
+      .set({ detail: sql<string>`json_set(detail, '$.requiredChecks[0].state', 'skipped')` })
+      .execute();
+    await ctx.ack(WORKER, repair?.id ?? '');
+    await expect(ctx.submit(WORKER, repair?.id ?? '', A)).resolves.toMatchObject({
+      task: { column: 'product-review' },
+    });
+    expect((await ctx.turns()).map((turn) => turn.column)).toEqual([
+      'dev',
+      'review',
+      'product-review',
+      'dev',
+      'product-review',
+    ]);
+  });
+
   /** The task in `column` with no taken turn, under `checksGate`. */
   async function inColumn(column: CheckGateColumn, checksGate: CheckGateColumn): Promise<Board> {
     const options = { externalReview: true, checksGate };

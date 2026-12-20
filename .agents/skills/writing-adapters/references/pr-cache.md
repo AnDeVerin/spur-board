@@ -17,13 +17,13 @@ Read with `references/github-responses.md`, PR poll chunks and index.
   reviews-flow source the latest review request event (`timelineItems(last: 1)`) is in it, so a
   request removed and made again forces a full read even when the pending requests match. It
   lists each check's name and state without `isRequired`: a `SUCCESS` rollup also covers skipped
-  checks, which core judges red when required. Re-emit the cached facts only when the
+  checks. Re-emit the cached facts only when the
   fingerprint, the `feedbackCursors` entry and the `continuations` entry match, `feedbackComplete` is true, the
   read is younger than `OPEN_REFRESH_MS` or `CLOSED_REFRESH_MS`, the index lists every check,
   review, review thread and review request (the full read pages past 100, the index does not),
   and an open PR's rollup is `null` or `SUCCESS` with every listed check green, required or not
   (check run `SUCCESS` or `NEUTRAL`, status `SUCCESS`): a failed rollup can hide a check that
-  finished, and a skipped check can turn required with no fingerprint change.
+  finished, and a newer run may not list a skipped check yet, so only a full read shows it pending.
 - A requested PR in `PollContext.reviewOnlyPrs` (core: found for review, open, no dev task links
   it, archived included, since `task.add` restores a task without a PR read) skips only that
   rollup and green-check condition: no dev gate reads its checks, so a skipped, failing or

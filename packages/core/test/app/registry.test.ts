@@ -3062,7 +3062,12 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     mergeable: number === 1 ? ('conflicting' as const) : ('unknown' as const),
     mergeState: 'unknown' as const,
     requiredChecks:
-      number === 1 ? [{ name: 'required', state: 'success' as const, completedAt: at }] : [],
+      number === 1
+        ? [
+            { name: 'required', state: 'success' as const, completedAt: at },
+            { name: 'not needed', state: 'skipped' as const, completedAt: at },
+          ]
+        : [],
     checks: CHECK_STATES.map((state) => ({ name: state, state, completedAt: at })),
     reviews: [
       { reviewer: 'approved', state: 'approved' as const, commitSha: head, submittedAt: at },
@@ -3204,7 +3209,7 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     {
       repo: 'o/first',
       number: 1,
-      checks: { pass: 1, fail: 0, pending: 0 },
+      checks: { pass: 2, fail: 0, pending: 0 },
       mergeable: 'conflicting',
       threads: { unresolved: 2, total: 3 },
       reviewsOnHead: { approved: ['approved'], changesRequested: ['changes'] },
@@ -3216,7 +3221,7 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     {
       repo: 'o/first',
       number: 2,
-      checks: { pass: 2, fail: 7, pending: 2 },
+      checks: { pass: 2, fail: 6, pending: 2 },
       mergeable: 'unknown',
       threads: { unresolved: 2, total: 3 },
       reviewsOnHead: { approved: ['approved'], changesRequested: ['changes'] },

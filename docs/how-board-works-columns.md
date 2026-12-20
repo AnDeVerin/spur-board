@@ -34,7 +34,7 @@ last change and the submit.
 An edit after the hand makes it unhandled again, returning a task right of Dev.
 A status comment whose last line is a hidden `board-reviewer-progress` or
 `board-reviewer-unavailable` marker is not external feedback. No required checks: non-skipped count; `projects[].reposWithoutCi` waives absent ones,
-never failed/skipped required ones.
+never failed required ones; a skipped required check passes.
 
 Review and Product Review need current-head internal review marks, separate from
 External Review's external approval. QA: current-head submit; Ready to Merge: merge. A submit counts only in its own column. After a submit, an operator Ready to Merge waits for the merge with no new turn unless the submit fails. Gate rules have no switch

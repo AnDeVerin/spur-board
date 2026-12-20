@@ -343,6 +343,7 @@ describe('scenarios', () => {
       'dispatch-cancelled-required-newer-run',
       'dispatch-failed-required-newer-run',
       'dispatch-failed-optional-newer-run',
+      'dispatch-required-check-skipped',
       'dispatch-submit-before-pr-linked',
       'dispatch-submit-head-moved',
       'dispatch-submit-no-pr',
@@ -2999,6 +3000,39 @@ describe('dispatcher scenarios', () => {
         head: A,
       });
       expect(await turnsIn('dev')).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'dispatch-required-check-skipped: a skipped required check beside a green one passes Dev on the first submit',
+    async () => {
+      await up();
+      await seed('dispatch-required-check-skipped');
+      const { tasks } = await op<{
+        tasks: { key: string; column: string; prSummary: { checks: unknown }[] | null }[];
+      }>(current(), 'status.get');
+      const task = tasks.find(({ key }) => key === ISSUE);
+      expect(task?.column).toBe('review');
+      expect(task?.prSummary?.map(({ checks }) => checks)).toEqual([
+        { pass: 2, fail: 0, pending: 0 },
+      ]);
+      expect(await turnOf(as('worker'))).toBeUndefined();
+      expect((await turnsIn('dev')).map(({ closed_reason }) => closed_reason)).toEqual([
+        'submitted',
+      ]);
+      const { why } = await op<{
+        why: {
+          waiting?: unknown;
+          gates: { column: string; conditions: { condition: string }[] }[];
+        };
+      }>(current(), 'task.get', { task: ISSUE, why: true });
+      expect(why).not.toHaveProperty('waiting');
+      expect(why.gates.find((gate) => gate.column === 'dev')?.conditions).toContainEqual({
+        condition: 'checks_green',
+        state: 'met',
+        reason: null,
+      });
     },
     TIMEOUT,
   );
