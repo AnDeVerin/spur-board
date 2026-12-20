@@ -143,6 +143,8 @@ export function partialSuites(commit: unknown): SuiteListWire {
   const list = suiteListWire.safeParse(commit).data?.checkSuites;
   return list ? { checkSuites: { ...list, pageInfo: { hasNextPage: true } } } : null;
 }
+type CheckRunWire = Extract<ContextWire, { __typename: 'CheckRun' }>;
+type RunWire = z.output<typeof workflowRunWire>;
 // A suite of one workflow. The two views can supply its event, but only the suite list has status.
 interface Suite {
   at: number;
@@ -151,6 +153,115 @@ interface Suite {
   number: number | null;
   attempt: number | null;
   status: string | undefined;
+  /** The check runs of this suite among the contexts. */
+  runs: CheckRunWire[];
+}
+/**
+ * The suites of `workflow`, joined by node id from the suite list and the check runs. A suite
+ * without an id gets one entry each time it is seen, and then ties. With `identify`, a listed
+ * suite whose workflow run is null takes it from a check run of the same suite.
+ */
+function workflowSuites(
+  workflow: string,
+  nodes: readonly ContextWire[],
+  commit: SuiteListWire,
+  identify: boolean,
+): Suite[] {
+  const runs = nodes.filter((node) => node.__typename === 'CheckRun');
+  const suites: Suite[] = [];
+  const byId = new Map<string, Suite>();
+  const add = (
+    createdAt: string,
+    id: string | null | undefined,
+    wire: RunWire | null | undefined,
+  ): Suite | undefined => {
+    if (wire?.workflow.id !== workflow) return undefined;
+    const event = wire.event ? wire.event : null;
+    const known = id == null ? undefined : byId.get(id);
+    if (known !== undefined) {
+      known.event ??= event;
+      known.number ??= wire.runNumber ?? null;
+      known.attempt ??= wire.runAttempt ?? null;
+      return known;
+    }
+    const suite: Suite = {
+      at: Date.parse(createdAt),
+      id: id ?? null,
+      event,
+      number: wire.runNumber ?? null,
+      attempt: wire.runAttempt ?? null,
+      status: undefined,
+      runs: [],
+    };
+    suites.push(suite);
+    if (suite.id !== null) byId.set(suite.id, suite);
+    return suite;
+  };
+  const runOf = (id: string | null | undefined): RunWire | null | undefined =>
+    id == null
+      ? null
+      : runs.find(({ checkSuite }) => checkSuite?.id === id && checkSuite.workflowRun)?.checkSuite
+          ?.workflowRun;
+  for (const listed of commit?.checkSuites?.nodes ?? []) {
+    if (listed === null) continue;
+    const wire = listed.workflowRun ?? (identify ? runOf(listed.id) : null);
+    const suite = add(listed.createdAt, listed.id, wire);
+    if (suite !== undefined) suite.status ??= listed.status;
+  }
+  for (const node of runs)
+    if (node.checkSuite)
+      add(node.checkSuite.createdAt, node.checkSuite.id, node.checkSuite.workflowRun)?.runs.push(
+        node,
+      );
+  return suites;
+}
+/** The latest run of the check `key` in the suite. */
+const jobIn = (suite: Suite, key: string): ContextWire | undefined =>
+  latestContexts(suite.runs.filter((run) => checkKey(run) === key))[0];
+/** Whether `a` is certainly a later run than `b`: by creation time, run number, then attempt. */
+function isNewer(a: Suite, b: Suite): boolean {
+  if (a.at !== b.at) return a.at > b.at;
+  if (a.number === null || b.number === null) return false;
+  if (a.number !== b.number) return a.number > b.number;
+  return a.attempt !== null && b.attempt !== null && a.attempt > b.attempt;
+}
+/** How far a result is from a plain skip; of runs that cannot be ordered the highest counts. */
+function severity(node: ContextWire): number {
+  const state = checkState(node);
+  if (state === 'skipped') return 0;
+  if (state === 'success' || state === 'neutral') return 1;
+  return state === 'pending' || state === 'expected' ? 2 : 3;
+}
+/**
+ * What replaces a skipped required check that would keep its state, since a skip passes the gate.
+ * Of the suites not certainly older than `own`, the newest with the check decides. A suite loses
+ * to a newer one only when their events certainly match, and the worst result wins among the
+ * rest. A green or no result is `pending` while any of these suites is unfinished.
+ */
+function newerThanSkip(
+  own: Suite | undefined,
+  candidates: readonly Suite[],
+  event: string | null,
+  key: string,
+): ContextWire | 'pending' | undefined {
+  const newer = candidates.filter(
+    (suite) => suite !== own && (own === undefined || !isNewer(own, suite)),
+  );
+  const withJob = newer.filter((suite) => jobIn(suite, key) !== undefined);
+  const replaces = (a: Suite, b: Suite): boolean =>
+    a.event !== null && (a.event === b.event || a.event === event) && isNewer(a, b);
+  const worst = withJob
+    .filter((suite) => !withJob.some((other) => replaces(other, suite)))
+    .flatMap((suite) => jobIn(suite, key) ?? [])
+    .sort((a, b) => severity(b) - severity(a))[0];
+  const result = worst === undefined ? 0 : severity(worst);
+  if (result > 1) return worst;
+  // Without a listed status, a check run still in progress shows the suite unfinished.
+  const unfinished = newer.some(({ status, runs }) =>
+    status === undefined ? runs.some((run) => run.status !== 'COMPLETED') : status !== 'COMPLETED',
+  );
+  if (unfinished) return 'pending';
+  return result === 0 ? undefined : worst;
 }
 /**
  * A failed or timed-out check from `latestContexts`, required or not, and a skipped or cancelled
@@ -161,11 +272,11 @@ interface Suite {
  * and keeps its prior state after the suite completes. A job context can supply a suite's missing
  * event.
  *
- * When the newest suite cannot be told (a truncated list, a null suite, an invalid time, an
- * unresolved tie, or an unknown event on the check's own run or on a suite that could be newest),
- * the check keeps its prior state. A skipped one passes the gate, so it is `pending` instead while
- * the list shows another unfinished suite that could be a newer run. A check without a workflow
- * run, and a missing or denied list, always keep the prior state.
+ * The prior state also stays when the newest suite cannot be told: a missing, denied or truncated
+ * list, a null suite, an invalid time, an unresolved tie, or an unknown event on the check's own
+ * run or on a suite that could be newest. Wherever the prior state stays, a skipped check first
+ * gives way to what the response shows of newer runs (`newerThanSkip`). A check without a workflow
+ * run always keeps its state.
  */
 export function replacementSuiteDecision(
   node: ContextWire,
@@ -178,106 +289,53 @@ export function replacementSuiteDecision(
       ? ['skipped', 'cancelled', 'failure', 'timed_out']
       : ['failure', 'timed_out'];
   if (!states.includes(checkState(node))) return undefined;
-  const own = node.checkSuite;
-  const run = own?.workflowRun;
-  const list = commit?.checkSuites;
-  if (!own || !run || !list?.nodes) return undefined;
+  const run = node.checkSuite?.workflowRun;
+  if (!run) return undefined;
   const event = run.event ? run.event : null;
-  type RunWire = z.output<typeof workflowRunWire>;
-  const ofWorkflow = (wire: RunWire | null | undefined): wire is RunWire =>
-    wire?.workflow.id === run.workflow.id;
-  // One entry per node id; a suite without an id may be listed twice and then ties.
-  const suites: Suite[] = [];
-  const byId = new Map<string, Suite>();
-  const add = (
-    createdAt: string,
-    id: string | null | undefined,
-    wire: RunWire,
-    status?: string,
-  ) => {
-    const suiteEvent = wire.event ? wire.event : null;
-    const known = id == null ? undefined : byId.get(id);
-    if (known !== undefined) {
-      known.event ??= suiteEvent;
-      known.status ??= status;
-      known.number ??= wire.runNumber ?? null;
-      known.attempt ??= wire.runAttempt ?? null;
-      return;
-    }
-    const suite: Suite = {
-      at: Date.parse(createdAt),
-      id: id ?? null,
-      event: suiteEvent,
-      number: wire.runNumber ?? null,
-      attempt: wire.runAttempt ?? null,
-      status,
-    };
-    suites.push(suite);
-    if (suite.id !== null) byId.set(suite.id, suite);
-  };
-  for (const suite of list.nodes)
-    if (suite !== null && ofWorkflow(suite.workflowRun))
-      add(suite.createdAt, suite.id, suite.workflowRun, suite.status);
-  for (const other of nodes)
-    if (
-      other.__typename === 'CheckRun' &&
-      other.checkSuite &&
-      ofWorkflow(other.checkSuite.workflowRun)
-    )
-      add(other.checkSuite.createdAt, other.checkSuite.id, other.checkSuite.workflowRun);
+  const key = checkKey(node);
+  const skipped = checkState(node) === 'skipped';
+  const suites = workflowSuites(run.workflow.id, nodes, commit, skipped);
   // A suite without an event may be the newest run of this event.
   const candidates = suites.filter(
     (suite) => event === null || suite.event === null || suite.event === event,
   );
-  const ownAt = Date.parse(own.createdAt);
-  // The answer when the newest suite is unknown. Only listed suites have a status. Two suites
-  // without an id are never taken for one, and an invalid time never rules a suite out.
-  const unknownNewest = (): 'pending' | undefined =>
-    checkState(node) === 'skipped' &&
-    candidates.some(
-      (suite) =>
-        suite.status !== undefined &&
-        suite.status !== 'COMPLETED' &&
-        !(suite.at < ownAt) &&
-        (suite.id === null || suite.id !== own.id),
-    )
-      ? 'pending'
+  const prior = (): ContextWire | 'pending' | undefined =>
+    skipped
+      ? newerThanSkip(
+          suites.find((suite) => suite.runs.includes(node)),
+          candidates,
+          event,
+          key,
+        )
       : undefined;
+  const list = commit?.checkSuites;
   // A suite that is denied or past the first page may be the newest one.
   if (
     event === null ||
+    !list?.nodes ||
     list.pageInfo.hasNextPage ||
     list.nodes.some((suite) => suite === null) ||
     candidates.some((suite) => Number.isNaN(suite.at))
   )
-    return unknownNewest();
+    return prior();
   const order = (a: Suite, b: Suite): number =>
     (a.number ?? 0) - (b.number ?? 0) || (a.attempt ?? 0) - (b.attempt ?? 0);
   candidates.sort((a, b) => a.at - b.at || order(a, b));
   const newest = candidates.at(-1);
-  if (newest?.event !== event) return unknownNewest();
+  if (newest?.event !== event) return prior();
   const tied = candidates.filter((suite) => suite.at === newest.at);
   if (tied.length > 1) {
-    if (tied.some((suite) => suite.number === null)) return unknownNewest();
+    if (tied.some((suite) => suite.number === null)) return prior();
     const sameRun = tied.filter((suite) => suite.number === newest.number);
     const next = sameRun.at(-2);
     if (
       next !== undefined &&
       (next.attempt === newest.attempt || sameRun.some((suite) => suite.attempt === null))
     )
-      return unknownNewest();
+      return prior();
   }
-  const key = checkKey(node);
-  const [decider] = latestContexts(
-    nodes.filter(
-      (other) =>
-        other.__typename === 'CheckRun' &&
-        newest.id !== null &&
-        other.checkSuite?.id === newest.id &&
-        checkKey(other) === key,
-    ),
-  );
+  const decider = newest.id === null ? undefined : jobIn(newest, key);
   if (decider !== undefined) return decider;
-  if (newest.status === undefined || newest.status === 'COMPLETED') return undefined;
+  if (newest.status === undefined || newest.status === 'COMPLETED') return prior();
   return 'pending';
 }
