@@ -236,17 +236,17 @@ function severity(node: ContextWire): number {
  * What replaces a skipped required check that would keep its state, since a skip passes the gate.
  * Of the suites not certainly older than `own`, the newest with the check decides. A suite loses
  * to a newer one only when their events certainly match, and the worst result wins among the
- * rest. A green or no result is `pending` while any of these suites is unfinished.
+ * rest. A green or no result is `pending` while any of these suites is unfinished, unless the
+ * newest suite is known and `finished`: then an older run that never ends must not hold the check.
  */
 function newerThanSkip(
-  own: Suite | undefined,
+  own: Suite,
   candidates: readonly Suite[],
   event: string | null,
   key: string,
+  finished: boolean,
 ): ContextWire | 'pending' | undefined {
-  const newer = candidates.filter(
-    (suite) => suite !== own && (own === undefined || !isNewer(own, suite)),
-  );
+  const newer = candidates.filter((suite) => suite !== own && !isNewer(own, suite));
   const withJob = newer.filter((suite) => jobIn(suite, key) !== undefined);
   const replaces = (a: Suite, b: Suite): boolean =>
     a.event !== null && (a.event === b.event || a.event === event) && isNewer(a, b);
@@ -260,7 +260,7 @@ function newerThanSkip(
   const unfinished = newer.some(({ status, runs }) =>
     status === undefined ? runs.some((run) => run.status !== 'COMPLETED') : status !== 'COMPLETED',
   );
-  if (unfinished) return 'pending';
+  if (unfinished && !finished) return 'pending';
   return result === 0 ? undefined : worst;
 }
 /**
@@ -299,15 +299,9 @@ export function replacementSuiteDecision(
   const candidates = suites.filter(
     (suite) => event === null || suite.event === null || suite.event === event,
   );
-  const prior = (): ContextWire | 'pending' | undefined =>
-    skipped
-      ? newerThanSkip(
-          suites.find((suite) => suite.runs.includes(node)),
-          candidates,
-          event,
-          key,
-        )
-      : undefined;
+  const own = suites.find((suite) => suite.runs.includes(node));
+  const prior = (finished = false): ContextWire | 'pending' | undefined =>
+    skipped && own ? newerThanSkip(own, candidates, event, key, finished) : undefined;
   const list = commit?.checkSuites;
   // A suite that is denied or past the first page may be the newest one.
   if (
@@ -336,6 +330,6 @@ export function replacementSuiteDecision(
   }
   const decider = newest.id === null ? undefined : jobIn(newest, key);
   if (decider !== undefined) return decider;
-  if (newest.status === undefined || newest.status === 'COMPLETED') return prior();
-  return 'pending';
+  if (newest.status === undefined) return prior();
+  return newest.status === 'COMPLETED' ? prior(true) : 'pending';
 }

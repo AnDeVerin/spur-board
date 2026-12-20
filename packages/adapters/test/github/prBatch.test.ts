@@ -1222,7 +1222,19 @@ describe('GitHub PR batch', () => {
         name: 'newer run still runs, the newest finished without the job',
         others: [],
         commit: list([own, suite(2, 'IN_PROGRESS'), suite(3, 'COMPLETED')]),
+        skipped: 'skipped',
+      },
+      {
+        name: 'newer run still runs the job, the newest finished without it',
+        others: [job(2, null)],
+        commit: list([own, suite(2, 'IN_PROGRESS'), suite(3, 'COMPLETED')]),
         skipped: 'pending',
+      },
+      {
+        name: 'newer run passed the job but still runs, the newest finished without it',
+        others: [job(2, 'SUCCESS')],
+        commit: list([own, suite(2, 'IN_PROGRESS'), suite(3, 'COMPLETED')]),
+        skipped: 'success',
       },
       {
         name: 'no suite list, newer run failed',
