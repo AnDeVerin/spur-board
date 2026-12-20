@@ -58,11 +58,11 @@
   `createdAt`, then `runNumber` and `runAttempt`. That suite's run of the check (matched by suite
   `id`) counts. With no matching check, it reads pending while the suite is active and reverts to
   the prior result when the suite is `COMPLETED`. A null suite in the list disables suite
-  selection. Wherever the prior result stays, a skipped required check gives way to runs of its
-  workflow created no earlier than its own, with the same event or an unknown one: the newest
-  such run of the check decides. When the newest suite is unknown, and not when it is
-  `COMPLETED`, the check also reads pending while any of those runs is unfinished, unless a
-  failed one decides. For a skipped required check only, a listed suite with a null
+  selection. Wherever the prior result stays, a skipped required check looks at runs of its
+  workflow created no earlier than its own, with the same event or an unknown one: it takes the
+  newest such run's result of the check when that is failed or unfinished. When the newest suite
+  is unknown, and not when it is `COMPLETED`, the check also reads pending while any of those
+  runs is unfinished, unless a failed one decides. For a skipped required check only, a listed suite with a null
   `workflowRun` takes it from a check run with the same suite `id`. A required check that would
   read skipped takes the failed or unfinished result of the same check from a run of another
   event of its workflow, whatever the creation times; each event's newest run with the check

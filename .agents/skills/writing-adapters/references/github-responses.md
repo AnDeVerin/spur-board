@@ -30,9 +30,8 @@ An exception to the SKILL.md rule "A missing or denied requested entity gets `no
   keep the PR, send its `reviewRule` with `rule: null`, keep `complete`; core decides nothing.
 - Except a denied `statusCheckRollup.commit` or field below it on a detail read
   (`deniedSuites`), keep the PR and `complete`. Checks fall back to their latest context; a
-  skipped required one gives way to a visible newer run (`newerThanSkip`), or to a failed or
-  unfinished result for another event. A denied
-  `contexts` still fails the poll as `auth`.
+  skipped required one gives way to a failed or unfinished newer run (`newerThanSkip`) or result
+  for another event. A denied `contexts` still fails the poll as `auth`.
 - Except an error under `repository.defaultBranchRef` in discovery, or an unknown shape there:
   drop `Batch.defaultBranch`, keep discovery `ok` and `complete` (`readDiscovery`,
   `defaultBranchFact`). `INSUFFICIENT_SCOPES` and rate limits there still fail the request in
