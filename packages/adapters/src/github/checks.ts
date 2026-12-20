@@ -233,11 +233,29 @@ function severity(node: ContextWire): number {
   return state === 'pending' || state === 'expected' ? 2 : 3;
 }
 /**
+ * The result of the check `key` in the newest of `suites` that has it. A suite loses to a newer
+ * one only when their events certainly match: the same event, or the newer one has the checked
+ * run's `event`. The worst result wins among the rest.
+ */
+function newestResult(
+  suites: readonly Suite[],
+  event: string | null,
+  key: string,
+): ContextWire | undefined {
+  const withJob = suites.filter((suite) => jobIn(suite, key) !== undefined);
+  const replaces = (a: Suite, b: Suite): boolean =>
+    a.event !== null && (a.event === b.event || a.event === event) && isNewer(a, b);
+  return withJob
+    .filter((suite) => !withJob.some((other) => replaces(other, suite)))
+    .flatMap((suite) => jobIn(suite, key) ?? [])
+    .sort((a, b) => severity(b) - severity(a))[0];
+}
+/**
  * What replaces a skipped required check that would keep its state, since a skip passes the gate.
- * Of the suites not certainly older than `own`, the newest with the check decides. A suite loses
- * to a newer one only when their events certainly match, and the worst result wins among the
- * rest. A green or no result is `pending` while any of these suites is unfinished, unless the
- * newest suite is known and `finished`: then an older run that never ends must not hold the check.
+ * Of the suites not certainly older than `own`, the newest with the check decides
+ * (`newestResult`). A green or no result is `pending` while any of these suites is unfinished,
+ * unless the newest suite is known and `finished`: then an older run that never ends must not
+ * hold the check.
  */
 function newerThanSkip(
   own: Suite,
@@ -247,13 +265,7 @@ function newerThanSkip(
   finished: boolean,
 ): ContextWire | 'pending' | undefined {
   const newer = candidates.filter((suite) => suite !== own && !isNewer(own, suite));
-  const withJob = newer.filter((suite) => jobIn(suite, key) !== undefined);
-  const replaces = (a: Suite, b: Suite): boolean =>
-    a.event !== null && (a.event === b.event || a.event === event) && isNewer(a, b);
-  const worst = withJob
-    .filter((suite) => !withJob.some((other) => replaces(other, suite)))
-    .flatMap((suite) => jobIn(suite, key) ?? [])
-    .sort((a, b) => severity(b) - severity(a))[0];
+  const worst = newestResult(newer, event, key);
   const result = worst === undefined ? 0 : severity(worst);
   if (result > 1) return worst;
   // Without a listed status, a check run still in progress shows the suite unfinished.
@@ -277,6 +289,10 @@ function newerThanSkip(
  * run or on a suite that could be newest. Wherever the prior state stays, a skipped check first
  * gives way to what the response shows of newer runs (`newerThanSkip`). A check without a workflow
  * run always keeps its state.
+ *
+ * A required check that would end up skipped takes the failed or unfinished result of the same
+ * check in a run of another event, if there is one. Each event's newest suite with the check
+ * counts; creation times of different events are never compared, as one push starts them together.
  */
 export function replacementSuiteDecision(
   node: ContextWire,
@@ -291,10 +307,26 @@ export function replacementSuiteDecision(
   if (!states.includes(checkState(node))) return undefined;
   const run = node.checkSuite?.workflowRun;
   if (!run) return undefined;
+  const identify = checkState(node) === 'skipped';
+  const suites = workflowSuites(run.workflow.id, nodes, commit, identify);
+  const decided = ownEventDecision(node, run, suites, commit);
+  if (decided === 'pending' || node.isRequired !== true) return decided;
+  if (checkState(decided ?? node) !== 'skipped') return decided;
+  const event = suites.find((suite) => suite.runs.includes(node))?.event ?? null;
+  const others = suites.filter((suite) => suite.event !== null && suite.event !== event);
+  const other = newestResult(others, event, checkKey(node));
+  return other !== undefined && severity(other) > 1 ? other : decided;
+}
+/** The part of `replacementSuiteDecision` that reads only the runs of the check's own event. */
+function ownEventDecision(
+  node: CheckRunWire,
+  run: RunWire,
+  suites: readonly Suite[],
+  commit: SuiteListWire,
+): ContextWire | 'pending' | undefined {
   const event = run.event ? run.event : null;
   const key = checkKey(node);
   const skipped = checkState(node) === 'skipped';
-  const suites = workflowSuites(run.workflow.id, nodes, commit, skipped);
   // A suite without an event may be the newest run of this event.
   const candidates = suites.filter(
     (suite) => event === null || suite.event === null || suite.event === event,

@@ -1318,7 +1318,7 @@ describe('GitHub PR batch', () => {
         name: 'newer run of another event failed',
         others: [job(2, 'FAILURE', { event: 'push' })],
         commit: truncated(suite(2, 'COMPLETED', { event: 'push' })),
-        skipped: 'skipped',
+        skipped: 'failure',
       },
       {
         name: 'newer run of another workflow failed',
@@ -1366,6 +1366,147 @@ describe('GitHub PR batch', () => {
         expect(facts.requiredChecks[0]).toMatchObject({ name: 'ci', state: expected });
       }
     });
+
+    const push = { event: 'push' };
+    const finished = (...nodes: ReturnType<typeof suite>[]) => list([own, ...nodes]);
+    const pushDone = finished(suite(2, 'COMPLETED', push));
+    // Run 1 is a pull request run and reports its job last.
+    const eventRows: {
+      name: string;
+      conclusion?: string;
+      required?: boolean;
+      others: ReturnType<typeof job>[];
+      commit: ReturnType<typeof list> | { checkSuites: null } | null;
+      expected: string;
+    }[] = [
+      {
+        name: 'failed',
+        others: [job(2, 'FAILURE', push)],
+        commit: pushDone,
+        expected: 'failure',
+      },
+      {
+        name: 'still running',
+        others: [job(2, null, push)],
+        commit: finished(suite(2, 'IN_PROGRESS', push)),
+        expected: 'pending',
+      },
+      {
+        name: 'passed',
+        others: [job(2, 'SUCCESS', push)],
+        commit: pushDone,
+        expected: 'skipped',
+      },
+      {
+        name: 'skipped too',
+        others: [job(2, 'SKIPPED', push)],
+        commit: pushDone,
+        expected: 'skipped',
+      },
+      {
+        name: 'failed in a run created before',
+        others: [job(2, 'FAILURE', { ...push, at: 0 })],
+        commit: finished(suite(2, 'COMPLETED', { ...push, at: 0 })),
+        expected: 'failure',
+      },
+      {
+        name: 'failed in a run created at the same time',
+        others: [job(2, 'FAILURE', { ...push, at: 1 })],
+        commit: finished(suite(2, 'COMPLETED', { ...push, at: 1 })),
+        expected: 'failure',
+      },
+      {
+        name: 'failed, then passed in a newer run',
+        others: [job(2, 'FAILURE', push), job(3, 'SUCCESS', push)],
+        commit: finished(suite(2, 'COMPLETED', push), suite(3, 'COMPLETED', push)),
+        expected: 'skipped',
+      },
+      {
+        name: 'passed, then failed in a newer run',
+        others: [job(2, 'SUCCESS', push), job(3, 'FAILURE', push)],
+        commit: finished(suite(2, 'COMPLETED', push), suite(3, 'COMPLETED', push)),
+        expected: 'failure',
+      },
+      {
+        name: 'failed and passed in runs that cannot be ordered',
+        others: [job(2, 'SUCCESS', { ...push, ...tie }), job(3, 'FAILURE', { ...push, ...tie })],
+        commit: null,
+        expected: 'failure',
+      },
+      {
+        name: 'passed for one other event, failed for a second',
+        others: [job(2, 'FAILURE', push), job(3, 'SUCCESS', { event: 'workflow_dispatch' })],
+        commit: finished(
+          suite(2, 'COMPLETED', push),
+          suite(3, 'COMPLETED', { event: 'workflow_dispatch' }),
+        ),
+        expected: 'failure',
+      },
+      {
+        name: 'not created yet by a running run',
+        others: [job(2, 'SUCCESS', { ...push, name: 'lint' })],
+        commit: finished(suite(2, 'IN_PROGRESS', push)),
+        expected: 'skipped',
+      },
+      {
+        name: 'failed, with a truncated suite list',
+        others: [job(2, 'FAILURE', push)],
+        commit: truncated(),
+        expected: 'failure',
+      },
+      {
+        name: 'failed, with no suite list',
+        others: [job(2, 'FAILURE', push)],
+        commit: { checkSuites: null },
+        expected: 'failure',
+      },
+      {
+        name: 'failed in another workflow',
+        others: [job(2, 'FAILURE', { ...push, workflow: 'W_2' })],
+        commit: finished(suite(2, 'COMPLETED', { ...push, workflow: 'W_2' })),
+        expected: 'skipped',
+      },
+      {
+        name: 'failed, the check not required',
+        required: false,
+        others: [job(2, 'FAILURE', push)],
+        commit: pushDone,
+        expected: 'skipped',
+      },
+      {
+        name: 'timed out, while its own newest run turns a failure into a skip',
+        conclusion: 'FAILURE',
+        others: [job(2, 'SKIPPED'), job(3, 'TIMED_OUT', push)],
+        commit: finished(suite(2, 'COMPLETED'), suite(3, 'COMPLETED', push)),
+        expected: 'timed_out',
+      },
+      {
+        name: 'failed, while its own result is no skip',
+        conclusion: 'CANCELLED',
+        others: [job(2, 'FAILURE', push)],
+        commit: pushDone,
+        expected: 'cancelled',
+      },
+    ];
+    it.each(eventRows)(
+      'reads $expected beside another event where the check is $name',
+      ({ conclusion = 'SKIPPED', required = true, others, commit, expected }) => {
+        const contexts = [job(1, conclusion, { startedAt: day(9) }), ...others].map((run) => ({
+          ...run,
+          isRequired: required && run.isRequired,
+        }));
+        for (const nodes of [contexts, contexts.toReversed()]) {
+          const facts = normalizePr(
+            'demo/widgets',
+            { ...wire(), statusCheckRollup: { contexts: conn(nodes), commit } },
+            demoKeys,
+            true,
+          );
+          expect(facts.checks[0]).toMatchObject({ name: 'ci', state: expected });
+          expect(facts.requiredChecks[0]?.state).toBe(required ? expected : undefined);
+        }
+      },
+    );
   });
   it('selects the head check suites in the detail query only', () => {
     const selection =
@@ -1467,6 +1608,38 @@ describe('GitHub PR batch', () => {
       },
       ['statusCheckRollup', 'commit', 'checkSuites', 'nodes', 0, 'workflowRun'],
       'success',
+    ],
+    [
+      'suite list beside a failure from another event',
+      {
+        contexts: conn(
+          [
+            { conclusion: 'FAILURE', event: 'pull_request', id: 'CS_2', at: time },
+            {
+              conclusion: 'SKIPPED',
+              event: 'push',
+              id: 'CS_1',
+              at: '2026-01-05T00:00:00.000Z',
+            },
+          ].map(({ conclusion, event, id, at }) => ({
+            __typename: 'CheckRun',
+            name: 'build',
+            status: 'COMPLETED',
+            conclusion,
+            startedAt: at,
+            completedAt: time,
+            checkSuite: {
+              id,
+              createdAt: time,
+              workflowRun: { event, workflow: { id: 'W_1' } },
+            },
+            isRequired: true,
+          })),
+        ),
+        commit: { checkSuites: null },
+      },
+      ['statusCheckRollup', 'commit', 'checkSuites'],
+      'failure',
     ],
     ...(['IN_PROGRESS', 'COMPLETED'] as const).map(
       (status): [string, Record<string, Json>, (string | number)[], string] => [
