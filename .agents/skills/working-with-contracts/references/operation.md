@@ -89,8 +89,9 @@ here are in `packages/contracts/test/ops.test.ts`.
 ## Breaking changes
 
 - User-visible breaks: removing or renaming an operation or a field, a new required input
-  field, a tightened input constraint, a removed output field, a changed error code. Follow
-  "Breaking changes" in `SKILL.md`; operations need no expand step.
+  field, a tightened input constraint, a removed output field, an error-code change that
+  `.agents/skills/handling-errors/references/add-a-code.md` "Breaking changes" calls breaking.
+  Follow "Breaking changes" in `SKILL.md`; operations need no expand step.
 - A new operation, a new optional input field or a new optional output field is not breaking.
 - A new output field is `.optional()`, described as absent from an older daemon
   (`packages/contracts/src/ops/schemas.ts`): the CLI parses each reply with the strict output
