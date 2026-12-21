@@ -20,8 +20,8 @@
   (`renderCliError`) patch a per-call hint after rendering; MCP (`renderMcpError`) applies one
   for `forbidden`, `link_conflict`, `review_not_allowed`, `ticket_not_watchable`,
   `tracker_unavailable`, `pr_not_watchable`, `pr_unavailable`, `wrong_block_type` of
-  `block.unblock` and the `idempotencyKey` hints of `parseArguments` only, so every other
-  catalog hint must stand alone.
+  an operation without `preconditions` (a wrong mode) and the `idempotencyKey` hints of
+  `parseArguments` only, so every other catalog hint must stand alone.
 - MCP input errors are catalog `usage`: `handlerValidator` admits every argument and
   `parseArguments` rejects.
 - `problemError` (`packages/cli/src/client.ts`) keeps a code only when its `status` matches the
