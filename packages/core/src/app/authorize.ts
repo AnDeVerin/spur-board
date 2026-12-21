@@ -8,7 +8,7 @@ import type {
   GrantRule,
 } from '@spur-board/contracts';
 import { assertNever, columnOrchestrator, parseActorId } from '@spur-board/contracts';
-import { parseAddressee } from '../domain/blocks/blocks.ts';
+import { CLOSE_MODES, closeModeHint, parseAddressee } from '../domain/blocks/blocks.ts';
 
 export interface AuthorizationTarget {
   readonly project: string;
@@ -53,7 +53,12 @@ export interface AuthorizationState {
 export type AuthorizationDecision =
   | { readonly status: 'allowed' }
   | { readonly status: 'unresolved' }
-  | { readonly status: 'denied'; readonly hint: string };
+  | {
+      readonly status: 'denied';
+      /** `wrong_block_type` when the caller may close the block, but not in the mode it picked. */
+      readonly code: 'forbidden' | 'wrong_block_type';
+      readonly hint: string;
+    };
 
 /** The target of an operation on a board project as a whole: no task, block or links. */
 export function projectTarget(project: string): ResolvedTarget {
@@ -222,6 +227,11 @@ function matches(
   }
 }
 
+function forbidden(rules: readonly GrantRule[]): AuthorizationDecision {
+  const roles = [...new Set(rules.map((rule) => rule.grant))].join(', ') || 'none';
+  return { status: 'denied', code: 'forbidden', hint: `Allowed role: ${roles}.` };
+}
+
 /** Evaluate catalog grants against a trusted actor and the target's current board state. */
 export function authorize(
   grants: 'any' | readonly GrantRule[],
@@ -230,27 +240,35 @@ export function authorize(
 ): AuthorizationDecision {
   if (grants === 'any') return { status: 'allowed' };
   const rules = grants.filter((rule) => rule.mode === undefined || rule.mode === state.mode);
-  const hint = `Allowed role: ${[...new Set(rules.map((rule) => rule.grant))].join(', ') || 'none'}.`;
   if (state.target.kind === 'missing') {
     if (rules.some((rule) => rule.grant === 'operator' && isOperator(actor, state.config, null))) {
       return { status: 'allowed' };
     }
     return rules.every((rule) => rule.grant === 'operator')
-      ? { status: 'denied', hint }
+      ? forbidden(rules)
       : { status: 'unresolved' };
   }
   const target = state.target.value;
-  if (
-    rules.some(
-      (rule) =>
-        (rule.blockTypes === undefined ||
-          (target.block !== null && rule.blockTypes.includes(target.block.type))) &&
-        (rule.flows === undefined ||
-          (target.task !== null && rule.flows.includes(target.task.flow))) &&
-        matches(rule, actor, target, state.config),
-    )
-  ) {
-    return { status: 'allowed' };
+  const { block } = target;
+  const fits = (rule: GrantRule) =>
+    rule.blockTypes === undefined || (block !== null && rule.blockTypes.includes(block.type));
+  const holds = (rule: GrantRule) =>
+    (rule.flows === undefined || (target.task !== null && rule.flows.includes(target.task.flow))) &&
+    matches(rule, actor, target, state.config);
+  if (rules.some((rule) => fits(rule) && holds(rule))) return { status: 'allowed' };
+  if (block === null) return forbidden(rules);
+
+  // Never name a role the caller holds: when the block's type is what refuses the mode, name the
+  // modes the caller can use instead, or else only the roles that could close this type.
+  const mistyped = rules.some((rule) => !fits(rule) && holds(rule));
+  const fitting = rules.filter(fits);
+  if (mistyped || fitting.length === 0) {
+    const usable = grants.filter((rule) => fits(rule) && holds(rule)).map((rule) => rule.mode);
+    const modes = CLOSE_MODES.filter((mode) => usable.includes(mode));
+    if (modes.length > 0) {
+      return { status: 'denied', code: 'wrong_block_type', hint: closeModeHint(block.type, modes) };
+    }
   }
-  return { status: 'denied', hint };
+  if (!mistyped) return forbidden(rules);
+  return forbidden(fitting.length > 0 ? fitting : grants.filter(fits));
 }

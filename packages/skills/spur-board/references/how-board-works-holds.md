@@ -20,7 +20,8 @@ for and for what.
 - Opening or replacing a hold rings no one. The hold gets no Slack thread or feed line of its own
   and raises no `operator-block:` or `block:` item, however long it stays open; only its
   [reminder to the operator](how-board-works-hold-reminder.md) does.
-- `board escalate <block>` on a hold answers `wrong_block_type`.
+- `board escalate <block>` on a hold answers `wrong_block_type`. So does `board unblock <block>`
+  with `--done` or `--withdraw` from a caller who may close the hold; the answer names `--reason`.
 
 ## What it silences
 

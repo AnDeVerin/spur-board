@@ -1,7 +1,7 @@
 // The hold scenarios: the worker holds its own taken Dev turn while it waits for an answer from
 // outside the Board. In one the board passes after a day and after a stall window stay quiet but
-// for the operator's one hold reminder; in the others the hold watches the ticket or the pull
-// request.
+// for the operator's one hold reminder; in one the hold is open for the worker to close; in the
+// others the hold watches the ticket or the pull request.
 import { randomUUID } from 'node:crypto';
 import { begin, flow, ISSUE, openPr, PR, REPO, take } from './dispatcher.ts';
 import { sendsTo, settledUnless, STAND_SPUR_PROJECTS } from './helpers.ts';
@@ -104,6 +104,38 @@ export const holdOutsideAnswer: Scenario = {
         ? ['the control block is still open']
         : []),
       ...(await silencedSignals(board, fakes)),
+    ]);
+  },
+};
+
+/** The worker holds its taken Dev turn, for a test of how `board unblock` ends the hold. */
+export const holdWrongMode: Scenario = {
+  name: 'hold-wrong-mode',
+  summary:
+    'The worker holds its taken Dev turn with no watch. Its board unblock with --done or --withdraw is refused (wrong_block_type) and names --reason, which closes the hold; the turn stays open and taken.',
+  config: flow(),
+  async seed(board, fakes) {
+    const turn = await begin(board, fakes);
+    await take(board, 'worker', turn.id);
+    const { block } = await board.call(
+      'worker',
+      'block.hold',
+      { task: ISSUE, reason: HOLD },
+      randomUUID(),
+    );
+    return {
+      tasks: { hold: ISSUE },
+      blocks: { hold: block.id },
+      sessions: { worker: board.roles.worker },
+    };
+  },
+  async settled({ board, entities }) {
+    const hold = entities.blocks?.['hold'];
+    const { why, blocks } = await board.call('operator', 'task.get', { task: ISSUE, why: true });
+    const open = blocks.some((entry) => entry.id === hold && entry.state === 'open');
+    return settledUnless([
+      ...(open ? [] : [`hold ${hold ?? 'absent'} is not open`]),
+      ...(why?.holds.includes('on_hold') === true ? [] : ['why.holds has no on_hold']),
     ]);
   },
 };

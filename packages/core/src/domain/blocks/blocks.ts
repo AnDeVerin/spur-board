@@ -170,6 +170,32 @@ export function followUpBlock(block: CurrentBlock): void {
   );
 }
 
+/** In catalog order. */
+export const CLOSE_MODES = ['done', 'reason', 'withdraw'] as const;
+type CloseMode = (typeof CLOSE_MODES)[number];
+
+const CLOSE_FLAGS: Record<CloseMode, string> = {
+  done: '--done [REF]',
+  reason: '--reason <TEXT>',
+  withdraw: '--withdraw <ANSWER>',
+};
+
+const TYPE_NAMES: Record<BlockType, string> = {
+  code: 'a code block',
+  needs_input: 'a question',
+  dependency: 'a dependency block',
+  external: 'an external block',
+  hold: 'a hold',
+};
+
+/** Names the modes that close a block of `type`, in words that fit a CLI and an MCP caller. */
+export function closeModeHint(type: BlockType, modes: readonly CloseMode[]): string {
+  const commands = modes.map(
+    (mode) => `\`board unblock <BLOCK> ${CLOSE_FLAGS[mode]}\` (MCP mode \`${mode}\`)`,
+  );
+  return `This block is ${TYPE_NAMES[type]}: close it with ${commands.join(' or ')}.`;
+}
+
 export function closeBlock(
   block: CurrentBlock,
   input:

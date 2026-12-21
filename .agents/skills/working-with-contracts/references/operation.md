@@ -30,10 +30,13 @@ here are in `packages/contracts/test/ops.test.ts`.
 
 - Grants are `'any'` or a list of rules `{grant, mode?, blockTypes?, flows?}` from `GRANTS`. A
   `mode` names a branch of the input's `mode` discriminator; `flows` limits the rule to tasks of
-  those flows. A caller that matches no rule gets `forbidden`, including a block-type or flow
-  mismatch inside a rule.
+  those flows. A caller that matches no rule gets `forbidden`, including a flow mismatch inside a
+  rule. When the block type is what refuses the mode, a caller who may close the block in another
+  mode gets `wrong_block_type` with that mode in the hint (`authorize`,
+  `packages/core/src/app/authorize.ts`).
 - `preconditions.blockTypes` is the state check: a block of another type gives
-  `wrong_block_type`. List `wrong_block_type` only on an operation with preconditions.
+  `wrong_block_type`. List `wrong_block_type` only on an operation with preconditions, and on
+  `block.unblock` for its modes.
 - List only the operation's own errors. `usage`, `forbidden`, `identity_unavailable`, `starting`,
   `stopping` and `not_implemented` (and `idempotency_key_mismatch` for a mutation) are added for you
   (`COMMON_ERRORS` in `packages/contracts/src/ops/define.ts`). Only codes with an HTTP status;

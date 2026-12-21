@@ -1110,7 +1110,7 @@ describe('grants', () => {
         { grant: 'task-curator', mode: 'reason', blockTypes: ['hold'] },
       ],
       null,
-      ['wrong_id_kind', 'not_found', 'block_not_open', 'task_archived'],
+      ['wrong_id_kind', 'not_found', 'block_not_open', 'wrong_block_type', 'task_archived'],
     ],
     [
       'task.submit',
@@ -1235,7 +1235,7 @@ describe('grants', () => {
     }
   });
 
-  it('lists wrong_block_type only where preconditions exist, on block.escalate and block.answer', () => {
+  it('lists wrong_block_type where preconditions exist, and on block.unblock for a wrong mode', () => {
     const withPreconditions = OPERATIONS.filter((op) => op.preconditions !== null).map(
       (op) => op.id,
     );
@@ -1243,7 +1243,7 @@ describe('grants', () => {
       (op) => op.id,
     );
     expect(withPreconditions).toEqual(['block.escalate', 'block.answer']);
-    expect(withWrongType).toEqual(['block.escalate', 'block.answer']);
+    expect(withWrongType).toEqual(['block.escalate', 'block.answer', 'block.unblock']);
   });
 
   it('lists task_archived on task mutations only', () => {
@@ -1442,8 +1442,10 @@ describe('snapshot', () => {
     // which comments the operator token acks.
     // #1092 rewords the prSummary checks descriptions of status.get: a skipped required check
     // passes, and skipped checks are left out when none is required.
+    // #1096 adds wrong_block_type to block.unblock and says in its whenToUse text which mode fits
+    // which block type.
     expect(await catalogVersion(baseline)).toBe(
-      'e775d42d15afabf2a7ef8133b2202ebbfb8bd8eb073925edbcecb6273f93a10c',
+      '2c8bb9d6843d1ce849fba9eab9753611759614de0ff4c212493c994950a35160',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

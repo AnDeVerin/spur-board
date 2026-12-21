@@ -32,8 +32,9 @@
   wait. A hold that does not clear: keyed `board ask <task> <text>` naming it; its recipient
   checks or escalates it with keyed `board escalate <block>`, up to the operator
   ([Blocks and escalation](how-board-works-blocks.md)). This does not cover `on_hold`, a hold
-  you opened with `board hold`: waiting never clears it; it ends on keyed `board unblock`, a
-  close of the turn, archive or, if watched, a new ticket comment or PR reply
+  you opened with `board hold`: waiting never clears it; it ends on keyed
+  `board unblock <block> --reason <text>`, a close of the turn, archive or, if watched, a new
+  ticket comment or PR reply
   ([Holds](how-board-works-holds.md)).
 - Waiting on an answer in the ticket (Jira, open GitHub issue): ask in the ticket first, then
   keyed `board hold <task> --reason <text> --watch comment`. A new comment there, by anyone,

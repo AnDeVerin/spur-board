@@ -371,6 +371,7 @@ describe('scenarios', () => {
       'spur-transitions-killed-holder',
       'spur-turn-stall',
       'hold-outside-answer',
+      'hold-wrong-mode',
       'hold-ticket-comment',
       'hold-pr-comment',
       'card-long',
@@ -1417,6 +1418,35 @@ describe('curator scenarios', () => {
       },
       { timeout: 20_000, interval: 100 },
     );
+  }, 90_000);
+
+  it('hold-wrong-mode: the worker is refused --done and --withdraw with the --reason command, then closes its hold with it and keeps its taken turn', async () => {
+    await up();
+    const { scenario } = await seed('hold-wrong-mode');
+    const task = scenario.tasks?.['hold'];
+    const id = scenario.blocks?.['hold'];
+    if (task === undefined || id === undefined) throw new Error('Missing hold seed');
+    const unblock = (...args: string[]) =>
+      standCli(['board', '--home', current().home, '--as', 'worker', 'unblock', id, ...args]);
+    for (const args of [['--done'], ['--withdraw', 'The reporter answered.']]) {
+      const refused = await unblock(...args);
+      expect(refused.code, refused.stderr).toBe(1);
+      expect(refused.stderr).toContain('wrong_block_type');
+      expect(refused.stderr).toContain(
+        'This block is a hold: close it with `board unblock <BLOCK> --reason <TEXT>`',
+      );
+      expect(refused.stderr).not.toContain('Allowed role');
+      expect(await blockOf(task, id)).toMatchObject({ state: 'open' });
+    }
+    const closed = await unblock('--reason', 'The reporter answered.');
+    expect(closed.code, closed.stderr).toBe(0);
+    expect(await blockOf(task, id)).toMatchObject({ state: 'unblocked', outcome: 'reason' });
+    const { turn, why } = await op<{
+      turn: { closed: unknown; taken: { by: string } | null } | null;
+      why: { holds: string[] };
+    }>(current(), 'task.get', { task, why: true });
+    expect(turn).toMatchObject({ closed: null, taken: { by: expect.any(String) as unknown } });
+    expect(why.holds).not.toContain('on_hold');
   }, 90_000);
 
   it('hold-ticket-comment: a label change keeps the watched hold; a new comment ends it and rings the worker, whose turn stays taken', async () => {

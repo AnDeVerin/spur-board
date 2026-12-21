@@ -1,5 +1,5 @@
 {
-  "version": "a12ad7ce9dc394d91e22a90c65e5efb0e6a6e26ca8cdddd8c9ddffcf7eb5821d",
+  "version": "691260bc13f778d4041fb030ceb7098568e8c221311f9fd1c562fb12723f0c49",
   "grants": [
     "operator",
     "project-agent",
@@ -13275,6 +13275,7 @@
         "not_found",
         "not_implemented",
         "block_not_open",
+        "wrong_block_type",
         "task_archived",
         "idempotency_key_mismatch",
         "identity_unavailable",
@@ -13294,7 +13295,7 @@
       "mcp": {
         "name": "block_unblock",
         "key": "idempotencyKey",
-        "whenToUse": "Close an open block.",
+        "whenToUse": "Close an open block. Pick the mode by block type: done only for a code block, withdraw only for your own question, reason for a hold, dependency or external block; reason also closes a code block or a question that no longer applies.",
         "whenNotToUse": "Use block_answer for a question answer.",
         "destructive": true
       },

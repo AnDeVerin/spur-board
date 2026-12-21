@@ -196,7 +196,7 @@ Example: {"block":"B15"}",
   },
   {
     "description": "Close a block: the work is done, a reason is given, or its author withdraws it.
-Use when: Close an open block.
+Use when: Close an open block. Pick the mode by block type: done only for a code block, withdraw only for your own question, reason for a hold, dependency or external block; reason also closes a code block or a question that no longer applies.
 When not to use: Use block_answer for a question answer.
 Example: {"mode":"done","block":"B13","ref":"example/web#9","idempotencyKey":"block_unblock-example-001"}
 Choose a unique idempotencyKey for each action; reuse it on retries.",

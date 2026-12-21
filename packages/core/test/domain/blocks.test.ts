@@ -16,6 +16,7 @@ import {
   blockAddressee,
   BlockRuleError,
   closeBlock,
+  closeModeHint,
   editComment,
   escalateBlock,
   followUpBlock,
@@ -166,6 +167,15 @@ describe('block escalation chain', () => {
       expect(priorAddressees('orchestrator:dev', 'curator', type, true)).toEqual([]);
     },
   );
+
+  it('names each mode that closes a block, for the CLI and for MCP', () => {
+    expect(closeModeHint('needs_input', ['withdraw'])).toBe(
+      'This block is a question: close it with `board unblock <BLOCK> --withdraw <ANSWER>` (MCP mode `withdraw`).',
+    );
+    expect(closeModeHint('code', ['done', 'reason'])).toBe(
+      'This block is a code block: close it with `board unblock <BLOCK> --done [REF]` (MCP mode `done`) or `board unblock <BLOCK> --reason <TEXT>` (MCP mode `reason`).',
+    );
+  });
 
   it('refuses to escalate a hold', () => {
     const hold = { ...question, type: 'hold' as const, addressee: 'worker' as const };
