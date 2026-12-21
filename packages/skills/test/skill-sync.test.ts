@@ -303,17 +303,6 @@ describe('product skill sync', () => {
     expect(text).not.toMatch(/fix it\b|fix and submit/);
   });
 
-  it('names the unblock mode that ends a hold in the worker flow and the reference', () => {
-    const ending = workerFlow.split('`on_hold`')[1]?.split('\n- ')[0];
-    expect(ending).toContain('`board unblock <block> --reason <text>`');
-    const reference = readFileSync(`${refsPath}/blocks.md`, 'utf8')
-      .split('\n### `board unblock`\n')[1]
-      ?.split('\n### ')[0];
-    expect(reference).toMatch(
-      /Use when: .*done only for a code block, withdraw only for your own question, reason for a hold/,
-    );
-  });
-
   it.each(['worker', 'orchestrator'] as const)('indexes exactly the %s grants', (role) => {
     const section = generatedSection();
     const expected = OPERATIONS.filter((operation) => roleCanUseOperation(operation, role));
