@@ -60,5 +60,9 @@
 
 ## Breaking changes
 
-- Renaming or removing a code, or changing its `status` or `exit`, is a user-visible break:
-  follow `.agents/skills/working-with-contracts/references/breaking-changes.md`.
+- Breaking: renaming or removing an error code; changing the HTTP status or exit code of a code;
+  changing what a code means.
+- Not breaking: a call answering with another existing code for a case its old answer misreported,
+  when each code keeps its meaning, HTTP status and exit code. The PR names the change in Risk.
+- `CONTRIBUTING.md` `## Versions and the changelog` states the same rule; change both together.
+- For a break, follow `.agents/skills/working-with-contracts/references/breaking-changes.md`.

@@ -10,6 +10,8 @@
 - User-visible breaks: renaming or removing a key, value, kind, field or operation; a new
   required config key, payload or envelope field; a tightened constraint; a changed meaning; a new
   required column; a `v` bump.
+- Error codes: which changes break is in
+  `.agents/skills/handling-errors/references/add-a-code.md` "Breaking changes".
 - A user-visible break needs `!` after the scope in the PR title (`feat(contracts)!: #N ...`;
   the squash commit takes the title), Risk high (`gitflow`), and the migration as the PR body
   paragraph right above `Closes #N`, starting with `BREAKING CHANGE: ` and written per
