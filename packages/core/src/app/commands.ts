@@ -274,6 +274,7 @@ export function createApply(deps: { store: Store; clock: Clock; config: Config }
               const decision = operatorAckRefused(entry, actor, target)
                 ? {
                     status: 'denied' as const,
+                    code: 'forbidden' as const,
                     hint: 'The operator token acks turns (board inbox ack T<number>), task comments addressed to the operator (C<number>@<revision>) and, without Slack, blocks addressed to the operator (B<number>).',
                   }
                 : authorize(entry.grants, actor, {
@@ -282,6 +283,9 @@ export function createApply(deps: { store: Store; clock: Clock; config: Config }
                     ...(mode === undefined ? {} : { mode }),
                   });
               if (decision.status === 'denied') {
+                // The caller has a grant and picked the wrong mode: no denial to journal.
+                if (decision.code === 'wrong_block_type')
+                  throw new CommandError(decision.code, decision.hint);
                 await writeDeniedEvent(trx, {
                   config,
                   actor,

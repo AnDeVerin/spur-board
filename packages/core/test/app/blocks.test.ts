@@ -612,6 +612,35 @@ describe('block and comment mutations', () => {
     });
   });
 
+  it('names the reason mode when the author of a hold picks done or withdraw, then closes it', async () => {
+    const { store, apply } = await seeded();
+    const { block } = await apply(ops.hold, { task: KEY, reason: 'Waiting.' }, author, 'hold-1');
+    const before = await counts(store);
+    for (const input of [
+      { mode: 'done' as const, block: block.id },
+      { mode: 'withdraw' as const, block: block.id, answer: 'Answered.' },
+    ]) {
+      await expect(apply(ops.unblock, input, author, 'close-1'), input.mode).rejects.toMatchObject({
+        code: 'wrong_block_type',
+        hint: 'This block is a hold: close it with `board unblock <BLOCK> --reason <TEXT>` (MCP mode `reason`).',
+      });
+    }
+    // Neither refusal journals a denial or stores its key, so the same key closes the hold.
+    expect(await counts(store)).toEqual(before);
+    const closed = await apply(
+      ops.unblock,
+      { mode: 'reason', block: block.id, reason: 'Answered.' },
+      author,
+      'close-1',
+    );
+    expect(closed.block).toMatchObject({
+      state: 'unblocked',
+      outcome: 'reason',
+      outcomeReason: 'Answered.',
+      unblockedBy: author,
+    });
+  });
+
   it('edits after acknowledgement as an observable clarification and rejects a stale revision', async () => {
     const { store, apply } = await seeded();
     const asked = await apply(ops.ask, { task: KEY, text: 'Question?' }, author, 'ask-1');

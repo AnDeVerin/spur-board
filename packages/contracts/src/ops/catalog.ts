@@ -1443,7 +1443,8 @@ export const OPERATIONS = [
     kind: 'mutation',
     description: 'Close a block: the work is done, a reason is given, or its author withdraws it.',
     mcp: {
-      whenToUse: 'Close an open block.',
+      whenToUse:
+        'Close an open block. Pick the mode by block type: done only for a code block, withdraw only for your own question, reason for a hold, dependency or external block; reason also closes a code block or a question that no longer applies.',
       whenNotToUse: 'Use block_answer for a question answer.',
     },
     input: z.discriminatedUnion('mode', [
@@ -1487,7 +1488,7 @@ export const OPERATIONS = [
       { grant: 'block-author', mode: 'reason', blockTypes: ['hold'] },
       { grant: 'task-curator', mode: 'reason', blockTypes: ['hold'] },
     ],
-    errors: ['wrong_id_kind', 'not_found', 'block_not_open', 'task_archived'],
+    errors: ['wrong_id_kind', 'not_found', 'block_not_open', 'wrong_block_type', 'task_archived'],
     cli: {
       command: 'unblock',
       args: ['block'],

@@ -1,5 +1,7 @@
 import {
+  BLOCK_TYPES,
   COLUMN_IDS,
+  GRANTS,
   OPERATIONS,
   RESERVED_PROJECT,
   configSchema,
@@ -498,6 +500,105 @@ describe('authorize catalog grants', () => {
           'denied',
         );
       }
+    });
+  });
+
+  describe('unblock refusals', () => {
+    const curated = configSchema.parse({
+      ...config,
+      projects: config.projects.map((project) =>
+        project.id === 'proj'
+          ? {
+              ...project,
+              spurProjects: [...project.spurProjects, { name: 'cur', role: 'curator' }],
+            }
+          : project,
+      ),
+    });
+    const callers = { ...actors, curator: 'agent:cur/cur-1', operatorAgent: 'agent:ops/ops-1' };
+    type Caller = keyof typeof callers;
+    type Block = NonNullable<AuthorizationTarget['block']>;
+    const unblock = operation('block.unblock');
+    const refusal = (caller: Caller, mode: string, shape: Partial<Block>) => {
+      const state = {
+        config: curated,
+        target: { kind: 'found' as const, value: { ...target, block: { ...block, ...shape } } },
+        mode,
+      };
+      const actor = callers[caller] as ActorId;
+      return {
+        decision: authorize(unblock.grants, actor, state),
+        held: GRANTS.filter((grant) => authorize([{ grant }], actor, state).status === 'allowed'),
+      };
+    };
+
+    it('never names a role the caller holds, for any type, mode, caller and addressee', () => {
+      const codes = new Set<string>();
+      for (const type of BLOCK_TYPES)
+        for (const mode of ['done', 'reason', 'withdraw'])
+          for (const caller of Object.keys(callers) as Caller[])
+            for (const author of [actors.author, actors.worker, actors.orchestrator] as const)
+              for (const addressee_role of [
+                'worker',
+                'curator',
+                'operator',
+                'orchestrator:dev',
+              ] as const) {
+                const { decision, held } = refusal(caller, mode, { type, author, addressee_role });
+                if (decision.status !== 'denied') continue;
+                codes.add(decision.code);
+                const named = decision.hint.match(/^Allowed role: (.+)\.$/)?.[1]?.split(', ') ?? [];
+                const label = `${type}/${mode}/${caller}/${author}/${addressee_role}`;
+                expect(
+                  named.filter((role) => (held as string[]).includes(role)),
+                  label,
+                ).toEqual([]);
+                expect(named.length > 0, label).toBe(decision.code === 'forbidden');
+              }
+      expect([...codes].sort()).toEqual(['forbidden', 'wrong_block_type']);
+    });
+
+    const ownHold = { type: 'hold', author: actors.worker, addressee_role: 'worker' } as const;
+    const othersHold = {
+      ...ownHold,
+      author: actors.orchestrator,
+      addressee_role: 'curator',
+    } as const;
+    const ownQuestion = {
+      type: 'needs_input',
+      author: actors.author,
+      addressee_role: 'orchestrator:dev',
+    } as const;
+    const holdHint =
+      'This block is a hold: close it with `board unblock <BLOCK> --reason <TEXT>` (MCP mode `reason`).';
+    const holdRoles = 'Allowed role: block-addressee, operator, block-author, task-curator.';
+
+    it.each([
+      ['worker', 'done', ownHold, 'wrong_block_type', holdHint],
+      ['worker', 'withdraw', ownHold, 'wrong_block_type', holdHint],
+      ['orchestrator', 'withdraw', othersHold, 'wrong_block_type', holdHint],
+      ['curator', 'done', ownHold, 'wrong_block_type', holdHint],
+      ['operator', 'done', ownHold, 'wrong_block_type', holdHint],
+      ['worker', 'done', othersHold, 'forbidden', holdRoles],
+      [
+        'author',
+        'reason',
+        ownQuestion,
+        'wrong_block_type',
+        'This block is a question: close it with `board unblock <BLOCK> --withdraw <ANSWER>` (MCP mode `withdraw`).',
+      ],
+      [
+        'curator',
+        'reason',
+        { ...ownQuestion, type: 'external' },
+        'forbidden',
+        'Allowed role: block-addressee, operator.',
+      ],
+      ['operator', 'done', { type: 'code' }, 'forbidden', 'Allowed role: task-worker.'],
+      ['other', 'done', ownHold, 'forbidden', 'Allowed role: task-worker.'],
+      ['other', 'withdraw', ownHold, 'forbidden', 'Allowed role: block-author.'],
+    ] as const)('refuses %s with mode %s on %o as %s', (caller, mode, shape, code, hint) => {
+      expect(refusal(caller, mode, shape).decision).toEqual({ status: 'denied', code, hint });
     });
   });
 

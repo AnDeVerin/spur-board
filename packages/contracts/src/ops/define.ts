@@ -17,7 +17,8 @@ export type Grant = (typeof GRANTS)[number];
 /**
  * One way to be allowed to call an operation. `mode` limits the rule to one branch of the
  * input's `mode` discriminator; `blockTypes` limits it to blocks of those types; `flows` limits it
- * to tasks of those flows. A caller that matches no rule gets `forbidden`.
+ * to tasks of those flows. A caller that matches no rule gets `forbidden`, or `wrong_block_type`
+ * when it may close the block in another mode than the one it picked.
  */
 export const grantRuleSchema = z
   .strictObject({

@@ -48,8 +48,8 @@ Purpose: Close a block: the work is done, a reason is given, or its author withd
 Arguments: `<block>`.
 Flags: `--done [ref]`, `--reason <reason>`, `--withdraw <answer>`, `--key <key>`, `--json`.
 Modes by role: worker: `--done`, `--reason`, `--withdraw`; orchestrator: `--reason`, `--withdraw`.
-Use when: Close an open block.
+Use when: Close an open block. Pick the mode by block type: done only for a code block, withdraw only for your own question, reason for a hold, dependency or external block; reason also closes a code block or a question that no longer applies.
 Avoid when: Use `board answer <block> <text>` for a question answer.
 Worker example: `board unblock B13 --done example/web#9 --key unblock-PROJ-123-fix-1432` — Unblock after a fix.
 Orchestrator example: `board unblock B13 --reason "The build issue was resolved." --key unblock-PROJ-123-code-block-1432` — Explain why a code block no longer applies.
-Other errors: `wrong_id_kind`, `not_found`, `block_not_open`, `task_archived`, `idempotency_key_mismatch`.
+Other errors: `wrong_id_kind`, `not_found`, `block_not_open`, `wrong_block_type`, `task_archived`, `idempotency_key_mismatch`.
