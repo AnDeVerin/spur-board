@@ -61,6 +61,13 @@ Breaking: the config schema, CLI commands and flags, MCP operations, HTTP API op
 
 Not breaking: UI layout and wording.
 
+For error codes, the rule is:
+
+- Breaking: renaming or removing an error code; changing the HTTP status or exit code of a code;
+  changing what a code means.
+- Not breaking: a call answering with another existing code for a case its old answer misreported,
+  when each code keeps its meaning, HTTP status and exit code. The PR names the change in Risk.
+
 A breaking PR writes its upgrade note as the paragraph right above `Closes #<N>`, after every
 other section of the body. The paragraph starts with `BREAKING CHANGE: ` (uppercase, a colon and
 a space) and says what changed and how to migrate the config. Use no `#` after its first line,
