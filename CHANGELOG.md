@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.41.2](https://github.com/AnDeVerin/spur-board/compare/v1.41.1...v1.41.2) (2026-12-21)
+
+### Bug Fixes
+
+* **core:** [#1096](https://github.com/AnDeVerin/spur-board/issues/1096) name the mode that closes a block when board unblock picks a wrong one ([#1097](https://github.com/AnDeVerin/spur-board/issues/1097)) ([52fb992](https://github.com/AnDeVerin/spur-board/commit/52fb992d6b195469b508ad8dde47585fecb324b5))
+
 ## [1.41.1](https://github.com/AnDeVerin/spur-board/compare/v1.41.0...v1.41.1) (2026-12-20)
 
 ### Bug Fixes
