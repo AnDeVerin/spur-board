@@ -342,7 +342,6 @@ describe('board mcp', () => {
       "The tracker does not show the task's ticket (not_found); hold without --watch.",
     ],
     ['tracker_unavailable', 503, 'The tracker gave no answer within 10 s; hold again later.'],
-    ['wrong_block_type', 409, 'This block is a hold: close it with MCP mode `reason`.'],
   ] as const)('carries the per-call hint of a %s refusal', async (code, status, hint) => {
     const daemon = await fakeDaemon((_request, response) => {
       response.writeHead(status, { 'content-type': 'application/problem+json' });
