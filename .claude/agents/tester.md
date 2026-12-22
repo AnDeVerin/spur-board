@@ -37,8 +37,8 @@ FINDING: <non-obvious fact> - <file:line or command>
 - Evidence files (screenshots, logs) go outside the repo, or in the session's artifacts directory
   when it has one (`qa-report`).
 - Test only: never edit code or other tracked files, commit, `git fetch` or move refs.
-- Reach a stand only through `pnpm stand board` or `pnpm stand mcp`. Open the build only at the
-  `webUrl` that `pnpm stand up` printed, never the live board's web address; prototype static
+- Reach a stand only through `pnpm stand board`, `pnpm stand mcp` or, for the integration listener,
+  `curl` to its `integrationsUrl` (`qa-stand`). Open the build only at the `webUrl` that `pnpm stand up` printed, never the live board's web address; prototype static
   files may use a loopback static server. Screenshots go to the round directory (`qa-report`).
   Bare `board` reaches the live board: use it only for the outcome on the live task in a board QA
   round. In a manager run post nothing to the live board.

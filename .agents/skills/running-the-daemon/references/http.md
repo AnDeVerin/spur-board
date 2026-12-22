@@ -22,7 +22,7 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 ## Agent API
 
 - Use `listenApiServer` with `http.port`; require the actual loopback Host, reject every Origin and require JSON for POST.
-- Keep schema, doctor, token and skill routes on this instance only; health is shared by both listeners.
+- Keep schema, doctor, token and skill routes on this instance only; health is shared by the agent API and web, and the integration listener does not serve it.
 - Resolve sessions through core snapshots and a bounded Spur lookup on a miss; wrap the lookup in `ctx.logCall` and verify bearer tokens against current storage on every request.
 - Keep token approval and denial in authenticated inbound handling, outside the catalog; require the configured gateway user and space.
 - Log accepted token names, never bearer values.
@@ -46,7 +46,7 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 - Keep the order of its `onRequest`: loopback guard, allowlist, ready, bearer. What it does not serve gets one `not_found` before identity and before the body is parsed.
 - Accept only an integration bearer (`verifyIntegrationToken`); an operator token and `x-board-session` count for nothing here, and `verifyOperatorToken` never reads `integration_token`.
 - Read the project scope in the transaction of every operation (`integrationScope`) and never cache it; a target outside it becomes a missing one, with no journal event.
-- Answers go through the views in `packages/core/src/app/integration-views.ts` and the strict output schemas; add a field to both, after checking it for session ids, block ids, reasons and other projects.
+- Answers go through the views in `packages/core/src/app/integration-views.ts` and the strict schemas in `packages/contracts/src/ops/integration-schemas.ts`. Nested catalog shapes pass whole, so a field added inside one reaches integrations; `packages/contracts/test/integration-fields.ts` pins every path. Check a new field for session ids, block ids, reasons and other projects, then allow its path there or omit it.
 - Refuse `refresh` before the key is read. No request writes to the journal.
 - A change to an operation, field, refusal or token rule updates `docs/integrations.md`.
 
