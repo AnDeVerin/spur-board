@@ -43,10 +43,7 @@ const boardConfig = (own: Gate, other: Gate) =>
   });
 type Gate = 'dev' | 'external-review';
 
-/**
- * The differences `docs/integrations.md` names, on the reviews task only, each with its reason. The
- * guide also names one in `task.history`, `OWN_MARK`.
- */
+/** The differences `docs/integrations.md` names, on the reviews task only, each with its reason. */
 const NAMED: Record<string, string> = {
   'task.ownReviews': 'the list is of the reviewer of the project that polled last',
   'task.missingRounds': 'judged against that list',
@@ -56,19 +53,17 @@ const NAMED: Record<string, string> = {
   'status.review.verdict': 'from the round reports alone',
 };
 
-/** A `review_submitted` line has it only when the reviews in that list say whose the review is. */
-const OWN_MARK = ", the operator's own review";
 /**
  * Whose the approval of `our-reviewer` at 06:30 is, by when the running round began, with what the
- * guide names only for it.
+ * guide names only for it and whether a poll of `a` journals it as the operator's.
  */
 const ROUNDS = {
   'the running round': {
     since: '2026-11-04T06:25:00.000Z',
     named: { 'task.rounds[].unreported': 'read from that list' },
-    mark: false,
+    labelled: false,
   },
-  'the operator': { since: '2026-11-04T06:35:00.000Z', named: {}, mark: true },
+  'the operator': { since: '2026-11-04T06:35:00.000Z', named: {}, labelled: true },
 };
 
 /** What `b` reads of a pull request in place of what `a` reads. */
@@ -132,9 +127,21 @@ async function answers(
 ) {
   const store = await seededStore();
   await approvedToken(store, {}, config);
-  // A running round keeps the reviews task where it is and awaits its report.
-  await scanTransaction(store, config, (trx) =>
-    trx
+  await scanTransaction(store, config, async (trx) => {
+    // A poll of `b` links its own task by the ticket key, so the task has the link on both boards.
+    await trx
+      .insertInto('link')
+      .values({
+        ...sampleRows.link,
+        id: 11,
+        task_id: 3,
+        repo: 'o/own',
+        number: 5,
+        pr_state: 'conflict',
+      })
+      .execute();
+    // A running round keeps the reviews task where it is and awaits its report.
+    await trx
       .insertInto('turn')
       .values({
         ...sampleRows.turn,
@@ -154,8 +161,8 @@ async function answers(
         head_sha: OWN_HEAD,
         started_by: 'operator',
       })
-      .execute(),
-  );
+      .execute();
+  });
   let now = Date.parse('2026-11-04T07:58:00.000Z');
   const core = createObservationCore({ store, config, clock: { now: () => now } });
   const poll = async (project: 'a' | 'b', complete: boolean, facts: readonly PrFacts[]) => {
@@ -215,7 +222,16 @@ async function answers(
     task: valueOf(await call('task.get', { task, why: true, detail: true, includePrFacts: true })),
     history: valueOf(await call('task.history', { task })),
   });
-  return { dev: await read(DEV_KEY), reviews: await read(REVIEWS_KEY) };
+  const reviewEvents = await store.db
+    .selectFrom('event')
+    .select('payload')
+    .where('kind', '=', 'review_submitted')
+    .execute();
+  return {
+    dev: await read(DEV_KEY),
+    reviews: await read(REVIEWS_KEY),
+    labelled: reviewEvents.some(({ payload }) => payload.includes('"operatorReview":true')),
+  };
 }
 
 /** The paths at which two answers differ, without array indexes; a named one is not entered. */
@@ -249,16 +265,17 @@ describe('an answer does not say which project polled the pull request last', ()
     'checks gate $own against $other, a cancelled check $stage, a review by $by',
     async ({ own, other, stage, by }) => {
       const config = boardConfig(own, other);
-      const { since, named, mark } = ROUNDS[by];
+      const { since, named, labelled } = ROUNDS[by];
       const ours = await answers('a', POLLS[stage], since, config);
       const theirs = await answers('b', POLLS[stage], since, config);
       expect(theirs.dev).toEqual(ours.dev);
-      const history = JSON.stringify(ours.reviews.history);
-      expect(history.includes(OWN_MARK)).toBe(mark);
-      expect(JSON.stringify(theirs.reviews.history)).toBe(history.replace(OWN_MARK, ''));
-      const found = new Set(
-        differences({ ...ours.reviews, history: null }, { ...theirs.reviews, history: null }),
+      // The journals differ in the label, the histories do not.
+      expect([ours.labelled, theirs.labelled]).toEqual([labelled, false]);
+      expect(theirs.reviews.history).toEqual(ours.reviews.history);
+      expect(JSON.stringify(ours.reviews.history)).toContain(
+        '"Review by our-reviewer on o/own#5: approved"',
       );
+      const found = new Set(differences(ours.reviews, theirs.reviews));
       expect([...found].sort()).toEqual(Object.keys({ ...NAMED, ...named }).sort());
       expect(JSON.stringify(theirs)).not.toContain('PRR_theirs');
     },

@@ -96,8 +96,7 @@ the operator asked for the round. The full answer returns with the next poll of 
 project.
 
 The Board sets the column of a task and journals its moves when it polls, so on a shared pull request
-they can still reflect the reviews of the other project. A `review_submitted` line of `task.history`
-that comes from its poll does not say when the review is the operator's own.
+they can still reflect the reviews of the other project.
 
 ## Expiry and revocation
 
@@ -168,8 +167,9 @@ Pull request facts are `repo`, `number`, `url`, `title`, `author`, `headSha`, `h
 `draft`, `mergeable`, `mergeState`, `requiredChecks`, `checks`, `reviews`, `reviewThreads`,
 `reviewRequests`, `updatedAt`, `mergedAt`, `closedAt`, `feedback` and `feedbackComplete`. `feedback`
 lists comments and reviews without their text. It reaches back to the last comment that a turn or
-submission of any task linked to the pull request already covered, so older comments can be missing
-while `feedbackComplete` is true. On a shared pull request that can be a task of another project.
+submission of a task linked to the pull request already covered, so older comments can be missing
+while `feedbackComplete` is true. Both fields are left out when a task of another project is or was
+linked to the pull request.
 
 `factAt` is when the Board last read the pull request, for whichever project it polled.
 
@@ -237,6 +237,9 @@ same holds for the `why` moves of `task.get`.
 A `checks_changed` line names cancelled checks apart from the failed ones, such as
 `Checks on o/r#7: 1 failed: unit; 1 cancelled: lint`. It does not say whether a gate counts them as
 failed or still waits for a new run; `why.gates` of `task.get` has the task's own gates.
+
+A `review_submitted` line never says that a review is the operator's own; `ownReviews` of `task.get`
+lists those.
 
 ## What the answers leave out
 

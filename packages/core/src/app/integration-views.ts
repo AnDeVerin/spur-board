@@ -13,6 +13,7 @@ import {
   type IntegrationPrFacts,
   type PrFacts,
 } from '@spur-board/contracts';
+import { sql } from 'kysely';
 import { z } from 'zod';
 import type { Row } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
@@ -39,8 +40,34 @@ type Turn = NonNullable<TaskGet['turn']>;
 const identity = ({ key, project, column }: TaskGet['task']) => ({ key, project, column });
 
 const prFactsView = integrationPrFactsSchema.strip();
-/** Pull request facts without what follows the project that polled a shared repository last. */
-const integrationPrFacts = (facts: PrFacts): IntegrationPrFacts => prFactsView.parse(facts);
+/**
+ * Pull request facts, read for a task of `project`, without what follows the project that polled a
+ * shared repository last. The stored feedback starts where the turns and submissions of every linked
+ * task got to, so it is left out while a task of another project has a link, a banned one or an
+ * archived task's included: the list can still start where that task left it. Only links decide, so
+ * a list left out says nothing about what that task handled.
+ */
+async function integrationPrFacts(
+  trx: Trx,
+  facts: PrFacts,
+  project: string,
+): Promise<IntegrationPrFacts> {
+  const view = prFactsView.parse(facts);
+  const foreign = await trx
+    .selectFrom('link')
+    .innerJoin('task', 'task.id', 'link.task_id')
+    .select('link.id')
+    .where('link.entity', '=', 'pr')
+    .where(sql<boolean>`lower(link.repo) = ${facts.repo.toLowerCase()}`)
+    .where('link.number', '=', facts.number)
+    .where('task.project', '!=', project)
+    .executeTakeFirst();
+  if (foreign !== undefined) {
+    delete view.feedback;
+    delete view.feedbackComplete;
+  }
+  return view;
+}
 
 const prRef = (repo: string, number: number) => `${repo.toLowerCase()}#${String(number)}`;
 
@@ -62,7 +89,7 @@ async function linkedPrs(trx: Trx, task: TaskGet['task']): Promise<ReadonlySet<s
   );
 }
 
-const statusView: View<'status.get'> = (_trx, value, config) => {
+const statusView: View<'status.get'> = async (trx, value, config) => {
   // `spur` and the GitHub Project mirrors are no tracker or pull request source.
   const sources = new Set(
     config.projects.flatMap((project) => [
@@ -70,15 +97,22 @@ const statusView: View<'status.get'> = (_trx, value, config) => {
       ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
     ]),
   );
-  return Promise.resolve({
-    tasks: value.tasks.map((task) => ({
+  const tasks = [];
+  for (const task of value.tasks) {
+    const prs = [];
+    for (const facts of task.prs ?? [])
+      prs.push(await integrationPrFacts(trx, facts, task.project));
+    tasks.push({
       ...identity(task),
       turn: task.turn && { id: task.turn.id, column: task.turn.column, head: task.turn.head },
       prSummary: task.prSummary ?? null,
       links: { prs: task.links.prs },
-      prs: task.prs?.map(integrationPrFacts),
+      prs: task.prs && prs,
       review: task.review,
-    })),
+    });
+  }
+  return {
+    tasks,
     sources: value.sources.flatMap((view) => {
       const { source, project, observedAt, lastCompleteAt, stale, warmingUp } = view;
       return project == null || !sources.has(source)
@@ -86,7 +120,7 @@ const statusView: View<'status.get'> = (_trx, value, config) => {
         : [{ source, project, observedAt, lastCompleteAt, stale, warmingUp }];
     }),
     daemon: { version: value.daemon.version },
-  });
+  };
 };
 
 /** A turn without who took it, its reasons and its feedback, with the head it opened on. */
@@ -143,18 +177,21 @@ function whyView(why: NonNullable<TaskGet['why']>, linked: ReadonlySet<string>) 
 const taskView: View<'task.get'> = async (trx, value) => {
   const turns = [];
   for (const turn of value.turns ?? []) turns.push(await turnView(trx, turn));
+  const prFacts = [];
+  for (const { repo, number, facts, summary } of value.prFacts ?? [])
+    prFacts.push({
+      repo,
+      number,
+      facts: facts && (await integrationPrFacts(trx, facts, value.task.project)),
+      summary,
+    });
   return {
     task: identity(value.task),
     submission: value.submission ? submissionView(value.submission) : null,
     links: value.links
       .filter((link) => link.kind === 'pr')
       .map(({ ref, state, approvals }) => ({ ref, state, approvals })),
-    prFacts: value.prFacts?.map(({ repo, number, facts, summary }) => ({
-      repo,
-      number,
-      facts: facts && integrationPrFacts(facts),
-      summary,
-    })),
+    prFacts: value.prFacts && prFacts,
     turn: value.turn ? await turnView(trx, value.turn) : null,
     turns: value.turns && turns,
     rounds: value.rounds,
@@ -177,6 +214,18 @@ function turnSummary({ kind, payload }: Row<'event'>): string | null {
     return parsed.success ? `Turn ${parsed.data.turn} taken` : 'Turn taken';
   }
   return null;
+}
+
+/**
+ * The summary of a `review_submitted` row without the operator label: the event keeps it as the
+ * reviews of the project that polled showed it, and does not say which project that was.
+ */
+function reviewSummary(row: Row<'event'>, tz: string): string | undefined {
+  const parsed = eventPayloadSchemas.review_submitted.safeParse(JSON.parse(row.payload));
+  const payload = parsed.success
+    ? JSON.stringify({ ...parsed.data, operatorReview: undefined })
+    : row.payload;
+  return historyEvents([{ ...row, payload }], tz)[0]?.summary;
 }
 
 /** Whether an event is about a pull request, which its payload names, or about the task itself. */
@@ -216,7 +265,7 @@ function linkedRow(
 
 /**
  * The rows are read again: the summaries of the result name sessions, free-text reasons and how the
- * project that polled a pull request counts a cancelled check.
+ * project that polled a pull request counts a cancelled check or labels a review.
  */
 const historyView: View<'task.history'> = async (trx, value, config) => {
   const rows = await trx
@@ -233,10 +282,13 @@ const historyView: View<'task.history'> = async (trx, value, config) => {
     const kind = INTEGRATION_HISTORY_KINDS.find((candidate) => candidate === stored.kind);
     const row = kind === undefined ? null : linkedRow(stored, kind, linked);
     if (kind === undefined || row === null) return [];
+    const { tz } = config.digest;
     const summary =
       kind === 'checks_changed'
         ? polledChecksSummary(row.payload)
-        : (turnSummary(row) ?? historyEvents([row], config.digest.tz)[0]?.summary);
+        : kind === 'review_submitted'
+          ? reviewSummary(row, tz)
+          : (turnSummary(row) ?? historyEvents([row], tz)[0]?.summary);
     return summary == null ? [] : [{ at: row.at, kind, summary }];
   });
   return {
