@@ -89,11 +89,20 @@ includes `via: web`, so clients can show `operator (web)` without changing actor
 
 ### Optional integration listener
 
-Off by default. Setting `integrations.port` starts a separate listener on `127.0.0.1`, with no
-option to bind another address. It serves three reads, `status.get`, `task.get` and
+Off by default. Setting `integrations.port` starts a separate listener on `integrations.bind`,
+`127.0.0.1` by default. It serves three reads, `status.get`, `task.get` and
 `task.history`, to an approved integration token, and every other route or operation answers
 `not_found`. Operator tokens and session ids are refused there. `Host`, `Origin` and JSON checks
-are those of the agent API.
+are those of the agent API, with the bind address and the names under `integrations.hosts` as the
+accepted `Host`. The listener caps connections, slow clients, body size, and requests per token and
+per address (`integrations.limits`).
+
+`integrations.bind` can be an address of a private network, such as a tailnet, for an integration
+on another machine. The listener then serves plain HTTP on that network: the network must be
+trusted, because anyone who can read its traffic can read the secret and the answers. Network
+membership does not authenticate a caller; the integration token does. The agent API and the web
+listener stay on `127.0.0.1`. `board doctor` warns about binding every address or a public one,
+and about a non-loopback bind while the web console has a public origin.
 
 Answers name only the projects of the token and leave out session ids, blocks, comments and
 host data. A task outside the scope answers like a task that does not exist. The note of a review

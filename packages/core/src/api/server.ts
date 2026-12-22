@@ -75,15 +75,22 @@ function header(value: string | string[] | undefined): string | undefined {
 
 /**
  * Refuses a request a loopback listener does not take: a browser's, one for another host, or a body
- * that is not JSON. `port` counts while the server is not bound.
+ * that is not JSON. `port` counts while the server is not bound. `accept` lists the lower-case
+ * host names served; the `Host` header must equal one of them with the port, and is never parsed.
  */
-export function guardLoopback(app: FastifyInstance, port: number, request: FastifyRequest): void {
+export function guardLoopback(
+  app: FastifyInstance,
+  port: number,
+  request: FastifyRequest,
+  accept: readonly string[] = ['127.0.0.1'],
+): void {
   if (request.headers.origin !== undefined) {
     throw new CommandError('forbidden', 'Browser origins are not accepted.');
   }
   const address = app.server.address();
   const bound = address !== null && typeof address === 'object' ? address.port : port;
-  if (header(request.headers.host) !== `127.0.0.1:${String(bound)}`) {
+  const host = header(request.headers.host)?.toLowerCase();
+  if (!accept.some((name) => host === `${name}:${String(bound)}`)) {
     throw new CommandError('forbidden', 'Use the local API host.');
   }
   const contentType = header(request.headers['content-type']);
