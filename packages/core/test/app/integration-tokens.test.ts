@@ -1,6 +1,6 @@
 import type { ActorId } from '@spur-board/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { requestToken, verifyIntegrationToken, verifyOperatorToken } from '../../src/index.ts';
+import { verifyIntegrationToken, verifyOperatorToken } from '../../src/index.ts';
 import type { Store } from '../../src/index.ts';
 import { emit } from '../../src/app/board-utils.ts';
 import { tokenCardBody } from '../../src/app/feed.ts';
@@ -21,10 +21,12 @@ import {
   decideToken,
   emptyStore,
   enrollIntegration,
+  enrollOperator,
   hashOf,
   integrationConfig,
   NOW,
   SECRET,
+  tokenEvents,
 } from '../support/integration.ts';
 
 const MINUTE_MS = 60_000;
@@ -39,14 +41,6 @@ const taken = (name: string) => ({
   hint: `Token name ${name} is taken; choose another name (see \`board token list\`).`,
 });
 
-const enrollOperator = (store: Store, name = 'desk', secret = 'operator-secret', when = at()) =>
-  requestToken(
-    store,
-    integrationConfig,
-    { name, folder: `workspace/${name}`, host: 'local', hash: hashOf(secret) },
-    when,
-  );
-
 const revoke = (store: Store, name: string, when = at()) =>
   scanTransaction(store, integrationConfig, (trx) =>
     tokenRevokeMutation.run(trx, { name }, { actor: 'operator', at: when.toISOString() }),
@@ -56,16 +50,6 @@ const list = (store: Store, when = at()) =>
   scanTransaction(store, integrationConfig, (trx) =>
     tokenListQuery({ now: () => when.getTime() }).run(trx, {}, 'operator'),
   );
-
-const tokenEvents = async (store: Store) =>
-  (
-    await store.db
-      .selectFrom('event')
-      .select(['kind', 'actor', 'payload'])
-      .where('kind', 'like', 'token_%')
-      .orderBy('id')
-      .execute()
-  ).map(({ kind, actor, payload }) => ({ kind, actor, payload: JSON.parse(payload) as unknown }));
 
 const namesIn = async (store: Store, table: 'operator_token' | 'integration_token') =>
   (await store.db.selectFrom(table).select('name').orderBy('id').execute()).map((row) => row.name);
@@ -386,6 +370,62 @@ describe('names and cap', () => {
       expect(await tokenStatusByHash(store, hashOf('old-secret'), later)).toBe('unknown');
     },
   );
+
+  it.each([
+    { held: 'operator_token', next: 'integration_token' },
+    { held: 'integration_token', next: 'operator_token' },
+  ] as const)('refuses for $next a hash $held holds, in any state', async ({ held, next }) => {
+    const store = emptyStore();
+    const enroll = (table: typeof held, name: string) =>
+      table === 'operator_token'
+        ? enrollOperator(store, name, 'one-secret')
+        : enrollIntegration(store, { name, secret: 'one-secret' });
+    await enroll(held, 'first');
+    const refused = async () => {
+      const events = await tokenEvents(store);
+      await expect(enroll(next, 'second')).rejects.toMatchObject({
+        code: 'usage',
+        hint: 'Fix `hash`: another token already uses it; send the hash of a new secret.',
+      });
+      expect(await namesIn(store, next)).toEqual([]);
+      expect(await tokenEvents(store)).toEqual(events);
+    };
+    await refused();
+    await decideToken(store, 'first');
+    await refused();
+    const accepted = [
+      await verifyOperatorToken(store, 'one-secret', at(), fail),
+      await verifyIntegrationToken(store, 'one-secret', at(), fail),
+    ];
+    expect(accepted.filter((token) => token !== null)).toEqual([{ name: 'first' }]);
+    await revoke(store, 'first');
+    await refused();
+  });
+
+  it.each(['operator', 'integration'] as const)(
+    'takes the same %s request again once it was denied',
+    async (kind) => {
+      const store = emptyStore();
+      const enroll = () => (kind === 'operator' ? enrollOperator(store) : enrollIntegration(store));
+      const name = kind === 'operator' ? 'desk' : 'watcher';
+      const first = await enroll();
+      await expect(enroll()).rejects.toMatchObject(taken(name));
+      await decideToken(store, name, 'deny');
+      expect(await enroll()).toEqual(first);
+      await decideToken(store, name);
+      const secret = kind === 'operator' ? 'operator-secret' : SECRET;
+      expect(await tokenStatusByHash(store, hashOf(secret), at())).toBe('approved');
+    },
+  );
+
+  it('moves a denied request to the other kind with its hash', async () => {
+    const store = emptyStore();
+    await enrollOperator(store, 'desk', 'one-secret');
+    await decideToken(store, 'desk', 'deny');
+    await enrollIntegration(store, { name: 'desk', secret: 'one-secret' });
+    expect(await namesIn(store, 'operator_token')).toEqual([]);
+    expect(await namesIn(store, 'integration_token')).toEqual(['desk']);
+  });
 
   it('counts the pending requests of both kinds together', async () => {
     const store = emptyStore();

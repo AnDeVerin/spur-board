@@ -1,4 +1,4 @@
-import { configSchema, prSourceId, type PrFacts } from '@spur-board/contracts';
+import { COLUMNS, configSchema, prSourceId, type PrFacts } from '@spur-board/contracts';
 import { SLACK_ON } from './config.ts';
 
 // A board of two projects, `a` and `b`, that share a repository and a Spur project. An integration
@@ -54,6 +54,14 @@ export const integrationConfig = configSchema.parse({
       repos: ['o/shared', 'o/own'],
       operatorGithubLogin: 'operator-login',
       dispatcher: { mode: 'on' },
+      // The default columns, with a GitHub Project mirror: a source integrations never see.
+      columns: COLUMNS.map(({ id, defaultEnabled: enabled }) => ({
+        id,
+        enabled,
+        ...(id === 'ready-for-dev'
+          ? { source: { type: 'tracker', project: 'o/12', field: 'Status', value: 'Ready' } }
+          : {}),
+      })),
       spurProjects: [
         { name: 'pool', role: 'worker' },
         { name: 'qa', role: 'orchestrator' },
@@ -77,6 +85,7 @@ export const SHARED_SOURCE = prSourceId('a', 'o/shared');
 export const FOREIGN_SOURCE = prSourceId('b', 'o/shared');
 export const OWN_SOURCE = prSourceId('a', 'o/own');
 export const OWN_TRACKER = 'github-issues:a:o/a-tracker';
+export const OWN_MIRROR = 'github-project:a:o/12';
 
 export function prFacts(patch: Partial<PrFacts>): PrFacts {
   const repo = patch.repo ?? 'o/shared';

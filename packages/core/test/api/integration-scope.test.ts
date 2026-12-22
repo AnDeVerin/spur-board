@@ -1,4 +1,4 @@
-import { configSchema } from '@spur-board/contracts';
+import { configSchema, mirrorSourceId } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../../src/index.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
@@ -17,6 +17,7 @@ import {
   integrationApp,
   integrationConfig,
   NOTE,
+  OWN_MIRROR,
   PRIVATE,
   REVIEWS_KEY,
   scoped,
@@ -50,6 +51,7 @@ const FORBIDDEN_TEXT = [
   String(FOREIGN.unlinkedPr),
   'unlinked in the shared repository',
   '"spur"',
+  OWN_MIRROR,
   '"project":"b"',
   '"host"',
   '"services"',
@@ -65,6 +67,7 @@ function keysOf(entry: unknown): string[] {
 
 /** Fails when the fixture lost a row the leak search depends on. */
 async function expectPrivateRows(store: Store) {
+  expect(integrationConfig.projects.map(mirrorSourceId)).toEqual([OWN_MIRROR, undefined]);
   const { db } = store;
   const shared = await db
     .selectFrom('pr_snapshot')

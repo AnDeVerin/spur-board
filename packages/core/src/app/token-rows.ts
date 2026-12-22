@@ -92,7 +92,7 @@ export async function listTokens(db: Trx): Promise<TokenRow[]> {
   );
 }
 
-/** The token with this name, hash or approval item; one name and one item have at most one. */
+/** The token with this name, hash or approval item; each has at most one. */
 export async function findToken(
   db: Trx,
   column: 'name' | 'hash' | 'item_id',
@@ -189,8 +189,8 @@ function approvalText(request: TokenRequest, at: Date, tz: string): string {
 }
 
 /**
- * Registers a checked request and its approval item together. A name lives in at most one table,
- * and one that ever held a credential stays taken.
+ * Registers a checked request and its approval item together. A name and a hash each live in at most
+ * one table, so no secret is both kinds of token; a name that ever held a credential stays taken.
  */
 export async function registerTokenRequest(
   store: Store,
@@ -216,6 +216,14 @@ export async function registerTokenRequest(
       throw new CommandError(
         'usage',
         `Token name ${name} is taken; choose another name (see \`board token list\`).`,
+      );
+    }
+    // Only the ended request this one replaces may hold the same hash.
+    const holder = await findToken(trx, 'hash', request.hash);
+    if (holder !== undefined && holder.name !== name) {
+      throw new CommandError(
+        'usage',
+        'Fix `hash`: another token already uses it; send the hash of a new secret.',
       );
     }
     const pending = (await readTokens(trx)).filter((row) => effectiveStatus(row, at) === 'pending');

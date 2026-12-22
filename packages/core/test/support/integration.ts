@@ -18,6 +18,7 @@ import {
   HOST,
   integrationConfig,
   NOW,
+  OWN_MIRROR,
   OWN_SOURCE,
   OWN_TRACKER,
   PORT,
@@ -82,6 +83,31 @@ export function enrollIntegration(
 
 export const SECRET = 'integration-secret-value';
 
+/** Requests an operator token as the enrolling host does. */
+export const enrollOperator = (
+  store: Store,
+  name = 'desk',
+  secret = 'operator-secret',
+  when = new Date(NOW),
+) =>
+  requestToken(
+    store,
+    integrationConfig,
+    { name, folder: `workspace/${name}`, host: 'local', hash: hashOf(secret) },
+    when,
+  );
+
+/** The journal events of tokens, oldest first. */
+export const tokenEvents = async (store: Store) =>
+  (
+    await store.db
+      .selectFrom('event')
+      .select(['kind', 'actor', 'payload'])
+      .where('kind', 'like', 'token_%')
+      .orderBy('id')
+      .execute()
+  ).map(({ kind, actor, payload }) => ({ kind, actor, payload: JSON.parse(payload) as unknown }));
+
 /** Presses Approve or Deny on the request of token `name`. */
 export async function decideToken(
   store: Store,
@@ -120,7 +146,7 @@ export function integrationApp(
   const logRequest = vi.fn<IntegrationOptions['logRequest']>();
   const logError = vi.fn<NonNullable<IntegrationOptions['logError']>>();
   const completeSince = new Map(
-    ['spur', OWN_TRACKER, SHARED_SOURCE, FOREIGN_SOURCE, OWN_SOURCE].map((source) => [
+    ['spur', OWN_TRACKER, OWN_MIRROR, SHARED_SOURCE, FOREIGN_SOURCE, OWN_SOURCE].map((source) => [
       source,
       '2026-11-04T07:58:00.000Z',
     ]),

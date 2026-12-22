@@ -11,6 +11,7 @@ import {
   NOTE,
   OLD_HEAD,
   OWN_HEAD,
+  OWN_MIRROR,
   OWN_PR,
   OWN_SOURCE,
   OWN_TRACKER,
@@ -163,7 +164,7 @@ async function seedFacts(trx: Trx) {
       }),
     })
     .execute();
-  for (const source of ['spur', OWN_TRACKER, SHARED_SOURCE, FOREIGN_SOURCE, OWN_SOURCE])
+  for (const source of ['spur', OWN_TRACKER, OWN_MIRROR, SHARED_SOURCE, FOREIGN_SOURCE, OWN_SOURCE])
     await trx
       .insertInto('source_state')
       .values({
