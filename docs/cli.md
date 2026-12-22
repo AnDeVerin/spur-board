@@ -394,7 +394,7 @@ Flags:
 
 `--name <name>` — Unique token name: 1-64 letters, digits, ".", "_" or "-".
 `--into <dir>` — Existing folder to hold the token file.
-`--integration` — Request a read-only token for the integration listener, saved as <dir>/.spur-board/integration-token.
+`--integration` — Request a read-only token for the integration listener, saved as `<dir>/.spur-board/integration-token`.
 `--projects <ids>` — Comma-separated project ids the integration token may read; required with --integration.
 `--expires <time>` — When the integration token stops working: an ISO 8601 time with an offset, such as 2027-01-31T18:00:00Z; without it the token has no expiry.
 `--json` — Print JSON output or a JSON error.

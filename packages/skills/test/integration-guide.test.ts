@@ -59,7 +59,9 @@ describe('integration guide', () => {
       expect(server).toContain(`'${hint}'`);
       expect(errors).toContain(hint);
     }
-    expect(flat(errors)).toContain('`refresh` is refused, `true` or `false`, with 400 `usage`');
+    expect(flat(errors)).toContain(
+      '`refresh` in `task.get` is refused, `true` or `false`, with 400 `usage`',
+    );
     expect(flat(guide)).toContain(
       '`board rollback` restores the database backup made before the update. Tokens issued after that update are then gone',
     );

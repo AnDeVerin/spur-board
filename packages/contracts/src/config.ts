@@ -1133,7 +1133,7 @@ const configObject = z.strictObject({
           feed: nonEmpty
             .optional()
             .describe(
-              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked operator token, each `/board tokens` list and each operator item, with the buttons the operator presses. With slack.systemBlocksInFeed it also takes the threads of system blocks, except those of reviews-flow tasks when slack.channels.reviews is set. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off, and slack.feedLines.operatorBlock the line of each block addressed to the operator by someone else while its slack.channels.orchestrators thread is out. slack.channels.reviews, when set, takes the lines of reviews-flow tasks. Set it together with orchestrators.',
+              'Slack channel ID where the board posts a line for each curator answer, each newly installed version, each revoked token, each `/board tokens` list and each operator item, with the buttons the operator presses. With slack.systemBlocksInFeed it also takes the threads of system blocks, except those of reviews-flow tasks when slack.channels.reviews is set. With flows.reviews.mode on, it also posts a line without buttons for each round report, each ended reviews task and each new commit that moves a reviews task out of approved because a review is due again: to agent-review, or to yours on a task the operator reviews, where no agent round opens. A new request or a round the operator asked for gives no such new-commit line. Operator items about failed Slack posts, transport health and undelivered answers, and those shown as operator blocks, get no feed line. A line whose item clears before it is first sent, such as an expired token request, is dropped. slack.feedLines switches the informational lines off, and slack.feedLines.operatorBlock the line of each block addressed to the operator by someone else while its slack.channels.orchestrators thread is out. slack.channels.reviews, when set, takes the lines of reviews-flow tasks. Set it together with orchestrators.',
             ),
           reviews: nonEmpty
             .optional()
@@ -1262,7 +1262,7 @@ const configObject = z.strictObject({
         .max(3650)
         .default(14)
         .describe(
-          'Days an approved operator access key from board token create may go unused before board doctor warns about it.',
+          'Days an approved token from board token create, an operator access key or an integration token, may go unused before board doctor warns about it.',
         ),
     })
     .prefault({}),
@@ -1355,7 +1355,7 @@ const configObject = z.strictObject({
         })
         .optional()
         .describe(
-          'Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port and integrations.port; an omitted range preserves legacy configs and doctor warns on overlaps. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.',
+          'Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port and integrations.port; an omitted range preserves legacy configs, and doctor warns when it overlaps http.port or web.port. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.',
         ),
     })
     .prefault({}),

@@ -96,7 +96,8 @@ taken.
 
 When an update changed the database schema, as the one that adds this listener does,
 `board rollback` restores the database backup made before the update. Tokens issued after that
-update are then gone and their secrets stop working. Issue them again after the next update. Before a
+update are then gone and their secrets stop working. Issue them again after the next update. A token
+approved before the update and revoked after it works again, so revoke it once more. Before a
 rollback to a version without this listener, remove `integrations` from `config.yaml`: that
 version refuses a key it does not know, and a rollback does not change the file.
 
@@ -216,10 +217,11 @@ every code.
 | 403 `forbidden`, another hint                                 | wrong `Host`, an `Origin` header or a body that is not JSON; the hint names the cause                                                 |
 | 404 `not_found`, `This route is not available.`               | anything the listener does not serve: a write, another operation, an unknown operation or another path, with or without a valid token |
 | 404 `not_found`, `Check the target ID.`                       | the task or project does not exist or is outside the scope of the token; both answer the same                                         |
+| 400 `wrong_id_kind`                                           | `task` is another kind of id, such as `B12` or `T4`                                                                                   |
 | 400 `usage`                                                   | the body or an input field is wrong                                                                                                   |
 | 503 `starting` or `stopping`                                  | the daemon is not ready; retry later                                                                                                  |
 
-`refresh` is refused, `true` or `false`, with 400 `usage` and this hint:
+`refresh` in `task.get` is refused, `true` or `false`, with 400 `usage` and this hint:
 
 ```text
 Remove refresh: this listener serves stored facts and never reads GitHub.

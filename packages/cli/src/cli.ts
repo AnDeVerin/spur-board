@@ -695,7 +695,7 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
   create.requiredOption('--into <dir>', 'Existing folder to hold the token file.');
   create.option(
     '--integration',
-    'Request a read-only token for the integration listener, saved as <dir>/.spur-board/integration-token.',
+    'Request a read-only token for the integration listener, saved as `<dir>/.spur-board/integration-token`.',
   );
   create.option(
     '--projects <ids>',
