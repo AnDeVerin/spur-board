@@ -1,6 +1,7 @@
 import { configSchema, prSourceId, type PrFacts } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import { createQuery } from '../../src/index.ts';
+import { emit } from '../../src/app/board-utils.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { sampleRows } from '../store/sample-rows.ts';
 import {
@@ -218,6 +219,12 @@ describe('a pull request two projects review', () => {
     await scanTransaction(store, config, async (trx) => {
       await trx.deleteFrom('review_report').execute();
       await trx.updateTable('task').set({ column: 'done' }).where('id', '=', 2).execute();
+      // The move the Board made on the other project's list, which has no review of ours.
+      await emit(trx, 'task_moved', 'a', 2, '2026-11-04T07:30:00.000Z', {
+        from: 'agent-review',
+        to: 'done',
+        reason: 'merged_before_review',
+      });
     });
     const ended = async (read: typeof integration | typeof operator) =>
       (await read()).task.why.waitsFor.text;
