@@ -6,14 +6,17 @@
 agent CLI/MCP -> API Fastify (http.port) -> shared ops route -> registry
 browser/proxy -> Web Fastify (web.port) -> shared ops route -> registry
                                          operator caller
+integration -> Integration Fastify (integrations.port) -> own ops route -> registry
+                                         integration:<token name> caller
 ```
 
 - Build one `createOperationRegistry` and share it with HTTP, web and inbound; share `runOperation`, `afterOperation` and first-poll callbacks across HTTP transports.
 - Register the optional `createWebModule` only when `web.port` is set; keep HTTP available without Slack or web.
-- Bind both instances to `127.0.0.1`; port 0 selects a free port, and web resolves `publicOrigin` using the actual bound port.
+- Register `createIntegrationModule` only when `integrations.port` is set, with the same registry.
+- Bind every instance to `127.0.0.1`; port 0 selects a free port, and web resolves `publicOrigin` using the actual bound port.
 - Answer `503 starting` until `state()` is `ready`; retain stopping responses during shutdown.
-- Keep both modules at `stopStage: 'final'` so delivery finishes before close and sockets close before the store.
-- Close a partially started instance on failure or abort; propagate API startup errors, but log optional web failures and keep the daemon running.
+- Keep every HTTP module at `stopStage: 'final'` so delivery finishes before close and sockets close before the store.
+- Close a partially started instance on failure or abort; propagate API startup errors, but log optional web and integration failures and keep the daemon running.
 - Report web module state through `web.listening` in daemon doctor, independently of the CLI's offline `web` configuration check.
 
 ## Agent API
@@ -37,9 +40,20 @@ browser/proxy -> Web Fastify (web.port) -> shared ops route -> registry
 - Default webRoot next to the daemon bundle; no request-path filesystem reads.
 - Treat network access as operator authority; browser guards do not authenticate network members or local OS users.
 
+## Integration listener
+
+- `createIntegrationServer` (`packages/core/src/api/integration-server.ts`) serves only the operations of `INTEGRATION_OPERATIONS`, and each also needs the `integration` grant in the catalog.
+- Keep the order of its `onRequest`: loopback guard, allowlist, ready, bearer. What it does not serve gets one `not_found` before identity and before the body is parsed.
+- Accept only an integration bearer (`verifyIntegrationToken`); an operator token and `x-board-session` count for nothing here, and `verifyOperatorToken` never reads `integration_token`.
+- Read the project scope in the transaction of every operation (`integrationScope`) and never cache it; a target outside it becomes a missing one, with no journal event.
+- Answers go through the views in `packages/core/src/app/integration-views.ts` and the strict output schemas; add a field to both, after checking it for session ids, block ids, reasons and other projects.
+- Refuse `refresh` before the key is read. No request writes to the journal.
+- A change to an operation, field, refusal or token rule updates `docs/integrations.md`.
+
 ## Logs
 
 - Log each request's requestId, method, path and status through `ctx.log`, without query strings or bodies.
+- Log the token name of an accepted integration bearer only; an integration bind failure logs `integrations listener failed`, and no doctor check reports it.
 - Log web `via`, forwarded client metadata and user agent as untrusted audit fields, never identity.
 - Log `unexpected` reply causes at error with err and requestId; never expose causes in responses.
 

@@ -164,7 +164,7 @@ Generated from frontmatter by `pnpm agents:sync`; edit the source file, not this
 | [prototype](.agents/skills/prototype/SKILL.md) | skill | Build a screen from a prototype in design/prototypes/ - read and run it, map its parts to the design system, place proposed values, fill the Design System decisions PR section |
 | [qa-report](.agents/skills/qa-report/SKILL.md) | skill | Plan, evidence and outcome of a QA round - the qa/<task>/<sha8>/r<N>/ layout, the report and what goes to the live board on pass or fail |
 | [qa-seed](.agents/skills/qa-seed/SKILL.md) | skill | Put a stand into a known state - scenarios, fakes, the stand clock, wait, poll, reset and the violation log |
-| [qa-stand](.agents/skills/qa-stand/SKILL.md) | skill | Run a disposable board stand for QA - up, down, status, logs, roles, refusals, cleanup; reached only by pnpm stand board\|mcp and its webUrl |
+| [qa-stand](.agents/skills/qa-stand/SKILL.md) | skill | Run a disposable stand for QA - up, down, status, logs, roles, refusals, cleanup; reached by pnpm stand board\|mcp, webUrl and integrationsUrl |
 | [running-the-daemon](.agents/skills/running-the-daemon/SKILL.md) | skill | Rules for packages/daemon/ - modules, config and secrets, logging and redaction, pollers, shutdown, the lock |
 | [skill-writer](.agents/skills/skill-writer/SKILL.md) | skill | Rules for writing and changing skills, role agents and AGENTS.md - format, frontmatter, triggers, size budgets, copies |
 | [testing-and-ci](.agents/skills/testing-and-ci/SKILL.md) | skill | Tests, fakes, clocks, flaky quarantine, checks and CI |
