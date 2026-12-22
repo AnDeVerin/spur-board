@@ -1,5 +1,5 @@
 {
-  "version": "c3344afbab944017ef7455f10473876f3b2cab4277948c2ea11ec5d36f08b9b5",
+  "version": "6054831058198ffc12032aff5dfdb939924bdf2c94d0b4febd05c6e7be812779",
   "grants": [
     "operator",
     "project-agent",
@@ -1098,10 +1098,10 @@
       "message": "The listener is over one of its limits; nothing was applied.",
       "hint": "Wait at least the Retry-After seconds, then retry the same request.",
       "recovery": {
-        "action": "Wait at least the Retry-After seconds, then retry the same request.",
+        "action": "Retry after the Retry-After seconds.",
         "sideEffects": "none",
         "maxRetries": 3,
-        "retryTiming": "After at least the Retry-After seconds."
+        "retryTiming": "After the Retry-After seconds."
       },
       "docs": "docs/errors.md#rate_limited",
       "context": {

@@ -373,10 +373,7 @@ export const ERRORS = {
     exit: EXIT_CODES.notApplied,
     message: 'The listener is over one of its limits; nothing was applied.',
     hint: 'Wait at least the Retry-After seconds, then retry the same request.',
-    recovery: retry(
-      'Wait at least the Retry-After seconds, then retry the same request.',
-      'After at least the Retry-After seconds.',
-    ),
+    recovery: retry('Retry after the Retry-After seconds.', 'After the Retry-After seconds.'),
   }),
   github_unavailable: spec('github_unavailable', {
     status: 503,

@@ -1488,7 +1488,7 @@ describe('snapshot', () => {
     // token.list, and rewords the token.list and token.revoke texts for both token kinds.
     // #1104 adds the rate_limited error code of the integration listener.
     expect(await catalogVersion(baseline)).toBe(
-      '877e467d5b5e5e3403b81f636c6fd0e824064f745d8f6d61529d4cfc03ca1dc4',
+      'fa4db7fc0d5c2bac4b692e11f2b6cce089dbe1c906cbc774ae6b1eeeb71466c0',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

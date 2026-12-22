@@ -1267,9 +1267,9 @@ The listener is over one of its limits; nothing was applied.
 HTTP: 429  
 Exit code: 3  
 Hint: Wait at least the Retry-After seconds, then retry the same request.  
-Recovery: Wait at least the Retry-After seconds, then retry the same request.  
+Recovery: Retry after the Retry-After seconds.  
 Side effects: none  
-Retry: maximum 3; After at least the Retry-After seconds.
+Retry: maximum 3; After the Retry-After seconds.
 
 Example:
 
@@ -1284,10 +1284,10 @@ Example:
     "hint": "Wait at least the Retry-After seconds, then retry the same request.",
     "docs": "docs/errors.md#rate_limited",
     "recovery": {
-      "action": "Wait at least the Retry-After seconds, then retry the same request.",
+      "action": "Retry after the Retry-After seconds.",
       "sideEffects": "none",
       "maxRetries": 3,
-      "retryTiming": "After at least the Retry-After seconds."
+      "retryTiming": "After the Retry-After seconds."
     },
     "context": {}
   }
