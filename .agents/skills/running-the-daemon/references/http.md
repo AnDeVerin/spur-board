@@ -13,7 +13,7 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 - Build one `createOperationRegistry` and share it with HTTP, web and inbound; share `runOperation`, `afterOperation` and first-poll callbacks across HTTP transports.
 - Register the optional `createWebModule` only when `web.port` is set; keep HTTP available without Slack or web.
 - Register `createIntegrationModule` only when `integrations.port` is set, with the same registry.
-- Bind every instance to `127.0.0.1`; port 0 selects a free port, and web resolves `publicOrigin` using the actual bound port.
+- Bind the agent API and web to `127.0.0.1`, and the integration listener to `integrations.bind`; port 0 selects a free port, and web resolves `publicOrigin` using the actual bound port.
 - Answer `503 starting` until `state()` is `ready`; retain stopping responses during shutdown.
 - Keep every HTTP module at `stopStage: 'final'` so delivery finishes before close and sockets close before the store.
 - Close a partially started instance on failure or abort; propagate API startup errors, but log optional web and integration failures and keep the daemon running.
@@ -42,14 +42,7 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 
 ## Integration listener
 
-- `createIntegrationServer` (`packages/core/src/api/integration-server.ts`) serves only the operations of `INTEGRATION_OPERATIONS`, and each also needs the `integration` grant in the catalog.
-- Keep the order of its `onRequest`: loopback guard, allowlist, ready, bearer. What it does not serve gets one `not_found` before identity and before the body is parsed.
-- Accept only an integration bearer (`verifyIntegrationToken`); an operator token and `x-board-session` count for nothing here, and `verifyOperatorToken` never reads `integration_token`.
-- Read the project scope in the transaction of every operation (`integrationScope`) and never cache it; a target outside it becomes a missing one, with no journal event.
-- Answers go through the views in `packages/core/src/app/integration-views.ts` and the strict schemas in `packages/contracts/src/ops/integration-schemas.ts`. Nested catalog shapes pass whole, so a field added inside one reaches integrations; `packages/contracts/test/integration-fields.ts` pins every path. Check a new field for session ids, block ids, reasons and other projects, then allow its path there or omit it.
-- The one `pr_snapshot` row of a pull request holds the `ownReviews` of the project that polled it last. A read behind an integration answer that uses them passes `scoped` down to `reviewsPr` (`packages/core/src/app/review-reports.ts`), and while they are `hidden` it leaves the value out or takes it from the round reports.
-- Refuse `refresh` before the key is read. No request writes to the journal.
-- A change to an operation, field, refusal or token rule updates `docs/integrations.md`.
+Read references/integration-listener.md for its serving rules, bind and Host, limits and the event stream contract.
 
 ## Logs
 
