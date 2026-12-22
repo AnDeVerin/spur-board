@@ -171,12 +171,17 @@ export function parseTokenRequest<S extends z.ZodType>(
   );
 }
 
+/** The length of `text` once a messenger escapes it: `&`, `<` and `>` take up to five characters. */
+export function escapedLength(text: string): number {
+  return text.length + 4 * (text.match(/[&<>]/g)?.length ?? 0);
+}
+
 type TokenRequest = { name: string; folder: string; host: string; hash: string } & (
   { kind: 'operator' } | { kind: 'integration'; projects: string[]; validUntil: string | null }
 );
 
 /** The approval line of a request. */
-function approvalText(request: TokenRequest, at: Date, tz: string): string {
+export function approvalText(request: TokenRequest, at: Date, tz: string): string {
   const what =
     request.kind === 'operator'
       ? `operator token ${request.name}`

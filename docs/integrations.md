@@ -52,6 +52,8 @@ board token create --integration --name review-watch --projects web,api \
 - `--expires` is optional; without it the token has no expiry. It takes an ISO 8601 time with an
   offset.
 - `--name` must be new among operator and integration tokens.
+- A request whose approval text does not fit in one message is refused, so everything you approve
+  stands next to the button. List fewer projects per token or use a shorter folder path.
 
 The command prints the request: its `name`, `status: pending`, `expiresAt` and `requestHash`. Here
 `expiresAt` is the end of the approval window, not the time you gave to `--expires`.

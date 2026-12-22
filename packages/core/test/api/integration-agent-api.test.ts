@@ -91,6 +91,8 @@ const HINTS = {
   kind: 'Fix `kind`: send integration, or leave kind out for an operator token request.',
   projects: "Fix `projects`: send one or more distinct project ids from this Board's config.yaml.",
   validUntil: 'Fix `validUntil`: send an ISO 8601 time with an offset, later than now.',
+  length:
+    'Request a token for fewer projects, or use a shorter folder path: the approval text must fit in one message.',
 };
 
 describe('token requests', () => {
@@ -120,6 +122,11 @@ describe('token requests', () => {
       { ...INTEGRATION, validUntil: '2026-11-04T09:00:00+02:00' },
       HINTS.validUntil,
     ],
+    [
+      'an approval text over one message once escaped',
+      { ...INTEGRATION, folder: '&'.repeat(600) },
+      HINTS.length,
+    ],
     ['another kind', { ...INTEGRATION, kind: 'operator' }, HINTS.kind],
     ['a null kind', { ...OPERATOR, kind: null }, HINTS.kind],
   ])('refuses %s and writes no row', async (_case, body, hint) => {
@@ -128,7 +135,7 @@ describe('token requests', () => {
     const response = await post('/v1/tokens/requests', body);
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ code: 'usage', hint });
-    for (const table of ['operator_token', 'integration_token', 'operator_item'] as const)
+    for (const table of ['operator_token', 'integration_token', 'operator_item', 'outbox'] as const)
       expect(await store.db.selectFrom(table).select('id').execute()).toEqual([]);
   });
 

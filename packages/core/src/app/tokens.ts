@@ -23,6 +23,7 @@ import {
 import type { Query } from './queries.ts';
 import {
   effectiveStatus,
+  escapedLength,
   expireToken,
   findToken,
   journalToken,
@@ -82,11 +83,6 @@ function cardOf(row: TokenRow, approvedAt: string) {
       ? {}
       : { kind: row.kind, projects: capPoints(row.projects.join(', '), CARD_PROJECTS) }),
   };
-}
-
-/** The length of `text` once a messenger escapes it: `&`, `<` and `>` take up to five characters. */
-function escapedLength(text: string): number {
-  return text.length + 4 * (text.match(/[&<>]/g)?.length ?? 0);
 }
 
 /**
