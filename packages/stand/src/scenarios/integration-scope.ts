@@ -10,7 +10,7 @@ import type { IntegrationAnswer } from './integration-call.ts';
 const READER = 'stand-reader';
 const REVOKED = 'stand-revoked';
 /** What the approved token `name` sends. It is fixed, so `settled` still has it after a restore. */
-const bearerOf = (name: string): string => `${name}-dummy-bearer`;
+export const bearerOf = (name: string): string => `${name}-dummy-bearer`;
 const VALID_MS = 2 * 60 * 60_000;
 const FOREIGN = jiraKey(1);
 const ABSENT = jiraKey(404);
@@ -54,7 +54,11 @@ export async function requestIntegration(
   return message;
 }
 
-async function approve(fakes: ScenarioFakes, name: string, message: SlackMessage): Promise<void> {
+export async function approveIntegration(
+  fakes: ScenarioFakes,
+  name: string,
+  message: SlackMessage,
+): Promise<void> {
   const button = message.actions.find((action) => APPROVE.test(action));
   if (button === undefined) throw new Error(`no approve button for ${name}`);
   await fakes.slack.click(message.n, button);
@@ -78,8 +82,12 @@ export const integrationScope: Scenario = {
     await openJiraIssues(fakes, 1);
     await toReview(board, fakes);
     const validUntil = new Date(clock.now() + VALID_MS).toISOString();
-    await approve(fakes, READER, await requestIntegration(board, fakes, READER, validUntil));
-    await approve(fakes, REVOKED, await requestIntegration(board, fakes, REVOKED));
+    await approveIntegration(
+      fakes,
+      READER,
+      await requestIntegration(board, fakes, READER, validUntil),
+    );
+    await approveIntegration(fakes, REVOKED, await requestIntegration(board, fakes, REVOKED));
     await board.call('operator', 'token.revoke', { name: REVOKED }, randomUUID());
     await board.wait('outbox-drained');
     return {

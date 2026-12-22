@@ -14,6 +14,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -304,6 +305,7 @@ describe('scenarios', () => {
       'source-blind',
       'token-approval',
       'integration-scope',
+      'integration-network',
       'integration-token-approval',
       'feed-code-hints',
       'columns-basic-jira',
@@ -1276,6 +1278,37 @@ describe('each scenario', () => {
     expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
     await ok(current(), '/wait', SEED_WAIT);
   }, 120_000);
+
+  it.skipIf(process.platform !== 'linux')(
+    'integration-network: the listener on another loopback address limits a flood and has no console',
+    async () => {
+      await up();
+      const { scenario } = await seed('integration-network');
+      expect(scenario).toMatchObject({
+        tasks: { readable: 'stand-org/board#1' },
+        tokens: { reader: 'stand-network-reader', flooder: 'stand-flooder' },
+      });
+      const { integrationsUrl, webUrl } = current();
+      expect(integrationsUrl).toMatch(/^http:\/\/127\.0\.0\.2:\d+$/);
+      if (webUrl !== undefined) {
+        const refused = await new Promise<string>((resolve) => {
+          const socket = connect(Number(new URL(webUrl).port), '127.0.0.2');
+          socket.once('connect', () => {
+            socket.destroy();
+            resolve('connected');
+          });
+          socket.once('error', (err: NodeJS.ErrnoException) => {
+            resolve(err.code ?? 'error');
+          });
+        });
+        expect(refused).toBe('ECONNREFUSED');
+      }
+      await ok(current(), '/wait', SEED_WAIT);
+      expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
+      await ok(current(), '/wait', SEED_WAIT);
+    },
+    120_000,
+  );
 
   it('integration-token-approval: a pending integration token whose approve button approves it', async () => {
     await up();

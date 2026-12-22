@@ -2,6 +2,8 @@
 export interface IntegrationAnswer {
   status: number;
   body: { code?: string; value?: unknown };
+  /** The `Retry-After` header of a 429. */
+  retryAfter?: string;
 }
 
 /** `POST /v1/ops/<id>` on the integration listener at `url` with `bearer` and no other identity. */
@@ -19,5 +21,10 @@ export async function callIntegration(
     body: JSON.stringify({ input }),
     signal,
   });
-  return { status: response.status, body: (await response.json()) as IntegrationAnswer['body'] };
+  const retryAfter = response.headers.get('retry-after');
+  return {
+    status: response.status,
+    body: (await response.json()) as IntegrationAnswer['body'],
+    ...(retryAfter === null ? {} : { retryAfter }),
+  };
 }

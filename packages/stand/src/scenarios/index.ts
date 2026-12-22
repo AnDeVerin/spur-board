@@ -63,6 +63,7 @@ import { externalReviewQuiet } from './external-quiet.ts';
 import { feedCodeHints } from './feed-code-hints.ts';
 import { holdOutsideAnswer, holdPrComment, holdTicketComment, holdWrongMode } from './hold.ts';
 import { callIntegration, type IntegrationAnswer } from './integration-call.ts';
+import { integrationNetwork } from './integration-network.ts';
 import { integrationScope } from './integration-scope.ts';
 import { integrationTokenApproval } from './integration-token-approval.ts';
 import { prFinality } from './pr-finality.ts';
@@ -157,6 +158,8 @@ export interface Board {
    * be any text: what the listener refuses is part of what a scenario checks.
    */
   integration(bearer: string, id: string, input: object): Promise<IntegrationAnswer>;
+  /** The agent API and the integration listener, which is undefined when it did not bind. */
+  readonly listeners: { daemonUrl: string; integrationsUrl: string | undefined };
   /** A write no operation can make yet; `note` says why and lands in `scenario.direct`. */
   direct(note: string, write: (db: Db) => Promise<unknown>): Promise<void>;
   /** How often `text` occurs in the daemon log. */
@@ -215,7 +218,8 @@ export interface Scenario {
    * replaces the `columns`, `dispatcher`, `spurProjects`, `approvalWatch` and `flows` of the
    * `stand` project, `standJira` the `dispatcher` and `spurProjects` of the `stand-jira` project,
    * and
-   * `spurProjects` the top-level board-wide list. Nothing else may change.
+   * `spurProjects` the top-level board-wide list, and `integrations` deep-merges over the stand's
+   * free integration port. Nothing else may change.
    */
   config?: {
     thresholds?: Partial<Config['thresholds']>;
@@ -232,6 +236,11 @@ export interface Scenario {
     adapters?: Record<string, object>;
     /** The operator conversation scenario names its default addressee. */
     slack?: { defaultAddressee?: string };
+    /** `integration-network` binds another loopback address and lowers a token limit. */
+    integrations?: {
+      bind?: string;
+      limits?: Partial<Config['integrations']['limits']>;
+    };
     stand?: {
       columns?: object[];
       dispatcher?: { mode: 'shadow' | 'on' };
@@ -278,6 +287,7 @@ export const SCENARIOS: readonly Scenario[] = [
   sourceBlind,
   tokenApproval,
   integrationScope,
+  integrationNetwork,
   integrationTokenApproval,
   feedCodeHints,
   columnsBasicJira,
@@ -374,9 +384,9 @@ function merge(base: unknown, extra: unknown): unknown {
 }
 
 /**
- * The stand's config with the scenario's `thresholds`, `adapters` and `slack` deep-merged in, its
- * `stand` and `standJira` keys written over those projects' own, and its `spurProjects` as the
- * top-level list.
+ * The stand's config with the scenario's `thresholds`, `adapters`, `slack` and `integrations`
+ * deep-merged in, its `stand` and `standJira` keys written over those projects' own, and its
+ * `spurProjects` as the top-level list.
  */
 export function mergeConfig(
   config: Record<string, unknown>,
@@ -402,6 +412,9 @@ export function mergeConfig(
       ? {}
       : { adapters: merge(config['adapters'], extra.adapters) }),
     ...(extra.slack === undefined ? {} : { slack: merge(config['slack'], extra.slack) }),
+    ...(extra.integrations === undefined
+      ? {}
+      : { integrations: merge(config['integrations'], extra.integrations) }),
   };
 }
 
@@ -508,6 +521,7 @@ export function createBoardClient(options: {
       stopped();
       return callIntegration(options.integrationsUrl, bearer, id, input, signal);
     },
+    listeners: { daemonUrl: options.daemonUrl, integrationsUrl: options.integrationsUrl },
     async direct(note, write) {
       stopped();
       await write(options.db);
