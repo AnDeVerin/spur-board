@@ -13,6 +13,7 @@ import {
   prFactsSchema,
   tokenRequestSchema,
 } from '../src/index.ts';
+import { INTEGRATION_OUTPUT_FIELDS } from './integration-fields.ts';
 import { type JsonObject, isObject, walk } from './json-schema-walk.ts';
 
 const at = '2026-01-05T09:30:00.000Z';
@@ -171,6 +172,23 @@ describe('integration operations', () => {
       ]) {
         expect(walk(schema)).toMatchObject({ open: [], undescribed: [], opaque: [] });
       }
+    },
+  );
+
+  it.each(Object.entries(INTEGRATION_OPERATIONS))(
+    'answers %s with the pinned fields only, nested ones included',
+    (id, { output }) => {
+      const pinned = INTEGRATION_OUTPUT_FIELDS[id as keyof typeof INTEGRATION_OPERATIONS];
+      const paths = walk(z.toJSONSchema(output, { io: 'output' })).properties.map(
+        ({ path }) => path,
+      );
+      expect(
+        {
+          added: paths.filter((path) => !pinned.includes(path)),
+          removed: pinned.filter((path) => !paths.includes(path)),
+        },
+        `An external integration reads every field of ${id}. For an added one decide: let integrations read it (no session or block id, given reason or other project in it), name it in docs/integrations.md and add its path to test/integration-fields.ts; or omit it in src/ops/integration-schemas.ts and leave it out in core's integration-views.ts.`,
+      ).toEqual({ added: [], removed: [] });
     },
   );
 

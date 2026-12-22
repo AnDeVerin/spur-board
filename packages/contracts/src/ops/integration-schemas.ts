@@ -1,7 +1,8 @@
 // What an integration token reads: the operations its listener serves, with their own inputs and
 // allowlisted outputs. Every object is strict, so an answer with any other field fails to parse.
-// The pull request facts, summaries, reviews, rounds and gates reuse the catalog shapes: a field
-// added to one of those reaches integrations too, so check it for private data.
+// The pull request facts, summaries, reviews, rounds, gates and waits reuse the catalog shapes, so a
+// field added to one of those reaches integrations too. `test/integration-fields.ts` pins every
+// path: a new one fails the contracts tests until it is allowed there or omitted here.
 import { z } from 'zod';
 import { taskGetInputSchema, taskHistoryInputSchema, statusInputSchema } from '../browser.ts';
 import { TURN_OUTCOMES } from '../enums.ts';

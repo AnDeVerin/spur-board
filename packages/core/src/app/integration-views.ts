@@ -17,9 +17,11 @@ import type { Row } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
 import { historyEvents } from './history.ts';
 
-// What an integration reads of an operation's result. Each view names every field it keeps, so a
-// field added to a catalog output stays out until it is added here and to its output schema. The
-// views run in the transaction that read the result.
+// What an integration reads of an operation's result. A view names the fields it keeps, so a new
+// field beside them stays out. It passes some nested catalog shapes on whole (pull request facts and
+// summaries, reviews, rounds, gates, waits): a field added inside one reaches integrations, unless
+// `integration-schemas.ts` in contracts omits it and the view drops it. The views run in the
+// transaction that read the result.
 
 type BaseOutput<Id extends IntegrationOperationId> = z.output<
   Extract<(typeof OPERATIONS)[number], { id: Id }>['output']
