@@ -80,10 +80,15 @@ text named [below](#what-the-answers-leave-out).
 
 The Board keeps one copy of a pull request that two projects share, with the reviews by the reviewer
 of the project that polled it last. While that was another project than the task's, `task.get` leaves
-out `ownReviews`, `missingRounds`, `unreported`, `boardOnly` and `postedAt`, and in `status.get` the
-`verdict` and `headMoved` of a `review` come from the round reports alone, `boardOnly` is false and
-`due` names only a round the operator asked for. They return with the next poll of the task's own
+out `ownReviews`, `missingRounds`, `unreported`, `boardOnly` and `postedAt`. The `url` of a report is
+null when its `reviewId` is not a number, and `why.waitsFor` falls back to general wording, such as
+the merge or close of the pull request. In `status.get` the `verdict` and `headMoved` of a `review`
+come from the round reports alone, `boardOnly` is false, and `due` and `waitsSince` are null unless
+the operator asked for the round. The full answer returns with the next poll of the task's own
 project.
+
+The Board sets the column of a task and journals its moves when it polls, so on a shared pull request
+they can still reflect the reviews of the other project.
 
 ## Expiry and revocation
 
