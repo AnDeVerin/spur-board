@@ -11,6 +11,7 @@ import {
   type ServerErrorCode,
   commentSchema,
   errorCodeOf,
+  prFactsSchema,
   roleCanUseOperation,
 } from '../src/index.ts';
 import { browserOperations } from '../src/browser.ts';
@@ -18,6 +19,7 @@ import { inboxEntrySchema, inboxHandledSchema } from '../src/ops/inbox-schemas.t
 import { defineOperation } from '../src/ops/define.ts';
 import { SCHEMA_ROLES } from '../src/ops/schema-get-schema.ts';
 import { linkViewSchema, statusTaskSchema } from '../src/ops/schemas.ts';
+import { prSummarySchema } from '../src/ops/turn-schemas.ts';
 import { catalogSnapshotBody, catalogVersion } from '../src/ops/snapshot.ts';
 import { type JsonObject, isObject, walk } from './json-schema-walk.ts';
 
@@ -324,6 +326,29 @@ describe('catalog', () => {
         comments: [],
       }).success,
     ).toBe(true);
+  });
+
+  it('reuses the status PR facts and summary schemas in task.get prFacts', () => {
+    const output = browserOperations['task.get'].output;
+    const entry = output.shape.prFacts.unwrap().element;
+    expect(entry.shape.facts.unwrap()).toBe(prFactsSchema);
+    expect(entry.shape.summary.unwrap()).toBe(prSummarySchema);
+    const base = {
+      task: { key: 'PROJ-123', project: 'web', column: 'dev', membership: 'active' },
+      turn: null,
+      links: [{ kind: 'pr', ref: 'acme/web#43', role: null }],
+      blocks: [],
+      comments: [],
+    };
+    expect(
+      output.safeParse({
+        ...base,
+        prFacts: [{ repo: 'acme/web', number: 43, facts: null, summary: null }],
+      }).success,
+    ).toBe(true);
+    expect(
+      output.safeParse({ ...base, prFacts: [{ number: 43, facts: null, summary: null }] }).success,
+    ).toBe(false);
   });
 
   it('shows handed links and the return on task.get and inbox.get turns', () => {
@@ -1326,7 +1351,9 @@ describe('comment shape', () => {
           'columnEnteredAt',
           'readAt',
           'requestedAt',
-        ].some((name) => path.endsWith(name)) && !path.includes('.prSummary');
+        ].some((name) => path.endsWith(name)) &&
+        !path.includes('.prSummary') &&
+        !path.includes('.prFacts[].summary');
       expect(Array.isArray(node['anyOf']), path).toBe(nullable);
       const variants: unknown[] = Array.isArray(node['anyOf']) ? node['anyOf'] : [node];
       expect(
@@ -1444,8 +1471,10 @@ describe('snapshot', () => {
     // passes, and skipped checks are left out when none is required.
     // #1096 adds wrong_block_type to block.unblock and says in its whenToUse text which mode fits
     // which block type.
+    // #1101 adds the optional includePrFacts input and prFacts output of task.get, its example
+    // and whenToUse text.
     expect(await catalogVersion(baseline)).toBe(
-      '2c8bb9d6843d1ce849fba9eab9753611759614de0ff4c212493c994950a35160',
+      '4acd4c5e37768ae520286d4e5d24d7bbde1552c4643a93d28fc185da7756f3a7',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

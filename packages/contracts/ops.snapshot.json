@@ -1,5 +1,5 @@
 {
-  "version": "691260bc13f778d4041fb030ceb7098568e8c221311f9fd1c562fb12723f0c49",
+  "version": "294f79a343520a829cffe06d9e731ce18ccb212ba4e93d27309cc1d372886e23",
   "grants": [
     "operator",
     "project-agent",
@@ -4988,7 +4988,7 @@
       "mcp": {
         "name": "task_get",
         "key": null,
-        "whenToUse": "Inspect a task; why starts with what it waits for, detail adds closed turns.",
+        "whenToUse": "Inspect a task; why starts with what it waits for, detail adds closed turns, includePrFacts adds stored PR facts.",
         "whenNotToUse": "Use task_history for past events.",
         "destructive": false
       },
@@ -5293,6 +5293,76 @@
             "blocks": [],
             "comments": []
           }
+        },
+        {
+          "summary": "Show a task with the stored facts of its pull requests",
+          "input": { "task": "PROJ-123", "includePrFacts": true },
+          "output": {
+            "task": {
+              "key": "PROJ-123",
+              "project": "web",
+              "column": "dev",
+              "membership": "active"
+            },
+            "turn": {
+              "id": "T3",
+              "column": "dev",
+              "addressee": "worker",
+              "at": "2026-01-05T09:30:00.000Z",
+              "taken": null,
+              "closed": null,
+              "handed": []
+            },
+            "links": [
+              { "kind": "pr", "ref": "acme/web#42", "role": null, "state": "open" },
+              { "kind": "pr", "ref": "acme/web#43", "role": null }
+            ],
+            "prFacts": [
+              {
+                "repo": "acme/web",
+                "number": 42,
+                "facts": {
+                  "repo": "acme/web",
+                  "number": 42,
+                  "url": "https://github.com/acme/web/pull/42",
+                  "title": "PROJ-123 Target the v2 API",
+                  "author": "web-7",
+                  "headSha": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+                  "headBranch": "PROJ-123-v2-api",
+                  "state": "open",
+                  "draft": false,
+                  "mergeable": "mergeable",
+                  "mergeState": "clean",
+                  "requiredChecks": [
+                    { "name": "ci", "state": "success", "completedAt": "2026-01-05T09:30:00.000Z" }
+                  ],
+                  "checks": [
+                    { "name": "ci", "state": "success", "completedAt": "2026-01-05T09:30:00.000Z" }
+                  ],
+                  "reviews": [],
+                  "reviewThreads": [{ "resolved": false }],
+                  "reviewRequests": [],
+                  "ticketKeys": ["PROJ-123"],
+                  "updatedAt": "2026-01-05T09:30:00.000Z",
+                  "feedbackComplete": true
+                },
+                "summary": {
+                  "repo": "acme/web",
+                  "number": 42,
+                  "checks": { "pass": 1, "fail": 0, "pending": 0 },
+                  "mergeable": "mergeable",
+                  "threads": { "unresolved": 1, "total": 1 },
+                  "reviewsOnHead": { "approved": [], "changesRequested": [] },
+                  "draft": false,
+                  "factAt": "2026-01-05T10:15:00.000Z",
+                  "unconfirmed": false
+                }
+              },
+              { "repo": "acme/web", "number": 43, "facts": null, "summary": null }
+            ],
+            "blocks": [],
+            "comments": []
+          }
         }
       ],
       "input": {
@@ -5315,6 +5385,10 @@
           },
           "why": {
             "description": "Explain why the task is in its column: what it waits for, gates, holds, the open turn and the last moves; absent means no explanation.",
+            "type": "boolean"
+          },
+          "includePrFacts": {
+            "description": "Also list the stored facts and summary of each linked pull request, as status.get detail shows them; reads no GitHub, add refresh for that; absent means none.",
             "type": "boolean"
           }
         },
@@ -6374,6 +6448,688 @@
               "description": "An effective link to a task."
             },
             "description": "Effective pull request, session, and ticket links."
+          },
+          "prFacts": {
+            "description": "Present only with includePrFacts: one entry per effective pull request link, in link order, banned links left out; absent from an older daemon.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+$",
+                  "description": "Repository of the link, as owner/name."
+                },
+                "number": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991,
+                  "description": "Pull request number of the link."
+                },
+                "facts": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "repo": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+$",
+                          "description": "Repository as owner/name."
+                        },
+                        "number": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991,
+                          "description": "Pull request number in the repository."
+                        },
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "Web URL of the pull request."
+                        },
+                        "title": { "type": "string", "description": "Pull request title." },
+                        "author": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Login of the pull request author."
+                        },
+                        "headSha": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40,64}$",
+                          "description": "Commit SHA of the head of the pull request."
+                        },
+                        "headBranch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Branch name of the head of the pull request."
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": ["open", "closed", "merged"],
+                          "description": "Whether the pull request is open, closed or merged."
+                        },
+                        "draft": {
+                          "type": "boolean",
+                          "description": "Whether the pull request is a draft."
+                        },
+                        "mergeable": {
+                          "type": "string",
+                          "enum": ["mergeable", "conflicting", "unknown"],
+                          "description": "Whether the head merges into the base without conflicts."
+                        },
+                        "mergeState": {
+                          "type": "string",
+                          "enum": [
+                            "behind",
+                            "blocked",
+                            "clean",
+                            "dirty",
+                            "draft",
+                            "has_hooks",
+                            "unknown",
+                            "unstable"
+                          ],
+                          "description": "Merge state as the source reports it; any value not listed is unknown."
+                        },
+                        "requiredChecks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Check or status context name."
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "expected",
+                                  "pending",
+                                  "success",
+                                  "neutral",
+                                  "skipped",
+                                  "failure",
+                                  "error",
+                                  "cancelled",
+                                  "timed_out",
+                                  "action_required",
+                                  "stale"
+                                ],
+                                "description": "State of the latest run of this check on the head commit."
+                              },
+                              "completedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  { "type": "null" }
+                                ],
+                                "description": "When the latest run finished; null while it runs."
+                              }
+                            },
+                            "required": ["name", "state", "completedAt"],
+                            "additionalProperties": false
+                          },
+                          "description": "Required checks on the head commit, the latest run of each."
+                        },
+                        "checks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Check or status context name."
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "expected",
+                                  "pending",
+                                  "success",
+                                  "neutral",
+                                  "skipped",
+                                  "failure",
+                                  "error",
+                                  "cancelled",
+                                  "timed_out",
+                                  "action_required",
+                                  "stale"
+                                ],
+                                "description": "State of the latest run of this check on the head commit."
+                              },
+                              "completedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  { "type": "null" }
+                                ],
+                                "description": "When the latest run finished; null while it runs."
+                              }
+                            },
+                            "required": ["name", "state", "completedAt"],
+                            "additionalProperties": false
+                          },
+                          "description": "All check contexts on the head commit, the latest run of each; the fallback for branches without required checks."
+                        },
+                        "reviews": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "reviewer": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Login of the reviewer."
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": ["approved", "changes_requested", "commented", "dismissed"],
+                                "description": "State of the latest review by this reviewer."
+                              },
+                              "commitSha": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{40,64}$",
+                                "description": "Commit the review was given on."
+                              },
+                              "submittedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "description": "When the review was submitted."
+                              }
+                            },
+                            "required": ["reviewer", "state", "commitSha", "submittedAt"],
+                            "additionalProperties": false
+                          },
+                          "description": "The latest review of each reviewer, with the commit it was given on."
+                        },
+                        "reviewThreads": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "resolved": {
+                                "type": "boolean",
+                                "description": "Whether the review thread is resolved."
+                              },
+                              "id": {
+                                "description": "Node ID of the review thread; missing in facts stored by an earlier version.",
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "url": {
+                                "description": "Web URL of the thread's first comment; missing in facts stored by an earlier version.",
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "outdated": {
+                                "description": "Whether the thread is on a diff line the head no longer has; missing in facts stored by an earlier version.",
+                                "type": "boolean"
+                              }
+                            },
+                            "required": ["resolved"],
+                            "additionalProperties": false
+                          },
+                          "description": "Review threads on the pull request."
+                        },
+                        "reviewRequests": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "description": "Kind of reviewer asked to review.",
+                                "type": "string",
+                                "enum": ["user", "team", "bot"]
+                              },
+                              "id": {
+                                "description": "Login of the user or bot, or the slug of the team.",
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "reviewer": {
+                                "description": "Login or team name as stored by an earlier version; new facts use kind and id.",
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "asCodeOwner": {
+                                "type": "boolean",
+                                "description": "Whether the review was requested because the reviewer owns changed code."
+                              }
+                            },
+                            "required": ["asCodeOwner"],
+                            "additionalProperties": false
+                          },
+                          "description": "Pending review requests."
+                        },
+                        "requestEvents": {
+                          "description": "Review requests made and removed, oldest first; missing without a reviews flow.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": ["requested", "removed"],
+                                "description": "A review requested, or a request removed."
+                              },
+                              "reviewer": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": ["user", "team", "bot"],
+                                    "description": "Kind of reviewer."
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "Login of the user or bot, or the slug of the team."
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "additionalProperties": false,
+                                "description": "Who the request named."
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "description": "When the request was made or removed."
+                              }
+                            },
+                            "required": ["type", "reviewer", "at"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "ownReviews": {
+                          "description": "Submitted reviews by the reviews flow reviewer, oldest first; missing without it.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Stable id of the review in the source."
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": ["approved", "changes_requested", "commented", "dismissed"],
+                                "description": "State of the review."
+                              },
+                              "commitSha": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{40,64}$",
+                                "description": "Commit the review was given on."
+                              },
+                              "submittedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "description": "When the review was submitted."
+                              },
+                              "url": {
+                                "description": "Web URL of the review; missing when not read.",
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            },
+                            "required": ["id", "state", "commitSha", "submittedAt"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "foundBy": {
+                          "description": "How a reviews-flow source found the PR (author or review); missing without one.",
+                          "type": "string",
+                          "enum": ["author", "review"]
+                        },
+                        "ticketKeys": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?:[A-Za-z][A-Za-z0-9_]*-[1-9]\\d{0,14}|[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+#[1-9]\\d{0,14}|[A-Za-z0-9._-]+#[1-9]\\d{0,14})$",
+                            "description": "Task key: a Jira key (PROJ-123) or a GitHub issue (owner/repo#42, or repo#42)."
+                          },
+                          "description": "Ticket keys found in the head branch name and the title."
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the pull request last changed."
+                        },
+                        "mergedAt": {
+                          "description": "When the pull request merged; absent while it is not merged and in facts stored by an earlier version.",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "closedAt": {
+                          "description": "When the pull request closed without merge; absent while it is not closed and in facts stored by an earlier version.",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "feedback": {
+                          "description": "Comments and submitted reviews on the pull request, oldest first, without their text.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["comment", "review"],
+                                "description": "Whether this is a comment or a submitted review."
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Stable id of the comment or review in the source."
+                              },
+                              "author": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "login": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "description": "Login of the author."
+                                      },
+                                      "type": {
+                                        "type": "string",
+                                        "enum": ["user", "bot"],
+                                        "description": "Whether the author is a user or a bot."
+                                      }
+                                    },
+                                    "required": ["login", "type"],
+                                    "additionalProperties": false
+                                  },
+                                  { "type": "null" }
+                                ],
+                                "description": "Who posted it; null for a deleted account."
+                              },
+                              "postedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "description": "When the comment was posted or the review submitted."
+                              },
+                              "state": {
+                                "description": "State of this review; missing for a comment and in snapshots written before it.",
+                                "type": "string",
+                                "enum": ["approved", "changes_requested", "commented", "dismissed"]
+                              },
+                              "statusComment": {
+                                "description": "True for a status comment of a reviewer service, marked by its last line; it is not external feedback. Missing otherwise.",
+                                "type": "boolean",
+                                "const": true
+                              },
+                              "url": {
+                                "description": "Web URL of the comment or review; missing in snapshots and handed entries written before it.",
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "editedAt": {
+                                "description": "When it was last edited; for a review the newest edit of its body or its inline comments. Missing when never edited or not yet read.",
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "comments": {
+                                "description": "A review's inline comments, thread replies included, oldest first within each thread; missing for a comment and a review without inline comments.",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "description": "Stable id of the inline review comment in the source."
+                                    },
+                                    "url": {
+                                      "description": "Web URL that opens the inline comment, a thread reply included, in its thread.",
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
+                                    "threadId": {
+                                      "description": "Id of the review thread the inline comment belongs to.",
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "editedAt": {
+                                      "description": "When the inline comment was last edited; missing when never edited.",
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    }
+                                  },
+                                  "required": ["id"],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": ["kind", "id", "author", "postedAt"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "feedbackComplete": {
+                          "description": "Whether feedback holds every comment back to the last one handed over, or to the start of the pull request; missing reads as incomplete.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "repo",
+                        "number",
+                        "url",
+                        "title",
+                        "author",
+                        "headSha",
+                        "headBranch",
+                        "state",
+                        "draft",
+                        "mergeable",
+                        "mergeState",
+                        "requiredChecks",
+                        "checks",
+                        "reviews",
+                        "reviewThreads",
+                        "reviewRequests",
+                        "ticketKeys",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Facts about one pull request."
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "Stored facts, as status.get detail lists them in prs; null before the PR is observed."
+                },
+                "summary": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "repo": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9._-]+$",
+                          "description": "Repository as owner/name."
+                        },
+                        "number": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991,
+                          "description": "Pull request number in the repository."
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "pass": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Successful, neutral or skipped required checks."
+                            },
+                            "fail": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Failed checks."
+                            },
+                            "pending": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Expected or pending checks."
+                            }
+                          },
+                          "required": ["pass", "fail", "pending"],
+                          "additionalProperties": false,
+                          "description": "Required checks when nonempty, otherwise all reported checks except skipped; a factual rollup, not a gate verdict."
+                        },
+                        "mergeable": {
+                          "type": "string",
+                          "enum": ["mergeable", "conflicting", "unknown"],
+                          "description": "Whether the head merges into the base without conflicts."
+                        },
+                        "threads": {
+                          "type": "object",
+                          "properties": {
+                            "unresolved": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Unresolved review threads."
+                            },
+                            "total": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "All review threads."
+                            }
+                          },
+                          "required": ["unresolved", "total"],
+                          "additionalProperties": false,
+                          "description": "Review thread counts."
+                        },
+                        "reviewsOnHead": {
+                          "type": "object",
+                          "properties": {
+                            "approved": {
+                              "type": "array",
+                              "items": { "type": "string" },
+                              "description": "Reviewers approving the current head."
+                            },
+                            "changesRequested": {
+                              "type": "array",
+                              "items": { "type": "string" },
+                              "description": "Reviewers requesting changes on the current head."
+                            }
+                          },
+                          "required": ["approved", "changesRequested"],
+                          "additionalProperties": false,
+                          "description": "Latest recorded reviews on the current head, without gate filtering."
+                        },
+                        "draft": {
+                          "type": "boolean",
+                          "description": "Whether the pull request is a draft."
+                        },
+                        "factAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "Snapshot observation time, ISO 8601 UTC."
+                        },
+                        "unconfirmed": {
+                          "type": "boolean",
+                          "description": "Observation is stale or its supporting source is blind or missing."
+                        },
+                        "approvals": {
+                          "description": "Latest approvals in review order with what changed after each; present only for an open pull request with at least one approval.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "author": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Login of the reviewer."
+                              },
+                              "sha": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{40,64}$",
+                                "description": "Commit the approval was given on."
+                              },
+                              "onHead": {
+                                "type": "boolean",
+                                "description": "Whether the approval was given on the current head."
+                              },
+                              "commitsAfter": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Single-parent commits after the approval up to the head; merges, base-branch merges included, are left out. Absent when not counted or not read yet."
+                              },
+                              "changedAfter": {
+                                "description": "Every top-level entry those commits changed, sorted. Absent when not counted or not read yet.",
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "description": "A top-level entry: name/ for a directory, a bare name for a file."
+                                }
+                              },
+                              "watchedAfter": {
+                                "description": "The part of changedAfter that matches the project's approvalWatch; all of changedAfter without the key. Absent when not counted or not read yet.",
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "description": "A top-level entry: name/ for a directory, a bare name for a file."
+                                }
+                              },
+                              "notCounted": {
+                                "description": "Why the commits were not counted: history_rewritten (the approved commit is not in the head history), rate_limit (waiting for GitHub budget) or pr_too_large (more than 100 commits). Absent when counted or not read yet.",
+                                "type": "string",
+                                "enum": ["history_rewritten", "rate_limit", "pr_too_large"]
+                              }
+                            },
+                            "required": ["author", "sha", "onHead"],
+                            "additionalProperties": false,
+                            "description": "A latest approval. commitsAfter, changedAfter and watchedAfter come together; notCounted replaces them; none of them means not read yet. A hint, never a gate."
+                          }
+                        }
+                      },
+                      "required": [
+                        "repo",
+                        "number",
+                        "checks",
+                        "mergeable",
+                        "threads",
+                        "reviewsOnHead",
+                        "draft",
+                        "factAt",
+                        "unconfirmed"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Compact observed pull request facts."
+                    },
+                    { "type": "null" }
+                  ],
+                  "description": "Compact facts, as status.get prSummary lists them; null before the PR is observed."
+                }
+              },
+              "required": ["repo", "number", "facts", "summary"],
+              "additionalProperties": false,
+              "description": "Stored facts of one effective pull request link."
+            }
           },
           "sessions": {
             "description": "Current facts of effective linked sessions.",
