@@ -12,7 +12,7 @@ import {
   type DoctorReport,
   type OperationId,
 } from '@spur-board/contracts';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CommandError } from '../app/commands.ts';
 import { type OperationRegistry } from '../app/operations.ts';
@@ -23,7 +23,7 @@ import {
   skillReloads,
 } from '../app/skill-reload.ts';
 import { requestToken, tokenStatusByHash } from '../app/tokens.ts';
-import { createOpsRoute, installOperationErrors } from './ops-route.ts';
+import { createOpsRoute, installOperationErrors, notReady } from './ops-route.ts';
 import { identifyCaller, type IdentifiedCaller, type IdentityPorts } from './identity.ts';
 
 export type { OperationRegistry } from '../app/operations.ts';
@@ -73,6 +73,29 @@ function header(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? undefined : value;
 }
 
+/**
+ * Refuses a request a loopback listener does not take: a browser's, one for another host, or a body
+ * that is not JSON. `port` counts while the server is not bound.
+ */
+export function guardLoopback(app: FastifyInstance, port: number, request: FastifyRequest): void {
+  if (request.headers.origin !== undefined) {
+    throw new CommandError('forbidden', 'Browser origins are not accepted.');
+  }
+  const address = app.server.address();
+  const bound = address !== null && typeof address === 'object' ? address.port : port;
+  if (header(request.headers.host) !== `127.0.0.1:${String(bound)}`) {
+    throw new CommandError('forbidden', 'Use the local API host.');
+  }
+  const contentType = header(request.headers['content-type']);
+  const mediaType = contentType?.split(';', 1)[0]?.trim().toLowerCase();
+  if (
+    (contentType !== undefined && mediaType !== 'application/json') ||
+    (request.method === 'POST' && mediaType !== 'application/json')
+  ) {
+    throw new CommandError('forbidden', 'Use application/json.');
+  }
+}
+
 /** Construct the local HTTP transport; the caller owns listen and close. */
 export async function createApiServer(options: ApiOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, genReqId: () => randomUUID(), trustProxy: false });
@@ -83,30 +106,11 @@ export async function createApiServer(options: ApiOptions): Promise<FastifyInsta
   let doctorInFlight: Promise<DoctorReport> | null = null;
   let doctorCached: DoctorReport | null = null;
   let doctorNextProbeAt = 0;
-  const notReady = (): CommandError =>
-    options.stopping?.() === true
-      ? new CommandError('stopping', 'Wait until the daemon is running again.')
-      : new CommandError('starting', 'Wait until the daemon is ready.');
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     reply.header('x-board-instance', instance);
-    if (request.headers.origin !== undefined) {
-      throw new CommandError('forbidden', 'Browser origins are not accepted.');
-    }
-    const address = app.server.address();
-    const port = address !== null && typeof address === 'object' ? address.port : options.port;
-    if (header(request.headers.host) !== `127.0.0.1:${String(port)}`) {
-      throw new CommandError('forbidden', 'Use the local API host.');
-    }
-    const contentType = header(request.headers['content-type']);
-    const mediaType = contentType?.split(';', 1)[0]?.trim().toLowerCase();
-    if (
-      (contentType !== undefined && mediaType !== 'application/json') ||
-      (request.method === 'POST' && mediaType !== 'application/json')
-    ) {
-      throw new CommandError('forbidden', 'Use application/json.');
-    }
+    guardLoopback(app, options.port, request);
   });
 
   app.addHook('onResponse', (request, reply, done) => {
@@ -128,12 +132,12 @@ export async function createApiServer(options: ApiOptions): Promise<FastifyInsta
   });
 
   app.get('/v1/schema', async (_request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     return reply.send(snapshot);
   });
 
   app.get('/v1/doctor', async (_request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     if (options.doctor === undefined) throw new CommandError('not_found', 'Doctor is unavailable.');
     if (doctorInFlight !== null) return reply.send(await doctorInFlight);
     if (options.clock.now() < doctorNextProbeAt) {
@@ -151,14 +155,14 @@ export async function createApiServer(options: ApiOptions): Promise<FastifyInsta
   });
 
   app.get('/v1/health', async (_request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     if (options.firstPollDone === undefined)
       throw new CommandError('not_found', 'Health is unavailable.');
     return reply.send({ firstPollDone: await options.firstPollDone() });
   });
 
   app.post('/v1/tokens/requests', async (request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     const result = await requestToken(
       options.store,
       options.config,
@@ -176,7 +180,7 @@ export async function createApiServer(options: ApiOptions): Promise<FastifyInsta
 
   /** The hash travels in the body because request logs record the URL. */
   app.post('/v1/tokens/status', async (request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     const parsed = tokenStatusSchema.safeParse(request.body);
     if (!parsed.success) throw new CommandError('usage', 'Provide a SHA-256 token hash.');
     const status = await tokenStatusByHash(
@@ -198,7 +202,7 @@ export async function createApiServer(options: ApiOptions): Promise<FastifyInsta
    * session for the running version.
    */
   app.post('/v1/skills/reload', async (request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     if (options.productVersion === undefined) {
       throw new CommandError('not_found', 'Skill reload is unavailable.');
     }
@@ -230,7 +234,7 @@ export async function createApiServer(options: ApiOptions): Promise<FastifyInsta
 
   /** Session ids travel in the body because request logs record the URL; only named ids answer. */
   app.post('/v1/skills/reloads', async (request, reply) => {
-    if (!options.ready()) throw notReady();
+    if (!options.ready()) throw notReady(options);
     const parsed = skillReloadsSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new CommandError(

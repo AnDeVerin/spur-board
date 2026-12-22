@@ -689,14 +689,14 @@ describe('token last use', () => {
 
 describe('token attention', () => {
   const HEAD =
-    'operator tokens need attention (revoke any that nothing uses with `board token revoke <name>`)';
+    'tokens need attention (revoke any that nothing uses with `board token revoke <name>`)';
 
   it('names missing files and unused tokens in one line', () => {
     expect(tokenAttentionLine({ fileMissing: ['old-ci'], unused: ['desk'] }, 14)).toBe(
       `2 ${HEAD}: no token file: old-ci; unused for 14+ days: desk`,
     );
     expect(tokenAttentionLine({ fileMissing: [], unused: ['desk'] }, 30)).toBe(
-      '1 operator token needs attention (revoke any that nothing uses with `board token revoke <name>`): unused for 30+ days: desk',
+      '1 token needs attention (revoke any that nothing uses with `board token revoke <name>`): unused for 30+ days: desk',
     );
   });
 
@@ -719,9 +719,7 @@ describe('token attention', () => {
     );
     const line = tokenAttentionLine({ fileMissing: names.slice(0, 5), unused: names.slice(5) }, 14);
     expect(line?.length).toBeLessThanOrEqual(300);
-    expect(line).toMatch(
-      /^20 operator tokens need attention .*: no token file: 00n+, 01n+ and 18 more$/,
-    );
+    expect(line).toMatch(/^20 tokens need attention .*: no token file: 00n+, 01n+ and 18 more$/);
   });
 
   it('groups approved tokens by missing file first, then by time unused', async () => {

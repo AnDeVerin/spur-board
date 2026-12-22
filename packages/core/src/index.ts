@@ -26,6 +26,11 @@ export {
   type OperationRegistry,
 } from './api/server.ts';
 export {
+  createIntegrationServer,
+  listenIntegrationServer,
+  type IntegrationOptions,
+} from './api/integration-server.ts';
+export {
   identify,
   identifyCaller,
   type IdentifiedCaller,
@@ -42,6 +47,7 @@ export {
   tokenAttention,
   tokenAttentionLine,
 } from './app/tokens.ts';
+export { verifyIntegrationToken } from './app/integration-tokens.ts';
 export { createBlockMutations } from './app/blocks.ts';
 export { createMembershipMutations } from './app/membership.ts';
 export { createOperationRegistry } from './app/registry.ts';

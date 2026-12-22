@@ -13,6 +13,7 @@ import { gateWaitsFor, waitsFor } from '../domain/waits-for.ts';
 import type { TaskTable } from '../store/schema.ts';
 import { authorize, isOperator, projectTarget } from './authorize.ts';
 import {
+  authorizationTarget,
   answeredVia,
   answeredViaColumn,
   blockTarget,
@@ -20,7 +21,6 @@ import {
   commentView,
   subjectTarget,
   taskBlockViews,
-  taskTarget,
   withoutBlockOpenings,
 } from './blocks.ts';
 import { approvalViews, type ApprovalView } from './approval-watch.ts';
@@ -64,7 +64,13 @@ const RULE_WAITS = {
   changes_requested: 'changes requested',
 } as const;
 
-export function visibleProjects(config: Config, actor: ActorId): ReadonlySet<string> {
+/** The projects `actor` sees; `scope` is an integration caller's, and only it has one. */
+export function visibleProjects(
+  config: Config,
+  actor: ActorId,
+  scope?: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (scope !== undefined) return scope;
   return new Set(
     config.projects
       .filter(
@@ -78,21 +84,35 @@ export function visibleProjects(config: Config, actor: ActorId): ReadonlySet<str
   );
 }
 
-export function projectTargets(config: Config, project: string | undefined, actor: ActorId) {
+export function projectTargets(
+  config: Config,
+  project: string | undefined,
+  actor: ActorId,
+  scope?: ReadonlySet<string>,
+) {
   if (project !== undefined) {
     return config.projects.some((entry) => entry.id === project)
       ? [projectTarget(project)]
       : [{ kind: 'missing' as const }];
   }
-  const visible = visibleProjects(config, actor);
+  const visible = visibleProjects(config, actor, scope);
   const projects = config.projects.filter((entry) => visible.has(entry.id));
   return projects.length === 0
     ? [{ kind: 'missing' as const }]
     : projects.map((entry) => projectTarget(entry.id));
 }
 
-async function taskByKey(trx: Trx, key: string) {
-  const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
+/** The task with this key; with `scope`, of those projects: two may track one repository. */
+const findTask = (trx: Trx, key: string, scope?: ReadonlySet<string>) =>
+  trx
+    .selectFrom('task')
+    .selectAll()
+    .where('key', '=', key)
+    .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
+    .executeTakeFirst();
+
+async function taskByKey(trx: Trx, key: string, scope?: ReadonlySet<string>) {
+  const task = await findTask(trx, key, scope);
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
   return task;
 }
@@ -107,13 +127,24 @@ export function createTaskQueries(deps: {
   completeSince: ReadonlyMap<string, string>;
 }) {
   const { config, clock, completeSince } = deps;
-  const taskKey = (key: string) => storedKey(config, key);
+  /** With `scope`, a short key is read against those projects only, so no other one shows. */
+  const taskKey = (key: string, scope?: ReadonlySet<string>) =>
+    storedKey(
+      scope === undefined
+        ? config
+        : { ...config, projects: config.projects.filter((project) => scope.has(project.id)) },
+      key,
+    );
+  const keyTargets = async (trx: Trx, key: string, scope?: ReadonlySet<string>) => [
+    await authorizationTarget(trx, await findTask(trx, taskKey(key, scope), scope)),
+  ];
   /**
    * Why the task is where it is, read as the next dispatcher pass will see it: from the column it
    * works from (the shadow column, which only shadow mode sets) and with the configured mode. It
-   * only reads; a pending mode switch is left to the dispatcher.
+   * only reads; a pending mode switch is left to the dispatcher. `plain` keeps block IDs and given
+   * reasons out of `waitsFor`.
    */
-  async function why(trx: Trx, task: Task) {
+  async function why(trx: Trx, task: Task, plain: boolean) {
     const column = task.shadow_column ?? task.column;
     const open = await trx
       .selectFrom('turn')
@@ -238,7 +269,7 @@ export function createTaskQueries(deps: {
       },
     };
     return {
-      waitsFor: waitsFor(ladder, config.digest.tz),
+      waitsFor: waitsFor(ladder, config.digest.tz, { plain }),
       ...shared,
       dispatcher: mode,
       holds,
@@ -262,7 +293,7 @@ export function createTaskQueries(deps: {
   }
   const get: Query<'task.get'> = {
     id: 'task.get',
-    resolveTargets: (trx, input) => taskTarget(trx, taskKey(input.task)),
+    resolveTargets: (trx, input, _actor, scope) => keyTargets(trx, input.task, scope),
     async prepare(db, input) {
       if (input.refresh !== true) return;
       const task = await taskByKey(db, taskKey(input.task));
@@ -284,8 +315,8 @@ export function createTaskQueries(deps: {
         deps.prPoller?.(),
       );
     },
-    async run(trx, input) {
-      const task = await taskByKey(trx, taskKey(input.task));
+    async run(trx, input, _actor, scope) {
+      const task = await taskByKey(trx, taskKey(input.task, scope), scope);
       const [blocks, comments, links] = await Promise.all([
         taskBlockViews(trx, task),
         trx
@@ -337,15 +368,15 @@ export function createTaskQueries(deps: {
         comments: withoutBlockOpenings(comments, blocks).map((comment) =>
           commentView(comment, subject, readers.get(comment.id)),
         ),
-        ...(input.why === true ? { why: await why(trx, task) } : {}),
+        ...(input.why === true ? { why: await why(trx, task, scope !== undefined) } : {}),
       };
     },
   };
   const history: Query<'task.history'> = {
     id: 'task.history',
-    resolveTargets: (trx, input) => taskTarget(trx, taskKey(input.task)),
-    async run(trx, input) {
-      const task = await taskByKey(trx, taskKey(input.task));
+    resolveTargets: (trx, input, _actor, scope) => keyTargets(trx, input.task, scope),
+    async run(trx, input, _actor, scope) {
+      const task = await taskByKey(trx, taskKey(input.task, scope), scope);
       const rows = await trx
         .selectFrom('event')
         .selectAll()

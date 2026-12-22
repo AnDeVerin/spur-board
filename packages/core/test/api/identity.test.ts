@@ -168,7 +168,7 @@ describe('API identity', () => {
       expect(response.statusCode).toBe(400);
       expect(response.json()).toMatchObject({
         code: 'usage',
-        hint: 'Send a JSON object with only name, folder, host and hash.',
+        hint: 'Send a JSON object with only name, folder, host and hash; for an integration token, also send kind: integration and projects.',
       });
       expect(response.body).not.toContain('zzsecret');
       expect(rows).toEqual({ tokens: [], items: [] });

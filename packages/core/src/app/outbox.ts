@@ -107,6 +107,9 @@ const actionPayload = z.strictObject({
 });
 const tokenCardPayload = z.strictObject({
   name: z.string(),
+  /** Set with `projects`, its comma-separated projects, on an integration token's card. */
+  kind: z.literal('integration').optional(),
+  projects: z.string().optional(),
   folder: z.string(),
   createdAt: z.iso.datetime(),
   approvedAt: z.iso.datetime(),
@@ -640,8 +643,15 @@ export async function enqueueFeedEdit(
   return row.id;
 }
 
+/** What a token card names: the token, and for an integration token its kind and projects. */
+export function tokenCardTitle(card: z.input<typeof tokenCardPayload>): string {
+  return card.kind === undefined
+    ? `Operator token ${card.name}`
+    : `Integration token ${card.name} (read-only): ${card.projects ?? ''}`;
+}
+
 /**
- * An operator token's card, written as an edit of its approval line, or of the card's own edit
+ * A token's card, written as an edit of its approval line, or of the card's own edit
  * for the revoked card, so the two go out in order. The key names the approval item.
  */
 export async function enqueueTokenCard(
@@ -661,7 +671,7 @@ export async function enqueueTokenCard(
     dedupeKey: `${tokenCardKey(input.itemId)}${revoked ? ':revoked' : ''}`,
     payload: {
       key: TASKLESS_FEED_KEY,
-      text: `Operator token ${input.card.name}`,
+      text: tokenCardTitle(input.card),
       persona: { name: 'board', role: 'board' },
       itemKey: `token-card:${String(input.itemId)}`,
       tokenCard: input.card,

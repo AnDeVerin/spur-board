@@ -44,12 +44,8 @@ import { openOperatorConversation } from './operator-conversation.ts';
 import { deliveredRefSchema, enqueueConversationClose } from './outbox.ts';
 import { redactPrivateReply, redactSecretMatches } from './secrets.ts';
 import { rowSubject, type BlockSubject } from './subject.ts';
-import {
-  decideTokenInTransaction,
-  effectiveStatus,
-  postTokenList,
-  tokenRevokeMutation,
-} from './tokens.ts';
+import { effectiveStatus, findToken } from './token-rows.ts';
+import { decideTokenInTransaction, postTokenList, tokenRevokeMutation } from './tokens.ts';
 
 type Item = Row<'operator_item'>;
 type UserEvent = Exclude<InboundEvent, { kind: 'gap' | 'connection' }>;
@@ -749,11 +745,7 @@ export function createInbound(input: {
       at,
       run: async () => {
         if (token.decision === 'revoke') {
-          const row = await trx
-            .selectFrom('operator_token')
-            .selectAll()
-            .where('item_id', '=', token.itemId)
-            .executeTakeFirst();
+          const row = await findToken(trx, 'item_id', token.itemId);
           if (row === undefined) throw new CommandError('not_found', 'Token was not found.');
           // A stale button of an expired or denied request must not revoke and reserve its name.
           const status = effectiveStatus(row, new Date(at));
@@ -850,8 +842,8 @@ export function createInbound(input: {
           );
           response = plain(
             listed === 0
-              ? 'No active operator tokens.'
-              : `Posted ${String(listed)} operator ${listed === 1 ? 'token' : 'tokens'} to the feed.`,
+              ? 'No active tokens.'
+              : `Posted ${String(listed)} ${listed === 1 ? 'token' : 'tokens'} to the feed.`,
           );
         } else {
           const value = await dispatchOperation(

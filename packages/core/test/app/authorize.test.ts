@@ -192,6 +192,27 @@ describe('authorize catalog grants', () => {
     );
   });
 
+  it('lets an integration read only projects of its scope, and names it to nobody else', () => {
+    const found = { config, target: { kind: 'found' as const, value: target } };
+    const caller: ActorId = 'integration:watcher';
+    for (const { id, grants } of OPERATIONS) {
+      const listed = ['status.get', 'task.get', 'task.history'].includes(id);
+      const inScope = { ...found, scope: new Set([target.project]) };
+      // `any` admits every caller here; the listener serves the three listed operations only.
+      const expected = listed || grants === 'any' ? 'allowed' : 'denied';
+      expect(authorize(grants, caller, inScope).status, id).toBe(expected);
+      if (!listed) continue;
+      expect(authorize(grants, caller, { ...found, scope: new Set(['other']) })).toMatchObject({
+        status: 'denied',
+        code: 'forbidden',
+      });
+      expect(authorize(grants, caller, found).status).toBe('denied');
+      const denied = authorize(grants, actors.other, found);
+      expect(denied).toMatchObject({ status: 'denied' });
+      expect(JSON.stringify(denied)).not.toContain('integration');
+    }
+  });
+
   describe('project operators without a board-wide operator', () => {
     const board = (operators: Record<string, string | undefined>) =>
       configSchema.parse({

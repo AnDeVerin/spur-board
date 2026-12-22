@@ -3101,8 +3101,8 @@ describe('operator token revoke from the gateway', () => {
       },
     ]);
     expect(responses.slice(1)).toEqual([
-      'Posted 2 operator tokens to the feed.',
-      'Posted 2 operator tokens to the feed.',
+      'Posted 2 tokens to the feed.',
+      'Posted 2 tokens to the feed.',
     ]);
     await inbound.sink(press(`token:${String(lab)}:revoke`, 'revoke-lab'));
     expect(
@@ -3133,14 +3133,14 @@ describe('operator token revoke from the gateway', () => {
     const { store, inbound, responses, tokens } = await tokenBoard();
     await inbound.sink(tokens('list-empty'));
     expect(await store.db.selectFrom('outbox').select('id').execute()).toEqual([]);
-    expect(responses).toEqual(['No active operator tokens.']);
+    expect(responses).toEqual(['No active tokens.']);
   });
 
   it('names one listed token in the singular', async () => {
     const { inbound, responses, request, tokens } = await tokenBoard();
     await request('desk');
     await inbound.sink(tokens('list-one'));
-    expect(responses).toEqual(['Posted 1 operator token to the feed.']);
+    expect(responses).toEqual(['Posted 1 token to the feed.']);
   });
 
   async function approvedTokens(store: Store, count: number, folder: string) {
@@ -3203,7 +3203,7 @@ describe('operator token revoke from the gateway', () => {
       { kind: 'text', text: `${lines.slice(0, 20).join('\n')}\n1 more: ` },
       { kind: 'code', text: 'board token list' },
     ]);
-    expect(responses).toEqual(['Posted 21 operator tokens to the feed.']);
+    expect(responses).toEqual(['Posted 21 tokens to the feed.']);
   });
 
   it('keeps a list of tokens with all-escaped folders within one 2900-character part', async () => {
@@ -3221,7 +3221,7 @@ describe('operator token revoke from the gateway', () => {
     expect(renderedLength(feedLineBody({ key: 'spur-board', ...payload }))).toBeLessThanOrEqual(
       2900,
     );
-    expect(responses).toEqual(['Posted 20 operator tokens to the feed.']);
+    expect(responses).toEqual(['Posted 20 tokens to the feed.']);
   });
 
   it('retries a failed /board tokens from its item and posts the list once', async () => {
