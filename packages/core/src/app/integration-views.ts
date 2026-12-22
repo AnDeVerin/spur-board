@@ -127,6 +127,12 @@ const taskView: View<'task.get'> = async (trx, value) => {
     links: value.links
       .filter((link) => link.kind === 'pr')
       .map(({ ref, state, approvals }) => ({ ref, state, approvals })),
+    prFacts: value.prFacts?.map(({ repo, number, facts, summary }) => ({
+      repo,
+      number,
+      facts: facts && integrationPrFacts(facts),
+      summary,
+    })),
     turn: value.turn ? await turnView(trx, value.turn) : null,
     turns: value.turns && turns,
     rounds: value.rounds,

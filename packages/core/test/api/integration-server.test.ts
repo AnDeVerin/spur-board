@@ -47,6 +47,8 @@ describe('refusals', () => {
       for (const refresh of [true, false])
         responses.push(await call('task.get', { task, refresh }));
     responses.push(await call('task.get', { refresh: true }));
+    for (const task of [DEV_KEY, FOREIGN_KEY])
+      responses.push(await call('task.get', { task, includePrFacts: true, refresh: true }));
     expectRefusal(responses[0], 'usage', 400, REFRESH_HINT);
     expectSameAnswer(responses);
     expect((await call('task.get', { task: DEV_KEY, detail: true })).statusCode).toBe(200);

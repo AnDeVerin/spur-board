@@ -139,6 +139,10 @@ const task = {
     voided: false,
   },
   links: [{ ref: 'example-org/web#7', state: 'open', approvals }],
+  prFacts: [
+    { repo: 'example-org/web', number: 7, facts: prFacts, summary: prSummary },
+    { repo: 'example-org/web', number: 8, facts: null, summary: null },
+  ],
   turn,
   turns: [{ ...turn, id: 'T3', takenAt: at, closedAt: at, outcome: 'submitted' }],
   rounds: [round],
@@ -199,12 +203,13 @@ describe('integration operations', () => {
     ]);
     expect(names).toEqual([
       ['status.get', ['detail', 'project']],
-      ['task.get', ['detail', 'task', 'why']],
+      ['task.get', ['detail', 'includePrFacts', 'task', 'why']],
       ['task.history', ['task']],
     ]);
     const { input } = INTEGRATION_OPERATIONS['task.get'];
-    expect(input.safeParse({ task: 'PROJ-1', why: true, detail: true }).success).toBe(true);
-    expect(input.safeParse({ task: 'PROJ-1', refresh: false }).success).toBe(false);
+    const all = { task: 'PROJ-1', why: true, detail: true, includePrFacts: true };
+    expect(input.safeParse(all).success).toBe(true);
+    expect(input.safeParse({ ...all, refresh: false }).success).toBe(false);
   });
 
   it('keeps every listed field of a full answer', () => {
@@ -236,6 +241,10 @@ describe('integration operations', () => {
     ['a turn reason', taskOutput, { ...task, turn: { ...turn, reason: 'x' } }],
     ['a submission reason', taskOutput, withSubmission({ reason: null })],
     ['a link kind', taskOutput, { ...task, links: [{ kind: 'pr', ref: 'a/b#1' }] }],
+    ['ticket keys in PR facts', taskOutput, withLinkedFacts({ ticketKeys: ['OTHER-1'] })],
+    ['how a PR was found', taskOutput, withLinkedFacts({ foundBy: 'author' })],
+    ['request events in PR facts', taskOutput, withLinkedFacts({ requestEvents: [] })],
+    ['own reviews in PR facts', taskOutput, withLinkedFacts({ ownReviews: [] })],
     ['a hold', taskOutput, { ...task, why: { ...why, heldBy: ['B1'] } }],
     ['a why turn', taskOutput, { ...task, why: { ...why, turn: null } }],
     ['a move text', taskOutput, withMove({ text: null })],
@@ -260,6 +269,9 @@ describe('integration operations', () => {
 
 function withSource(extra: object) {
   return { ...status, sources: [{ ...status.sources[0], ...extra }] };
+}
+function withLinkedFacts(extra: object) {
+  return { ...task, prFacts: [{ ...task.prFacts[0], facts: { ...prFacts, ...extra } }] };
 }
 function withSubmission(extra: object) {
   return { ...task, submission: { ...task.submission, ...extra } };

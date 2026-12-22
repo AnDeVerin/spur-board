@@ -45,6 +45,33 @@ const commonFacts = {
   feedback: [],
   feedbackComplete: true,
 };
+const devFacts = {
+  ...commonFacts,
+  repo: 'o/shared',
+  number: 7,
+  url: 'https://github.com/o/shared/pull/7',
+  title: 'Retry the upload',
+  headSha: HEAD,
+  headBranch: 'retry-upload',
+  reviews: [
+    {
+      reviewer: 'approver-login',
+      state: 'approved',
+      commitSha: HEAD,
+      submittedAt: '2026-11-04T07:15:00.000Z',
+    },
+  ],
+};
+const ownFacts = {
+  ...commonFacts,
+  repo: 'o/own',
+  number: 5,
+  url: 'https://github.com/o/own/pull/5',
+  title: 'Add a cache',
+  headSha: OWN_HEAD,
+  headBranch: 'add-cache',
+  reviews: [],
+};
 const devRow = {
   key: DEV_KEY,
   project: 'a',
@@ -111,40 +138,11 @@ describe('answers', () => {
       tasks: [
         {
           ...devRow,
-          prs: [
-            {
-              ...commonFacts,
-              repo: 'o/shared',
-              number: 7,
-              url: 'https://github.com/o/shared/pull/7',
-              title: 'Retry the upload',
-              headSha: HEAD,
-              headBranch: 'retry-upload',
-              reviews: [
-                {
-                  reviewer: 'approver-login',
-                  state: 'approved',
-                  commitSha: HEAD,
-                  submittedAt: '2026-11-04T07:15:00.000Z',
-                },
-              ],
-            },
-          ],
+          prs: [devFacts],
         },
         {
           ...reviewsRow,
-          prs: [
-            {
-              ...commonFacts,
-              repo: 'o/own',
-              number: 5,
-              url: 'https://github.com/o/own/pull/5',
-              title: 'Add a cache',
-              headSha: OWN_HEAD,
-              headBranch: 'add-cache',
-              reviews: [],
-            },
-          ],
+          prs: [ownFacts],
           review: {
             owner: 'agent',
             enteredAt: '2026-11-04T04:00:00.000Z',
@@ -259,6 +257,22 @@ describe('answers', () => {
         ],
       },
     });
+  });
+
+  it('adds the stored facts and summary of each pull request of the task, on request', async () => {
+    const { call, pollPr } = await scoped();
+    const plain = valueOf(await call('task.get', { task: DEV_KEY })) as object;
+    expect(plain).not.toHaveProperty('prFacts');
+    expect(valueOf(await call('task.get', { task: DEV_KEY, includePrFacts: true }))).toEqual({
+      ...plain,
+      prFacts: [{ repo: 'o/shared', number: 7, facts: devFacts, summary: devRow.prSummary[0] }],
+    });
+    expect(valueOf(await call('task.get', { task: REVIEWS_KEY, includePrFacts: true }))).toEqual(
+      expect.objectContaining({
+        prFacts: [{ repo: 'o/own', number: 5, facts: ownFacts, summary: reviewsRow.prSummary[0] }],
+      }),
+    );
+    expect(pollPr).not.toHaveBeenCalled();
   });
 
   it('lists the rounds of a reviews task, its own reviews and the missing one', async () => {

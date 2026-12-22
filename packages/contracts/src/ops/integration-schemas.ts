@@ -11,7 +11,13 @@ import { prFactsSchema } from '../facts.ts';
 import type { OperationId } from './catalog.ts';
 import { moveViewSchema } from './move-view-schema.ts';
 import { taskTurnsShape } from './review-schemas.ts';
-import { linkViewSchema, statusTaskSchema, taskViewSchema, taskWhySchema } from './schemas.ts';
+import {
+  linkViewSchema,
+  statusTaskSchema,
+  taskPrFactsSchema,
+  taskViewSchema,
+  taskWhySchema,
+} from './schemas.ts';
 import { sourceViewSchema } from './source-view-schema.ts';
 import {
   latestSubmissionSchema,
@@ -103,6 +109,14 @@ const turnSchema = turnViewSchema
   })
   .describe('A turn: the executor of a column is asked to act on the task.');
 
+const linkedPrFactsSchema = taskPrFactsSchema
+  .extend({
+    facts: integrationPrFactsSchema
+      .nullable()
+      .describe('Stored facts, as status.get lists them in prs; null before the PR is observed.'),
+  })
+  .describe('Stored facts of one linked pull request.');
+
 const submissionSchema = latestSubmissionSchema
   .unwrap()
   .unwrap()
@@ -167,6 +181,9 @@ export const INTEGRATION_OPERATIONS = {
       why: taskGetInputSchema.shape.why.describe(
         'Explain why the task is in its column: what it waits for, gates, holds and the last moves; absent means no explanation.',
       ),
+      includePrFacts: taskGetInputSchema.shape.includePrFacts.describe(
+        'Add the stored facts and summary of each linked pull request, as status.get shows them with detail; absent means none.',
+      ),
     }),
     output: z.strictObject({
       task: taskIdentitySchema,
@@ -174,6 +191,10 @@ export const INTEGRATION_OPERATIONS = {
       links: z
         .array(linkViewSchema.pick({ ref: true, state: true, approvals: true }))
         .describe('Linked pull requests.'),
+      prFacts: z
+        .array(linkedPrFactsSchema)
+        .optional()
+        .describe('Present only with includePrFacts: one entry per linked pull request.'),
       turn: turnSchema.nullable().describe('The open turn of the task; null when none is open.'),
       turns: z
         .array(turnSchema)

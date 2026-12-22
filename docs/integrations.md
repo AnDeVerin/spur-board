@@ -153,17 +153,19 @@ Reads one task.
 ```sh
 printf 'Authorization: Bearer %s\n' "$(cat integration-token)" |
   curl -sS -H @- -H 'Content-Type: application/json' \
-    --data '{"input":{"task":"example-org/example-repo#42","why":true,"detail":true}}' \
+    --data '{"input":{"task":"example-org/example-repo#42","why":true,"detail":true,"includePrFacts":true}}' \
     http://127.0.0.1:7788/v1/ops/task.get
 ```
 
-Input: `task`, the task key; `why` and `detail`, both optional, add the fields marked below.
+Input: `task`, the task key; `why`, `detail` and `includePrFacts`, all optional, add the fields
+marked below.
 
 | Field             | Content                                                                                                                                                                             |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `task`            | `key`, `project`, `column`                                                                                                                                                          |
 | `submission`      | the latest submission: `column`, `sha`, `at`, `basis`, `from`, `testedOrigin`, `pending`, `voided`; null when none                                                                  |
 | `links[]`         | the linked pull requests: `ref` and, when known, `state` and `approvals`                                                                                                            |
+| `prFacts[]`       | with `includePrFacts`, for each linked pull request: `repo`, `number`, `facts` and `summary`, see below                                                                             |
 | `turn`            | the open turn: `id`, `column`, `addressee`, `at`, `takenAt`, `closedAt`, `outcome`, `head`; null when none is open                                                                  |
 | `turns[]`         | with `detail`: the last 5 closed turns, newest first, with the same fields                                                                                                          |
 | `rounds[]`        | on a reviews task: `number`, `turn`, `head`, `startedBy`, `startedAt`, `endedAt`, `outcome`, `report` and, while a posted review is not reported, `unreported`                      |
@@ -171,6 +173,9 @@ Input: `task`, the task key; `why` and `detail`, both optional, add the fields m
 | `ownReviews[]`    | on a reviews task, the operator's own reviews: `state`, `head`, `at`, `url`                                                                                                         |
 | `missingRounds[]` | on a reviews task, the numbers of rounds whose review GitHub does not show                                                                                                          |
 | `why`             | with `why`: `waitsFor`, `column`, `dispatcher`, `holds`, `gates`, `checksWaivedBy`, `moves` and, when they apply, `pendingSubmit`, `submittedWithoutCommit`, `alsoOn` and `waiting` |
+
+In `prFacts[]`, `facts` has the pull request facts that `status.get` lists and `summary` the fields of
+its `prSummary`. Both are null until the Board has read the pull request.
 
 ### task.history
 

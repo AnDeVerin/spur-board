@@ -36,6 +36,7 @@ const READS: [string, Record<string, unknown>][] = [
   ...[DEV_KEY, REVIEWS_KEY].flatMap((task): [string, Record<string, unknown>][] => [
     ['task.get', { task }],
     ['task.get', { task, why: true, detail: true }],
+    ['task.get', { task, why: true, detail: true, includePrFacts: true }],
     ['task.history', { task }],
   ]),
 ];
@@ -154,12 +155,46 @@ describe('scope', () => {
     };
     const prs = tasks.flatMap((task) => task.prs);
     expect(prs).toHaveLength(2);
+    for (const task of [DEV_KEY, REVIEWS_KEY]) {
+      const { prFacts } = valueOf(await call('task.get', { task, includePrFacts: true })) as {
+        prFacts: { facts: unknown }[];
+      };
+      expect(prFacts).toHaveLength(1);
+      expect(prFacts[0]?.facts).not.toBeNull();
+      prs.push(...prFacts);
+    }
     for (const key of ['ticketKeys', 'foundBy', 'requestEvents', 'ownReviews'])
       expect(keysOf(prs)).not.toContain(key);
     // The reviews task's own list stays: it is a listed field of `task.get`.
     expect(valueOf(await call('task.get', { task: REVIEWS_KEY }))).toMatchObject({
       ownReviews: [{ url: 'https://github.com/o/own/pull/5#pullrequestreview-3' }],
     });
+  });
+
+  it('lists a pull request not observed yet with null facts and leaves a banned one out', async () => {
+    const { store, call } = await scoped();
+    await scanTransaction(store, integrationConfig, (trx) =>
+      trx
+        .insertInto('link')
+        .values([
+          // A task has one active link, so the second one is in conflict.
+          {
+            ...sampleRows.link,
+            id: 11,
+            task_id: 1,
+            repo: 'o/own',
+            number: 6,
+            pr_state: 'conflict',
+          },
+          { ...sampleRows.link, id: 12, task_id: 1, repo: 'o/shared', number: 80_808, banned: 1 },
+        ])
+        .execute(),
+    );
+    const response = await call('task.get', { task: DEV_KEY, includePrFacts: true });
+    expect(valueOf(response)).toMatchObject({
+      prFacts: [{ number: 7 }, { repo: 'o/own', number: 6, facts: null, summary: null }],
+    });
+    expect(response.body).not.toContain(String(FOREIGN.pr));
   });
 
   it('gives the same rows with the project named and left out', async () => {
