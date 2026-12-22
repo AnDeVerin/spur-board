@@ -16,7 +16,7 @@ import {
 import { z } from 'zod';
 import type { Row } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
-import { historyEvents } from './history.ts';
+import { historyEvents, polledChecksSummary } from './history.ts';
 
 // What an integration reads of an operation's result. A view names the fields it keeps, so a new
 // field beside them stays out. It passes some nested catalog shapes on whole (pull request facts and
@@ -214,7 +214,10 @@ function linkedRow(
   return { ...row, payload: JSON.stringify({ ...named.data, repo: undefined, pr: undefined }) };
 }
 
-/** The rows are read again: the summaries of the result name sessions and free-text reasons. */
+/**
+ * The rows are read again: the summaries of the result name sessions, free-text reasons and how the
+ * project that polled a pull request counts a cancelled check.
+ */
 const historyView: View<'task.history'> = async (trx, value, config) => {
   const rows = await trx
     .selectFrom('event')
@@ -230,10 +233,11 @@ const historyView: View<'task.history'> = async (trx, value, config) => {
     const kind = INTEGRATION_HISTORY_KINDS.find((candidate) => candidate === stored.kind);
     const row = kind === undefined ? null : linkedRow(stored, kind, linked);
     if (kind === undefined || row === null) return [];
-    const [event] = historyEvents([row], config.digest.tz);
-    return event === undefined
-      ? []
-      : [{ at: row.at, kind, summary: turnSummary(row) ?? event.summary }];
+    const summary =
+      kind === 'checks_changed'
+        ? polledChecksSummary(row.payload)
+        : (turnSummary(row) ?? historyEvents([row], config.digest.tz)[0]?.summary);
+    return summary == null ? [] : [{ at: row.at, kind, summary }];
   });
   return {
     task: identity(value.task),

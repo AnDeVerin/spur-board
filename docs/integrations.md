@@ -32,7 +32,8 @@ A port other than 0 must differ from `http.port` and `web.port` and lie outside 
 explicit `stand.portRange`. Port 0 takes a free port. Restart the daemon with `board service restart`.
 
 Choose a port outside the range of the QA stands, 4780 to 4799 unless `stand.portRange` sets another:
-a stand started while the Board is down could take the port.
+a stand started while the Board is down could take the port. Do not use port 80: the listener wants
+the port in the `Host` header, and HTTP clients leave out the default one.
 
 The service log then has an `integrations listening` line with the port. When the port is taken it
 has `integrations listener failed` instead, and the rest of the Board keeps running. No doctor
@@ -95,9 +96,8 @@ the operator asked for the round. The full answer returns with the next poll of 
 project.
 
 The Board sets the column of a task and journals its moves when it polls, so on a shared pull request
-they can still reflect the reviews of the other project. When the other project counts a cancelled
-check as failed at once (`checksGate: dev`), a `checks_changed` line of `task.history` can call a
-cancelled check failed while the task's own gate still waits for a new run.
+they can still reflect the reviews of the other project. A `review_submitted` line of `task.history`
+that comes from its poll does not say when the review is the operator's own.
 
 ## Expiry and revocation
 
@@ -167,7 +167,11 @@ of the token. `detail`, optional, adds the fields marked below.
 Pull request facts are `repo`, `number`, `url`, `title`, `author`, `headSha`, `headBranch`, `state`,
 `draft`, `mergeable`, `mergeState`, `requiredChecks`, `checks`, `reviews`, `reviewThreads`,
 `reviewRequests`, `updatedAt`, `mergedAt`, `closedAt`, `feedback` and `feedbackComplete`. `feedback`
-lists comments and reviews without their text.
+lists comments and reviews without their text. It reaches back to the last comment that a turn or
+submission of any task linked to the pull request already covered, so older comments can be missing
+while `feedbackComplete` is true. On a shared pull request that can be a task of another project.
+
+`factAt` is when the Board last read the pull request, for whichever project it polled.
 
 `unconfirmed` is true when the Board cannot vouch that the summary is current: `factAt` is too old, or
 the GitHub source of the task's own project for that repository is blind or was never read. It is
@@ -229,6 +233,10 @@ Only these kinds are listed: `checks_changed`, `head_moved`, `mergeable_changed`
 `turn_closed`. The events of a pull request that is not linked to the task now are left out, those
 from before it was unlinked included; a `task_moved` stays but does not name that pull request. The
 same holds for the `why` moves of `task.get`.
+
+A `checks_changed` line names cancelled checks apart from the failed ones, such as
+`Checks on o/r#7: 1 failed: unit; 1 cancelled: lint`. It does not say whether a gate counts them as
+failed or still waits for a new run; `why.gates` of `task.get` has the task's own gates.
 
 ## What the answers leave out
 

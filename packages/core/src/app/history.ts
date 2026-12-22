@@ -348,6 +348,37 @@ function checksSummary(payload: Payload<'checks_changed'>) {
   return `${head}: ${String(green)}/${String(list.length)} green${pending > 0 ? `, ${String(pending)} pending` : ''}${clauses}`;
 }
 
+/**
+ * The summary of a `checks_changed` payload from its checks alone, for a reader who must not see how
+ * the project that polled counts a cancelled check: it is named as cancelled, apart from the failed
+ * ones. Null for a row a poll wrote only to confirm a cancelled check, with the checks unchanged.
+ */
+export function polledChecksSummary(payloadText: string): string | null {
+  const payload = payloadOf('checks_changed', payloadText);
+  if (payload === null) return EVENT_SUMMARIES.checks_changed;
+  if (payload.from === payload.to) return null;
+  const lists = checksSchema.safeParse(parsedJson(payload.to));
+  if (!lists.success) return EVENT_SUMMARIES.checks_changed;
+  const [checks, requiredChecks] = lists.data;
+  const list = countedChecks({ checks, requiredChecks });
+  const head = `Checks on ${ref(payload.repo, payload.pr)}`;
+  if (list.length === 0) return `${head}: none`;
+  const cancelled = list.filter(({ state }) => state === 'cancelled');
+  const verdicts = (verdict: (typeof VERDICT)[keyof typeof VERDICT]) =>
+    list.filter(({ state }) => state !== 'cancelled' && VERDICT[state] === verdict);
+  const named = (entries: typeof list, word: string) =>
+    `${String(entries.length)} ${word}: ${entries
+      .slice(0, NAMED_CHANGES)
+      .map(({ name }) => name)
+      .join(', ')}${more(entries.length)}`;
+  const [failed, pending] = [verdicts('red'), verdicts('pending').length];
+  const state =
+    failed.length > 0
+      ? named(failed, 'failed')
+      : `${String(verdicts('green').length)}/${String(list.length)} green${pending > 0 ? `, ${String(pending)} pending` : ''}`;
+  return `${head}: ${state}${cancelled.length === 0 ? '' : `; ${named(cancelled, 'cancelled')}`}`;
+}
+
 const gates = (gate: readonly string[] | undefined) =>
   gate === undefined || gate.length === 0 ? '' : ` (${gate.join(', ')})`;
 
