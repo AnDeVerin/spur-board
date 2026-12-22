@@ -11,6 +11,7 @@ export const GRANTS = [
   'task-curator',
   'block-addressee',
   'block-author',
+  'integration',
 ] as const;
 export type Grant = (typeof GRANTS)[number];
 

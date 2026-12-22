@@ -349,20 +349,22 @@ function placeReviewTask(
  * Why reviews task `task` is in Done, or undefined when it is not in Done (its worked column is
  * Done, or the board archived it). Read, never journaled: the round rules' reason when they place
  * the task in Done from its stored facts; else the reason of its last move into Done that no mode
- * switch made; else the stored PR state, merged or closed. It writes nothing.
+ * switch made; else the stored PR state, merged or closed. While the reviews of ours are hidden
+ * (`readReviewsPr`, `scoped`), an ended PR gives its state: nothing tells if it was reviewed. It
+ * writes nothing.
  */
 async function reviewsDoneReason(
   trx: Trx,
   task: Row<'task'>,
   project: Project,
+  scoped = false,
 ): Promise<ReviewsDoneReason | undefined> {
   if (!inDone(task, project)) return undefined;
-  const read = await readReviewsPr(trx, task, project);
+  const read = await readReviewsPr(trx, task, project, scoped);
+  if (read?.hidden === true && read.pr !== null && read.pr.state !== 'open') return read.pr.state;
   if (read?.facts != null) {
-    const { column, reason } = reviewsPlacement(
-      read.facts,
-      placementOptions(project, task, IN_DONE),
-    );
+    const options = placementOptions(project, task, IN_DONE);
+    const { column, reason } = reviewsPlacement(read.facts, options);
     if (column === 'done' && reason !== null && isDoneReason(reason)) return reason;
   }
   const moves = await trx
@@ -604,20 +606,22 @@ export async function dispatchReviewTask(
 }
 
 /**
- * What reviews task `task` waits for, as `task.get --why` reads it, with `open` its unclosed turn.
+ * What reviews task `task` waits for, as `task.get --why` reads it, with `open` its unclosed turn;
+ * `scoped` is for an integration (`readReviewsPr`).
  */
 export async function reviewsTaskWait(
   trx: Trx,
   task: Row<'task'>,
   project: Project,
   open: Row<'turn'> | undefined,
+  scoped = false,
 ) {
-  const read = await readReviewsPr(trx, task, project);
+  const read = await readReviewsPr(trx, task, project, scoped);
   return reviewsWait({
     ref: task.key,
     archived: task.membership !== 'archived' ? null : archivedByBoard(task) ? 'board' : 'operator',
     column: workedColumn(task, project),
-    doneReason: await reviewsDoneReason(trx, task, project),
+    doneReason: await reviewsDoneReason(trx, task, project, scoped),
     cancelling: (await cancellingTurn(trx, task.id)) ?? null,
     turn:
       open === undefined

@@ -60,6 +60,20 @@ export function ourRequests(pr: PrFacts, ours: Ours): Reviewer[] {
   return requests;
 }
 
+/** The requests to us of `pr` made and removed, oldest first; undefined when the read has none. */
+export function ourRequestEvents(pr: PrFacts, ours: Ours): RequestEvent[] | undefined {
+  return pr.requestEvents
+    ?.filter((event) => isOurs(event.reviewer, ours))
+    .map(({ type, reviewer: { kind, id }, at }) => ({ type, reviewer: { kind, id }, at }));
+}
+
+/** A request to us made or removed, with the reviewer it names. */
+interface RequestEvent {
+  type: (typeof REQUEST_EVENT_TYPES)[number];
+  reviewer: Reviewer;
+  at: string;
+}
+
 /** The facts of a pull request the round rules read, kept to what is ours. */
 export interface ReviewsFacts {
   state: PrState;
@@ -69,11 +83,7 @@ export interface ReviewsFacts {
   /** Pending review requests to us. */
   requests: readonly Reviewer[];
   /** Requests to us made and removed, oldest first, with the reviewer each names. */
-  requestEvents: readonly {
-    type: (typeof REQUEST_EVENT_TYPES)[number];
-    reviewer: Reviewer;
-    at: string;
-  }[];
+  requestEvents: readonly RequestEvent[];
   /** Our submitted reviews, oldest first, with lowercase commits. */
   ownReviews: readonly { state: ReviewState; commitSha: string; submittedAt: string }[];
   /** The agent's latest accepted report skipped this lowercase commit as a trivial change. */
@@ -219,10 +229,8 @@ export function reviewsFacts(
   report?: RoundReport,
   reports: readonly NamedReport[] = [],
 ): ReviewsFacts | null {
-  if (pr.requestEvents === undefined || pr.ownReviews === undefined) return null;
-  const requestEvents = pr.requestEvents
-    .filter((event) => isOurs(event.reviewer, ours))
-    .map(({ type, reviewer: { kind, id }, at }) => ({ type, reviewer: { kind, id }, at }));
+  const requestEvents = ourRequestEvents(pr, ours);
+  if (requestEvents === undefined || pr.ownReviews === undefined) return null;
   const { requests, ownReviews } = withoutLateReviews(
     pr.ownReviews,
     { requests: ourRequests(pr, ours), requestEvents },

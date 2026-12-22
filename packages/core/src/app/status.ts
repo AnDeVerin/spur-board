@@ -121,6 +121,8 @@ export async function getStatus(
     operatorProjects?: ReadonlySet<string> | undefined;
     /** Adds full ticket, pull request and session facts to every row. */
     detail?: boolean | undefined;
+    /** The caller is an integration, limited to `visibleProjects`; defaults to false. */
+    scoped?: boolean | undefined;
   } = {},
 ) {
   const { store, config, clock, completeSince, gateways = [] } = deps;
@@ -187,7 +189,13 @@ export async function getStatus(
         const pr = await linkedPrFacts(
           store.db,
           { repo: link.repo, number: link.number },
-          { config, clock, sources: sourceById, approvalWatch: project?.approvalWatch },
+          {
+            config,
+            clock,
+            sources: sourceById,
+            approvalWatch: project?.approvalWatch,
+            reader: options.scoped === true ? task.project : undefined,
+          },
         );
         if (pr !== null) {
           prs.push(pr.facts);
@@ -243,6 +251,7 @@ export async function getStatus(
     const reviews = await reviewFields(store.db, task, {
       config,
       detail,
+      scoped: options.scoped === true,
       at: new Date(clock.now()),
       complete: completeSince,
       enteredAt: columnEntries.get(task.id),

@@ -673,6 +673,8 @@ describe('catalog', () => {
       'task-curator': ['orchestrator'],
       'block-addressee': ['operator', 'worker', 'orchestrator'],
       'block-author': ['operator', 'worker', 'orchestrator'],
+      // A caller with an integration token; no board role holds it.
+      integration: [],
     };
 
     for (const grant of GRANTS) {
@@ -680,7 +682,7 @@ describe('catalog', () => {
         roleCanUseOperation({ grants: [{ grant }] }, role),
       );
       expect(holders, grant).toEqual(GRANT_HOLDERS[grant]);
-      expect(holders.length, grant).toBeGreaterThan(0);
+      if (grant !== 'integration') expect(holders.length, grant).toBeGreaterThan(0);
     }
     expect(Object.keys(GRANT_HOLDERS).sort()).toEqual([...GRANTS].sort());
   });
@@ -1046,13 +1048,20 @@ describe('catalog', () => {
 describe('grants', () => {
   const operator = { grant: 'operator' };
   const projectAgent = { grant: 'project-agent' };
+  const integration = { grant: 'integration' };
   const id = ['wrong_id_kind', 'not_found'] as const;
   const archived = [...id, 'task_archived'] as const;
   // id, kind, grants, preconditions, specific errors
   const table: [string, string, unknown, unknown, readonly ServerErrorCode[]][] = [
-    ['status.get', 'query', [operator, projectAgent], null, ['not_found']],
-    ['task.get', 'query', [operator, projectAgent], null, [...id, 'github_unavailable']],
-    ['task.history', 'query', [operator, projectAgent], null, id],
+    ['status.get', 'query', [operator, projectAgent, integration], null, ['not_found']],
+    [
+      'task.get',
+      'query',
+      [operator, projectAgent, integration],
+      null,
+      [...id, 'github_unavailable'],
+    ],
+    ['task.history', 'query', [operator, projectAgent, integration], null, id],
     ['schema.get', 'query', 'any', null, []],
     ['inbox.get', 'query', [projectAgent, operator], null, ['not_found']],
     ['inbox.operator', 'query', [operator], null, []],
@@ -1214,7 +1223,7 @@ describe('grants', () => {
     ['columns.describe', 'query', [operator, projectAgent], null, ['not_found']],
   ];
 
-  it('declares the seven grants', () => {
+  it('declares the eight grants', () => {
     expect(GRANTS).toEqual([
       'operator',
       'project-agent',
@@ -1223,6 +1232,7 @@ describe('grants', () => {
       'task-curator',
       'block-addressee',
       'block-author',
+      'integration',
     ]);
   });
 
@@ -1473,8 +1483,11 @@ describe('snapshot', () => {
     // which block type.
     // #1101 adds the optional includePrFacts input and prFacts output of task.get, its example
     // and whenToUse text.
+    // #1102 adds the integration grant to status.get, task.get and task.history, the
+    // integration:<token name> actor ID and the optional kind, projects and validUntil of
+    // token.list, and rewords the token.list and token.revoke texts for both token kinds.
     expect(await catalogVersion(baseline)).toBe(
-      '4acd4c5e37768ae520286d4e5d24d7bbde1552c4643a93d28fc185da7756f3a7',
+      'fb0418db8c65e8e406604968835883ccb09c098b2e51155f6c0b1d6e3f8248b3',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

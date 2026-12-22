@@ -119,10 +119,11 @@ export async function roundFacts(
 /**
  * The pull request of reviews task `task`, its stored facts and their round facts (`roundFacts`);
  * null without a PR link. `pr` is null without a readable snapshot, `facts` also when it carries
- * no round facts.
+ * no round facts. With `scoped`, for an integration, that is so too while the reviews of ours are
+ * `hidden` (`reviewsPr`).
  */
-export async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project) {
-  const read = await reviewsPr(trx, task.id);
+export async function readReviewsPr(trx: Trx, task: Row<'task'>, project: Project, scoped = false) {
+  const read = await reviewsPr(trx, task.id, scoped ? project : undefined);
   if (read === null) return null;
   const { pr } = read;
   const ours = oursOf(project);

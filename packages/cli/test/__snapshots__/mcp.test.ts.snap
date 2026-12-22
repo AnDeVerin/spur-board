@@ -53,15 +53,15 @@ Choose a unique idempotencyKey for each action; reuse it on retries.",
     "name": "inbox_ack",
   },
   {
-    "description": "List named operator tokens with their status and when each was created, approved and last used.
-Use when: Inspect named operator tokens, their status, and when each was approved and last used.
+    "description": "List named tokens, operator and integration, with their status and when each was created, approved and last used.
+Use when: Inspect named tokens, their status, and when each was approved and last used.
 When not to use: Use token_revoke to disable a token.
 Example: {}",
     "name": "token_list",
   },
   {
-    "description": "Revoke a named operator token immediately.
-Use when: Disable a named operator token immediately.
+    "description": "Revoke a named token, operator or integration, immediately.
+Use when: Disable a named token immediately.
 When not to use: Use token_list to inspect tokens without changing them.
 Example: {"name":"desk","idempotencyKey":"token_revoke-example-001"}
 Choose a unique idempotencyKey for each action; reuse it on retries.",

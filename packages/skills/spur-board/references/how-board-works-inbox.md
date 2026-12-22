@@ -9,7 +9,7 @@ Kinds of [operator inbox](how-board-works-blocks.md#operator-inbox) entries: wha
 <!-- prettier-ignore-start -->
 | Kind | Condition | Action | Severity | Clears when | URL |
 | --- | --- | --- | --- | --- | --- |
-| `token_request` | an agent asks for a token | approve or deny it in Slack within 15 minutes of asking | attention | approved, denied, expired or revoked | stored target |
+| `token_request` | an operator or integration token is requested | approve or deny it in Slack within 15 minutes of asking | attention | approved, denied, expired or revoked | stored target |
 | `post_blocked` | a text looked like a secret and was not sent | read it, then close the item | attention | its block closes or you close the item | stored target |
 | `post_failed` | a chat delivery failed | check the chat gateway, then retry the item | failure | you retry or close the item | own delivered message permalink, else the immediate parent's when known |
 | `transport_health` | a chat connection is down | check the Slack app tokens | failure | the connection is back | stored target |

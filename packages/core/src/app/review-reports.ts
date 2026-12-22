@@ -22,6 +22,8 @@ export type StatusReview = NonNullable<
   z.output<typeof statusOutputSchema>['tasks'][number]['review']
 >;
 
+type Project = Config['projects'][number];
+
 const REVIEW: AnyColumnId = 'agent-review';
 /**
  * The column of a review round as the store takes it: the store types the column of a task and of
@@ -32,17 +34,28 @@ export const REVIEW_COLUMN = REVIEW as ColumnId;
 /**
  * The pull request link of reviews task `taskId`, its stored facts, null without a readable
  * snapshot, and when the pull request was last read; null without a link.
+ *
+ * `ownReviews` of the facts are the reviews by the reviewer of the project that polled the pull
+ * request last. With `reader`, the task's project as an integration reads it, they are left out
+ * and `hidden` is set when a source of another project did: a caller must then claim nothing that
+ * a missing list would only suggest.
  */
-export async function reviewsPr(trx: Trx, taskId: number) {
+export async function reviewsPr(trx: Trx, taskId: number, reader?: Project) {
   const link = await taskPr(trx, taskId);
   if (link === null) return null;
   const snapshot = await trx
     .selectFrom('pr_snapshot')
-    .select(['detail', 'observed_at'])
+    .select(['detail', 'observed_at', 'source'])
     .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
     .where('number', '=', link.number)
     .executeTakeFirst();
-  return { link, pr: parsePr(snapshot?.detail), observedAt: snapshot?.observed_at ?? null };
+  const pr = parsePr(snapshot?.detail);
+  const hidden =
+    reader !== undefined &&
+    snapshot !== undefined &&
+    snapshot.source !== prSourceId(reader.id, link.repo);
+  if (hidden && pr !== null) delete pr.ownReviews;
+  return { link, pr, observedAt: snapshot?.observed_at ?? null, hidden };
 }
 
 const roundReport = (row: Row<'review_report'>): RoundReport => ({
@@ -106,9 +119,9 @@ async function firstTake(trx: Trx, turn: Row<'turn'>): Promise<string> {
 /**
  * The rounds of reviews task `taskId` as stored: its `agent-review` turns, oldest first, every
  * report, the one each turn shows (the accepted one, else its newest late one), its pull request
- * as read, and whose review a review of ours is (`reviewOrigin`).
+ * as read (`reviewsPr`, with `reader`), and whose review a review of ours is (`reviewOrigin`).
  */
-export async function storedRounds(trx: Trx, taskId: number) {
+export async function storedRounds(trx: Trx, taskId: number, reader?: Project) {
   const turns = await trx
     .selectFrom('turn')
     .selectAll()
@@ -125,12 +138,11 @@ export async function storedRounds(trx: Trx, taskId: number) {
     rows,
     // The last row of a turn is the one shown.
     shown: new Map<number, Row<'review_report'>>(rows.map((row) => [row.turn_id, row])),
-    read: await reviewsPr(trx, taskId),
+    read: await reviewsPr(trx, taskId, reader),
     originOf: (review: OwnReview) => reviewOrigin(review, reports, since),
   };
 }
 
-type Project = Config['projects'][number];
 type StoredRounds = Awaited<ReturnType<typeof storedRounds>>;
 
 /** The web URL of the reported review: as read, else built from its number, else null. */
@@ -174,18 +186,21 @@ const reviewView = <State extends string>(review: Omit<OwnReview, 'state'> & { s
  * in the facts, only the operator's verdicts, which no report names and no running round awaits. A
  * comment is no verdict. `missingRounds`: the numbers of the rounds whose reports the
  * `review-missing:` items name (`missingReports`), each once; left out when `project` left the
- * config.
+ * config. With `scoped`, for an integration, `boardOnly`, `postedAt`, `unreported`, `ownReviews` and
+ * `missingRounds` are left out while the reviews of ours are hidden (`reviewsPr`).
  */
 export async function taskReviews(
   trx: Trx,
   taskId: number,
   project: Project | undefined,
   complete: ReadonlyMap<string, string>,
+  scoped = false,
 ) {
-  const stored = await storedRounds(trx, taskId);
+  const stored = await storedRounds(trx, taskId, scoped ? project : undefined);
   const { turns, shown, read, originOf } = stored;
-  const unshown = project && unshownReports(stored, project, complete);
-  const missing = project && missingReports(stored, project, complete);
+  const judged = read?.hidden === true ? undefined : project;
+  const unshown = judged && unshownReports(stored, judged, complete);
+  const missing = judged && missingReports(stored, judged, complete);
   const [awaited] = awaitedReviews(stored);
   const rounds = turns.map((turn, index) => {
     const report = shown.get(turn.id);
@@ -232,7 +247,11 @@ export async function taskReviews(
     turns.flatMap((turn, index) =>
       missing.some((report) => report.turn_id === turn.id) ? [index + 1] : [],
     );
-  return { rounds, ownReviews, ...(missingRounds === undefined ? {} : { missingRounds }) };
+  return {
+    rounds,
+    ...(read?.hidden === true ? {} : { ownReviews }),
+    ...(missingRounds === undefined ? {} : { missingRounds }),
+  };
 }
 
 /**
@@ -297,7 +316,8 @@ function unshownReports(
  * reviews (`namedOnlyLate`); on the agent's, one whose review GitHub does not show is given while
  * there is no other verdict. A verdict any report names is the agent's. Its findings and
  * `boardOnly` come from the report that names it, a skip only when no other does; `boardOnly`: that
- * report is unshown (`unshownReports`), which a skip never is.
+ * report is unshown (`unshownReports`), which a skip never is. While the reviews of ours are hidden
+ * (`reviewsPr`) only the reports give a verdict, and `boardOnly` is false.
  */
 export function reviewSummary(
   stored: StoredRounds,

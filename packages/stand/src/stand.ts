@@ -200,6 +200,7 @@ export function standConfig(
     http: { port },
     // Task cards link sessions under it; the host never resolves, so QA reads the href only.
     web: { ...(web ?? {}), spurUiOrigin: SPUR_UI_ORIGIN },
+    integrations: { port: 0 },
     adapters: {
       spur: { baseUrl: spurBaseUrl, intervalMs: 2_000 },
       github: { intervalMs: 5_000 },
@@ -758,6 +759,8 @@ export async function startStand(options: StandOptions): Promise<Stand> {
 
   /** The origin of the current daemon's web listener, set once it bound. */
   let webUrl: string | undefined;
+  /** The current daemon's integration listener, set once it bound. */
+  let integrationsUrl: string | undefined;
   // A function, so the check after the daemon's start reads the listener's write.
   const boundWebUrl = (): string | undefined => webUrl;
   /** Set by `reset --product-version`; this and every later daemon of the stand reports it. */
@@ -783,6 +786,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     // link sample and Jira `/myself`, which no fake models.
     const runner = runnerController(fakes.wrap(standFetch));
     webUrl = undefined;
+    integrationsUrl = undefined;
     const daemon = await startInProcessDaemon({
       ...(options.shutdownTimeoutMs === undefined
         ? {}
@@ -805,6 +809,9 @@ export async function startStand(options: StandOptions): Promise<Stand> {
         webRoot: options.webRoot ?? WEB_DIST,
         onWebListening: (address) => {
           webUrl = resolveWebOrigin(parsedConfig.web, Number(new URL(address).port));
+        },
+        onIntegrationsListening: (address) => {
+          integrationsUrl = address;
         },
       },
       registerFatal: (handler) => {
@@ -898,6 +905,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       tokenPath,
       roles,
       ...(webUrl === undefined ? {} : { webUrl }),
+      ...(integrationsUrl === undefined ? {} : { integrationsUrl }),
       ...(scenario?.entities === undefined
         ? {}
         : { scenario: { name: scenario.name, ...scenario.entities } }),
@@ -1351,6 +1359,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   function boardFor(running: NonNullable<typeof current>, onShift?: (shiftMs: number) => void) {
     return createBoardClient({
       daemonUrl: running.daemon.address,
+      integrationsUrl,
       operatorToken,
       roles,
       home,
@@ -1394,9 +1403,10 @@ export async function startStand(options: StandOptions): Promise<Stand> {
 
   /**
    * When the first row of the running daemon's database lapses on its own: the earliest expiry of
-   * a pending token request, or the archive slot that archives the first Done task of `name`. Read
-   * before the copy: only a seed requests a token, so the copy holds no request this misses, and
-   * one decided in between makes the bound only earlier.
+   * a pending token request of either kind or of an approved integration token, or the archive slot
+   * that archives the first Done task of `name`. Read before the copy: only a seed requests a
+   * token, so the copy holds no request this misses, and one decided in between makes the bound
+   * only earlier.
    */
   async function lapsesAt(
     name: string,
@@ -1408,13 +1418,25 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       .select((eb) => eb.fn.min('expires_at').as('first'))
       .where('status', '=', 'pending')
       .executeTakeFirst();
+    const integration = await db
+      .selectFrom('integration_token')
+      .select((eb) => eb.fn.min('expires_at').as('first'))
+      .where('status', '=', 'pending')
+      .executeTakeFirst();
+    const valid = await db
+      .selectFrom('integration_token')
+      .select((eb) => eb.fn.min('valid_until').as('first'))
+      .where('status', '=', 'approved')
+      .executeTakeFirst();
     const done = await db
       .selectFrom('task')
       .select((eb) => eb.fn.min('terminal_at').as('first'))
       .where('membership', '!=', 'archived')
       .executeTakeFirst();
     const times = [
-      ...(token?.first == null ? [] : [Date.parse(token.first)]),
+      ...[token, integration, valid].flatMap((row) =>
+        row?.first == null ? [] : [Date.parse(row.first)],
+      ),
       ...(done?.first == null ? [] : [slotFrom(Date.parse(done.first), archiveOf(name))]),
     ];
     return times.length === 0 ? undefined : Math.min(...times);

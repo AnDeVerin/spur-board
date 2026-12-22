@@ -81,7 +81,7 @@ const touch: Mutation<'block.ask'> = {
       .where('key', '=', input.task)
       .executeTakeFirstOrThrow();
     const parsed = parseActorId(ctx.actor);
-    if (parsed === null) throw new Error('invalid actor');
+    if (parsed === null || parsed.actor === 'integration') throw new Error('invalid actor');
     const { id } = await trx
       .insertInto('block')
       .values({

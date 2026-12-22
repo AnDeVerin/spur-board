@@ -213,7 +213,7 @@ Flags:
 `--app-name <name>` — Slack app name.
 `--command <command>` — Slash command, including the leading slash.
 
-Example: `board slack manifest --app-name <name> --command <command>`
+Example: `board slack manifest`
 
 Exit codes: see the table above; setup errors are reported by the CLI.
 
@@ -357,7 +357,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board token list`
 
-List named operator tokens with their status and when each was created, approved and last used.
+List named tokens, operator and integration, with their status and when each was created, approved and last used.
 
 Arguments: none.
 
@@ -371,7 +371,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board token revoke`
 
-Revoke a named operator token immediately.
+Revoke a named token, operator or integration, immediately.
 
 Arguments: `<name>`.
 
@@ -394,6 +394,9 @@ Flags:
 
 `--name <name>` — Unique token name: 1-64 letters, digits, ".", "_" or "-".
 `--into <dir>` — Existing folder to hold the token file.
+`--integration` — Request a read-only token for the integration listener, saved as `<dir>/.spur-board/integration-token`.
+`--projects <ids>` — Comma-separated project ids the integration token may read; required with --integration.
+`--expires <time>` — When the integration token stops working: an ISO 8601 time with an offset, such as 2027-01-31T18:00:00Z; without it the token has no expiry.
 `--json` — Print JSON output or a JSON error.
 
 Example: `board token create --name <name> --into <dir>`

@@ -7,7 +7,9 @@ import {
   OPERATIONS,
   successEnvelopeSchema,
   type Config,
+  type integrationTokenRequestSchema,
   type OperationId,
+  type tokenRequestSchema,
 } from '@spur-board/contracts';
 import type { InProcessDaemon } from '@spur-board/daemon/in-process';
 import type { z } from 'zod';
@@ -60,6 +62,9 @@ import { empty } from './empty.ts';
 import { externalReviewQuiet } from './external-quiet.ts';
 import { feedCodeHints } from './feed-code-hints.ts';
 import { holdOutsideAnswer, holdPrComment, holdTicketComment, holdWrongMode } from './hold.ts';
+import { callIntegration, type IntegrationAnswer } from './integration-call.ts';
+import { integrationScope } from './integration-scope.ts';
+import { integrationTokenApproval } from './integration-token-approval.ts';
 import { prFinality } from './pr-finality.ts';
 import { qaCarried, qaSkipped } from './qa-basis.ts';
 import { qaStubOrchestrator } from './qa-orchestrator.ts';
@@ -143,8 +148,15 @@ export interface Board {
   check(condition: string): Promise<Settled>;
   /** Re-checks `condition` until it holds; throws once `timeoutMs` passes. */
   wait(condition: string, timeoutMs?: number): Promise<void>;
-  /** The anonymous token request an operator's `board token request` sends. */
-  requestToken(input: { name: string; folder: string; host: string; hash: string }): Promise<void>;
+  /** The anonymous token request `board token create` sends, for either kind of token. */
+  requestToken(
+    input: z.input<typeof tokenRequestSchema> | z.input<typeof integrationTokenRequestSchema>,
+  ): Promise<void>;
+  /**
+   * `POST /v1/ops/<id>` on the integration listener with `bearer` and no other identity. `id` may
+   * be any text: what the listener refuses is part of what a scenario checks.
+   */
+  integration(bearer: string, id: string, input: object): Promise<IntegrationAnswer>;
   /** A write no operation can make yet; `note` says why and lands in `scenario.direct`. */
   direct(note: string, write: (db: Db) => Promise<unknown>): Promise<void>;
   /** How often `text` occurs in the daemon log. */
@@ -265,6 +277,8 @@ export const SCENARIOS: readonly Scenario[] = [
   spurLocalArtifactLinks,
   sourceBlind,
   tokenApproval,
+  integrationScope,
+  integrationTokenApproval,
   feedCodeHints,
   columnsBasicJira,
   workerKilledNoPrJira,
@@ -417,6 +431,8 @@ async function answer(response: Response, what: string): Promise<unknown> {
  */
 export function createBoardClient(options: {
   daemonUrl: string;
+  /** The integration listener; undefined when it did not bind. */
+  integrationsUrl: string | undefined;
   operatorToken: string;
   roles: StandManifest['roles'];
   home: string;
@@ -487,6 +503,10 @@ export function createBoardClient(options: {
         signal,
       });
       await answer(response, 'token request');
+    },
+    async integration(bearer, id, input) {
+      stopped();
+      return callIntegration(options.integrationsUrl, bearer, id, input, signal);
     },
     async direct(note, write) {
       stopped();

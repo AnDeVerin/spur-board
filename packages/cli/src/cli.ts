@@ -10,11 +10,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { hostname, homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { Command, CommanderError, type CommandUnknownOpts } from '@commander-js/extra-typings';
 import {
   commentIdSchema,
   ERRORS,
+  integrationTokenRequestSchema,
   OPERATIONS,
   requestHashOf,
   roleCanUseOperation,
@@ -692,6 +693,18 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
     'Unique token name: 1-64 letters, digits, ".", "_" or "-".',
   );
   create.requiredOption('--into <dir>', 'Existing folder to hold the token file.');
+  create.option(
+    '--integration',
+    'Request a read-only token for the integration listener, saved as `<dir>/.spur-board/integration-token`.',
+  );
+  create.option(
+    '--projects <ids>',
+    'Comma-separated project ids the integration token may read; required with --integration.',
+  );
+  create.option(
+    '--expires <time>',
+    'When the integration token stops working: an ISO 8601 time with an offset, such as 2027-01-31T18:00:00Z; without it the token has no expiry.',
+  );
   create.option('--json', 'Print JSON output or a JSON error.');
   create.action(async (...parts: unknown[]) => {
     const invoked = parts.at(-1) as CommandUnknownOpts;
@@ -702,6 +715,7 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
     if (typeof name !== 'string' || !name.trim() || typeof into !== 'string') {
       throw new CliError('usage');
     }
+    const integration = integrationFlags(flags);
     const config = loadEnrollmentConfig(env);
     let folder: string;
     try {
@@ -719,7 +733,8 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
       throw new CliError('usage', undefined, undefined, 'Choose an existing folder.');
     }
     const tokenFolder = join(folder, '.spur-board');
-    const file = join(tokenFolder, 'token');
+    const fileName = integration === undefined ? 'token' : 'integration-token';
+    const file = join(tokenFolder, fileName);
     const secret = randomBytes(32).toString('base64url');
     const exclusiveFailure = () =>
       new CliError(
@@ -764,7 +779,7 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
     // Held across the probe, the replacement and the enrollment cleanup so that a concurrent run
     // cannot delete this run's new token file; removed only by this run.
     try {
-      const existing = tokenInFolder(folder, () => {});
+      const existing = tokenInFolder(folder, () => {}, fileName);
       if (existing !== undefined) await replaceStaleToken(file, existing, config);
       let created = false;
       let descriptor: number | undefined;
@@ -794,7 +809,10 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
       const hash = createHash('sha256').update(secret).digest('hex');
       try {
         const result = {
-          ...(await requestTokenEnrollment({ name, folder, host: hostname(), hash }, config)),
+          ...(await requestTokenEnrollment(
+            { ...integration, name, folder, host: hostname(), hash },
+            config,
+          )),
           requestHash: requestHashOf(hash),
         };
         io.stdout(`${json || !io.isTTY ? JSON.stringify(result) : formatHuman(result)}\n`);
@@ -830,6 +848,41 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
   return program;
 }
 
+/** The integration part of a `token create` request, or undefined for an operator token. */
+function integrationFlags(
+  flags: Record<string, unknown>,
+):
+  | Pick<z.input<typeof integrationTokenRequestSchema>, 'kind' | 'projects' | 'validUntil'>
+  | undefined {
+  const refuse = (hint: string) => new CliError('usage', undefined, undefined, hint);
+  const { projects: list, expires } = flags;
+  if (flags['integration'] !== true) {
+    if (list !== undefined || expires !== undefined)
+      throw refuse(
+        'Add --integration to request an integration token, or drop --projects and --expires.',
+      );
+    return undefined;
+  }
+  const { shape } = integrationTokenRequestSchema;
+  const projects = shape.projects.safeParse(
+    typeof list === 'string' ? list.split(',').map((id) => id.trim()) : undefined,
+  );
+  if (!projects.success)
+    throw refuse(
+      'Pass --projects with one or more distinct project ids from config.yaml, separated by commas.',
+    );
+  const validUntil = shape.validUntil.safeParse(expires);
+  if (!validUntil.success)
+    throw refuse(
+      'Pass --expires as an ISO 8601 time with an offset, such as 2027-01-31T18:00:00Z.',
+    );
+  return {
+    kind: 'integration',
+    projects: projects.data,
+    ...(validUntil.data === undefined ? {} : { validUntil: validUntil.data }),
+  };
+}
+
 /**
  * Deletes a token file the daemon reports as expired or denied; refuses every other state. Only
  * the hash of the old token is sent.
@@ -858,7 +911,7 @@ async function replaceStaleToken(file: string, token: string, config: ClientConf
       return;
     case 'approved':
       throw refuse(
-        `${file} holds an approved token. Use it from this folder, or ask the operator to revoke it with \`board token revoke\`, then delete the file and run again; or choose another --into folder.`,
+        `${file} holds an approved token. ${basename(file) === 'token' ? 'Use it from this folder' : 'Send it as the bearer on the integration listener'}, or ask the operator to revoke it with \`board token revoke\`, then delete the file and run again; or choose another --into folder.`,
       );
     case 'pending':
       throw refuse(

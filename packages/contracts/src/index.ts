@@ -108,6 +108,14 @@ export { inboxNoSessionSchema } from './ops/inbox-schemas.ts';
 export { turnHandedSchema, type SubmissionView } from './ops/turn-schemas.ts';
 export { defaultBranchViewSchema, type DefaultBranchView } from './ops/source-view-schema.ts';
 export { OPERATIONS, type OperationId } from './ops/catalog.ts';
+export {
+  INTEGRATION_HISTORY_KINDS,
+  INTEGRATION_OPERATIONS,
+  integrationPrFactsSchema,
+  type IntegrationHistoryKind,
+  type IntegrationOperationId,
+  type IntegrationPrFacts,
+} from './ops/integration-schemas.ts';
 export { roleCanUseOperation, type SchemaRole } from './ops/roles.ts';
 export { buildCatalogSnapshot } from './ops/snapshot.ts';
 export {
@@ -224,6 +232,7 @@ export {
 export { BOARD_TICK_MS, SYSTEMD_SERVICE_SETTINGS } from './systemd.ts';
 export {
   TOKEN_REQUEST_LIMITS,
+  integrationTokenRequestSchema,
   requestHashOf,
   tokenRequestResultSchema,
   tokenRequestSchema,

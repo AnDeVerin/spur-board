@@ -2568,6 +2568,15 @@ describe('web and stand configuration', () => {
       'web.port',
     ]),
     [{ web: { ...web, extra: true } }, 'web'],
+    ...[-1, 65536, 1.5].map<[Record<string, unknown>, string]>((port) => [
+      { integrations: { port } },
+      'integrations.port',
+    ]),
+    [{ integrations: { extra: true } }, 'integrations'],
+    [{ integrations: { port: 4777 } }, 'integrations.port'],
+    [{ http: { port: 4900 }, integrations: { port: 4900 } }, 'integrations.port'],
+    [{ web, integrations: { port: 7777 } }, 'integrations.port'],
+    [{ integrations: { port: 4785 }, stand: { portRange: {} } }, 'stand.portRange'],
     [{ stand: { extra: true } }, 'stand'],
     [{ stand: { portRange: { extra: true } } }, 'stand.portRange'],
     ...[{ min: 1023 }, { max: 65536 }, { min: 4780.5 }, { min: 4800, max: 4799 }].map<
@@ -2575,6 +2584,18 @@ describe('web and stand configuration', () => {
     >((portRange) => [{ stand: { portRange } }, 'stand.portRange']),
   ])('rejects invalid sections %j at %s', (root, path) => {
     expect(errorFor(validConfig({}, root))).toContain(`→ at ${path}`);
+  });
+
+  it.each<[Record<string, unknown>, Record<string, unknown>]>([
+    [{}, {}],
+    [{ integrations: {} }, {}],
+    [{ integrations: { port: 4779 }, web }, { port: 4779 }],
+    // Port 0 assigns a free port, so it never clashes.
+    [{ integrations: { port: 0 }, http: { port: 0 } }, { port: 0 }],
+    [{ integrations: { port: 0 }, web: { ...web, port: 0 } }, { port: 0 }],
+    [{ integrations: { port: 0 }, stand: { portRange: {} } }, { port: 0 }],
+  ])('accepts the integrations section of %j', (root, expected) => {
+    expect(configSchema.parse(validConfig({}, root)).integrations).toEqual(expected);
   });
 
   it.each([undefined, 'worker'])(

@@ -476,6 +476,14 @@ export interface OperatorTokenTable {
   last_used_at: string | null;
 }
 
+/** A read-only credential of an external integration; it never authenticates as the operator. */
+export interface IntegrationTokenTable extends OperatorTokenTable {
+  /** JSON array of the project ids the token may read. */
+  projects: string;
+  /** When an approved token stops working; null when it has no expiry. */
+  valid_until: string | null;
+}
+
 export interface DismissalTable {
   item_key: string;
   fingerprint: string;
@@ -574,6 +582,7 @@ export interface Tables {
   notification: NotificationTable;
   operator_item: OperatorItemTable;
   operator_token: OperatorTokenTable;
+  integration_token: IntegrationTokenTable;
 }
 
 export type Row<T extends keyof Tables> = Selectable<Tables[T]>;

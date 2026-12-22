@@ -303,6 +303,8 @@ describe('scenarios', () => {
       'spur-local-artifact-links',
       'source-blind',
       'token-approval',
+      'integration-scope',
+      'integration-token-approval',
       'feed-code-hints',
       'columns-basic-jira',
       'worker-killed-no-pr-jira',
@@ -1232,9 +1234,72 @@ describe('each scenario', () => {
     );
   }, 60_000);
 
+  it('integration-scope: a scoped token reads its project, and nothing else answers it', async () => {
+    const manifest = await up();
+    const { scenario } = await seed('integration-scope');
+    expect(scenario).toMatchObject({
+      tasks: { readable: 'stand-org/board#1', foreign: 'STAND-1' },
+      tokens: { reader: 'stand-reader', revoked: 'stand-revoked' },
+    });
+    const { integrationsUrl } = current();
+    expect(integrationsUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(integrationsUrl).not.toBe(current().daemonUrl);
+    const { tokens } = await op<{ tokens: Record<string, unknown>[] }>(current(), 'token.list', {});
+    expect(tokens.filter(({ kind }) => kind === 'integration')).toEqual([
+      expect.objectContaining({
+        name: 'stand-reader',
+        projects: ['stand'],
+        status: 'approved',
+        validUntil: expect.any(String) as string,
+      }),
+      expect.objectContaining({ name: 'stand-revoked', projects: ['stand'], status: 'revoked' }),
+    ]);
+    const counts = async () => {
+      const store = openStore(join(manifest.home, 'board.sqlite'));
+      try {
+        const { rows } = await sql<Record<string, number>>`
+          select (select count(*) from comment) as comments,
+            (select count(*) from command) as commands,
+            (select count(*) from event where kind = 'operation_denied') as denied`.execute(
+          store.db,
+        );
+        return rows[0];
+      } finally {
+        await store.close();
+      }
+    };
+    // `settled` sends a mutation, a foreign key and the revoked bearer; none of them writes.
+    const before = await counts();
+    await ok(current(), '/wait', SEED_WAIT);
+    expect(await counts()).toEqual(before);
+    // The secrets are fixed, so a restored board still accepts and refuses the same bearers.
+    expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
+    await ok(current(), '/wait', SEED_WAIT);
+  }, 120_000);
+
+  it('integration-token-approval: a pending integration token whose approve button approves it', async () => {
+    await up();
+    const { scenario } = await seed('integration-token-approval');
+    const n = Number(scenario.messages?.['approval']);
+    const message = (await outbox(current())).find((candidate) => candidate.n === n);
+    expect(message?.text).toContain(
+      'Approve read-only integration token stand-watcher for projects stand (request ',
+    );
+    const approve = message?.actions.find((action) => /^token:\d+:approve$/.test(action));
+    if (approve === undefined) throw new Error('no approve button');
+    expect(await ok(current(), '/fake/slack/click', { message: n, button: approve })).toEqual({
+      ok: true,
+      responses: ['stand-watcher: approved'],
+    });
+    const { tokens } = await op<{ tokens: unknown[] }>(current(), 'token.list', {});
+    expect(tokens).toContainEqual(
+      expect.objectContaining({ name: 'stand-watcher', kind: 'integration', status: 'approved' }),
+    );
+  }, 60_000);
+
   it('feed-code-hints: each board-written hint reaches Slack as code, the rest escaped', async () => {
     await up();
-    // The seed throws unless `/board tokens` replied `Posted 7 operator tokens to the feed.`:
+    // The seed throws unless `/board tokens` replied `Posted 7 tokens to the feed.`:
     // the six requests and the stand's own operator token.
     const { scenario } = await seed('feed-code-hints');
     const messages = await outbox(current());
@@ -4304,6 +4369,33 @@ describe('snapshots', () => {
       expect.objectContaining({ name: 'stand-tester', status: 'approved' }),
     );
     // The new snapshot is fresh again: the next reset restores it.
+    expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
+    expect(seeds()).toBe(2);
+  }, 120_000);
+
+  it('a snapshot whose integration token request expired by the clock re-seeds at reset', async () => {
+    const { scenario, seeds } = counted(
+      SCENARIOS.find(({ name }) => name === 'integration-token-approval') as Scenario,
+    );
+    await up({ scenarios: [scenario] });
+    await seed('integration-token-approval');
+    await ok(current(), '/clock', { shiftMs: 16 * 60_000 });
+    expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('taken');
+    expect(seeds()).toBe(2);
+    await ok(current(), '/wait', SEED_WAIT);
+  }, 120_000);
+
+  it('a snapshot whose integration token passed its validUntil re-seeds at reset', async () => {
+    const { scenario, seeds } = counted(
+      SCENARIOS.find(({ name }) => name === 'integration-scope') as Scenario,
+    );
+    await up({ scenarios: [scenario] });
+    await seed('integration-scope');
+    // Past the reader's two hours: a restored token would refuse every read.
+    await ok(current(), '/clock', { shiftMs: 121 * 60_000 });
+    expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('taken');
+    expect(seeds()).toBe(2);
+    await ok(current(), '/wait', SEED_WAIT);
     expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
     expect(seeds()).toBe(2);
   }, 120_000);

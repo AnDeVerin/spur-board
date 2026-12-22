@@ -18,6 +18,7 @@ import {
   enqueueFeedEdit,
   enqueueFeedLine,
   promoteWorkerDoorbells,
+  tokenCardTitle,
   type FeedEditPayload,
   type FeedLinePayload,
 } from './outbox.ts';
@@ -274,13 +275,16 @@ export function resolvedFeedBody(
   ];
 }
 
-/** An approved operator token's card: name, folder, created and approved times, who revoked it. */
+/**
+ * An approved token's card: name, an integration's projects, folder, created and approved times,
+ * who revoked it.
+ */
 export function tokenCardBody(
   card: NonNullable<FeedEditPayload['tokenCard']>,
   config: Config,
 ): RichText {
   const body = [
-    { kind: 'paragraph', children: [{ kind: 'text', text: `Operator token ${card.name}` }] },
+    { kind: 'paragraph', children: [{ kind: 'text', text: tokenCardTitle(card) }] },
     { kind: 'paragraph', children: [{ kind: 'text', text: `Folder: ${card.folder}` }] },
     {
       kind: 'paragraph',

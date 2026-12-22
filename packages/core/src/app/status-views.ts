@@ -9,6 +9,8 @@ import {
   MIRROR_FAILURES,
   eventPayloadSchemas,
   prFactsSchema,
+  prSourceId,
+  repoSlugs,
   type ActorId,
   type AddresseeRole,
   type ColumnId,
@@ -72,10 +74,23 @@ function summarizePr(
   };
 }
 
+/** The GitHub source of project `projectId` for `repo`; undefined when it does not list `repo`. */
+function ownPrSource(config: Config, projectId: string, repo: string): string | undefined {
+  const project = config.projects.find((entry) => entry.id === projectId);
+  const listed =
+    project !== undefined &&
+    repoSlugs(project).some((slug) => slug.toLowerCase() === repo.toLowerCase());
+  return listed ? prSourceId(projectId, repo) : undefined;
+}
+
 /**
  * The stored facts and summary of one linked PR, as `status.get` shows them, or null before it is
  * observed: a snapshot is unconfirmed when its source is missing or blind or it is older than the
  * stale threshold. The clock is read after the snapshot, so call this per link, in link order.
+ *
+ * The source is the one that polled the PR last. With `reader`, the task's project ID as an
+ * integration reads it, it is that project's own source, so the state of another project's source
+ * never shows; a repository the project does not list has none and is always unconfirmed.
  */
 export async function linkedPrFacts(
   db: Trx,
@@ -85,9 +100,10 @@ export async function linkedPrFacts(
     clock: { now(): number };
     sources: ReadonlyMap<string, Row<'source_state'>>;
     approvalWatch: readonly string[] | undefined;
+    reader?: string | undefined;
   },
 ) {
-  const { config, clock, sources } = deps;
+  const { config, clock, sources, reader } = deps;
   const snapshot = await db
     .selectFrom('pr_snapshot')
     .select(['detail', 'source', 'observed_at'])
@@ -96,12 +112,13 @@ export async function linkedPrFacts(
     .executeTakeFirst();
   if (snapshot === undefined) return null;
   const facts = parseJson(prFactsSchema, snapshot.detail);
-  const source = sources.get(snapshot.source);
+  const judged = reader === undefined ? snapshot.source : ownPrSource(config, reader, link.repo);
+  const source = judged === undefined ? undefined : sources.get(judged);
   const unconfirmed =
     source === undefined ||
     source.blind_reason !== null ||
     clock.now() - Date.parse(snapshot.observed_at) >
-      config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
+      config.thresholds.staleMultiplier * sourceInterval(config, source.source);
   const approvals = await approvalViews(db, facts, deps.approvalWatch);
   return { facts, summary: summarizePr(facts, snapshot.observed_at, unconfirmed, approvals) };
 }

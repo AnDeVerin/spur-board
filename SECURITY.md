@@ -39,7 +39,7 @@ one of the limits below is not a vulnerability; a way around a guarantee below i
   send `x-board-via: cli` or `x-board-via: mcp`; the agent API keeps only those two values, and
   the web listener ignores the header.
 - **Agents can read the operator's files.** Agents run as the operator's OS user, so file modes
-  do not stop them: they can read `.spur-board/token` files, `secrets.env` and the database, and
+  do not stop them: they can read `.spur-board/token` and `.spur-board/integration-token` files, `secrets.env` and the database, and
   use an operator token. Do not give an agent work you would not do yourself with these
   credentials.
 - **Operator tokens last until revoked.** `board token create` writes a random secret to
@@ -50,6 +50,12 @@ one of the limits below is not a vulnerability; a way around a guarantee below i
   its operator is a Spur project marked `operator`. Tokens approved while Slack was on keep
   working after Slack is removed, until `board token revoke`. See [SETUP.md](SETUP.md) for the
   operator paths.
+- **Integration tokens only read.** `board token create --integration` writes a random secret to
+  `<folder>/.spur-board/integration-token` for an external service; the daemon stores only its
+  SHA-256 hash, and a person approves it in Slack as an operator token. The token reads the
+  projects it lists on the integration listener below, until its optional expiry or
+  `board token revoke`; the daemon checks both on every call. It has no effect on the agent API
+  or the web listener. See [Integration access](docs/integrations.md).
 - **The journal records the actor and the channel.** Each journal event records who acted (the
   operator, an agent and its session, or the board) and, in `via`, the channel the write arrived
   through, whoever the actor: `slack` or `web` where the daemon received the write, or `cli` or
@@ -81,6 +87,22 @@ ID, method, path and status. Forwarded IP metadata is untrusted audit data, neve
 Journal events from web writes persist `via: web`. Task history keeps `actor: operator` and
 includes `via: web`, so clients can show `operator (web)` without changing actor IDs.
 
+### Optional integration listener
+
+Off by default. Setting `integrations.port` starts a separate listener on `127.0.0.1`, with no
+option to bind another address. It serves three reads, `status.get`, `task.get` and
+`task.history`, to an approved integration token, and every other route or operation answers
+`not_found`. Operator tokens and session ids are refused there. `Host`, `Origin` and JSON checks
+are those of the agent API.
+
+Answers name only the projects of the token and leave out session ids, blocks, comments and
+host data. A task outside the scope answers like a task that does not exist. The note of a review
+report and the title and branch name of a linked pull request are free text and can name anything.
+
+The token does not protect the Board from a process that can reach the web listener: that listener
+has no login, so such a process acts as the operator. Do not run an integration where it can
+connect to `web.port` without authentication.
+
 ### Other OS users on the same host
 
 This subsection is about unprivileged users; root is out of scope. Another local user can
@@ -88,7 +110,7 @@ connect to the loopback port. Without a credential they can:
 
 - read `GET /v1/schema`, `/v1/health` and `/v1/doctor`;
 - check a token's status by its hash;
-- request an operator token, which only raises an approval item for the operator; at most 10
+- request an operator or integration token, which only raises an approval item for the operator; at most 10
   requests wait at once;
 - make the daemon send its skill reload message, fixed text naming allowlisted skill file names,
   to the live sessions of configured Spur projects; the file change times in the request decide
@@ -105,8 +127,8 @@ its owner.
 
 File access depends on the modes below:
 
-- `.spur-board/token` files and their folder are created as `0600` and `0700`. The CLI ignores a
-  token file or folder that another user owns or that group or others can access.
+- `.spur-board/token` and `.spur-board/integration-token` files and their folder are created as
+  `0600` and `0700`. The CLI ignores a token file or folder that another user owns or that group or others can access.
 - The daemon refuses to start when group or others can access `secrets.env`, and
   `board service install` and `board doctor` require mode `0600`. The daemon does not create
   this file.

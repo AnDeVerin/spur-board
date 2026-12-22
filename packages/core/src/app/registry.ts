@@ -278,10 +278,10 @@ export function createOperationRegistry(deps: {
   };
   const status: Query<'status.get'> = {
     id: 'status.get',
-    resolveTargets(_trx, input, actor) {
-      return Promise.resolve(projectTargets(config, input.project, actor));
+    resolveTargets(_trx, input, actor, scope) {
+      return Promise.resolve(projectTargets(config, input.project, actor, scope));
     },
-    run(trx, input, actor) {
+    run(trx, input, actor, scope) {
       return getStatus(
         {
           store: { db: trx },
@@ -297,7 +297,7 @@ export function createOperationRegistry(deps: {
         },
         {
           project: input.project,
-          visibleProjects: visibleProjects(config, actor),
+          visibleProjects: visibleProjects(config, actor, scope),
           includeBoardItems:
             authorize([{ grant: 'operator' }], actor, { config, target: { kind: 'missing' } })
               .status === 'allowed',
@@ -313,6 +313,7 @@ export function createOperationRegistry(deps: {
               .map((project) => project.id),
           ),
           detail: input.detail,
+          scoped: scope !== undefined,
         },
       );
     },

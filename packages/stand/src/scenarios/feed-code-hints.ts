@@ -7,7 +7,7 @@ const NAMES = [1, 2, 3, 4, 5, 6].map((n) => `stand-list-${String(n)}`);
 // A backtick to show as ´ and enough `&` that the escaped rows overflow the list's budget.
 const FOLDER = `/stand/\`pwd\`/${'&'.repeat(200)}`;
 // The list also holds the stand's own approved operator token.
-const REPLY = [`Posted ${String(NAMES.length + 1)} operator tokens to the feed.`];
+const REPLY = [`Posted ${String(NAMES.length + 1)} tokens to the feed.`];
 const LIST_HINT = /> \d+ more: `board token list`$/;
 // Built at run time so no secret-shaped literal sits in the source.
 const SECRET = ['xoxb', '123', 'abc'].join('-');

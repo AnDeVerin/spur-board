@@ -13,7 +13,7 @@ import { dispatchOperation } from '../app/operations.ts';
 import type { IdentifiedCaller } from './identity.ts';
 import type { ApiOptions } from './server.ts';
 
-function inputBody(body: unknown): { input: unknown; key: string | undefined } {
+export function inputBody(body: unknown): { input: unknown; key: string | undefined } {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     throw new CommandError('usage', 'Send a JSON object with input and optional key.');
   }
@@ -26,6 +26,13 @@ function inputBody(body: unknown): { input: unknown; key: string | undefined } {
     throw new CommandError('usage', 'Send a JSON object with input and optional key.');
   }
   return { input: record['input'], key: record['key'] };
+}
+
+/** The refusal of a listener whose daemon is not ready: starting, or on its way down. */
+export function notReady(options: Pick<ApiOptions, 'stopping'>): CommandError {
+  return options.stopping?.() === true
+    ? new CommandError('stopping', 'Wait until the daemon is running again.')
+    : new CommandError('starting', 'Wait until the daemon is ready.');
 }
 
 export function installOperationErrors(
@@ -73,15 +80,11 @@ export function createOpsRoute(
   },
   callers = new WeakMap<object, IdentifiedCaller>(),
 ): void {
-  const notReady = () =>
-    options.stopping?.() === true
-      ? new CommandError('stopping', 'Wait until the daemon is running again.')
-      : new CommandError('starting', 'Wait until the daemon is ready.');
   app.post<{ Params: { id: string } }>(
     '/v1/ops/:id',
     {
       onRequest: async (request) => {
-        if (!options.ready()) throw notReady();
+        if (!options.ready()) throw notReady(options);
         callers.set(request, await options.identify(request));
       },
     },

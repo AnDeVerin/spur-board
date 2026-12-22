@@ -104,6 +104,11 @@ const INDEXES: Record<string, { table: string; columns: string[]; partialUnique:
     columns: ['status', 'expires_at'],
     partialUnique: false,
   },
+  integration_token_status_expiry: {
+    table: 'integration_token',
+    columns: ['status', 'expires_at'],
+    partialUnique: false,
+  },
 };
 
 const real = readMigrations(migrationsDir);
@@ -1158,6 +1163,7 @@ describe('migrate', () => {
       '0039_block_hold',
       '0040_block_watch',
       '0041_block_pr_watch',
+      '0042_integration_token',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
@@ -1193,6 +1199,7 @@ describe('migrate', () => {
       '0039_block_hold',
       '0040_block_watch',
       '0041_block_pr_watch',
+      '0042_integration_token',
     ]);
     expect(rows(raw, 'task')).toEqual([
       { ...review, flow: 'dev', review_owner: 'agent', round_queued: 0 },
@@ -1216,6 +1223,7 @@ describe('migrate', () => {
       '0039_block_hold',
       '0040_block_watch',
       '0041_block_pr_watch',
+      '0042_integration_token',
     ]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, started_by: null, cancel_confirmed_at: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1248,6 +1256,7 @@ describe('migrate', () => {
       '0039_block_hold',
       '0040_block_watch',
       '0041_block_pr_watch',
+      '0042_integration_token',
     ]);
     expect(raw.prepare('SELECT id, flow, review_owner FROM task ORDER BY id').all()).toEqual([
       { id: 1, flow: 'dev', review_owner: 'agent' },
@@ -1272,6 +1281,7 @@ describe('migrate', () => {
       '0039_block_hold',
       '0040_block_watch',
       '0041_block_pr_watch',
+      '0042_integration_token',
     ]);
     expect(rows(raw, 'task')).toEqual([{ ...task, round_queued: 0 }]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, cancel_confirmed_at: null }]);
@@ -1291,6 +1301,7 @@ describe('migrate', () => {
       '0039_block_hold',
       '0040_block_watch',
       '0041_block_pr_watch',
+      '0042_integration_token',
     ]);
     expect(rows(raw, 'outbox')).toEqual([{ ...outbox, space: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1538,6 +1549,8 @@ describe('migration pins', () => {
       '8497ebd738338fe767cb275e5cefc55bec1bbd1b67764eb2d77df9248e0ef3b8',
     '0039_block_hold.sql': 'fd084f21e54617e20d630b18ae9a2e79538d3c2a266afd60850ed57785b4bd94',
     '0040_block_watch.sql': '2a72eff763cd62d6b765bcea8917179eeaf69df558bac9d0b14658da1cf3928b',
+    '0042_integration_token.sql':
+      'f50bb0649af375feda5905e3d6e087d7c9572bf54586e22d87e796a26eddf4d0',
     '0041_block_pr_watch.sql': '3c9f5ec16c2069c497b33a4ce83be3ebf3327a7cb354ad5fd674f09ad2b01939',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',

@@ -167,6 +167,13 @@ const checkRuns = z
   .array(prFactsSchema.shape.checks.element.pick({ name: true, completedAt: true }))
   .optional();
 
+/** `kind` and `projects` are set for an integration token; without `kind` it is an operator token. */
+const tokenPayload = z.looseObject({
+  name: S,
+  kind: z.literal('integration').optional(),
+  projects: z.array(S).optional(),
+});
+
 // Payloads keep unknown keys, so a field added by a newer writer survives parsing.
 export const eventPayloadSchemas = {
   head_moved: z.looseObject(prChange),
@@ -384,11 +391,11 @@ export const eventPayloadSchemas = {
   flag_raised: z.looseObject({ flag: S, session: S.optional() }),
   flag_cleared: z.looseObject({ flag: S, session: S.optional() }),
   operation_denied: z.looseObject({ operation: S, reason: S }),
-  token_requested: z.looseObject({ name: S }),
-  token_approved: z.looseObject({ name: S }),
-  token_denied: z.looseObject({ name: S }),
-  token_expired: z.looseObject({ name: S }),
-  token_revoked: z.looseObject({ name: S }),
+  token_requested: tokenPayload,
+  token_approved: tokenPayload,
+  token_denied: tokenPayload,
+  token_expired: tokenPayload,
+  token_revoked: tokenPayload,
 } satisfies Record<EventKind, z.ZodType>;
 
 export type EventPayload<K extends EventKind> = z.output<(typeof eventPayloadSchemas)[K]>;

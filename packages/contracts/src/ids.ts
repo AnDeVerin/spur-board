@@ -143,26 +143,33 @@ export const actorPartSchema = z
   .string()
   .regex(ACTOR_PART, 'Expected letters, digits, ".", "_" or "-"');
 
+/** An integration token name inside an actor ID: what a token request accepts as `name`. */
+const INTEGRATION_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+
 /**
  * Who did something, as one string: `operator`, `system`, or `agent:<project>/<session>` for
- * an agent, naming its spur project and session. Every store column that records a doer uses
- * it. The session lets the dispatcher accept a submission only from the column's executor and
- * a withdrawal only from the block's author, and keeps the `(actor, key)` pair of a command
- * from mixing two agents' idempotency keys. The journal records the same facts split into
- * `actor` and `actorRef`; `encodeActorId` and `parseActorId` convert between the two forms.
+ * an agent, naming its spur project and session. `integration:<name>` is a caller with an
+ * integration token; it only reads, so no store column or journal line ever holds it. Every
+ * store column that records a doer uses this schema. The session lets the dispatcher accept a
+ * submission only from the column's executor and a withdrawal only from the block's author, and
+ * keeps the `(actor, key)` pair of a command from mixing two agents' idempotency keys. The
+ * journal records the same facts split into `actor` and `actorRef`; `encodeActorId` and
+ * `parseActorId` convert between the two forms.
  */
 export const actorIdSchema = z
   .union([
     z.literal('operator'),
     z.literal('system'),
     z.templateLiteral(['agent:', actorPartSchema, '/', actorPartSchema]),
+    z.templateLiteral(['integration:', z.string().regex(INTEGRATION_NAME)]),
   ])
-  .describe('Actor: operator, system, or agent:<project>/<session>.');
+  .describe('Actor: operator, system, agent:<project>/<session>, or integration:<token name>.');
 export type ActorId = z.output<typeof actorIdSchema>;
 
 export type ParsedActorId =
   | { actor: 'operator' | 'system' }
-  | { actor: 'agent'; actorRef: { project: string; session: string } };
+  | { actor: 'agent'; actorRef: { project: string; session: string } }
+  | { actor: 'integration'; name: string };
 
 /** Joins the journal's `actor` and `actorRef` into an `ActorId`. Throws on an invalid pair. */
 export function encodeActorId(value: {
@@ -183,12 +190,17 @@ export function encodeActorId(value: {
   return `agent:${actorRef.project}/${actorRef.session}`;
 }
 
-/** Splits an `ActorId` into `actor` and `actorRef`; `null` when the text is not an actor ID. */
+/**
+ * Splits an `ActorId` into `actor` and `actorRef`, or `name` for an integration; `null` when the
+ * text is not an actor ID.
+ */
 export function parseActorId(text: string): ParsedActorId | null {
   const result = actorIdSchema.safeParse(text);
   if (!result.success) return null;
   const id = result.data;
   if (id === 'operator' || id === 'system') return { actor: id };
+  if (id.startsWith('integration:'))
+    return { actor: 'integration', name: id.slice('integration:'.length) };
   const [project = '', session = ''] = id.slice('agent:'.length).split('/');
   return { actor: 'agent', actorRef: { project, session } };
 }

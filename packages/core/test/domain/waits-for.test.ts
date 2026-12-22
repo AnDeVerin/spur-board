@@ -307,6 +307,54 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
   ],
 ];
 
+describe('waitsFor in plain wording', () => {
+  const plain = { plain: true };
+
+  it('names no block of a cycle limit', () => {
+    const held = facts({
+      holds: ['cycle_limit'],
+      heldBlocks: [
+        { id: 'B4', addressee: 'curator' },
+        { id: 'B9', addressee: 'operator' },
+      ],
+    });
+    expect(waitsFor(held, 'UTC', plain)).toEqual({
+      kind: 'answer',
+      text: 'answer to the open cycle-limit or course-check question (curator)',
+      actor: 'curator',
+    });
+    expect(waitsFor(held, 'UTC').text).toBe('answer to B4, B9 (curator)');
+  });
+
+  it('gives no reason of a hold or of a waiting turn', () => {
+    const turn = { id: 'T4', column: 'dev', addressee: 'worker', byOperator: false } as const;
+    const held = facts({ holds: ['on_hold'], turn, hold: HOLD });
+    expect(waitsFor(held, 'UTC', plain)).toEqual({
+      kind: 'answer',
+      text: 'answer from outside the Board, on hold since 2026-01-05 09:00 (a human)',
+      actor: 'human',
+    });
+    expect(waitsFor(held, 'UTC').text).toContain('the reporter in the ticket');
+    const waits = facts({
+      turn: { ...turn, wait: { reason: 'CI on\nthe head', wakesAt: '2026-01-05T10:15:30.000Z' } },
+    });
+    expect(waitsFor(waits, 'UTC', plain)).toEqual({
+      kind: 'turn',
+      text: 'Dev turn T4 (worker), waiting until 2026-01-05 10:15',
+      actor: 'worker',
+    });
+    expect(waitsFor(waits, 'UTC').text).toContain('for CI on the head');
+  });
+
+  it('changes no other text', () => {
+    for (const [name, input] of rows) {
+      const text = waitsFor(input, 'UTC').text;
+      if (/B\d|outside the Board: |waiting until/.test(text)) continue;
+      expect(waitsFor(input, 'UTC', plain).text, name).toBe(text);
+    }
+  });
+});
+
 describe('waitsFor', () => {
   it.each(rows)('%s', (_name, input, expected) => {
     expect(waitsFor(input, 'UTC')).toEqual(expected);

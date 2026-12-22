@@ -371,7 +371,8 @@ export async function emit<K extends EventKind>(
   actor: ActorId = 'system',
 ): Promise<void> {
   const parsed = parseActorId(actor);
-  if (parsed === null) throw new Error('Invalid journal actor');
+  // An integration only reads: nothing it causes is journaled in its name.
+  if (parsed === null || parsed.actor === 'integration') throw new Error('Invalid journal actor');
   // Linking or unlinking work changes which absence the next complete source polls must prove.
   if (
     taskId !== null &&

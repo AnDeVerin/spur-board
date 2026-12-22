@@ -48,6 +48,8 @@ export interface AuthorizationState {
   readonly config: Config;
   readonly target: ResolvedTarget;
   readonly mode?: string;
+  /** The projects of an integration caller, read in the operation's transaction; else absent. */
+  readonly scope?: ReadonlySet<string> | undefined;
 }
 
 export type AuthorizationDecision =
@@ -177,7 +179,7 @@ function matches(
   rule: GrantRule,
   actor: ActorId,
   target: AuthorizationTarget,
-  config: Config,
+  { config, scope }: AuthorizationState,
 ): boolean {
   const parsed = parseActorId(actor);
   switch (rule.grant) {
@@ -224,11 +226,15 @@ function matches(
     }
     case 'block-author':
       return blockAuthor(actor, target, config);
+    case 'integration':
+      return parsed?.actor === 'integration' && scope?.has(target.project) === true;
   }
 }
 
+/** Names the roles a caller of the agent API or the web can hold; an integration is none. */
 function forbidden(rules: readonly GrantRule[]): AuthorizationDecision {
-  const roles = [...new Set(rules.map((rule) => rule.grant))].join(', ') || 'none';
+  const grants = rules.map((rule) => rule.grant).filter((grant) => grant !== 'integration');
+  const roles = [...new Set(grants)].join(', ') || 'none';
   return { status: 'denied', code: 'forbidden', hint: `Allowed role: ${roles}.` };
 }
 
@@ -254,7 +260,7 @@ export function authorize(
     rule.blockTypes === undefined || (block !== null && rule.blockTypes.includes(block.type));
   const holds = (rule: GrantRule) =>
     (rule.flows === undefined || (target.task !== null && rule.flows.includes(target.task.flow))) &&
-    matches(rule, actor, target, state.config);
+    matches(rule, actor, target, state);
   if (rules.some((rule) => fits(rule) && holds(rule))) return { status: 'allowed' };
   if (block === null) return forbidden(rules);
 

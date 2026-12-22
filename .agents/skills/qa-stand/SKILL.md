@@ -1,6 +1,6 @@
 ---
 name: qa-stand
-description: Run a disposable board stand for QA - up, down, status, logs, roles, refusals, cleanup; reached only by pnpm stand board|mcp and its webUrl. Use when you test board behaviour on a stand or run pnpm stand. Don't use for seeding state or fakes (use qa-seed) or evidence and outcome (use qa-report).
+description: Run a disposable stand for QA - up, down, status, logs, roles, refusals, cleanup; reached by pnpm stand board|mcp, webUrl and integrationsUrl. Use when you test board behaviour on a stand or run pnpm stand. Don't use for seeding state or fakes (use qa-seed) or evidence and outcome (use qa-report).
 ---
 
 # QA stand
@@ -17,6 +17,8 @@ A stand is a disposable board with fake Slack, Spur and GitHub APIs
 - The JSON adds `webUrl` when the live `web.publicOrigin` has `{port}`; otherwise `up` says so
   on stderr and the stand is API-only. Build the UI first and `reset` after a rebuild
   (`docs/contributing/qa-stand.md`, Browser QA).
+- The JSON also has `integrationsUrl`, the integration listener; its port changes with every `reset`
+  and `seed`. How to call it: `docs/contributing/qa-stand.md`.
 - Commands find stands under the real path of `TMPDIR`: run them all with one `TMPDIR`. One live
   stand is picked by itself; several need `--home <dir>`.
 - Check the stand with `pnpm stand status` and read its logs with `pnpm stand logs`.
@@ -43,7 +45,8 @@ A stand is a disposable board with fake Slack, Spur and GitHub APIs
 
 ## Live board
 
-- `pnpm stand board` and `pnpm stand mcp` are the only ways to reach a stand; a browser opens
+- `pnpm stand board`, `pnpm stand mcp` and `curl` to its `integrationsUrl` are the only ways to
+  reach a stand; a browser opens
   the build only at the `webUrl` that `up` printed, never the live board's web address;
   prototype static files may use a loopback static server
   (`.agents/skills/qa-report/references/prototype-vs-build.md`).

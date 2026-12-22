@@ -96,12 +96,18 @@ const wait = (kind: WaitsForKind, text: string, actor: WaitsFor['actor'] = null)
 /** A wait before its actor joins the text: a gate shows the bare text. */
 type Wait = [kind: WaitsForKind, text: string, actor: WaitsFor['actor']];
 
+/** How `waitsFor` words a wait. `plain`: without block IDs and the reasons people and agents gave. */
+interface Wording {
+  plain?: boolean;
+}
+
 /** The open turn, its actor the operator who took it over, and its holder's wait on one line. */
-function turnWait(turn: TurnFacts, tz: string): WaitsFor {
+function turnWait(turn: TurnFacts, tz: string, { plain }: Wording): WaitsFor {
   const actor = turn.byOperator ? 'operator' : turn.addressee;
   const line = wait('turn', `${columnName(turn.column)} turn ${turn.id}`, actor);
   if (turn.wait === undefined) return line;
   const until = formatInstant(turn.wait.wakesAt, tz);
+  if (plain === true) return { ...line, text: `${line.text}, waiting until ${until}` };
   const reason = turn.wait.reason.replace(/\s+/g, ' ').trim();
   return { ...line, text: `${line.text}, waiting until ${until} for ${reason}` };
 }
@@ -237,7 +243,7 @@ export function reviewsWait(facts: ReviewsWaitFacts): WaitsFor {
 }
 
 /** What the task waits for: the first rung of the ladder that matches, times in the zone `tz`. */
-export function waitsFor(facts: WaitsForFacts, tz: string): WaitsFor {
+export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}): WaitsFor {
   if (facts.project === null) return wait('config', 'the project in config.yaml', 'operator');
   if (facts.archived)
     return wait(
@@ -259,7 +265,9 @@ export function waitsFor(facts: WaitsForFacts, tz: string): WaitsFor {
       ? wait('answer', 'clearing of the cycle-limit or course-check item', 'operator')
       : wait(
           'answer',
-          `answer to ${facts.heldBlocks.map((block) => block.id).join(', ')}`,
+          wording.plain === true
+            ? 'answer to the open cycle-limit or course-check question'
+            : `answer to ${facts.heldBlocks.map((block) => block.id).join(', ')}`,
           first.addressee,
         );
   }
@@ -267,10 +275,10 @@ export function waitsFor(facts: WaitsForFacts, tz: string): WaitsFor {
     return facts.hold?.addressee === facts.turn.addressee
       ? wait(
           'answer',
-          `answer from outside the Board: ${facts.hold.reason.replace(/\s+/g, ' ').trim()}, on hold since ${formatInstant(facts.hold.since, tz)}`,
+          `answer from outside the Board${wording.plain === true ? '' : `: ${facts.hold.reason.replace(/\s+/g, ' ').trim()}`}, on hold since ${formatInstant(facts.hold.since, tz)}`,
           'human',
         )
-      : turnWait(facts.turn, tz);
+      : turnWait(facts.turn, tz, wording);
   if (holds.includes('spur_blind')) return wait('spur', 'Spur to be readable');
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;

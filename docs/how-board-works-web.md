@@ -13,7 +13,8 @@ section, `inbox.ack` also from **Mark as read** in Comments, `task.wait` from it
 menu, a drop on another part or the task view.
 The Board reorders a task within its column through `task.order` in Manual order: a drag,
 `Alt+Up` or `Alt+Down`, or the card menu.
-Token and skill routes stay on the agent API. The web listener is off by default
+Token and skill routes stay on the agent API. External services read through a separate listener
+with its own read-only tokens (`integrations.port`, `docs/integrations.md`). The web listener is off by default
 and a failed bind does not stop the agent API.
 
 A private-network proxy must preserve Host. Exact Origin, Host, JSON and fetch-metadata checks

@@ -294,13 +294,14 @@ function target(home: string | undefined): StandManifest {
 }
 
 function publicView(manifest: StandManifest): Record<string, unknown> {
-  const { id, home, pid, daemonUrl, webUrl, controlUrl, scenario } = manifest;
+  const { id, home, pid, daemonUrl, webUrl, integrationsUrl, controlUrl, scenario } = manifest;
   return {
     id,
     home,
     pid,
     daemonUrl,
     ...(webUrl === undefined ? {} : { webUrl }),
+    ...(integrationsUrl === undefined ? {} : { integrationsUrl }),
     controlUrl,
     ...(scenario === undefined ? {} : { scenario }),
   };
