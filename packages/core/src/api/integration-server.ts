@@ -57,7 +57,7 @@ interface RequestState {
 /** One answer for a mutation, an unlisted or unknown operation and an unknown route. */
 const notServed = () => new CommandError('not_found', 'This route is not available.');
 
-function rateLimited(reply: FastifyReply, seconds: number, hint: string): never {
+function overLimit(reply: FastifyReply, seconds: number, hint: string): never {
   reply.header('retry-after', String(seconds));
   throw new CommandError('rate_limited', hint);
 }
@@ -156,7 +156,7 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
     if (state.closed) return;
     const wait = limiter.admit(name);
     if (wait !== null)
-      rateLimited(
+      overLimit(
         reply,
         wait,
         'Wait at least the Retry-After seconds: this token is over its request limits.',
@@ -200,7 +200,7 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
     if (token !== null) return token.name;
     const wait = limiter.refused(request.socket.remoteAddress ?? '');
     if (wait !== null)
-      rateLimited(
+      overLimit(
         reply,
         wait,
         'Wait at least the Retry-After seconds: this address sent too many refused bearers.',
