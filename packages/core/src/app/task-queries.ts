@@ -34,6 +34,7 @@ import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
 import { storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
+import { linkedPrFacts } from './status-views.ts';
 import { inboxCancellations, otherFlowTasks } from './review-rounds.ts';
 import { reviewsTaskWait, reviewsView } from './review-tasks.ts';
 import { submittedWithoutCommit } from './submit-without-commit.ts';
@@ -319,6 +320,28 @@ export function createTaskQueries(deps: {
       }
       const subject = taskSubject(task);
       const readers = await unreadBy(trx, config, task, comments);
+      const prFacts =
+        input.includePrFacts === true
+          ? await linkedPrFacts(
+              trx,
+              links.flatMap((link) =>
+                link.entity === 'pr' && link.repo !== null && link.number !== null
+                  ? [{ repo: link.repo, number: link.number }]
+                  : [],
+              ),
+              {
+                config,
+                now: clock.now(),
+                sources: new Map(
+                  (await trx.selectFrom('source_state').selectAll().execute()).map((row) => [
+                    row.source,
+                    row,
+                  ]),
+                ),
+                approvalWatch: watch,
+              },
+            )
+          : undefined;
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
@@ -333,6 +356,7 @@ export function createTaskQueries(deps: {
             ...(views === undefined ? {} : { approvals: views }),
           };
         }),
+        ...(prFacts === undefined ? {} : { prFacts }),
         blocks,
         comments: withoutBlockOpenings(comments, blocks).map((comment) =>
           commentView(comment, subject, readers.get(comment.id)),

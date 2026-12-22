@@ -19,7 +19,6 @@ import type { z } from 'zod';
 import { modeOf } from '../domain/flows.ts';
 import { parseJson } from '../store/json.ts';
 import type { Store } from '../store/store.ts';
-import { approvalViews } from './approval-watch.ts';
 import { projectForSource } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { readOpenHolds } from './holds.ts';
@@ -39,7 +38,7 @@ import {
   readStatusReturns,
   readStatusTurns,
   sessionView,
-  summarizePr,
+  linkedPrFacts,
   sourceInterval,
   sourceView,
   unlinkedSessionView,
@@ -179,31 +178,25 @@ export async function getStatus(
       .execute();
     const links = taskLinks.filter((link) => link.banned === 0);
     const project = config.projects.find((entry) => entry.id === task.project);
-    const prs: PrFacts[] = [];
-    const summaries = [];
     const sessions: SessionFacts[] = [];
     const sessionStates: { fact: SessionFacts; absentSince: string | null }[] = [];
+    const prLinks = links.flatMap((link) =>
+      link.entity === 'pr' && link.repo !== null && link.number !== null
+        ? [{ repo: link.repo, number: link.number }]
+        : [],
+    );
+    const prEntries = await linkedPrFacts(store.db, prLinks, {
+      config,
+      now: clock.now(),
+      sources: sourceById,
+      approvalWatch: project?.approvalWatch,
+    });
+    const prs: PrFacts[] = prEntries.flatMap((entry) =>
+      entry.facts === null ? [] : [entry.facts],
+    );
+    const summaries = prEntries.flatMap((entry) => (entry.summary === null ? [] : [entry.summary]));
     for (const link of links) {
-      if (link.entity === 'pr' && link.repo !== null && link.number !== null) {
-        const snapshot = await store.db
-          .selectFrom('pr_snapshot')
-          .select(['detail', 'source', 'observed_at'])
-          .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
-          .where('number', '=', link.number)
-          .executeTakeFirst();
-        if (snapshot !== undefined) {
-          const fact = parseJson(prFactsSchema, snapshot.detail);
-          prs.push(fact);
-          const source = sourceById.get(snapshot.source);
-          const unconfirmed =
-            source === undefined ||
-            source.blind_reason !== null ||
-            clock.now() - Date.parse(snapshot.observed_at) >
-              config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
-          const approvals = await approvalViews(store.db, fact, project?.approvalWatch);
-          summaries.push(summarizePr(fact, snapshot.observed_at, unconfirmed, approvals));
-        }
-      } else if (link.entity === 'session' && link.session_id !== null) {
+      if (link.entity === 'session' && link.session_id !== null) {
         const snapshot = await store.db
           .selectFrom('session_snapshot')
           .select(['detail', 'absent_since'])

@@ -53,6 +53,9 @@ URLs (also before observation), and effective session IDs. Banned links are excl
 session navigation. This replaces the former detail-only association array; use `board task PROJ-123`
 for the detailed association list. `board status --detail` adds full ticket, PR and session facts
 and, on a reviews task, [`review`](how-board-works-reviews-done.md).
+`board task PROJ-123 --include-pr-facts` gives one task the same stored PR facts and summary in
+`prFacts`, one entry per effective PR link, with `facts` and `summary` null for a PR not observed
+yet; it reads no GitHub unless `--refresh` is given too.
 Plain `board status` unlinked session rows carry id, spurProject, branch, state and since, plus
 lifecycle and health while live. Detail unlinked session rows are the exception: once one has
 ended or left Spur's list, its row drops health, health since and rate limit reset time, and keeps

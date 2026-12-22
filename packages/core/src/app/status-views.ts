@@ -8,6 +8,7 @@ import {
   MIRROR_FAILURE_CODES,
   MIRROR_FAILURES,
   eventPayloadSchemas,
+  prFactsSchema,
   type ActorId,
   type AddresseeRole,
   type ColumnId,
@@ -18,9 +19,10 @@ import {
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import type { z } from 'zod';
 import { VERDICT, countedChecks } from '../domain/gates.ts';
+import { parseJson } from '../store/json.ts';
 import type { Store } from '../store/store.ts';
-import type { ApprovalView } from './approval-watch.ts';
-import { eventActor, parseDefaultBranch, projectForSource } from './board-utils.ts';
+import { approvalViews, type ApprovalView } from './approval-watch.ts';
+import { eventActor, parseDefaultBranch, projectForSource, type Trx } from './board-utils.ts';
 import { earliestTime } from './doorbells.ts';
 import { turnWaitView } from './turn-waits.ts';
 
@@ -33,7 +35,7 @@ export function columnGroupViews() {
 }
 
 /** Factual PR rollup; the caller owns snapshot freshness and all reads, `approvals` included. */
-export function summarizePr(
+function summarizePr(
   fact: PrFacts,
   factAt: string,
   unconfirmed: boolean,
@@ -68,6 +70,52 @@ export function summarizePr(
     unconfirmed,
     ...(approvals.length === 0 ? {} : { approvals }),
   };
+}
+
+/**
+ * The stored facts and summary of each PR link, in the order given, as `status.get` shows them:
+ * a snapshot is unconfirmed when its source is missing or blind or it is older than the stale
+ * threshold. A link not observed yet gets null for both.
+ */
+export async function linkedPrFacts(
+  db: Trx,
+  links: readonly { repo: string; number: number }[],
+  deps: {
+    config: Config;
+    now: number;
+    sources: ReadonlyMap<string, Row<'source_state'>>;
+    approvalWatch: readonly string[] | undefined;
+  },
+) {
+  const { config, now, sources } = deps;
+  const entries = [];
+  for (const link of links) {
+    const snapshot = await db
+      .selectFrom('pr_snapshot')
+      .select(['detail', 'source', 'observed_at'])
+      .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
+      .where('number', '=', link.number)
+      .executeTakeFirst();
+    if (snapshot === undefined) {
+      entries.push({ repo: link.repo, number: link.number, facts: null, summary: null });
+      continue;
+    }
+    const fact = parseJson(prFactsSchema, snapshot.detail);
+    const source = sources.get(snapshot.source);
+    const unconfirmed =
+      source === undefined ||
+      source.blind_reason !== null ||
+      now - Date.parse(snapshot.observed_at) >
+        config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
+    const approvals = await approvalViews(db, fact, deps.approvalWatch);
+    entries.push({
+      repo: link.repo,
+      number: link.number,
+      facts: fact,
+      summary: summarizePr(fact, snapshot.observed_at, unconfirmed, approvals),
+    });
+  }
+  return entries;
 }
 
 /** Load compact unclosed turn scalars once for the visible page. */

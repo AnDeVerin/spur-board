@@ -836,6 +836,7 @@ describe('authorize catalog grants', () => {
       'for',
       'end',
       'watch',
+      'includePrFacts',
     ];
     const keys = new Set<string>();
     for (const entry of OPERATIONS) {
