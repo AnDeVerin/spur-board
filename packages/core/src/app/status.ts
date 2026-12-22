@@ -178,25 +178,22 @@ export async function getStatus(
       .execute();
     const links = taskLinks.filter((link) => link.banned === 0);
     const project = config.projects.find((entry) => entry.id === task.project);
+    const prs: PrFacts[] = [];
+    const summaries = [];
     const sessions: SessionFacts[] = [];
     const sessionStates: { fact: SessionFacts; absentSince: string | null }[] = [];
-    const prLinks = links.flatMap((link) =>
-      link.entity === 'pr' && link.repo !== null && link.number !== null
-        ? [{ repo: link.repo, number: link.number }]
-        : [],
-    );
-    const prEntries = await linkedPrFacts(store.db, prLinks, {
-      config,
-      clock,
-      sources: sourceById,
-      approvalWatch: project?.approvalWatch,
-    });
-    const prs: PrFacts[] = prEntries.flatMap((entry) =>
-      entry.facts === null ? [] : [entry.facts],
-    );
-    const summaries = prEntries.flatMap((entry) => (entry.summary === null ? [] : [entry.summary]));
     for (const link of links) {
-      if (link.entity === 'session' && link.session_id !== null) {
+      if (link.entity === 'pr' && link.repo !== null && link.number !== null) {
+        const pr = await linkedPrFacts(
+          store.db,
+          { repo: link.repo, number: link.number },
+          { config, clock, sources: sourceById, approvalWatch: project?.approvalWatch },
+        );
+        if (pr !== null) {
+          prs.push(pr.facts);
+          summaries.push(pr.summary);
+        }
+      } else if (link.entity === 'session' && link.session_id !== null) {
         const snapshot = await store.db
           .selectFrom('session_snapshot')
           .select(['detail', 'absent_since'])

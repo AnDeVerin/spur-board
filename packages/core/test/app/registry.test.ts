@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { Kysely, SqliteDialect } from 'kysely';
 import type { Tables } from '../../src/store/schema.ts';
 import { getStatus } from '../../src/app/status.ts';
-import { linkedPrFacts, sourceInterval } from '../../src/app/status-views.ts';
+import { sourceInterval } from '../../src/app/status-views.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { CHECK_STATES, OPERATIONS, configSchema, roleCanUseOperation } from '@spur-board/contracts';
 import { afterEach, expect, expectTypeOf, it } from 'vitest';
@@ -3044,7 +3044,7 @@ it('loads compact turns once per page with newest turn notices and unchanged tas
 });
 
 it('summarizes each observed PR without gates and exposes effective navigation before observation', async () => {
-  const store = openTempStore('board-status-summary-').store;
+  const { store, file } = openTempStore('board-status-summary-');
   stores.push(store);
   const at = new Date(clock.now()).toISOString();
   const head = 'a'.repeat(40);
@@ -3233,20 +3233,6 @@ it('summarizes each observed PR without gates and exposes effective navigation b
   const fresh = await prFacts();
   expect(fresh?.[1]?.facts?.feedbackComplete).toBe(false);
   expect(fresh?.map((entry) => entry.summary?.factAt)).toEqual([at, at, undefined]);
-  // The stale threshold passes between the two snapshot reads: only the first is still confirmed.
-  let now = clock.now() + config.thresholds.staleMultiplier * sourceInterval(config, source);
-  const sources = await store.db.selectFrom('source_state').selectAll().execute();
-  const crossing = await linkedPrFacts(
-    store.db,
-    [1, 2].map((number) => ({ repo: 'o/first', number })),
-    {
-      config,
-      clock: { now: () => now++ },
-      sources: new Map(sources.map((row) => [row.source, row])),
-      approvalWatch: undefined,
-    },
-  );
-  expect(crossing.map((entry) => entry.summary?.unconfirmed)).toEqual([false, true]);
   // The older approval has no stored pair yet: it shows no counts (not read yet).
   const approvals = [
     {
@@ -3318,6 +3304,44 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     .execute();
   expect((await read()).tasks[0]?.prSummary?.every((pr) => pr.unconfirmed)).toBe(true);
   expect(await unconfirmed()).toEqual([true, true]);
+
+  // Status reads links in order and the clock after each PR snapshot, so a PR whose stale threshold
+  // passes during an earlier read, or its own, is unconfirmed. Links: PRs 1 and 3, a session, PR 2.
+  await store.db.updateTable('source_state').set({ blind_reason: null }).execute();
+  await store.db.updateTable('pr_snapshot').set({ observed_at: at }).execute();
+  await store.db.updateTable('link').set({ id: 1000 }).where('number', '=', 2).execute();
+  const threshold =
+    clock.now() + config.thresholds.staleMultiplier * sourceInterval(config, source);
+  for (const [text, reads] of [
+    ['from "session_snapshot" where "id" =', 1],
+    ['from "pr_snapshot" where lower(repo)', 3],
+  ] as const) {
+    let seen = 0;
+    const db = new Kysely<Tables>({
+      dialect: new SqliteDialect({
+        database: new Database(file, { readonly: true, fileMustExist: true }),
+      }),
+      log: (event) => {
+        if (event.query.sql.includes(text)) seen += 1;
+      },
+    });
+    try {
+      const passing = { now: () => threshold + (seen >= reads ? 1 : 0) };
+      const got = await getStatus({
+        store: { db },
+        config,
+        clock: passing,
+        completeSince: new Map(),
+      });
+      const row = got.tasks.find((task) => task.key === 'o/first#1');
+      expect(row?.prSummary?.map((pr) => [pr.number, pr.unconfirmed])).toEqual([
+        [1, false],
+        [2, true],
+      ]);
+    } finally {
+      await db.destroy();
+    }
+  }
 });
 
 it('reports a GitHub Project mirror in config.get, status.get and columns.describe by one health rule', async () => {

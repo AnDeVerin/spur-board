@@ -320,28 +320,17 @@ export function createTaskQueries(deps: {
       }
       const subject = taskSubject(task);
       const readers = await unreadBy(trx, config, task, comments);
-      const prFacts =
-        input.includePrFacts === true
-          ? await linkedPrFacts(
-              trx,
-              links.flatMap((link) =>
-                link.entity === 'pr' && link.repo !== null && link.number !== null
-                  ? [{ repo: link.repo, number: link.number }]
-                  : [],
-              ),
-              {
-                config,
-                clock,
-                sources: new Map(
-                  (await trx.selectFrom('source_state').selectAll().execute()).map((row) => [
-                    row.source,
-                    row,
-                  ]),
-                ),
-                approvalWatch: watch,
-              },
-            )
-          : undefined;
+      const prFacts = [];
+      if (input.includePrFacts === true) {
+        const states = await trx.selectFrom('source_state').selectAll().execute();
+        const sources = new Map(states.map((row) => [row.source, row]));
+        for (const { entity, repo, number } of links) {
+          if (entity !== 'pr' || repo === null || number === null) continue;
+          const deps = { config, clock, sources, approvalWatch: watch };
+          const pr = await linkedPrFacts(trx, { repo, number }, deps);
+          prFacts.push({ repo, number, facts: pr?.facts ?? null, summary: pr?.summary ?? null });
+        }
+      }
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
@@ -356,7 +345,7 @@ export function createTaskQueries(deps: {
             ...(views === undefined ? {} : { approvals: views }),
           };
         }),
-        ...(prFacts === undefined ? {} : { prFacts }),
+        ...(input.includePrFacts === true ? { prFacts } : {}),
         blocks,
         comments: withoutBlockOpenings(comments, blocks).map((comment) =>
           commentView(comment, subject, readers.get(comment.id)),

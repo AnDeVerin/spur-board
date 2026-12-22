@@ -73,14 +73,13 @@ function summarizePr(
 }
 
 /**
- * The stored facts and summary of each PR link, in the order given, as `status.get` shows them:
- * a snapshot is unconfirmed when its source is missing or blind or it is older than the stale
- * threshold. The clock is read after each snapshot, so one that turns stale during the reads is
- * not shown as confirmed. A link not observed yet gets null for both.
+ * The stored facts and summary of one linked PR, as `status.get` shows them, or null before it is
+ * observed: a snapshot is unconfirmed when its source is missing or blind or it is older than the
+ * stale threshold. The clock is read after the snapshot, so call this per link, in link order.
  */
 export async function linkedPrFacts(
   db: Trx,
-  links: readonly { repo: string; number: number }[],
+  link: { repo: string; number: number },
   deps: {
     config: Config;
     clock: { now(): number };
@@ -89,34 +88,22 @@ export async function linkedPrFacts(
   },
 ) {
   const { config, clock, sources } = deps;
-  const entries = [];
-  for (const link of links) {
-    const snapshot = await db
-      .selectFrom('pr_snapshot')
-      .select(['detail', 'source', 'observed_at'])
-      .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
-      .where('number', '=', link.number)
-      .executeTakeFirst();
-    if (snapshot === undefined) {
-      entries.push({ repo: link.repo, number: link.number, facts: null, summary: null });
-      continue;
-    }
-    const fact = parseJson(prFactsSchema, snapshot.detail);
-    const source = sources.get(snapshot.source);
-    const unconfirmed =
-      source === undefined ||
-      source.blind_reason !== null ||
-      clock.now() - Date.parse(snapshot.observed_at) >
-        config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
-    const approvals = await approvalViews(db, fact, deps.approvalWatch);
-    entries.push({
-      repo: link.repo,
-      number: link.number,
-      facts: fact,
-      summary: summarizePr(fact, snapshot.observed_at, unconfirmed, approvals),
-    });
-  }
-  return entries;
+  const snapshot = await db
+    .selectFrom('pr_snapshot')
+    .select(['detail', 'source', 'observed_at'])
+    .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
+    .where('number', '=', link.number)
+    .executeTakeFirst();
+  if (snapshot === undefined) return null;
+  const facts = parseJson(prFactsSchema, snapshot.detail);
+  const source = sources.get(snapshot.source);
+  const unconfirmed =
+    source === undefined ||
+    source.blind_reason !== null ||
+    clock.now() - Date.parse(snapshot.observed_at) >
+      config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
+  const approvals = await approvalViews(db, facts, deps.approvalWatch);
+  return { facts, summary: summarizePr(facts, snapshot.observed_at, unconfirmed, approvals) };
 }
 
 /** Load compact unclosed turn scalars once for the visible page. */
