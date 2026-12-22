@@ -23,7 +23,8 @@ that changes these rules updates this skill in the same PR.
   `structuredContent`. Change the catalog output, not the tool.
 - Two operations have a detailed mode, off by default: `status.get` compact rows include turns, PR summaries and navigation links; `detail`
   adds full facts. `task.get` always returns the open turn; its `why` starts with
-  `waitsFor` and adds the gates, holds, open turn and last moves, and its `detail` adds the last 5 closed turns.
+  `waitsFor` and adds the gates, holds, open turn and last moves, and its `detail` adds the last 5 closed turns;
+  its `includePrFacts` adds the stored facts and summary of each linked PR, as `status.get` `detail` shows them.
   A reviews task always lists its `rounds`, uncapped.
   The `status.get` default size budget is pinned in `packages/core/test/app/registry.test.ts`.
 - No operation has a limit, cursor or pagination; the unlinked rows of `status.get` have no
