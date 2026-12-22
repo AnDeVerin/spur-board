@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.43.0](https://github.com/AnDeVerin/spur-board/compare/v1.42.0...v1.43.0) (2026-12-22)
+
+### Features
+
+* **core:** [#1102](https://github.com/AnDeVerin/spur-board/issues/1102) read-only integration token on its own loopback listener ([#1106](https://github.com/AnDeVerin/spur-board/issues/1106)) ([d7a2f73](https://github.com/AnDeVerin/spur-board/commit/d7a2f73bcf7ca7409989e14ab41f93259daaac42))
+
 ## [1.42.0](https://github.com/AnDeVerin/spur-board/compare/v1.41.2...v1.42.0) (2026-12-22)
 
 ### Features
