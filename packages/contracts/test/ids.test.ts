@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  ACTORS,
   type ActorId,
   actorIdSchema,
   blockIdSchema,
@@ -130,6 +131,27 @@ describe('actor id', () => {
     expect(parseActorId(text)).toEqual(parsed);
     expect(encodeActorId(parsed)).toBe(text);
     expect(actorIdSchema.parse(text)).toBe(text);
+  });
+
+  it('parses an integration by its token name; the journal actors stay closed', () => {
+    for (const name of ['review-watch', 'A.b_c-1', 'x'.repeat(64)]) {
+      const text = `integration:${name}`;
+      expect(actorIdSchema.parse(text)).toBe(text);
+      expect(parseActorId(text)).toEqual({ actor: 'integration', name });
+    }
+    // The journal actor list stays closed, so the encoder has no integration form.
+    expect(ACTORS).toEqual(['operator', 'agent', 'system']);
+  });
+
+  it.each([
+    'integration:',
+    'integration:a/b',
+    'integration:a b',
+    `integration:${'x'.repeat(65)}`,
+    'integration',
+  ])('rejects the integration id %j', (text) => {
+    expect(parseActorId(text)).toBeNull();
+    expect(actorIdSchema.safeParse(text).success).toBe(false);
   });
 
   it.each(['agent:/', 'agent:a/', 'agent:/b', 'agent:a/b/c', 'agent:a b/c', 'Operator'])(

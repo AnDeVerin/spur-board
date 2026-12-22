@@ -1324,6 +1324,18 @@ const configObject = z.strictObject({
         ),
     })
     .prefault({}),
+  integrations: z
+    .strictObject({
+      port: z
+        .int()
+        .min(0)
+        .max(65_535)
+        .optional()
+        .describe(
+          'Optional port of the read-only listener for integration tokens, on 127.0.0.1 only (0 assigns a free port); omitted means off. A port other than 0 must differ from http.port and web.port.',
+        ),
+    })
+    .prefault({}),
   stand: z
     .strictObject({
       portRange: z
@@ -1343,7 +1355,7 @@ const configObject = z.strictObject({
         })
         .optional()
         .describe(
-          'Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port and web.port; an omitted range preserves legacy configs and doctor warns on overlaps. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.',
+          'Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port and integrations.port; an omitted range preserves legacy configs and doctor warns on overlaps. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.',
         ),
     })
     .prefault({}),
@@ -1704,6 +1716,21 @@ export const configSchema = configObject
         message: 'Web port must differ from http.port',
       });
     }
+    // Port 0 assigns a free port, so it never clashes.
+    const integrationsPort = config.integrations.port;
+    if (integrationsPort !== undefined && integrationsPort !== 0) {
+      for (const [field, port] of [
+        ['http', config.http.port],
+        ['web', web.port],
+      ] as const) {
+        if (port !== integrationsPort) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: ['integrations', 'port'],
+          message: `Integrations port must differ from ${field}.port`,
+        });
+      }
+    }
     const range = config.stand.portRange;
     if (range !== undefined) {
       if (range.min > range.max) {
@@ -1716,6 +1743,7 @@ export const configSchema = configObject
       for (const [field, port] of [
         ['http', config.http.port],
         ['web', web.port],
+        ['integrations', integrationsPort],
       ] as const) {
         if (port !== undefined && port >= range.min && port <= range.max) {
           ctx.addIssue({

@@ -1,5 +1,5 @@
 {
-  "version": "691260bc13f778d4041fb030ceb7098568e8c221311f9fd1c562fb12723f0c49",
+  "version": "03c8334e8992f90d753374ddddd8934c32e973ff602e5ddc32aa8360b6575818",
   "grants": [
     "operator",
     "project-agent",
@@ -7,7 +7,8 @@
     "column-orchestrator",
     "task-curator",
     "block-addressee",
-    "block-author"
+    "block-author",
+    "integration"
   ],
   "exitCodes": {
     "ok": 0,
@@ -1494,7 +1495,7 @@
       "id": "status.get",
       "kind": "query",
       "description": "List items, freshness, service health, host metrics, tasks with columnEnteredAt, turns and PRs; detail adds facts.",
-      "grants": [{ "grant": "operator" }, { "grant": "project-agent" }],
+      "grants": [{ "grant": "operator" }, { "grant": "project-agent" }, { "grant": "integration" }],
       "preconditions": null,
       "errors": [
         "usage",
@@ -2557,9 +2558,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     "addressee": {
                       "type": "string",
@@ -2621,7 +2626,11 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
                       "description": "Who returned the task to Dev."
                     },
@@ -3620,6 +3629,10 @@
                                 {
                                   "type": "string",
                                   "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^integration:[A-Za-z0-9._-]{1,64}$"
                                 }
                               ],
                               "description": "Who returned the task to Dev."
@@ -3685,9 +3698,13 @@
                                     {
                                       "type": "string",
                                       "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^integration:[A-Za-z0-9._-]{1,64}$"
                                     }
                                   ],
-                                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                                 },
                                 "at": {
                                   "type": "string",
@@ -4956,7 +4973,7 @@
       "id": "task.get",
       "kind": "query",
       "description": "Show a task; refresh reads GitHub PRs.",
-      "grants": [{ "grant": "operator" }, { "grant": "project-agent" }],
+      "grants": [{ "grant": "operator" }, { "grant": "project-agent" }, { "grant": "integration" }],
       "preconditions": null,
       "errors": [
         "usage",
@@ -5549,9 +5566,10 @@
                               {
                                 "type": "string",
                                 "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                              }
+                              },
+                              { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                             ],
-                            "description": "Actor: operator, system, or agent:<project>/<session>."
+                            "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                           },
                           "at": {
                             "type": "string",
@@ -5685,7 +5703,8 @@
                           {
                             "type": "string",
                             "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                          }
+                          },
+                          { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                         ],
                         "description": "Who returned the task to Dev."
                       },
@@ -5837,9 +5856,10 @@
                             {
                               "type": "string",
                               "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                            }
+                            },
+                            { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                           ],
-                          "description": "Actor: operator, system, or agent:<project>/<session>."
+                          "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                         },
                         "at": {
                           "type": "string",
@@ -5970,7 +5990,11 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
                       "description": "Who returned the task to Dev."
                     },
@@ -6607,9 +6631,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "addressee": {
                   "type": "string",
@@ -6661,9 +6686,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     { "type": "null" }
                   ],
@@ -6746,9 +6775,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "at": {
                   "type": "string",
@@ -6782,9 +6812,10 @@
                           {
                             "type": "string",
                             "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                          }
+                          },
+                          { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                         ],
-                        "description": "Actor: operator, system, or agent:<project>/<session>."
+                        "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                       },
                       {
                         "type": "string",
@@ -6951,9 +6982,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   "addressee": {
                     "type": "string",
@@ -7333,7 +7365,8 @@
                               {
                                 "type": "string",
                                 "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                              }
+                              },
+                              { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                             ],
                             "description": "Who returned the task to Dev."
                           },
@@ -7398,9 +7431,13 @@
                                   {
                                     "type": "string",
                                     "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^integration:[A-Za-z0-9._-]{1,64}$"
                                   }
                                 ],
-                                "description": "Actor: operator, system, or agent:<project>/<session>."
+                                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                               },
                               "at": {
                                 "type": "string",
@@ -7513,9 +7550,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     "from": {
                       "type": "string",
@@ -7720,7 +7761,7 @@
       "id": "task.history",
       "kind": "query",
       "description": "List what happened to a task, oldest first by time, leaving out facts events with nothing new to name, such as an update time alone.",
-      "grants": [{ "grant": "operator" }, { "grant": "project-agent" }],
+      "grants": [{ "grant": "operator" }, { "grant": "project-agent" }, { "grant": "integration" }],
       "preconditions": null,
       "errors": [
         "usage",
@@ -7928,9 +7969,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "via": {
                   "description": "Channel the write arrived through, whoever the actor: web or slack, or cli or mcp as the board client reported it; absent for scheduled and board writes and older clients.",
@@ -8125,7 +8167,8 @@
                               "column-orchestrator",
                               "task-curator",
                               "block-addressee",
-                              "block-author"
+                              "block-author",
+                              "integration"
                             ],
                             "description": "Who the rule admits."
                           },
@@ -8433,9 +8476,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "at": {
                   "type": "string",
@@ -8469,9 +8513,10 @@
                           {
                             "type": "string",
                             "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                          }
+                          },
+                          { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                         ],
-                        "description": "Actor: operator, system, or agent:<project>/<session>."
+                        "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                       },
                       {
                         "type": "string",
@@ -8558,9 +8603,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "addressee": {
                   "type": "string",
@@ -8612,9 +8658,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     { "type": "null" }
                   ],
@@ -8801,7 +8851,11 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
                       "description": "Who returned the task to Dev."
                     },
@@ -8866,9 +8920,10 @@
                             {
                               "type": "string",
                               "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                            }
+                            },
+                            { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                           ],
-                          "description": "Actor: operator, system, or agent:<project>/<session>."
+                          "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                         },
                         "at": {
                           "type": "string",
@@ -9729,7 +9784,7 @@
     {
       "id": "token.list",
       "kind": "query",
-      "description": "List named operator tokens with their status and when each was created, approved and last used.",
+      "description": "List named tokens, operator and integration, with their status and when each was created, approved and last used.",
       "grants": [{ "grant": "operator" }],
       "preconditions": null,
       "errors": [
@@ -9744,7 +9799,7 @@
       "mcp": {
         "name": "token_list",
         "key": null,
-        "whenToUse": "Inspect named operator tokens, their status, and when each was approved and last used.",
+        "whenToUse": "Inspect named tokens, their status, and when each was approved and last used.",
         "whenNotToUse": "Use token_revoke to disable a token.",
         "destructive": false
       },
@@ -9752,7 +9807,7 @@
       "web": null,
       "examples": [
         {
-          "summary": "List operator tokens",
+          "summary": "List tokens",
           "input": {},
           "output": {
             "tokens": [
@@ -9763,6 +9818,16 @@
                 "createdAt": "2026-11-04T10:00:00.000Z",
                 "approvedAt": "2026-11-04T10:02:00.000Z",
                 "lastUsedAt": "2026-11-05T09:30:00.000Z"
+              },
+              {
+                "name": "review-watch",
+                "kind": "integration",
+                "projects": ["web"],
+                "folder": "workspace/review-watch",
+                "status": "approved",
+                "createdAt": "2026-11-04T11:00:00.000Z",
+                "approvedAt": "2026-11-04T11:01:00.000Z",
+                "lastUsedAt": null
               }
             ]
           }
@@ -9786,7 +9851,24 @@
                 "name": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Unique name of the operator token."
+                  "description": "Unique name of the token."
+                },
+                "kind": {
+                  "description": "Set on a read-only integration token; absent on an operator token.",
+                  "type": "string",
+                  "const": "integration"
+                },
+                "projects": {
+                  "description": "Projects an integration token may read; absent on an operator token.",
+                  "minItems": 1,
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "validUntil": {
+                  "description": "When an integration token stops working, ISO 8601 UTC; absent when it has no expiry and on an operator token.",
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
                 "folder": {
                   "type": "string",
@@ -9830,7 +9912,7 @@
               "required": ["name", "folder", "status", "createdAt", "approvedAt", "lastUsedAt"],
               "additionalProperties": false
             },
-            "description": "Named tokens in creation order."
+            "description": "Named tokens of both kinds in creation order."
           }
         },
         "required": ["tokens"],
@@ -9840,7 +9922,7 @@
     {
       "id": "token.revoke",
       "kind": "mutation",
-      "description": "Revoke a named operator token immediately.",
+      "description": "Revoke a named token, operator or integration, immediately.",
       "grants": [{ "grant": "operator" }],
       "preconditions": null,
       "errors": [
@@ -9857,7 +9939,7 @@
       "mcp": {
         "name": "token_revoke",
         "key": "idempotencyKey",
-        "whenToUse": "Disable a named operator token immediately.",
+        "whenToUse": "Disable a named token immediately.",
         "whenNotToUse": "Use token_list to inspect tokens without changing them.",
         "destructive": true
       },
@@ -9878,7 +9960,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1048576,
-            "description": "Unique name of the operator token."
+            "description": "Unique name of the token."
           }
         },
         "required": ["name"],
@@ -9888,11 +9970,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Unique name of the operator token."
-          },
+          "name": { "type": "string", "minLength": 1, "description": "Unique name of the token." },
           "status": {
             "type": "string",
             "enum": ["pending", "approved", "denied", "expired", "revoked"],
@@ -10799,9 +10877,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -10853,9 +10932,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -11017,9 +11097,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -11071,9 +11152,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -11226,9 +11308,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "at": {
                 "type": "string",
@@ -11259,9 +11342,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     {
                       "type": "string",
@@ -11422,9 +11509,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "at": {
                 "type": "string",
@@ -11455,9 +11543,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     {
                       "type": "string",
@@ -11628,9 +11720,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -11682,9 +11775,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -11919,9 +12013,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -11973,9 +12068,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -12240,9 +12336,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -12294,9 +12391,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -12499,9 +12597,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -12553,9 +12652,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -12626,9 +12726,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "at": {
                 "type": "string",
@@ -12659,9 +12760,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     {
                       "type": "string",
@@ -12818,9 +12923,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "at": {
                 "type": "string",
@@ -12851,9 +12957,13 @@
                       "anyOf": [
                         { "type": "string", "const": "operator" },
                         { "type": "string", "const": "system" },
-                        { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                        {
+                          "type": "string",
+                          "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
+                        },
+                        { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                       ],
-                      "description": "Actor: operator, system, or agent:<project>/<session>."
+                      "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                     },
                     {
                       "type": "string",
@@ -13023,9 +13133,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -13077,9 +13188,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -13165,9 +13277,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "at": {
                   "type": "string",
@@ -13201,9 +13314,10 @@
                           {
                             "type": "string",
                             "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$"
-                          }
+                          },
+                          { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                         ],
-                        "description": "Actor: operator, system, or agent:<project>/<session>."
+                        "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                       },
                       {
                         "type": "string",
@@ -13486,9 +13600,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -13540,9 +13655,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -14078,9 +14194,10 @@
                 "anyOf": [
                   { "type": "string", "const": "operator" },
                   { "type": "string", "const": "system" },
-                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                  { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                  { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                 ],
-                "description": "Actor: operator, system, or agent:<project>/<session>."
+                "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
               },
               "addressee": {
                 "type": "string",
@@ -14132,9 +14249,10 @@
                     "anyOf": [
                       { "type": "string", "const": "operator" },
                       { "type": "string", "const": "system" },
-                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                      { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                      { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                     ],
-                    "description": "Actor: operator, system, or agent:<project>/<session>."
+                    "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                   },
                   { "type": "null" }
                 ],
@@ -15391,9 +15509,10 @@
                   "anyOf": [
                     { "type": "string", "const": "operator" },
                     { "type": "string", "const": "system" },
-                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" }
+                    { "type": "string", "pattern": "^agent:[A-Za-z0-9._-]+\\/[A-Za-z0-9._-]+$" },
+                    { "type": "string", "pattern": "^integration:[A-Za-z0-9._-]{1,64}$" }
                   ],
-                  "description": "Actor: operator, system, or agent:<project>/<session>."
+                  "description": "Actor: operator, system, agent:<project>/<session>, or integration:<token name>."
                 },
                 "from": {
                   "type": "string",

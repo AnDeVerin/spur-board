@@ -335,9 +335,11 @@ const holdOutput = z.strictObject({
 const linkOutput = z.strictObject({ task: taskKeySchema, target });
 
 const operatorOrProjectAgent = [{ grant: 'operator' }, { grant: 'project-agent' }] as const;
+/** The reads the integration listener serves (`INTEGRATION_OPERATIONS`). */
+const integrationReadable = [...operatorOrProjectAgent, { grant: 'integration' }] as const;
 const operatorOnly = [{ grant: 'operator' }] as const;
 const tokenStatus = z.enum(TOKEN_STATUSES).describe('Current token state.');
-const tokenName = z.string().min(1).describe('Unique name of the operator token.');
+const tokenName = z.string().min(1).describe('Unique name of the token.');
 
 /** The M1 operations. CLI, MCP and the daemon route are generated from this list. */
 export const OPERATIONS = [
@@ -353,7 +355,7 @@ export const OPERATIONS = [
     },
     input: statusInputSchema,
     output: statusOutputSchema,
-    grants: operatorOrProjectAgent,
+    grants: integrationReadable,
     errors: ['not_found'],
     cli: { command: 'status', args: [] },
     slack: { kind: 'slash-command', usage: '/board status' },
@@ -479,7 +481,7 @@ export const OPERATIONS = [
     },
     input: taskGetInputSchema,
     output: taskGetOutputSchema,
-    grants: operatorOrProjectAgent,
+    grants: integrationReadable,
     errors: ['wrong_id_kind', 'not_found', 'github_unavailable'],
     cli: {
       command: 'task',
@@ -592,7 +594,7 @@ export const OPERATIONS = [
     },
     input: taskHistoryInputSchema,
     output: taskHistoryOutputSchema,
-    grants: operatorOrProjectAgent,
+    grants: integrationReadable,
     errors: ['wrong_id_kind', 'not_found'],
     cli: { command: 'task history', args: ['task'] },
     slack: { kind: 'slash-command', usage: '/board task <KEY> history' },
@@ -846,10 +848,9 @@ export const OPERATIONS = [
     id: 'token.list',
     kind: 'query',
     description:
-      'List named operator tokens with their status and when each was created, approved and last used.',
+      'List named tokens, operator and integration, with their status and when each was created, approved and last used.',
     mcp: {
-      whenToUse:
-        'Inspect named operator tokens, their status, and when each was approved and last used.',
+      whenToUse: 'Inspect named tokens, their status, and when each was approved and last used.',
       whenNotToUse: 'Use token_revoke to disable a token.',
     },
     input: z.strictObject({}),
@@ -858,6 +859,21 @@ export const OPERATIONS = [
         .array(
           z.strictObject({
             name: tokenName,
+            kind: z
+              .literal('integration')
+              .optional()
+              .describe('Set on a read-only integration token; absent on an operator token.'),
+            projects: z
+              .array(z.string().min(1))
+              .min(1)
+              .optional()
+              .describe('Projects an integration token may read; absent on an operator token.'),
+            validUntil: z.iso
+              .datetime()
+              .optional()
+              .describe(
+                'When an integration token stops working, ISO 8601 UTC; absent when it has no expiry and on an operator token.',
+              ),
             folder: z.string().min(1).describe('Folder where the token file was created.'),
             status: tokenStatus,
             createdAt: z.iso.datetime().describe('When the token was requested, ISO 8601 UTC.'),
@@ -875,7 +891,7 @@ export const OPERATIONS = [
               ),
           }),
         )
-        .describe('Named tokens in creation order.'),
+        .describe('Named tokens of both kinds in creation order.'),
     }),
     grants: operatorOnly,
     errors: [],
@@ -883,7 +899,7 @@ export const OPERATIONS = [
     slack: { kind: 'slash-command', usage: '/board tokens' },
     examples: [
       {
-        summary: 'List operator tokens',
+        summary: 'List tokens',
         input: {},
         output: {
           tokens: [
@@ -895,6 +911,16 @@ export const OPERATIONS = [
               approvedAt: '2026-11-04T10:02:00.000Z',
               lastUsedAt: '2026-11-05T09:30:00.000Z',
             },
+            {
+              name: 'review-watch',
+              kind: 'integration',
+              projects: ['web'],
+              folder: 'workspace/review-watch',
+              status: 'approved',
+              createdAt: '2026-11-04T11:00:00.000Z',
+              approvedAt: '2026-11-04T11:01:00.000Z',
+              lastUsedAt: null,
+            },
           ],
         },
       },
@@ -903,9 +929,9 @@ export const OPERATIONS = [
   defineOperation({
     id: 'token.revoke',
     kind: 'mutation',
-    description: 'Revoke a named operator token immediately.',
+    description: 'Revoke a named token, operator or integration, immediately.',
     mcp: {
-      whenToUse: 'Disable a named operator token immediately.',
+      whenToUse: 'Disable a named token immediately.',
       whenNotToUse: 'Use token_list to inspect tokens without changing them.',
     },
     input: z.strictObject({ name: tokenName.max(LEGACY_TOKEN_NAME_MAX) }),
