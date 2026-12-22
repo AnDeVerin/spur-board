@@ -19,6 +19,7 @@ import {
   registeredCommands,
   reviewsFlowExample,
 } from './gen-docs.ts';
+import { createProgram } from '../packages/cli/src/cli.ts';
 
 const cli = readFileSync(new URL('../docs/cli.md', import.meta.url), 'utf8');
 const configuration = readFileSync(new URL('../docs/configuration.md', import.meta.url), 'utf8');
@@ -318,6 +319,29 @@ describe('generated public references', () => {
       for (const option of command.options) expect(section).toContain(`\`${option.flags}\``);
     }
     expect(cli).not.toMatch(/ —$/m);
+  });
+
+  it('gives each setup command an example with the flags it demands and no other', async () => {
+    const root = createProgram({ io: { isTTY: false, stdout: () => {}, stderr: () => {} } });
+    const catalog = new Set<string>(OPERATIONS.map((operation) => operation.cli.command));
+    const setup = registeredCommands(root).filter(({ path }) => !catalog.has(path));
+    const examples = new Map<string, string>();
+    for (const { path, command } of setup) {
+      const section = cli.split(`### \`board ${path}\``)[1]?.split('\n### ')[0] ?? '';
+      const example = /^Example: `board ([^`]+)`$/m.exec(section)?.[1] ?? '';
+      examples.set(path, example);
+      // The parse is real, the command does not run: some of these act on the machine.
+      let parsed: Record<string, unknown> | undefined;
+      command.action(() => {
+        parsed = command.opts();
+      });
+      await root.parseAsync(example.split(' '), { from: 'user' });
+      expect(Object.keys(parsed ?? {}), example).toEqual(
+        command.options.filter((option) => option.mandatory).map((o) => o.attributeName()),
+      );
+    }
+    expect(examples.get('token create')).toBe('token create --name <name> --into <dir>');
+    expect(examples.get('slack manifest')).toBe('slack manifest');
   });
 
   it('documents config fields and every recognized secret name without values', () => {

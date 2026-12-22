@@ -1,0 +1,233 @@
+# Integration access
+
+An external service, such as one that watches review results, can read the Board with an
+integration token. The token is read-only, is limited to the projects it lists and works only on
+its own listener. It never acts as the operator.
+
+## Before you start
+
+The supported setup is an integration process on the Board host that reaches the listener on
+`127.0.0.1`. There is no option to bind another address.
+
+- The process must not be able to reach the web console without authentication. The optional web
+  listener has no login of its own, and any process on the host that can connect to `web.port`
+  acts as the operator for every project. Leave web off, or keep the process from connecting to
+  `web.port`.
+- Run the process under another OS user than the Board. A process of the Board's own user can read
+  the operator's token files and the database, and needs no integration token.
+- Approving a token needs Slack.
+
+See [SECURITY.md](../SECURITY.md#trust-model) for the limits.
+
+## Turn the listener on
+
+The listener is off until `integrations.port` is set in `config.yaml`:
+
+```yaml
+integrations:
+  port: 7788
+```
+
+A port other than 0 must differ from `http.port` and `web.port` and lie outside an
+explicit `stand.portRange`. Port 0 takes a free port. Restart the daemon with `board service restart`.
+
+The service log then has an `integrations listening` line with the port. When the port is taken it
+has `integrations listener failed` instead, and the rest of the Board keeps running. No doctor
+check covers this listener.
+
+## Issue a token
+
+On the Board host, choose an existing folder and request a token for one or more projects of
+`config.yaml`:
+
+```sh
+board token create --integration --name review-watch --projects web,api \
+  --into ./review-watch --expires 2027-01-31T18:00:00Z
+```
+
+- `--into` is required. The secret goes to `<folder>/.spur-board/integration-token`, mode `0600`.
+  An operator token in the same folder is not touched. The `board` CLI never uses the integration
+  file.
+- `--projects` takes project ids separated by commas.
+- `--expires` is optional; without it the token has no expiry. It takes an ISO 8601 time with an
+  offset.
+- `--name` must be new among operator and integration tokens.
+
+The command prints the request: its `name`, `status: pending`, `expiresAt` and `requestHash`. Here
+`expiresAt` is the end of the approval window, not the time you gave to `--expires`.
+
+A person approves the request in Slack within 15 minutes, or before the `--expires` time when that
+comes first. The message says that it is a read-only integration token and names its projects.
+Approve it only when its request hash equals the printed `requestHash`. The token does not work
+before that.
+
+Carry the secret to the integration yourself, for example by copying the file to a place only the
+integration's OS user can read. The Board stores only a hash and never sends the secret anywhere.
+
+## Scope
+
+The project list is fixed when the token is approved. For another list, issue another token.
+
+A listed project that leaves `config.yaml` is ignored: its tasks answer as if they did not exist,
+and the other projects stay readable. A token whose projects have all left gets `not_found` for
+every read.
+
+A repository or Spur project that two Board projects share does not widen the scope: tasks, links,
+history and task keys of a project outside the list stay out of the answers, apart from the free
+text named [below](#what-the-answers-leave-out).
+
+## Expiry and revocation
+
+Two times apply to a token:
+
+| Time            | Set by                | Effect                                                  |
+| --------------- | --------------------- | ------------------------------------------------------- |
+| Approval window | the Board, 15 minutes | an unapproved request lapses and its name is free again |
+| `--expires`     | you, optional         | an approved token stops working at that time            |
+
+`board token list` shows both kinds of token. An integration token has `kind: integration`, its
+`projects`, its `validUntil` when it has an expiry, and `lastUsedAt`, written at most once in 5
+minutes. Doctor's `operator.tokens` check also warns about an integration token nothing uses.
+
+Revoke a token with `board token revoke <name>`, or with the Revoke button on its Slack
+card or in the `/board tokens` list. The daemon reads the token on every call, so an expired or
+revoked token is refused on the next request. The name of a token that was once approved stays
+taken.
+
+When an update changed the database schema, as the one that adds this listener does,
+`board rollback` restores the database backup made before the update. Tokens issued after that
+update are then gone and their secrets stop working. Issue them again after the next update. Before a
+rollback to a version without this listener, remove `integrations` from `config.yaml`: that
+version refuses a key it does not know, and a rollback does not change the file.
+
+## Requests
+
+The listener serves `POST /v1/ops/<operation>` for three operations: `status.get`, `task.get` and
+`task.history`.
+
+- Send the token as `Authorization: Bearer <secret>`. An operator token does not work here, and an
+  `x-board-session` header has no effect. An integration token does not work on the agent API.
+- Call `127.0.0.1`, not `localhost`: `Host` must be exactly `127.0.0.1:<port>`.
+- A request with an `Origin` header is refused, and so is a body that is not `application/json`.
+- The body is `{"input": {...}}`. An input field that is not listed below is refused.
+
+A success answers `{"ok": true, "requestId": "...", "value": {...}}`; the fields below are those of
+`value`. The examples read the secret from a file and give the header to `curl` on stdin, so the
+secret is not in the command line or the shell history.
+
+### status.get
+
+Lists the tasks of the token's projects.
+
+```sh
+printf 'Authorization: Bearer %s\n' "$(cat integration-token)" |
+  curl -sS -H @- -H 'Content-Type: application/json' \
+    --data '{"input":{"project":"web","detail":true}}' \
+    http://127.0.0.1:7788/v1/ops/status.get
+```
+
+Input: `project`, optional, limits the tasks to one project; without it the answer has every project
+of the token. `detail`, optional, adds the fields marked below.
+
+| Field                 | Content                                                                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks[]`             | `key`, `project`, `column`                                                                                                                                                                      |
+| `tasks[].turn`        | `id`, `column` and `head` of the open turn, or null                                                                                                                                             |
+| `tasks[].prSummary`   | for each linked pull request: `repo`, `number`, `checks`, `mergeable`, `threads`, `reviewsOnHead`, `draft`, `factAt`, `unconfirmed` and, with an approval, `approvals`; null when none was read |
+| `tasks[].links.prs[]` | `repo`, `number`, `url`                                                                                                                                                                         |
+| `tasks[].prs[]`       | with `detail`: the pull request facts, see below                                                                                                                                                |
+| `tasks[].review`      | with `detail`, on a reviews task: `owner`, `enteredAt`, `round`, `due`, `waitsSince`, `headMoved`, `verdict`, `requestedAt`, `reviewer`, `roundRefusals`                                        |
+| `sources[]`           | the tracker and GitHub sources of every project of the token, whatever `project` says: `source`, `project`, `observedAt`, `lastCompleteAt`, `stale`, `warmingUp`                                |
+| `daemon.version`      | the version of the running daemon                                                                                                                                                               |
+
+Pull request facts are `repo`, `number`, `url`, `title`, `author`, `headSha`, `headBranch`, `state`,
+`draft`, `mergeable`, `mergeState`, `requiredChecks`, `checks`, `reviews`, `reviewThreads`,
+`reviewRequests`, `updatedAt`, `mergedAt`, `closedAt`, `feedback` and `feedbackComplete`. `feedback`
+lists comments and reviews without their text.
+
+### task.get
+
+Reads one task.
+
+```sh
+printf 'Authorization: Bearer %s\n' "$(cat integration-token)" |
+  curl -sS -H @- -H 'Content-Type: application/json' \
+    --data '{"input":{"task":"example-org/example-repo#42","why":true,"detail":true}}' \
+    http://127.0.0.1:7788/v1/ops/task.get
+```
+
+Input: `task`, the task key; `why` and `detail`, both optional, add the fields marked below.
+
+| Field             | Content                                                                                                                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `task`            | `key`, `project`, `column`                                                                                                                                                          |
+| `submission`      | the latest submission: `column`, `sha`, `at`, `basis`, `from`, `testedOrigin`, `pending`, `voided`; null when none                                                                  |
+| `links[]`         | the linked pull requests: `ref` and, when known, `state` and `approvals`                                                                                                            |
+| `turn`            | the open turn: `id`, `column`, `addressee`, `at`, `takenAt`, `closedAt`, `outcome`, `head`; null when none is open                                                                  |
+| `turns[]`         | with `detail`: the last 5 closed turns, newest first, with the same fields                                                                                                          |
+| `rounds[]`        | on a reviews task: `number`, `turn`, `head`, `startedBy`, `startedAt`, `endedAt`, `outcome`, `report` and, while a posted review is not reported, `unreported`                      |
+| `rounds[].report` | `verdict`, `sha`, `p1`, `p2`, `p3`, `note`, `reviewId`, `url`, `late`, `at` and, when they apply, `text`, `boardOnly` and `postedAt`; null when no report was sent                  |
+| `ownReviews[]`    | on a reviews task, the operator's own reviews: `state`, `head`, `at`, `url`                                                                                                         |
+| `missingRounds[]` | on a reviews task, the numbers of rounds whose review GitHub does not show                                                                                                          |
+| `why`             | with `why`: `waitsFor`, `column`, `dispatcher`, `holds`, `gates`, `checksWaivedBy`, `moves` and, when they apply, `pendingSubmit`, `submittedWithoutCommit`, `alsoOn` and `waiting` |
+
+### task.history
+
+Lists what happened to one task, oldest first.
+
+```sh
+printf 'Authorization: Bearer %s\n' "$(cat integration-token)" |
+  curl -sS -H @- -H 'Content-Type: application/json' \
+    --data '{"input":{"task":"example-org/example-repo#42"}}' \
+    http://127.0.0.1:7788/v1/ops/task.history
+```
+
+Input: `task`, the task key.
+
+| Field      | Content                               |
+| ---------- | ------------------------------------- |
+| `task`     | `key`, `project`, `column`            |
+| `events[]` | `at`, `kind` and a one-line `summary` |
+
+Only these kinds are listed: `checks_changed`, `head_moved`, `mergeable_changed`,
+`pr_state_changed`, `review_submitted`, `review_requested`, `review_reported`,
+`review_round_requested`, `external_round`, `task_moved`, `turn_opened`, `turn_taken` and
+`turn_closed`.
+
+## What the answers leave out
+
+Answers have no session ids, no ticket link, no comments, blocks or block ids, no host, service or
+Spur data and no unlinked pull requests. The reasons people and agents give for a turn, wait, hold,
+move or submission are left out too.
+
+Some free text can still appear, and it can name anything its author wrote:
+
+- the `note` of a review report, in `rounds[].report` and in the `review_reported` summary;
+- the `title` and `headBranch` of a pull request linked to a task in scope.
+
+## Errors
+
+An error is a problem body with `status`, `code`, `requestId` and `hint`; [errors](errors.md) has
+every code.
+
+| Answer                                                        | When                                                                                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 403 `forbidden`, `An accepted integration token is required.` | the token is missing, malformed, unknown, pending, expired or revoked; the answer never says which                                    |
+| 403 `forbidden`, another hint                                 | wrong `Host`, an `Origin` header or a body that is not JSON; the hint names the cause                                                 |
+| 404 `not_found`, `This route is not available.`               | anything the listener does not serve: a write, another operation, an unknown operation or another path, with or without a valid token |
+| 404 `not_found`, `Check the target ID.`                       | the task or project does not exist or is outside the scope of the token; both answer the same                                         |
+| 400 `usage`                                                   | the body or an input field is wrong                                                                                                   |
+| 503 `starting` or `stopping`                                  | the daemon is not ready; retry later                                                                                                  |
+
+`refresh` is refused, `true` or `false`, with 400 `usage` and this hint:
+
+```text
+Remove refresh: this listener serves stored facts and never reads GitHub.
+```
+
+The answer is the same for a task in scope, a task outside it and a key that does not exist, so it
+says nothing about the task.
+
+A refused request writes nothing to the journal. The service log has one `integration request` line
+for each request, with the request id, method, path and status, and the token's name once the token
+is accepted. It never has the secret or the query string.

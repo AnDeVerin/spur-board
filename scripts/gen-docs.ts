@@ -118,9 +118,10 @@ export function registeredCommands(
   return visit(root, '');
 }
 
+/** Only the flags a command demands: `required` on an option means that it takes a value. */
 function setupExample(path: string, command: CliCommand): string {
   const required = command.options
-    .filter((option) => option.required)
+    .filter((option) => option.mandatory)
     .map((option) => option.flags)
     .join(' ');
   return `board ${path}${required ? ` ${required}` : ''}`;

@@ -337,6 +337,11 @@ the git worktree, or at home outside git. Home itself is never searched, so when
 worktree root, choose a subfolder.
 Register `board mcp` with the operator's agent if it is not already registered.
 
+An external service that only reads the Board gets an integration token instead of an operator
+token: set `integrations.port`, then run
+`board token create --integration --name <name> --projects <ids> --into <folder>`. See
+[Integration access](docs/integrations.md).
+
 ## 5. Install skills and verify
 
 Install the bundled skills for Claude Code and Codex, then check a fresh agent session sees
