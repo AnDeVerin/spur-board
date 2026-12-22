@@ -19,7 +19,6 @@ import type { z } from 'zod';
 import { modeOf } from '../domain/flows.ts';
 import { parseJson } from '../store/json.ts';
 import type { Store } from '../store/store.ts';
-import { approvalViews } from './approval-watch.ts';
 import { projectForSource } from './board-utils.ts';
 import { CommandError } from './commands.ts';
 import { readOpenHolds } from './holds.ts';
@@ -39,7 +38,7 @@ import {
   readStatusReturns,
   readStatusTurns,
   sessionView,
-  summarizePr,
+  linkedPrFacts,
   sourceInterval,
   sourceView,
   unlinkedSessionView,
@@ -185,23 +184,14 @@ export async function getStatus(
     const sessionStates: { fact: SessionFacts; absentSince: string | null }[] = [];
     for (const link of links) {
       if (link.entity === 'pr' && link.repo !== null && link.number !== null) {
-        const snapshot = await store.db
-          .selectFrom('pr_snapshot')
-          .select(['detail', 'source', 'observed_at'])
-          .where(sql<boolean>`lower(repo) = ${link.repo.toLowerCase()}`)
-          .where('number', '=', link.number)
-          .executeTakeFirst();
-        if (snapshot !== undefined) {
-          const fact = parseJson(prFactsSchema, snapshot.detail);
-          prs.push(fact);
-          const source = sourceById.get(snapshot.source);
-          const unconfirmed =
-            source === undefined ||
-            source.blind_reason !== null ||
-            clock.now() - Date.parse(snapshot.observed_at) >
-              config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
-          const approvals = await approvalViews(store.db, fact, project?.approvalWatch);
-          summaries.push(summarizePr(fact, snapshot.observed_at, unconfirmed, approvals));
+        const pr = await linkedPrFacts(
+          store.db,
+          { repo: link.repo, number: link.number },
+          { config, clock, sources: sourceById, approvalWatch: project?.approvalWatch },
+        );
+        if (pr !== null) {
+          prs.push(pr.facts);
+          summaries.push(pr.summary);
         }
       } else if (link.entity === 'session' && link.session_id !== null) {
         const snapshot = await store.db

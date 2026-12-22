@@ -244,6 +244,7 @@ Flags:
 `--refresh` — Read every linked pull request from GitHub before showing the task; unavailable reads fail visibly.
 `--detail` — Also list the last 5 closed turns, newest first; absent means none.
 `--why` — Explain why the task is in its column: what it waits for, gates, holds, the open turn and the last moves; absent means no explanation.
+`--include-pr-facts` — Also list the stored facts and summary of each linked pull request, as status.get detail shows them; reads no GitHub, add refresh for that; absent means none.
 `--all` — With --why on a terminal, also list the gates of disabled columns; JSON always lists every column.
 `--json` — Print JSON output or a JSON error.
 

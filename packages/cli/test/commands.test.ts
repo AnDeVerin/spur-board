@@ -493,6 +493,26 @@ describe('catalog commands', () => {
       for (const option of command.options)
         expect(option.description, `${op.id} ${option.flags}`).not.toBe('');
     }
+    const task = capture();
+    expect(await runCli(['task', '--help'], { env: {}, io: task.io })).toBe(0);
+    expect(task.stdout).toMatch(/--include-pr-facts\s+Also list the stored facts/);
+    expect(task.stdout).toContain('board task PROJ-123 --include-pr-facts');
+  });
+
+  it('keeps the stored PR facts of task --include-pr-facts in JSON output', async () => {
+    const op = OPERATIONS.find((item) => item.id === 'task.get');
+    const example = op?.examples.at(-1);
+    if (example === undefined) throw new Error('Missing task.get example.');
+    expect(example.input).toEqual({ task: 'PROJ-123', includePrFacts: true });
+    const url = await fakeServer(() => example.output);
+    const output = capture();
+    expect(
+      await runCli(['task', 'PROJ-123', '--include-pr-facts', '--json'], {
+        env: env(url),
+        io: output.io,
+      }),
+    ).toBe(0);
+    expect(JSON.parse(output.stdout)).toEqual(example.output);
   });
 
   it('lists board mcp in help and prints its usage without starting the server', async () => {
@@ -614,8 +634,10 @@ describe('catalog commands', () => {
       ['submit', 'T4', '--reason', 'Wrap-up', '--key', 'submit-3'],
       ['return', 'T4', 'Handle the empty list', '--key', 'return-1'],
       ['return', 'T4', 'Handle the empty list', '--findings', '3', '--key', 'return-2'],
+      ['task', 'PROJ-123'],
       ['task', 'PROJ-123', '--why'],
       ['task', 'PROJ-123', '--detail'],
+      ['task', 'PROJ-123', '--include-pr-facts'],
       ['move', 'PROJ-123', 'dev', '--correct', '--reason', 'Wrong PR', '--key', 'move-1'],
       ['move', 'PROJ-123', 'ready-for-dev', '--reason', '  Ready\nnow  ', '--key', 'manual-1'],
       ['move', 'PROJ-123', 'todo', '--manual', '--reason', 'Ready', '--key', 'manual-2'],
@@ -674,8 +696,10 @@ describe('catalog commands', () => {
         id: 'task.return',
         input: { turn: 'T4', reason: 'Handle the empty list', findings: 3 },
       },
+      { id: 'task.get', input: { task: 'PROJ-123' } },
       { id: 'task.get', input: { task: 'PROJ-123', why: true } },
       { id: 'task.get', input: { task: 'PROJ-123', detail: true } },
+      { id: 'task.get', input: { task: 'PROJ-123', includePrFacts: true } },
       {
         id: 'task.move',
         input: { mode: 'correct', task: 'PROJ-123', column: 'dev', reason: 'Wrong PR' },

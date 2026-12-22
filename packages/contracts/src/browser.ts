@@ -30,6 +30,7 @@ import {
   statusUnlinkedPrSchema,
   statusUnlinkedSessionSchema,
   taskBlockViewSchema,
+  taskPrFactsSchema,
   taskViewSchema,
   taskWhySchema,
 } from './ops/schemas.ts';
@@ -328,12 +329,24 @@ export const taskGetInputSchema = z.strictObject({
     .describe(
       'Explain why the task is in its column: what it waits for, gates, holds, the open turn and the last moves; absent means no explanation.',
     ),
+  includePrFacts: z
+    .boolean()
+    .optional()
+    .describe(
+      'Also list the stored facts and summary of each linked pull request, as status.get detail shows them; reads no GitHub, add refresh for that; absent means none.',
+    ),
 });
 export const taskGetOutputSchema = z.strictObject({
   submission: latestSubmissionSchema,
   task: taskViewSchema,
   ...taskTurnsShape,
   links: z.array(linkViewSchema).describe('Effective pull request, session, and ticket links.'),
+  prFacts: z
+    .array(taskPrFactsSchema)
+    .optional()
+    .describe(
+      'Present only with includePrFacts: one entry per effective pull request link, in link order, banned links left out; absent from an older daemon.',
+    ),
   sessions: z
     .array(statusSessionFactsSchema)
     .optional()
