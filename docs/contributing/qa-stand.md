@@ -31,6 +31,10 @@ named scenarios only.
   drive one QA round per case: tested, skipped and carried submits, a return, a new head, three
   turns held at once, the operator's takeover, and the `no-session:` item while no live
   `stand-qa` session exists.
+- `integration-scope` has two approved integration tokens limited to project `stand`: `stand-reader`,
+  valid for two hours, and `stand-revoked`, revoked. Issue 1 of `stand` waits in Review with PR #1,
+  and ticket STAND-1 of `stand-jira` is outside their scope. `integration-token-approval` stops at a
+  pending integration request, with its approval message in the fake Slack.
 - `showcase` fills all ten columns with invented tasks for a demo and keeps the role sessions
   `working`, so nothing moves on its own; how to run and show it: [Demo board](demo.md).
 - `walkthrough` adds issue 440 in Todo to `showcase`; each `pnpm stand demo next` moves it one
@@ -73,6 +77,21 @@ On `pnpm stand up --scenario qa-stub-orchestrator`, take the orchestrator sessio
 `pnpm stand board status --json` (the operator by default) then lists `no-session:stand:qa` in
 `items[].key`. `pnpm stand fake spur session stand-qa-2 --project stand-qa`, a live session
 (`running` and `working` by default), and `pnpm stand poll` clear it.
+
+### The integration listener by hand
+
+`pnpm stand up` and `pnpm stand status` print `integrationsUrl`, the stand's integration listener.
+Its port changes with every `reset` and `seed`, so read it again after one. The `board` client does
+not call this listener: use `curl` with that address and the scenario's bearer, which is the token's
+name followed by `-dummy-bearer`. On `pnpm stand up --scenario integration-scope`:
+
+```sh
+printf 'Authorization: Bearer %s\n' stand-reader-dummy-bearer |
+  curl -sS -H @- -H 'Content-Type: application/json' \
+    --data '{"input":{"task":"stand-org/board#1"}}' <integrationsUrl>/v1/ops/task.history
+```
+
+The answers and errors to expect: [Integration access](../integrations.md).
 
 ## Driving pnpm stand mcp from a shell
 

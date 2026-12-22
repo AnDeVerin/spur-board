@@ -33,6 +33,8 @@ export const standManifest = z.strictObject({
   daemonUrl: z.url(),
   /** The web listener's public origin, built from the live `web.publicOrigin`; absent without. */
   webUrl: z.url().optional(),
+  /** The loopback listener for integration tokens; its port changes with every daemon start. */
+  integrationsUrl: z.url().optional(),
   controlUrl: z.url(),
   controlToken: z.string().min(1),
   tokenPath: z.string().min(1),
