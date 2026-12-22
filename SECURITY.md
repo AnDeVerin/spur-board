@@ -94,8 +94,8 @@ Off by default. Setting `integrations.port` starts a separate listener on `integ
 `task.history`, to an approved integration token, and every other route or operation answers
 `not_found`. Operator tokens and session ids are refused there. `Host`, `Origin` and JSON checks
 are those of the agent API, with the bind address and the names under `integrations.hosts` as the
-accepted `Host`. The listener caps connections, slow clients, body size, and requests per token and
-per address (`integrations.limits`).
+accepted `Host`. The listener caps connections, slow clients, body size, requests per token, and
+refused bearers per address (`integrations.limits`).
 
 `integrations.bind` can be an address of a private network, such as a tailnet, for an integration
 on another machine. The listener then serves plain HTTP on that network: the network must be

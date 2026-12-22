@@ -109,7 +109,7 @@ and an explicit API port, from this range and refuses `http.port` and `web.port`
 Reports the risk of `integrations.bind` from `config.yaml`, including offline. It passes when
 `integrations.port` is unset or the bind is a loopback address. It warns, without blocking, when
 the bind is `0.0.0.0` or `::`, which serve every network of the host; when it is a public address,
-since the listener serves plain HTTP; and when it is a network address while `web.publicOrigin`
+since the listener serves plain HTTP; and when it is an address that is not loopback while `web.publicOrigin`
 resolves to a host that is not loopback, since the web console has no login. Private ranges,
 tailnet addresses in 100.64.0.0/10 and link-local addresses count as not public. Bind the address
 of one trusted network and keep the console off it; see

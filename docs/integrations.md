@@ -44,8 +44,8 @@ only when the cause changes, so a network interface that comes up after the Boar
 is there. It never falls back to another address.
 
 `board doctor`, `--offline` included, has an `integrations.bind` check. It warns when the listener
-binds every address (`0.0.0.0` or `::`) or a public one, and when it binds outside `127.0.0.1`
-while the web console has a public origin that is not loopback.
+binds every address (`0.0.0.0` or `::`) or a public one, and when it binds an address that is
+not loopback while the web console has a public origin that is not loopback.
 
 ## Another machine on a trusted network
 
