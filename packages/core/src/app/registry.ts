@@ -313,6 +313,7 @@ export function createOperationRegistry(deps: {
               .map((project) => project.id),
           ),
           detail: input.detail,
+          scoped: scope !== undefined,
         },
       );
     },

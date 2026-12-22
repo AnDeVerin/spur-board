@@ -39,7 +39,7 @@ async function taskTurnView(trx: Trx, turn: Selectable<TurnTable>) {
  * The turns `task.get` shows: the task's unclosed turn, and with `detail` its last closed turns,
  * newest first. A reviews task also lists its review rounds and the operator's own reviews, oldest
  * first; `project` is the task's, undefined once it left the config, and `complete` holds each
- * source's last complete poll.
+ * source's last complete poll; `scoped` is for an integration (`taskReviews`).
  */
 export async function taskTurns(
   trx: Trx,
@@ -47,6 +47,7 @@ export async function taskTurns(
   detail: boolean,
   project: Config['projects'][number] | undefined,
   complete: ReadonlyMap<string, string>,
+  scoped = false,
 ) {
   const open = await trx
     .selectFrom('turn')
@@ -56,7 +57,8 @@ export async function taskTurns(
     .orderBy('id', 'desc')
     .executeTakeFirst();
   const turn = open === undefined ? null : await taskTurnView(trx, open);
-  const reviews = task.flow === 'reviews' ? await taskReviews(trx, task.id, project, complete) : {};
+  const reviews =
+    task.flow === 'reviews' ? await taskReviews(trx, task.id, project, complete, scoped) : {};
   if (!detail) return { turn, ...reviews };
   const closed = await trx
     .selectFrom('turn')

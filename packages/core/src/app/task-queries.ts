@@ -142,10 +142,10 @@ export function createTaskQueries(deps: {
   /**
    * Why the task is where it is, read as the next dispatcher pass will see it: from the column it
    * works from (the shadow column, which only shadow mode sets) and with the configured mode. It
-   * only reads; a pending mode switch is left to the dispatcher. `plain` keeps block IDs and given
-   * reasons out of `waitsFor`.
+   * only reads; a pending mode switch is left to the dispatcher. `scoped`, for an integration, keeps
+   * block IDs, given reasons and what another project's poll gave out of `waitsFor`.
    */
-  async function why(trx: Trx, task: Task, plain: boolean) {
+  async function why(trx: Trx, task: Task, scoped: boolean) {
     const column = task.shadow_column ?? task.column;
     const open = await trx
       .selectFrom('turn')
@@ -182,7 +182,7 @@ export function createTaskQueries(deps: {
     // which its key names.
     if (flowOf(task).factsReader !== 'task-pr')
       return {
-        waitsFor: await reviewsTaskWait(trx, task, project, open),
+        waitsFor: await reviewsTaskWait(trx, task, project, open, scoped),
         ...shared,
         dispatcher: mode,
         holds: [...onHold],
@@ -270,7 +270,7 @@ export function createTaskQueries(deps: {
       },
     };
     return {
-      waitsFor: waitsFor(ladder, config.digest.tz, { plain }),
+      waitsFor: waitsFor(ladder, config.digest.tz, { plain: scoped }),
       ...shared,
       dispatcher: mode,
       holds,
@@ -340,6 +340,7 @@ export function createTaskQueries(deps: {
           .orderBy('link.id')
           .execute(),
       ]);
+      const scoped = scope !== undefined;
       const project = config.projects.find((entry) => entry.id === task.project);
       const watch = project?.approvalWatch;
       const approvals = new Map<number, ApprovalView[]>();
@@ -366,7 +367,7 @@ export function createTaskQueries(deps: {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
         task: { ...taskView(task), ...(await reviewsView(trx, task, project)) },
-        ...(await taskTurns(trx, task, input.detail === true, project, completeSince)),
+        ...(await taskTurns(trx, task, input.detail === true, project, completeSince, scoped)),
         links: links.map(({ state, ...link }) => {
           const observed = PR_STATES.find((value) => value === state);
           const views = approvals.get(link.id);
@@ -381,7 +382,7 @@ export function createTaskQueries(deps: {
         comments: withoutBlockOpenings(comments, blocks).map((comment) =>
           commentView(comment, subject, readers.get(comment.id)),
         ),
-        ...(input.why === true ? { why: await why(trx, task, scope !== undefined) } : {}),
+        ...(input.why === true ? { why: await why(trx, task, scoped) } : {}),
       };
     },
   };

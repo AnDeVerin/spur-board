@@ -121,6 +121,8 @@ export async function getStatus(
     operatorProjects?: ReadonlySet<string> | undefined;
     /** Adds full ticket, pull request and session facts to every row. */
     detail?: boolean | undefined;
+    /** The caller is an integration, limited to `visibleProjects`; defaults to false. */
+    scoped?: boolean | undefined;
   } = {},
 ) {
   const { store, config, clock, completeSince, gateways = [] } = deps;
@@ -243,6 +245,7 @@ export async function getStatus(
     const reviews = await reviewFields(store.db, task, {
       config,
       detail,
+      scoped: options.scoped === true,
       at: new Date(clock.now()),
       complete: completeSince,
       enteredAt: columnEntries.get(task.id),

@@ -1,7 +1,7 @@
 import { columnOrchestrator, type Config } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
-import { reviewsPlacement, roundStarter } from '../domain/reviews-rules.ts';
+import { ourRequestEvents, reviewsPlacement, roundStarter } from '../domain/reviews-rules.ts';
 import type { Row } from '../store/schema.ts';
 import { latest, type Trx } from './board-utils.ts';
 import { blindSources } from './dispatch.ts';
@@ -78,10 +78,16 @@ async function statusReview(
 ): Promise<StatusReview> {
   const on = modeOf(project, 'reviews') === 'on';
   const column = workedColumn(task, project);
-  const stored = await storedRounds(trx, task.id);
+  const stored = await storedRounds(trx, task.id, ctx.scoped ? project : undefined);
   const enteredAt = await workedSince(trx, task, project, ctx.enteredAt);
-  const read = await readReviewsPr(trx, task, project);
+  const read = await readReviewsPr(trx, task, project, ctx.scoped);
   const facts = read?.facts ?? null;
+  const ours = oursOf(project);
+  // The requests do not follow who polled last, so they stay while the reviews are hidden.
+  const requests =
+    read?.hidden === true && read.pr !== null && ours !== undefined
+      ? ourRequestEvents(read.pr, ours)
+      : facts?.requestEvents;
   const turn = on ? await visitTurn(trx, task) : undefined;
   const open = turn?.closed_at === null ? turn : undefined;
   const roundRunning = open !== undefined && open.acked_at !== null;
@@ -109,6 +115,7 @@ async function statusReview(
   const since = waits ? roundDueSince(task, stored.turns, { config: ctx.config, enteredAt }) : null;
   // Judged at the pull request's last read: while its source is blind no new wait appears.
   const seenAt = Math.min(ctx.at.getTime(), Date.parse(read?.observedAt ?? task.created_at));
+  // Never scoped: `review.round` reads the row as it is, and no reason depends on a review.
   const refusals = await reviewsRoundRefusals(trx, task, project, {
     config: ctx.config,
     blind: await blindSources(trx, ctx.complete),
@@ -119,8 +126,8 @@ async function statusReview(
     due,
     waitsSince: since !== null && seenAt - Date.parse(since) >= waitAfterMs ? since : null,
     ...reviewSummary(stored, task.review_owner, project, ctx.complete),
-    requestedAt: facts?.requestEvents.find((event) => event.type === 'requested')?.at ?? null,
-    reviewer: oursOf(project)?.login ?? null,
+    requestedAt: requests?.find((event) => event.type === 'requested')?.at ?? null,
+    reviewer: ours?.login ?? null,
     roundRefusals: refusals.map(({ reason }) => reason),
   };
 }
@@ -129,6 +136,8 @@ interface FieldsContext {
   config: Config;
   /** Adds `review`. */
   detail: boolean;
+  /** For an integration: hides the reviews another project's poll gave (`reviewsPr`). */
+  scoped: boolean;
   at: Date;
   /** Each source's last complete poll. */
   complete: ReadonlyMap<string, string>;

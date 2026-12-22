@@ -76,6 +76,13 @@ A repository or Spur project that two Board projects share does not widen the sc
 history and task keys of a project outside the list stay out of the answers, apart from the free
 text named [below](#what-the-answers-leave-out).
 
+The Board keeps one copy of a pull request that two projects share, with the reviews by the reviewer
+of the project that polled it last. While that was another project than the task's, `task.get` leaves
+out `ownReviews`, `missingRounds`, `unreported`, `boardOnly` and `postedAt`, and in `status.get` the
+`verdict` and `headMoved` of a `review` come from the round reports alone, `boardOnly` is false and
+`due` names only a round the operator asked for. They return with the next poll of the task's own
+project.
+
 ## Expiry and revocation
 
 Two times apply to a token:
