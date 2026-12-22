@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { Kysely, SqliteDialect } from 'kysely';
 import type { Tables } from '../../src/store/schema.ts';
 import { getStatus } from '../../src/app/status.ts';
+import { linkedPrFacts, sourceInterval } from '../../src/app/status-views.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { CHECK_STATES, OPERATIONS, configSchema, roleCanUseOperation } from '@spur-board/contracts';
 import { afterEach, expect, expectTypeOf, it } from 'vitest';
@@ -3232,6 +3233,20 @@ it('summarizes each observed PR without gates and exposes effective navigation b
   const fresh = await prFacts();
   expect(fresh?.[1]?.facts?.feedbackComplete).toBe(false);
   expect(fresh?.map((entry) => entry.summary?.factAt)).toEqual([at, at, undefined]);
+  // The stale threshold passes between the two snapshot reads: only the first is still confirmed.
+  let now = clock.now() + config.thresholds.staleMultiplier * sourceInterval(config, source);
+  const sources = await store.db.selectFrom('source_state').selectAll().execute();
+  const crossing = await linkedPrFacts(
+    store.db,
+    [1, 2].map((number) => ({ repo: 'o/first', number })),
+    {
+      config,
+      clock: { now: () => now++ },
+      sources: new Map(sources.map((row) => [row.source, row])),
+      approvalWatch: undefined,
+    },
+  );
+  expect(crossing.map((entry) => entry.summary?.unconfirmed)).toEqual([false, true]);
   // The older approval has no stored pair yet: it shows no counts (not read yet).
   const approvals = [
     {

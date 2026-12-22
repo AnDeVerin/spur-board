@@ -331,7 +331,7 @@ export function createTaskQueries(deps: {
               ),
               {
                 config,
-                now: clock.now(),
+                clock,
                 sources: new Map(
                   (await trx.selectFrom('source_state').selectAll().execute()).map((row) => [
                     row.source,

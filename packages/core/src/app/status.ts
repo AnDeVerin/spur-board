@@ -187,7 +187,7 @@ export async function getStatus(
     );
     const prEntries = await linkedPrFacts(store.db, prLinks, {
       config,
-      now: clock.now(),
+      clock,
       sources: sourceById,
       approvalWatch: project?.approvalWatch,
     });

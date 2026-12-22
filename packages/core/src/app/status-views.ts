@@ -75,19 +75,20 @@ function summarizePr(
 /**
  * The stored facts and summary of each PR link, in the order given, as `status.get` shows them:
  * a snapshot is unconfirmed when its source is missing or blind or it is older than the stale
- * threshold. A link not observed yet gets null for both.
+ * threshold. The clock is read after each snapshot, so one that turns stale during the reads is
+ * not shown as confirmed. A link not observed yet gets null for both.
  */
 export async function linkedPrFacts(
   db: Trx,
   links: readonly { repo: string; number: number }[],
   deps: {
     config: Config;
-    now: number;
+    clock: { now(): number };
     sources: ReadonlyMap<string, Row<'source_state'>>;
     approvalWatch: readonly string[] | undefined;
   },
 ) {
-  const { config, now, sources } = deps;
+  const { config, clock, sources } = deps;
   const entries = [];
   for (const link of links) {
     const snapshot = await db
@@ -105,7 +106,7 @@ export async function linkedPrFacts(
     const unconfirmed =
       source === undefined ||
       source.blind_reason !== null ||
-      now - Date.parse(snapshot.observed_at) >
+      clock.now() - Date.parse(snapshot.observed_at) >
         config.thresholds.staleMultiplier * sourceInterval(config, snapshot.source);
     const approvals = await approvalViews(db, fact, deps.approvalWatch);
     entries.push({
