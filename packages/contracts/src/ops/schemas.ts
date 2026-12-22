@@ -308,6 +308,23 @@ export const linkViewSchema = z
   })
   .describe('An effective link to a task.');
 
+export const taskPrFactsSchema = z
+  .strictObject({
+    repo: prFactsSchema.shape.repo.describe('Repository of the link, as owner/name.'),
+    number: prFactsSchema.shape.number.describe('Pull request number of the link.'),
+    facts: prFactsSchema
+      .nullable()
+      .describe(
+        'Stored facts, as status.get detail lists them in prs; null before the PR is observed.',
+      ),
+    summary: turns.prSummarySchema
+      .nullable()
+      .describe(
+        'Compact facts, as status.get prSummary lists them; null before the PR is observed.',
+      ),
+  })
+  .describe('Stored facts of one effective pull request link.');
+
 const detailOnly = 'Present only with detail.';
 const count = (what: string) => z.int().min(0).describe(what);
 

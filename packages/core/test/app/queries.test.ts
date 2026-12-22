@@ -974,6 +974,14 @@ describe('authorized task PR refresh', () => {
       query(registry['task.get'], { task: 'o/r#999', refresh: true }, 'operator'),
     ).rejects.toMatchObject({ code: 'not_found' });
     expect(calls).toBe(0);
+    // includePrFacts adds no grant and no target.
+    await expect(
+      query(registry['task.get'], { task: KEY, includePrFacts: true }, foreign),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      query(registry['task.get'], { task: 'o/r#999', includePrFacts: true }, 'operator'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(calls).toBe(0);
     await expect(
       query(registry['task.get'], { task: KEY, refresh: true }, worker),
     ).rejects.toMatchObject({ code: 'github_unavailable' });
@@ -1099,8 +1107,26 @@ describe('authorized task PR refresh', () => {
         return { ok: true, value: { status: 'ok', facts: refreshFact, observedAt: AT } };
       },
     });
-    await query(registry['task.get'], { task: KEY, refresh: true }, 'operator');
+    // includePrFacts alone reads the store: no poll, no event, the PR not observed yet.
+    const eventCount = async () =>
+      (await store.db.selectFrom('event').select('id').execute()).length;
+    const eventsBefore = await eventCount();
+    expect(
+      (await query(registry['task.get'], { task: KEY, includePrFacts: true }, 'operator')).prFacts,
+    ).toEqual([{ repo: 'o/r', number: 7, facts: null, summary: null }]);
+    expect(calls).toBe(0);
+    expect(await eventCount()).toBe(eventsBefore);
+    const refreshed = await query(
+      registry['task.get'],
+      { task: KEY, refresh: true, includePrFacts: true },
+      'operator',
+    );
     expect(calls).toBe(1);
+    expect(refreshed.prFacts?.[0]?.facts).toMatchObject({
+      state: 'merged',
+      headSha: refreshFact.headSha,
+    });
+    expect(refreshed.prFacts?.[0]?.summary).not.toBeNull();
     expect(
       (await status()).items.some(
         (item) => item.summary === `${KEY}: linked pull request not_found`,

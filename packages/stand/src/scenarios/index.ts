@@ -107,6 +107,7 @@ import {
   spurTurnStall,
 } from './spur-transitions.ts';
 import { spurSourceSilent } from './spur-source-silent.ts';
+import { taskPrFacts } from './task-pr-facts.ts';
 import { tokenApproval } from './token-approval.ts';
 import { dispatchTurnView } from './turn-view.ts';
 import { dispatchUnboundReview } from './unbound-review.ts';
@@ -335,6 +336,7 @@ export const SCENARIOS: readonly Scenario[] = [
   dispatchUnresolvedThread,
   dispatchApprovalWithNotes,
   dispatchAnsweredThread,
+  taskPrFacts,
   dispatchUnboundReview,
   externalReviewQuiet,
   qaCarried,

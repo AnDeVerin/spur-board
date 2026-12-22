@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { Kysely, SqliteDialect } from 'kysely';
 import type { Tables } from '../../src/store/schema.ts';
 import { getStatus } from '../../src/app/status.ts';
+import { sourceInterval } from '../../src/app/status-views.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { CHECK_STATES, OPERATIONS, configSchema, roleCanUseOperation } from '@spur-board/contracts';
 import { afterEach, expect, expectTypeOf, it } from 'vitest';
@@ -3043,7 +3044,7 @@ it('loads compact turns once per page with newest turn notices and unchanged tas
 });
 
 it('summarizes each observed PR without gates and exposes effective navigation before observation', async () => {
-  const store = openTempStore('board-status-summary-').store;
+  const { store, file } = openTempStore('board-status-summary-');
   stores.push(store);
   const at = new Date(clock.now()).toISOString();
   const head = 'a'.repeat(40);
@@ -3084,6 +3085,7 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     reviewRequests: [],
     ticketKeys: [],
     updatedAt: at,
+    ...(number === 2 ? { feedbackComplete: false } : {}),
   });
   for (const [key, tracker, url] of [
     ['o/first#1', 'github-issues', 'https://github.com/o/first/issues/1'],
@@ -3178,10 +3180,44 @@ it('summarizes each observed PR without gates and exposes effective navigation b
         .execute();
   }
   const query = createQuery({ store, config, clock });
-  const status = createOperationRegistry({ config, clock, completeSince: new Map() })['status.get'];
+  const registry = createOperationRegistry({ config, clock, completeSince: new Map() });
+  const status = registry['status.get'];
+  const taskGet = registry['task.get'];
   const read = () => query(status, {}, 'operator');
+  const prKey = (pr: { repo: string; number: number }) =>
+    `${pr.repo.toLowerCase()}#${String(pr.number)}`;
+  // task.get includePrFacts gives the detailed status row's facts and summaries, plus a null
+  // entry for the unobserved link and none for the banned one.
+  const unconfirmed = async () =>
+    (await prFacts())?.slice(0, 2).map((entry) => entry.summary?.unconfirmed);
+  const prFacts = async () => {
+    const row = (await query(status, { detail: true }, 'operator')).tasks.find(
+      (task) => task.key === 'o/first#1',
+    );
+    const got = await query(taskGet, { task: 'o/first#1', includePrFacts: true }, 'operator');
+    expect(got.prFacts?.map((entry) => [entry.repo, entry.number])).toEqual([
+      ['o/first', 1],
+      ['o/first', 2],
+      ['o/first', 3],
+    ]);
+    expect(got.prFacts?.[2]).toEqual({ repo: 'o/first', number: 3, facts: null, summary: null });
+    const observed = got.prFacts?.slice(0, 2) ?? [];
+    expect(observed.every((entry) => entry.facts !== null && entry.summary !== null)).toBe(true);
+    for (const entry of observed) {
+      expect(entry.facts).toEqual(row?.prs?.find((pr) => prKey(pr) === prKey(entry)));
+      expect(entry.summary).toEqual(row?.prSummary?.find((pr) => prKey(pr) === prKey(entry)));
+    }
+    expect('turn' in got).toBe(true);
+    expect(got.rounds).toBeUndefined();
+    return got.prFacts;
+  };
+  expect(await query(taskGet, { task: 'o/first#1' }, 'operator')).not.toHaveProperty('prFacts');
+  expect(
+    (await query(taskGet, { task: 'PROJ-2', includePrFacts: true }, 'operator')).prFacts,
+  ).toEqual([]);
   const missingSource = await read();
   expect(missingSource.tasks[0]?.prSummary?.every((pr) => pr.unconfirmed)).toBe(true);
+  expect(await unconfirmed()).toEqual([true, true]);
   await store.db
     .insertInto('source_state')
     .values({
@@ -3193,6 +3229,10 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     })
     .execute();
   const result = await read();
+  expect(await unconfirmed()).toEqual([false, false]);
+  const fresh = await prFacts();
+  expect(fresh?.[1]?.facts?.feedbackComplete).toBe(false);
+  expect(fresh?.map((entry) => entry.summary?.factAt)).toEqual([at, at, undefined]);
   // The older approval has no stored pair yet: it shows no counts (not read yet).
   const approvals = [
     {
@@ -3255,12 +3295,53 @@ it('summarizes each observed PR without gates and exposes effective navigation b
     .where('number', '=', 1)
     .execute();
   expect((await read()).tasks[0]?.prSummary?.map((pr) => pr.unconfirmed)).toEqual([true, false]);
+  expect(await unconfirmed()).toEqual([true, false]);
+  expect((await prFacts())?.[0]?.summary?.factAt).toBe('2020-01-01T00:00:00.000Z');
   await store.db
     .updateTable('source_state')
     .set({ blind_reason: 'auth', blind_message: 'Unavailable' })
     .where('source', '=', source)
     .execute();
   expect((await read()).tasks[0]?.prSummary?.every((pr) => pr.unconfirmed)).toBe(true);
+  expect(await unconfirmed()).toEqual([true, true]);
+
+  // Status reads links in order and the clock after each PR snapshot, so a PR whose stale threshold
+  // passes during an earlier read, or its own, is unconfirmed. Links: PRs 1 and 3, a session, PR 2.
+  await store.db.updateTable('source_state').set({ blind_reason: null }).execute();
+  await store.db.updateTable('pr_snapshot').set({ observed_at: at }).execute();
+  await store.db.updateTable('link').set({ id: 1000 }).where('number', '=', 2).execute();
+  const threshold =
+    clock.now() + config.thresholds.staleMultiplier * sourceInterval(config, source);
+  for (const [text, reads] of [
+    ['from "session_snapshot" where "id" =', 1],
+    ['from "pr_snapshot" where lower(repo)', 3],
+  ] as const) {
+    let seen = 0;
+    const db = new Kysely<Tables>({
+      dialect: new SqliteDialect({
+        database: new Database(file, { readonly: true, fileMustExist: true }),
+      }),
+      log: (event) => {
+        if (event.query.sql.includes(text)) seen += 1;
+      },
+    });
+    try {
+      const passing = { now: () => threshold + (seen >= reads ? 1 : 0) };
+      const got = await getStatus({
+        store: { db },
+        config,
+        clock: passing,
+        completeSince: new Map(),
+      });
+      const row = got.tasks.find((task) => task.key === 'o/first#1');
+      expect(row?.prSummary?.map((pr) => [pr.number, pr.unconfirmed])).toEqual([
+        [1, false],
+        [2, true],
+      ]);
+    } finally {
+      await db.destroy();
+    }
+  }
 });
 
 it('reports a GitHub Project mirror in config.get, status.get and columns.describe by one health rule', async () => {

@@ -357,6 +357,7 @@ describe('scenarios', () => {
       'dispatch-unresolved-thread',
       'dispatch-approval-with-notes',
       'dispatch-answered-thread',
+      'task-pr-facts',
       'dispatch-unbound-review',
       'external-review-quiet',
       'qa-carried',
@@ -2926,6 +2927,58 @@ describe('dispatcher scenarios', () => {
       expect((await fromTo()).at(-1)).toEqual(['review', 'dev', 'gate_broken']);
       const back = await mustTurn(as('worker'));
       expect(back.handed.map(({ id }) => id)).toEqual(['PRR_1_2']);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'task-pr-facts: task.get includePrFacts equals the detailed status row over HTTP and the CLI',
+    async () => {
+      await up();
+      await seed('task-pr-facts');
+      type Summary = {
+        repo: string;
+        number: number;
+        checks: { pass: number };
+        threads: { unresolved: number };
+        reviewsOnHead: { approved: string[] };
+      };
+      type Entry = { repo: string; number: number; facts: unknown; summary: Summary | null };
+      const prKey = (pr: { repo: string; number: number }) =>
+        `${pr.repo.toLowerCase()}#${String(pr.number)}`;
+      const { prFacts } = await op<{ prFacts: Entry[] }>(current(), 'task.get', {
+        task: ISSUE,
+        includePrFacts: true,
+      });
+      const { tasks } = await op<{
+        tasks: {
+          key: string;
+          prs: { repo: string; number: number }[];
+          prSummary: Summary[] | null;
+        }[];
+      }>(current(), 'status.get', { project: 'stand', detail: true });
+      const row = tasks.find(({ key }) => key === ISSUE);
+      expect(prFacts.map(({ repo, number }) => `${repo}#${String(number)}`)).toEqual([
+        'stand-org/board#1',
+      ]);
+      const [entry] = prFacts;
+      if (entry === undefined) throw new Error('no PR entry');
+      expect(entry.facts).toEqual(row?.prs.find((pr) => prKey(pr) === prKey(entry)));
+      expect(entry.summary).toEqual(row?.prSummary?.find((pr) => prKey(pr) === prKey(entry)));
+      expect(entry.summary?.checks.pass).toBeGreaterThanOrEqual(1);
+      expect(entry.summary?.reviewsOnHead.approved.length).toBeGreaterThanOrEqual(1);
+      expect(entry.summary?.threads.unresolved).toBe(1);
+      const cli = await standCli([
+        'board',
+        '--home',
+        current().home,
+        'task',
+        ISSUE,
+        '--include-pr-facts',
+        '--json',
+      ]);
+      expect(cli.code, cli.stderr).toBe(0);
+      expect((JSON.parse(cli.stdout) as { prFacts: Entry[] }).prFacts).toEqual(prFacts);
     },
     TIMEOUT,
   );
