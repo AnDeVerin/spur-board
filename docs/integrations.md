@@ -95,7 +95,9 @@ the operator asked for the round. The full answer returns with the next poll of 
 project.
 
 The Board sets the column of a task and journals its moves when it polls, so on a shared pull request
-they can still reflect the reviews of the other project.
+they can still reflect the reviews of the other project. When the other project counts a cancelled
+check as failed at once (`checksGate: dev`), a `checks_changed` line of `task.history` can call a
+cancelled check failed while the task's own gate still waits for a new run.
 
 ## Expiry and revocation
 
@@ -166,6 +168,11 @@ Pull request facts are `repo`, `number`, `url`, `title`, `author`, `headSha`, `h
 `draft`, `mergeable`, `mergeState`, `requiredChecks`, `checks`, `reviews`, `reviewThreads`,
 `reviewRequests`, `updatedAt`, `mergedAt`, `closedAt`, `feedback` and `feedbackComplete`. `feedback`
 lists comments and reviews without their text.
+
+`unconfirmed` is true when the Board cannot vouch that the summary is current: `factAt` is too old, or
+the GitHub source of the task's own project for that repository is blind or was never read. It is
+always true for a pull request linked by hand from a repository that project does not list. The
+sources of other projects do not count.
 
 ### task.get
 

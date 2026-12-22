@@ -189,7 +189,13 @@ export async function getStatus(
         const pr = await linkedPrFacts(
           store.db,
           { repo: link.repo, number: link.number },
-          { config, clock, sources: sourceById, approvalWatch: project?.approvalWatch },
+          {
+            config,
+            clock,
+            sources: sourceById,
+            approvalWatch: project?.approvalWatch,
+            reader: options.scoped === true ? task.project : undefined,
+          },
         );
         if (pr !== null) {
           prs.push(pr.facts);

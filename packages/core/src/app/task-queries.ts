@@ -356,9 +356,10 @@ export function createTaskQueries(deps: {
       if (input.includePrFacts === true) {
         const states = await trx.selectFrom('source_state').selectAll().execute();
         const sources = new Map(states.map((row) => [row.source, row]));
+        const reader = scoped ? task.project : undefined;
         for (const { entity, repo, number } of links) {
           if (entity !== 'pr' || repo === null || number === null) continue;
-          const deps = { config, clock, sources, approvalWatch: watch };
+          const deps = { config, clock, sources, approvalWatch: watch, reader };
           const pr = await linkedPrFacts(trx, { repo, number }, deps);
           prFacts.push({ repo, number, facts: pr?.facts ?? null, summary: pr?.summary ?? null });
         }
