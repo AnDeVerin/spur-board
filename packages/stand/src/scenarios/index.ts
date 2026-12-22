@@ -62,6 +62,7 @@ import { empty } from './empty.ts';
 import { externalReviewQuiet } from './external-quiet.ts';
 import { feedCodeHints } from './feed-code-hints.ts';
 import { holdOutsideAnswer, holdPrComment, holdTicketComment, holdWrongMode } from './hold.ts';
+import { callIntegration, type IntegrationAnswer } from './integration-call.ts';
 import { integrationScope } from './integration-scope.ts';
 import { integrationTokenApproval } from './integration-token-approval.ts';
 import { prFinality } from './pr-finality.ts';
@@ -125,12 +126,6 @@ export type Settled = { ok: true } | { ok: false; diagnostics: unknown };
 type Role = 'operator' | 'worker' | 'orchestrator' | 'curator';
 type Op<Id extends OperationId> = Extract<(typeof OPERATIONS)[number], { id: Id }>;
 type Db = InProcessDaemon['store']['db'];
-
-/** An answer of the integration listener, a refusal included. */
-export interface IntegrationAnswer {
-  status: number;
-  body: { code?: string; value?: unknown };
-}
 
 /** The board as a seed sees it: the public API by role, plus the stand's own poll and checks. */
 export interface Board {
@@ -511,18 +506,7 @@ export function createBoardClient(options: {
     },
     async integration(bearer, id, input) {
       stopped();
-      if (options.integrationsUrl === undefined)
-        throw new Error('The integration listener is not bound.');
-      const response = await fetch(`${options.integrationsUrl}/v1/ops/${id}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
-        body: JSON.stringify({ input }),
-        signal,
-      });
-      return {
-        status: response.status,
-        body: (await response.json()) as IntegrationAnswer['body'],
-      };
+      return callIntegration(options.integrationsUrl, bearer, id, input, signal);
     },
     async direct(note, write) {
       stopped();

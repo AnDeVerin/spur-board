@@ -4,7 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { flow, ISSUE, PR, STEP_MS, toReview } from './dispatcher.ts';
 import { jiraKey, openJiraIssues, settledUnless } from './helpers.ts';
-import type { Board, IntegrationAnswer, Scenario, ScenarioFakes, SlackMessage } from './index.ts';
+import type { Board, Scenario, ScenarioFakes, SlackMessage } from './index.ts';
+import type { IntegrationAnswer } from './integration-call.ts';
 
 const READER = 'stand-reader';
 const REVOKED = 'stand-revoked';
