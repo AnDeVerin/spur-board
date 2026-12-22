@@ -31,6 +31,9 @@ integrations:
 A port other than 0 must differ from `http.port` and `web.port` and lie outside an
 explicit `stand.portRange`. Port 0 takes a free port. Restart the daemon with `board service restart`.
 
+Choose a port outside the range of the QA stands, 4780 to 4799 unless `stand.portRange` sets another:
+a stand started while the Board is down could take the port.
+
 The service log then has an `integrations listening` line with the port. When the port is taken it
 has `integrations listener failed` instead, and the rest of the Board keeps running. No doctor
 check covers this listener.
@@ -77,6 +80,10 @@ every read.
 A repository or Spur project that two Board projects share does not widen the scope: tasks, links,
 history and task keys of a project outside the list stay out of the answers, apart from the free
 text named [below](#what-the-answers-leave-out).
+
+When two projects of one token track the same issue, each has a task with the same key. `status.get`
+lists both, but `task.get` and `task.history` answer with only one of them. Issue one token per
+project to read each.
 
 The Board keeps one copy of a pull request that two projects share, with the reviews by the reviewer
 of the project that polled it last. While that was another project than the task's, `task.get` leaves
@@ -212,7 +219,9 @@ Input: `task`, the task key.
 Only these kinds are listed: `checks_changed`, `head_moved`, `mergeable_changed`,
 `pr_state_changed`, `review_submitted`, `review_requested`, `review_reported`,
 `review_round_requested`, `external_round`, `task_moved`, `turn_opened`, `turn_taken` and
-`turn_closed`.
+`turn_closed`. The events of a pull request that is not linked to the task now are left out, those
+from before it was unlinked included; a `task_moved` stays but does not name that pull request. The
+same holds for the `why` moves of `task.get`.
 
 ## What the answers leave out
 

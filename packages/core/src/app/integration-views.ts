@@ -8,11 +8,12 @@ import {
   repoSlugs,
   trackerSourceId,
   type Config,
+  type IntegrationHistoryKind,
   type IntegrationOperationId,
   type IntegrationPrFacts,
   type PrFacts,
 } from '@spur-board/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { Row } from '../store/schema.ts';
 import type { Trx } from './board-utils.ts';
 import { historyEvents } from './history.ts';
@@ -40,6 +41,26 @@ const identity = ({ key, project, column }: TaskGet['task']) => ({ key, project,
 const prFactsView = integrationPrFactsSchema.strip();
 /** Pull request facts without what follows the project that polled a shared repository last. */
 const integrationPrFacts = (facts: PrFacts): IntegrationPrFacts => prFactsView.parse(facts);
+
+const prRef = (repo: string, number: number) => `${repo.toLowerCase()}#${String(number)}`;
+
+/** The pull requests linked to `task` now, as `prRef` names them; an unlinked one stays out. */
+async function linkedPrs(trx: Trx, task: TaskGet['task']): Promise<ReadonlySet<string>> {
+  const rows = await trx
+    .selectFrom('link')
+    .innerJoin('task', 'task.id', 'link.task_id')
+    .select(['link.repo', 'link.number'])
+    .where('task.key', '=', task.key)
+    .where('task.project', '=', task.project)
+    .where('link.entity', '=', 'pr')
+    .where('link.banned', '=', 0)
+    .execute();
+  return new Set(
+    rows.flatMap(({ repo, number }) =>
+      repo === null || number === null ? [] : [prRef(repo, number)],
+    ),
+  );
+}
 
 const statusView: View<'status.get'> = (_trx, value, config) => {
   // `spur` and the GitHub Project mirrors are no tracker or pull request source.
@@ -92,7 +113,7 @@ function submissionView(submission: NonNullable<TaskGet['submission']>) {
   return { column, sha, at, basis, from, testedOrigin, pending, voided };
 }
 
-function whyView(why: NonNullable<TaskGet['why']>) {
+function whyView(why: NonNullable<TaskGet['why']>, linked: ReadonlySet<string>) {
   const { waitsFor, submittedWithoutCommit: bare } = why;
   if (waitsFor === undefined) throw new Error('task.get why has no waitsFor');
   return {
@@ -111,7 +132,8 @@ function whyView(why: NonNullable<TaskGet['why']>) {
       to,
       reason,
       gate,
-      pr,
+      // A merged move names its pull request, which may be unlinked since.
+      pr: pr !== undefined && linked.has(pr.toLowerCase()) ? pr : undefined,
     })),
     alsoOn: why.alsoOn,
     waiting: why.waiting,
@@ -138,7 +160,7 @@ const taskView: View<'task.get'> = async (trx, value) => {
     rounds: value.rounds,
     ownReviews: value.ownReviews,
     missingRounds: value.missingRounds,
-    why: value.why && whyView(value.why),
+    why: value.why && whyView(value.why, await linkedPrs(trx, value.task)),
   };
 };
 
@@ -157,6 +179,41 @@ function turnSummary({ kind, payload }: Row<'event'>): string | null {
   return null;
 }
 
+/** Whether an event is about a pull request, which its payload names, or about the task itself. */
+const HISTORY_SUBJECT: Record<IntegrationHistoryKind, 'pr' | 'task'> = {
+  checks_changed: 'pr',
+  head_moved: 'pr',
+  mergeable_changed: 'pr',
+  pr_state_changed: 'pr',
+  review_submitted: 'pr',
+  review_requested: 'pr',
+  external_round: 'pr',
+  review_reported: 'task',
+  review_round_requested: 'task',
+  task_moved: 'task',
+  turn_opened: 'task',
+  turn_taken: 'task',
+  turn_closed: 'task',
+};
+const namedPrSchema = z.looseObject({ repo: z.string(), pr: z.number() });
+
+/**
+ * `row` as an integration may read it, or null. The journal keeps the events of a pull request
+ * after it is unlinked and takes new ones while any project polls it: they stay out, and so does
+ * one that names no pull request. A move stays, without the name of an unlinked pull request.
+ */
+function linkedRow(
+  row: Row<'event'>,
+  kind: IntegrationHistoryKind,
+  linked: ReadonlySet<string>,
+): Row<'event'> | null {
+  const named = namedPrSchema.safeParse(JSON.parse(row.payload));
+  if (named.success && linked.has(prRef(named.data.repo, named.data.pr))) return row;
+  if (HISTORY_SUBJECT[kind] === 'pr') return null;
+  if (!named.success) return row;
+  return { ...row, payload: JSON.stringify({ ...named.data, repo: undefined, pr: undefined }) };
+}
+
 /** The rows are read again: the summaries of the result name sessions and free-text reasons. */
 const historyView: View<'task.history'> = async (trx, value, config) => {
   const rows = await trx
@@ -168,10 +225,13 @@ const historyView: View<'task.history'> = async (trx, value, config) => {
     .where('event.kind', 'in', INTEGRATION_HISTORY_KINDS)
     .orderBy('event.id')
     .execute();
-  const events = rows.flatMap((row) => {
-    const kind = INTEGRATION_HISTORY_KINDS.find((candidate) => candidate === row.kind);
+  const linked = await linkedPrs(trx, value.task);
+  const events = rows.flatMap((stored) => {
+    const kind = INTEGRATION_HISTORY_KINDS.find((candidate) => candidate === stored.kind);
+    const row = kind === undefined ? null : linkedRow(stored, kind, linked);
+    if (kind === undefined || row === null) return [];
     const [event] = historyEvents([row], config.digest.tz);
-    return kind === undefined || event === undefined
+    return event === undefined
       ? []
       : [{ at: row.at, kind, summary: turnSummary(row) ?? event.summary }];
   });
