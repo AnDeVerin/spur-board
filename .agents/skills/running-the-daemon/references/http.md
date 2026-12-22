@@ -47,6 +47,7 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 - Accept only an integration bearer (`verifyIntegrationToken`); an operator token and `x-board-session` count for nothing here, and `verifyOperatorToken` never reads `integration_token`.
 - Read the project scope in the transaction of every operation (`integrationScope`) and never cache it; a target outside it becomes a missing one, with no journal event.
 - Answers go through the views in `packages/core/src/app/integration-views.ts` and the strict schemas in `packages/contracts/src/ops/integration-schemas.ts`. Nested catalog shapes pass whole, so a field added inside one reaches integrations; `packages/contracts/test/integration-fields.ts` pins every path. Check a new field for session ids, block ids, reasons and other projects, then allow its path there or omit it.
+- The one `pr_snapshot` row of a pull request holds the `ownReviews` of the project that polled it last. A read behind an integration answer that uses them passes `scoped` down to `reviewsPr` (`packages/core/src/app/review-reports.ts`), and while they are `hidden` it leaves the value out or takes it from the round reports.
 - Refuse `refresh` before the key is read. No request writes to the journal.
 - A change to an operation, field, refusal or token rule updates `docs/integrations.md`.
 
