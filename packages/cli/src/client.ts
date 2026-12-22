@@ -6,7 +6,9 @@ import {
   successEnvelopeSchema,
   tokenRequestResultSchema,
   tokenRequestStatusSchema,
+  type integrationTokenRequestSchema,
   type Operation,
+  type tokenRequestSchema,
 } from '@spur-board/contracts';
 import type { ClientConfig } from './config.ts';
 import { CliError } from './exit-codes.ts';
@@ -235,7 +237,7 @@ export function fetchCatalogVersion(
 
 /** Bootstrap sends a hash and no authorization header. */
 export function requestTokenEnrollment(
-  input: { name: string; folder: string; host: string; hash: string },
+  input: z.input<typeof tokenRequestSchema> | z.input<typeof integrationTokenRequestSchema>,
   config: ClientConfig,
 ): Promise<z.output<typeof tokenRequestResultSchema>> {
   return send({

@@ -135,10 +135,17 @@ export function resolveDaemonAddress(
   return address;
 }
 
-/** The token under `<folder>/.spur-board`; undefined when absent, unsafe or empty. */
-export function tokenInFolder(folder: string, warn: (message: string) => void): string | undefined {
+/**
+ * The token in file `name` under `<folder>/.spur-board`; undefined when absent, unsafe or empty.
+ * The default is the operator token, the only one the client itself uses.
+ */
+export function tokenInFolder(
+  folder: string,
+  warn: (message: string) => void,
+  name: 'token' | 'integration-token' = 'token',
+): string | undefined {
   const directory = join(folder, '.spur-board');
-  const file = join(directory, 'token');
+  const file = join(directory, name);
   try {
     const owner = process.getuid?.();
     const directoryInfo = lstatSync(directory);
@@ -166,7 +173,7 @@ export function tokenInFolder(folder: string, warn: (message: string) => void): 
     if (error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
       return undefined;
     }
-    warn('Ignoring an unsafe .spur-board/token candidate.\n');
+    warn(`Ignoring an unsafe .spur-board/${name} candidate.\n`);
     return undefined;
   }
 }

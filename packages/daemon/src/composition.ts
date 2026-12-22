@@ -16,7 +16,12 @@ import {
 import { createSlackGateway } from '@spur-board/gateway-slack';
 import { createBoardModules } from './board-modules.ts';
 import { createHostProbe, createHostSampler, type HostProbe } from './host-metrics.ts';
-import { createHttpModule, createWebModule, listenerPort } from './http-module.ts';
+import {
+  createHttpModule,
+  createIntegrationModule,
+  createWebModule,
+  listenerPort,
+} from './http-module.ts';
 import { createInboundModule } from './inbound-module.ts';
 import type { ModuleContext, ModuleEntry } from './lifecycle.ts';
 import { createOutboxModule, slackSettings } from './outbox-module.ts';
@@ -36,6 +41,7 @@ export interface DaemonModulePorts {
   afterOperation?: (response: ServerResponse) => void | Promise<void>;
   onListening?: (address: string) => void;
   onWebListening?: (address: string) => void;
+  onIntegrationsListening?: (address: string) => void;
   webRoot?: string | URL;
   /**
    * One of the directories whose volumes `status.get` `host.volumes` measures: the database's
@@ -231,6 +237,17 @@ export function createDaemonModules(
           },
         });
   if (web !== undefined) entries.push({ name: 'web', stopStage: 'final', module: web });
+  if (board.config.integrations.port !== undefined)
+    entries.push({
+      name: 'integrations',
+      stopStage: 'final',
+      module: createIntegrationModule(ctxFor('integrations'), {
+        registry,
+        ...(ports.onIntegrationsListening === undefined
+          ? {}
+          : { onListening: ports.onIntegrationsListening }),
+      }),
+    });
   entries.push({
     name: 'http',
     stopStage: 'final',

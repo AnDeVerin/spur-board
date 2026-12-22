@@ -2,8 +2,11 @@ import { SESSION_STATUSES, apiBaseUrl } from '@spur-board/contracts';
 import type { ServerResponse } from 'node:http';
 import {
   createApiServer,
+  createIntegrationServer,
   createWebServer,
   listenApiServer,
+  listenIntegrationServer,
+  verifyIntegrationToken,
   verifyOperatorToken,
   type LiveSession,
   type ApiOptions,
@@ -176,6 +179,57 @@ export function createWebModule(
         ctx.log.info({ port: listenerPort(address) }, 'web listening');
       } catch (err) {
         ctx.log.error({ err, port: ctx.config.web.port }, 'web listener failed');
+      } finally {
+        if (server !== undefined && app !== server) await server.close();
+      }
+    },
+    async stop() {
+      const server = app;
+      app = undefined;
+      await server?.close();
+    },
+  };
+}
+
+/** Optional read-only listener for integration tokens: a bind failure must not stop the daemon. */
+export function createIntegrationModule(
+  ctx: ModuleContext<Store>,
+  options: { registry: OperationRegistry; onListening?: (address: string) => void },
+): Module {
+  let app: ReturnType<typeof createIntegrationServer> | undefined;
+  return {
+    async start(signal) {
+      const aborted = (): boolean => signal.aborted;
+      if (aborted()) return;
+      const port = ctx.config.integrations.port ?? 0;
+      let server: ReturnType<typeof createIntegrationServer> | undefined;
+      try {
+        server = createIntegrationServer({
+          store: ctx.store,
+          config: ctx.config,
+          port,
+          ready: () => ctx.state() === 'ready',
+          stopping: () => ctx.state() === 'stopping',
+          clock: ctx.clock,
+          registry: options.registry,
+          verifyToken: (token) =>
+            verifyIntegrationToken(ctx.store, token, new Date(ctx.clock.now()), (err) => {
+              ctx.log.warn({ err }, 'token use not recorded');
+            }),
+          logRequest: (entry) => {
+            ctx.log.info(entry, 'integration request');
+          },
+          logError: ({ requestId, err }) => {
+            ctx.log.error({ requestId, err }, 'integration request failed');
+          },
+        });
+        const address = await listenIntegrationServer(server, port);
+        if (aborted()) return;
+        options.onListening?.(address);
+        app = server;
+        ctx.log.info({ port: listenerPort(address) }, 'integrations listening');
+      } catch (err) {
+        ctx.log.error({ err, port }, 'integrations listener failed');
       } finally {
         if (server !== undefined && app !== server) await server.close();
       }
