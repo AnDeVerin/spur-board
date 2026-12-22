@@ -1486,8 +1486,9 @@ describe('snapshot', () => {
     // #1102 adds the integration grant to status.get, task.get and task.history, the
     // integration:<token name> actor ID and the optional kind, projects and validUntil of
     // token.list, and rewords the token.list and token.revoke texts for both token kinds.
+    // #1104 adds the rate_limited error code of the integration listener.
     expect(await catalogVersion(baseline)).toBe(
-      'fb0418db8c65e8e406604968835883ccb09c098b2e51155f6c0b1d6e3f8248b3',
+      '877e467d5b5e5e3403b81f636c6fd0e824064f745d8f6d61529d4cfc03ca1dc4',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
