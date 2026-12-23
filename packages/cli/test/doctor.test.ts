@@ -2006,6 +2006,30 @@ describe('board doctor Codex skill install', () => {
     });
   });
 
+  it('checks path.spur only against a Spur session, never a session provider process', async () => {
+    const provided = yaml.concat(
+      'adapters:\n  sessionSources:\n    - name: provider\n      baseUrl: http://127.0.0.1:4410\n      idPrefix: prov-\n',
+    );
+    const paths: (string | undefined)[] = [];
+    const value = await run(
+      ['doctor', '--json'],
+      ports({
+        readText: (path) => (path.endsWith('config.yaml') ? provided : ports().readText(path)),
+        // Only a provider session runs, with board on its PATH.
+        sessions: () => [{ ...ports().sessions()[0], id: 'prov-1', path: '/provider/bin' }],
+        run: (command, _args, env) => {
+          if (command === 'board' && env !== undefined) paths.push(env['PATH']);
+          return { exitCode: 0, stdout: '1.2.3\n' };
+        },
+      }),
+    );
+    expect(paths).toEqual([]);
+    expect(find(value.checks, 'path.spur')).toMatchObject({
+      status: 'warning',
+      fix: 'Start a Spur session, then rerun board doctor.',
+    });
+  });
+
   it('passes the install check without sessions', async () => {
     const value = await run(['doctor', '--json'], ports({ sessions: () => [] }));
     expect(find(value.checks, 'skills.codex_visibility')).toEqual({

@@ -724,12 +724,12 @@ export async function runDoctor(
       : warning('path.current', 'Install board into the current PATH.'),
   );
 
-  const processes = ports.sessions();
-  // Only Spur is asked, and only about the ids it owns; another source's session counts as live.
+  // Only Spur sessions count: another source's session is neither asked about nor checked.
+  const processes = ports
+    .sessions()
+    .filter((session) => sessionSourceForId(config, session.id) === SPUR_SOURCE_ID);
   const ended = await endedSessions(
-    processes
-      .map((session) => session.id)
-      .filter((id) => sessionSourceForId(config, id) === SPUR_SOURCE_ID),
+    processes.map((session) => session.id),
     config.adapters.spur.baseUrl,
     ports,
   );
