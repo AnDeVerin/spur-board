@@ -186,4 +186,22 @@ describe('session send port', () => {
     ).rejects.toThrow('Unknown session source other');
     expect(spur.requests).toEqual([]);
   });
+
+  it('names an unreachable session provider in its error, not Spur', async () => {
+    const provider = await fakeSpur(json(200, {}));
+    const closed = servers.pop();
+    await new Promise((resolve) => closed?.close(resolve));
+    const config = adapters('http://127.0.0.1:4310');
+    const withProvider = {
+      adapters: {
+        ...config.adapters,
+        sessionSources: [
+          { name: 'provider', baseUrl: provider.baseUrl, idPrefix: 'prov-', intervalMs: 15_000 },
+        ],
+      },
+    };
+    await expect(
+      createSessionSendPort(withProvider).send('prov-1', 'ping', 'sessions:provider'),
+    ).rejects.toThrow(/^session provider provider API unreachable$/);
+  });
 });

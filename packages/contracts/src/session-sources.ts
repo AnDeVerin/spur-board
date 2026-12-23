@@ -92,6 +92,11 @@ export function acceptsSession(
   return assigned === sourceId;
 }
 
+/** How operator texts name a session source: `Spur`, or `session provider <name>`. */
+export function sessionSourceLabel(id: string): string {
+  return id === SPUR_SOURCE_ID ? 'Spur' : `session provider ${sessionSourceName(id)}`;
+}
+
 /** The name the board shows for a session source: `Spur`, or the id without `sessions:`. */
 export function sessionSourceName(id: string): string {
   if (id === SPUR_SOURCE_ID) return 'Spur';

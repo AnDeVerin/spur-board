@@ -225,6 +225,16 @@ describe('inbox.operator actions', () => {
         ],
         [await raise(`${health}:worker_idle`, 'board_observation'), 'check session s9 in Spur'],
         [
+          await item(trx, {
+            key: `health:${String(first)}:prov-1:worker_idle`,
+            kind: 'board_observation',
+            taskId: first,
+            text: 'board_observation text',
+            source: 'sessions:provider',
+          }),
+          'check session prov-1 in session provider provider',
+        ],
+        [
           await raise(`${health}:worker_vanished`, 'board_observation'),
           'start a new worker for the task, or archive the task',
         ],

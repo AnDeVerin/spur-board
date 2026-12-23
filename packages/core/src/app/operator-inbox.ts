@@ -1,6 +1,7 @@
 import {
   SPUR_SOURCE_ID,
   isSessionSource,
+  sessionSourceLabel,
   sessionSourceName,
   RESERVED_PROJECT,
   SPUR_REQUEST_TIMEOUT,
@@ -141,7 +142,7 @@ function observationAction(item: Item, { agentHeld }: ActionContext): string {
     if (session === '') return OBSERVATION_FALLBACK;
     return rest.slice(last + 1) === 'worker_vanished'
       ? WORKER_ENDED
-      : `check session ${session} in Spur`;
+      : `check session ${session} in ${sessionSourceLabel(item.source ?? SPUR_SOURCE_ID)}`;
   }
   return stalledReviewAction(key) ?? OBSERVATION_FALLBACK;
 }
@@ -191,8 +192,7 @@ function capitalized(text: string): string {
 }
 
 function serviceOf(source: string): string | undefined {
-  if (source === SPUR_SOURCE_ID) return 'Spur';
-  if (isSessionSource(source)) return `session provider ${sessionSourceName(source)}`;
+  if (isSessionSource(source)) return sessionSourceLabel(source);
   if (
     source.startsWith('github:') ||
     source.startsWith('github-issues:') ||

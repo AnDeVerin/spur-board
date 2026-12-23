@@ -258,6 +258,7 @@ export {
   projectSessionSource,
   sessionSource,
   sessionSourceForId,
+  sessionSourceLabel,
   sessionSourceName,
   sessionSources,
   type SessionSource,
