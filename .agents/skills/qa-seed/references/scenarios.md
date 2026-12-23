@@ -57,4 +57,12 @@
   Provider session `prov-1` (`--state waiting`) links issue 1 by `board-worker`: Dev with an
   untaken turn rung at the provider. Drive it with `fake provider`; no `--as` role is a
   provider session.
+- `two-session-sources`: Spur serves the `stand` project (issue 1 in Review with the conductor's
+  turn, issues 2 and 3 in To Do, free Spur worker `spur-2`); the fake provider (`intervalMs`
+  1,000) serves `stand-jira`'s worker project `stand-remote` (`prov-1` in Dev on STAND-1, free
+  `prov-2`, STAND-2 in To Do), whose curator `stand-curator` stays on Spur, `working`, with
+  `prov-1`'s question still unrung. Blind the provider with `fake provider fail refuse` then
+  `clock +20m`, Spur with `fake spur fail refuse` then `clock +40m`. Never `poll` while a source
+  should stay blind: a poll starts a new runner and restarts its stale window; wait on
+  `status --json` `sources[].blindReason` and tick with `clock +1s`.
 - The reviews flow scenarios: `references/scenarios-reviews.md`.

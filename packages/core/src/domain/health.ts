@@ -66,6 +66,12 @@ export interface SessionHealthInput {
   now: number;
   /** Pass the previous result's episode to preserve a burst as error-session membership changes. */
   episode?: HostLoadEpisode | null;
+  /**
+   * The tasks with a live worker, when `sessions` is one source's share of a wider set: a live
+   * worker of another source still keeps an ended worker's flag down. Built from `sessions` when
+   * left out.
+   */
+  liveWorkerTasks?: ReadonlySet<string>;
 }
 
 export interface SessionHealthResult {
@@ -90,15 +96,16 @@ export function evaluateSessionHealth(input: SessionHealthInput): SessionHealthR
   }
 
   const errorEntries = new Map<string, number>();
-  const liveWorkerTasks = new Set<string>();
+  const liveWorkers = new Set<string>();
   for (const session of sessions) {
     if (session.endedAt !== null) continue;
-    if (session.role === 'worker') liveWorkerTasks.add(session.taskId);
+    if (session.role === 'worker') liveWorkers.add(session.taskId);
     if (session.health === 'error' && !errorEntries.has(session.id)) {
       errorEntries.set(session.id, Date.parse(session.healthSince));
     }
   }
 
+  const liveWorkerTasks = input.liveWorkerTasks ?? liveWorkers;
   let episode: HostLoadEpisode | null = null;
   if (previousEpisode !== null) {
     if (

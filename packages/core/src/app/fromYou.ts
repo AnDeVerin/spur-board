@@ -49,11 +49,13 @@ import type { Row } from '../store/schema.ts';
 import { closeBlockIfOpen, openSystemBlock } from './blocks.ts';
 import {
   blindSessionSource,
+  readTaskSessionSources,
   sessionSourceIds,
   sessionSourceOf,
   sessionTimes,
   sessionUnobserved,
 } from './session-sources.ts';
+import { recipientSources, sessionMetaKey, workerSources } from './session-sets.ts';
 import {
   eligibleMerges,
   latest,
@@ -198,7 +200,26 @@ async function turnsWithoutSession(
   config: Config,
   now: number,
   taskById: ReadonlyMap<number, Row<'task'>>,
-): Promise<ItemCandidate[]> {
+  /** Whether a source of the set is stale or unobserved: its columns' items hold, none is raised. */
+  unobserved: (sources: readonly string[]) => boolean,
+): Promise<{ candidates: ItemCandidate[]; held: string[] }> {
+  const columnUnobserved = (project: string, column: string) =>
+    unobserved(
+      recipientSources(config, columnTurnTimings(config, project, column)?.orchestrator ?? 'none'),
+    );
+  const open = await trx
+    .selectFrom('operator_item')
+    .select('item_key')
+    .where('item_key', 'like', `${NO_SESSION_KEY}%`)
+    .where('cleared_at', 'is', null)
+    .execute();
+  const held = open
+    .map((item) => item.item_key)
+    .filter((key) => {
+      const rest = key.slice(NO_SESSION_KEY.length);
+      const split = rest.lastIndexOf(':');
+      return columnUnobserved(rest.slice(0, Math.max(split, 0)), rest.slice(split + 1));
+    });
   const rings = await trx
     .selectFrom('notification')
     .innerJoin('turn', 'turn.id', 'notification.turn_id')
@@ -242,7 +263,7 @@ async function turnsWithoutSession(
     const task = taskById.get(ring.turn_task_id);
     if (task === undefined) continue;
     const timings = columnTurnTimings(config, task.project, ring.column);
-    if (timings === null) continue;
+    if (timings === null || columnUnobserved(task.project, ring.column)) continue;
     if ((await selectNotificationRecipient(trx, ring, config)) !== undefined) continue;
     const spur = timings.orchestrator;
     let gone = spurGone.get(spur);
@@ -299,7 +320,7 @@ async function turnsWithoutSession(
       });
     else group.earliest = Math.min(group.earliest, since);
   }
-  return [...columns].flatMap(([key, { task, spur, afterMs, earliest, oldest }]) =>
+  const candidates = [...columns].flatMap(([key, { task, spur, afterMs, earliest, oldest }]) =>
     now - earliest < afterMs
       ? []
       : [
@@ -320,33 +341,46 @@ async function turnsWithoutSession(
           },
         ],
   );
+  return { candidates, held };
 }
 
 /**
  * Reconciles every item in the caller's observation or tick transaction. It first closes each
  * Done wrap-up turn whose holder session ended (`closeEndedDoneTurns`), so no stall item is
- * raised for it, and, while Spur is current, each untaken one left with no recipient
- * (`closeUnaddressedDoneTurns`).
+ * raised for it, and each untaken one left with no recipient while the task's worker sources are
+ * current (`closeUnaddressedDoneTurns`). Session-derived checks ask each session's own source.
  */
 export async function reconcileItems(
   trx: Trx,
   config: Config,
   now: number,
-  spurComplete: boolean,
+  /** The session sources with a complete poll since start. */
+  complete: { has(source: string): boolean },
   warnSkipped?: WarnSkipped,
-  /** Fresh complete Spur batch after startup or an expired observation interval. */
-  spurContinuityStartAt?: number,
+  /** A session source's fresh complete batch after startup or an expired observation interval. */
+  continuity?: { source: string; at: number },
   /** When each source became usable in this process; the stalled-review waits count from it. */
   healthySince?: ReadonlyMap<string, string>,
 ): Promise<void> {
   const sources = await trx.selectFrom('source_state').selectAll().execute();
   const sourceById = new Map(sources.map((state) => [state.source, state]));
+  // Each configured session source on its own; a source the config no longer lists is neither
+  // blind nor unobserved, since it reports nothing more.
   const sessionIds = sessionSourceIds(config);
-  const spurBlind = blindSessionSource(sourceById, sessionIds) !== undefined;
-  const spurUnobserved = sessionUnobserved(config, sourceById, spurComplete, now, sessionIds);
-  const spurTimes = sessionTimes(sourceById, sessionIds);
+  const perSource = new Map(
+    sessionIds.map((source) => [
+      source,
+      {
+        blind: blindSessionSource(sourceById, [source]) !== undefined,
+        unobserved: sessionUnobserved(config, sourceById, complete.has(source), now, [source]),
+      },
+    ]),
+  );
+  const blindOf = (source: string) => perSource.get(source)?.blind === true;
+  const unobserved = (set: readonly string[]) =>
+    set.some((source) => perSource.get(source)?.unobserved === true);
   await closeEndedDoneTurns(trx, new Date(now));
-  if (!spurUnobserved) await closeUnaddressedDoneTurns(trx, config, new Date(now));
+  await closeUnaddressedDoneTurns(trx, config, new Date(now), unobserved);
   const candidates: ItemCandidate[] = [];
   for (const source of sources) {
     if (source.blind_reason === null) continue;
@@ -788,42 +822,21 @@ export async function reconcileItems(
     });
   }
   // Startup snapshots and source recovery can retain an old healthSince. New alerts need a fresh
-  // observed interval; an already-open or dismissed episode keeps its established identity.
-  const observationRow = await trx
-    .selectFrom('meta')
-    .select('value')
-    .where('key', '=', 'turn_stall_observation')
-    .executeTakeFirst();
-  const previousObservation =
-    observationRow === undefined
-      ? { blind: false, observedAt: null, resumedAt: null }
-      : parseJson(stallObservationSchema, observationRow.value);
-  const observation = spurUnobserved
-    ? {
-        ...previousObservation,
-        blind: true,
-        observedAt: spurComplete ? spurTimes.observedAt : null,
-      }
-    : spurContinuityStartAt !== undefined
-      ? { blind: false, observedAt: spurTimes.observedAt, resumedAt: spurContinuityStartAt }
-      : previousObservation.blind &&
-          spurTimes.observedAt !== null &&
-          spurTimes.observedAt !== previousObservation.observedAt
-        ? {
-            blind: false,
-            observedAt: spurTimes.observedAt,
-            resumedAt: Date.parse(spurTimes.observedAt),
-          }
-        : previousObservation;
-  if (JSON.stringify(observation) !== JSON.stringify(previousObservation))
-    await trx
-      .insertInto('meta')
-      .values({ key: 'turn_stall_observation', value: toJson(stallObservationSchema, observation) })
-      .onConflict((oc) =>
-        oc.column('key').doUpdateSet({ value: toJson(stallObservationSchema, observation) }),
-      )
-      .execute();
-  const stallBlind = observation.blind;
+  // observed interval; an already-open or dismissed episode keeps its established identity. Each
+  // session source keeps its own observation; an executor of an unconfigured source has none.
+  const observations = new Map<string, z.infer<typeof stallObservationSchema>>();
+  for (const source of sessionIds)
+    observations.set(
+      source,
+      await observeStall(trx, source, {
+        unobserved: unobserved([source]),
+        complete: complete.has(source),
+        observedAt: sessionTimes(sourceById, [source]).observedAt,
+        ...(continuity?.source === source ? { resumedAt: continuity.at } : {}),
+      }),
+    );
+  const stallObservation = (source: string) =>
+    observations.get(source) ?? { blind: false, observedAt: null, resumedAt: null };
   const stallExecutors = new Map<string, string>();
   // Diagnose turns separately from delivery: a stopped session cannot receive a ring.
   const stalled = new Set<string>();
@@ -885,7 +898,8 @@ export async function reconcileItems(
     // path it takes without a hold, linked to the task or not.
     if (silenced.tasks.has(task.id) && fact.health === 'needs_input') continue;
     const key = `turn-stall:${String(turn.id)}:${fact.id}:${fact.health}:${episodeSince}:${String(episode.revision)}`;
-    stallHeld.add(key);
+    const observation = stallObservation(sessionSourceOf(config, executor.id, executor));
+    if (observation.blind) stallHeld.add(key);
     const previous = await trx
       .selectFrom('operator_item')
       .select(['text', 'cleared_at', 'block_id'])
@@ -913,7 +927,7 @@ export async function reconcileItems(
       previous?.cleared_at === null
         ? healthStart
         : Math.max(healthStart, observation.resumedAt ?? healthStart);
-    if (stallBlind || now - since < config.health.turnStallAfterMs) continue;
+    if (observation.blind || now - since < config.health.turnStallAfterMs) continue;
     stallExecutors.set(key, fact.id);
     const questions = blocks
       .filter((block) => {
@@ -943,50 +957,77 @@ export async function reconcileItems(
       priority: 4,
     });
   }
-  const previousEpisode = await trx
-    .selectFrom('meta')
-    .select('value')
-    .where('key', '=', 'host_load_episode')
-    .executeTakeFirst();
-  const health = evaluateSessionHealth({
-    sessions: subjects,
-    tasks: taskPrs,
-    spur: {
-      blind: spurBlind,
-      observationComplete: spurComplete,
-    },
-    config: config.health,
-    now,
-    episode: previousEpisode === undefined ? null : parseJson(episodeSchema, previousEpisode.value),
-  });
+  // Health per session source: each source's blindness, completeness and host-load episode, with
+  // the board-wide live workers. Subjects of a source the config no longer lists are final: not
+  // blind, complete, and with an episode that is never stored.
+  const previousEpisodes = new Map<string, z.infer<typeof episodeSchema>>();
+  for (const source of sessionIds) {
+    const row = await trx
+      .selectFrom('meta')
+      .select('value')
+      .where('key', '=', sessionMetaKey('host_load_episode', source))
+      .executeTakeFirst();
+    previousEpisodes.set(source, row === undefined ? null : parseJson(episodeSchema, row.value));
+  }
+  const liveWorkerTasks = new Set(
+    subjects
+      .filter((subject) => subject.endedAt === null && subject.role === 'worker')
+      .map((subject) => subject.taskId),
+  );
+  const subjectSource = (subject: (typeof subjects)[number]) => {
+    const source = sessionSourceOf(config, subject.id, subject);
+    return perSource.has(source) ? source : null;
+  };
+  const healthBySource = (tasks: Readonly<Record<string, TaskPrState>>) => {
+    const results = [...sessionIds, null].map((source) => ({
+      source,
+      result: evaluateSessionHealth({
+        sessions: subjects.filter((subject) => subjectSource(subject) === source),
+        tasks,
+        spur:
+          source === null
+            ? { blind: false, observationComplete: true }
+            : { blind: blindOf(source), observationComplete: complete.has(source) },
+        config: config.health,
+        now,
+        episode: source === null ? null : (previousEpisodes.get(source) ?? null),
+        liveWorkerTasks,
+      }),
+    }));
+    return {
+      results,
+      flags: results.flatMap(({ result }) => result.flags),
+      held: results.flatMap(({ result }) => result.held),
+      loaded: new Set(
+        results.flatMap(({ source, result }) => (result.hostLoad === null ? [] : [source])),
+      ),
+    };
+  };
+  const health = healthBySource(taskPrs);
   // While a held pr-closed item keeps the merged PR suppressing, the ended-worker items the task
   // would show without that suppression hold as they are; health decides the other conditions.
   if (liftHeld.size > 0) {
-    const lifted = evaluateSessionHealth({
-      sessions: subjects,
-      tasks: Object.fromEntries(
+    const lifted = healthBySource(
+      Object.fromEntries(
         Object.entries(taskPrs).map(([id, state]) => [
           id,
           liftHeld.has(Number(id)) ? { ...state, hasMergedPr: false } : state,
         ]),
       ),
-      spur: { blind: spurBlind, observationComplete: spurComplete },
-      config: config.health,
-      now,
-      episode:
-        previousEpisode === undefined ? null : parseJson(episodeSchema, previousEpisode.value),
-    });
+    );
     for (const flag of [...lifted.flags, ...lifted.held])
       if (liftHeld.has(Number(flag.taskId)) && ENDED_WORKER_LABELS[flag.kind] !== undefined)
         heldKeys.push(healthKey(Number(flag.taskId), flag));
   }
-  await trx
-    .insertInto('meta')
-    .values({ key: 'host_load_episode', value: toJson(episodeSchema, health.episode) })
-    .onConflict((oc) =>
-      oc.column('key').doUpdateSet({ value: toJson(episodeSchema, health.episode) }),
-    )
-    .execute();
+  for (const { source, result } of health.results) {
+    if (source === null) continue;
+    const value = toJson(episodeSchema, result.episode);
+    await trx
+      .insertInto('meta')
+      .values({ key: sessionMetaKey('host_load_episode', source), value })
+      .onConflict((oc) => oc.column('key').doUpdateSet({ value }))
+      .execute();
+  }
   // Done, holders resting on their turns and the holder of a held turn raise or hold no idle
   // item; another session of the task keeps its own.
   const resting = await restingHolders(trx, config, now);
@@ -1126,7 +1167,7 @@ export async function reconcileItems(
       revision: endedLabel === undefined ? (fact?.healthSince ?? null) : (fact?.endedAt ?? null),
     });
   }
-  if (!spurBlind) {
+  {
     const flagged = new Set(
       [...health.flags, ...health.held]
         .filter((flag) => ANOMALY_FLAGS.has(flag.kind))
@@ -1143,6 +1184,8 @@ export async function reconcileItems(
     } of await quietTurns(trx)) {
       const task = taskById.get(turn.task_id);
       if (ended || task === undefined || quietSince === null || flagged.has(sessionId)) continue;
+      // A blind source of the holder leaves its health unknown.
+      if (blindOf(sessionSourceOf(config, sessionId, { source }))) continue;
       const threshold = stuckTurnAfterMs(config, task.project, turn);
       const quiet = Date.parse(quietSince);
       const reminded =
@@ -1166,16 +1209,11 @@ export async function reconcileItems(
       });
     }
   }
-  // Stale or unobserved Spur holds the no-session items it shows and raises none.
-  if (spurUnobserved) {
-    const held = await trx
-      .selectFrom('operator_item')
-      .select('item_key')
-      .where('item_key', 'like', `${NO_SESSION_KEY}%`)
-      .where('cleared_at', 'is', null)
-      .execute();
-    heldKeys.push(...held.map((item) => item.item_key));
-  } else candidates.push(...(await turnsWithoutSession(trx, config, now, taskById)));
+  // A stale or unobserved source of the column's orchestrator holds the no-session item it shows
+  // and raises none.
+  const noSession = await turnsWithoutSession(trx, config, now, taskById, unobserved);
+  candidates.push(...noSession.candidates);
+  heldKeys.push(...noSession.held);
   candidates.push(...(await reviewRuleItems(trx, config, now, tasks)));
   const quiet = await externalQuietItems(trx, config, now, tasks, sourceById);
   candidates.push(...quiet.candidates);
@@ -1210,13 +1248,15 @@ export async function reconcileItems(
     .where('kind', 'in', RECONCILED_KINDS)
     .where('cleared_at', 'is', null)
     .execute();
-  // A host-load episode holds the error block of a session still in error, not a recovered one.
+  // A host-load episode of its own source holds the error block of a session still in error, not
+  // a recovered one.
   const stillInError = new Set(
-    health.hostLoad === null
+    health.loaded.size === 0
       ? []
       : subjects
           .filter(
             (subject) =>
+              health.loaded.has(subjectSource(subject)) &&
               subject.endedAt === null &&
               subject.health === 'error' &&
               subject.role !== 'other' &&
@@ -1231,8 +1271,8 @@ export async function reconcileItems(
             }),
           ),
   );
-  // A done ticket ends an ended worker's item even while Spur is blind.
-  const spurHeld = spurBlind
+  // A done ticket ends an ended worker's item even while its source is blind.
+  const blindHeld = sessionIds.some(blindOf)
     ? await blindHeldKeys(
         trx,
         subjects.filter(
@@ -1242,12 +1282,14 @@ export async function reconcileItems(
         ),
       )
     : new Set<string>();
-  if (stallBlind) for (const key of stallHeld) spurHeld.add(key);
   for (const item of existing) {
     if (item.kind !== ('anomaly' satisfies ItemKind)) continue;
-    // Spur-derived blocks wait out a blind Spur, and error blocks a host-load episode.
+    // Session-derived blocks wait out a blind or unobserved own source, and error blocks a
+    // host-load episode.
     if (
-      (item.source !== null && isSessionSource(item.source) && spurHeld.has(item.item_key)) ||
+      (item.source !== null &&
+        isSessionSource(item.source) &&
+        ((blindOf(item.source) && blindHeld.has(item.item_key)) || stallHeld.has(item.item_key))) ||
       stillInError.has(item.item_key)
     )
       seen.add(item.item_key);
@@ -1478,10 +1520,16 @@ async function closeEndedDoneTurns(trx: Trx, at: Date): Promise<void> {
 /**
  * Closes, as `moved`, each untaken worker-role Done wrap-up turn of an unarchived Done task when
  * no recipient is left: no live worker session, nor one Spur parked for silence (its ring wakes
- * it), is linked to the task and Done has no orchestrator. The caller runs it only while Spur is
- * current, so a missed session end does not close a turn a live worker still holds.
+ * it), is linked to the task and Done has no orchestrator. Only while the task's worker sources
+ * are current (`unobserved` false), so a missed session end does not close a turn a live worker
+ * still holds.
  */
-async function closeUnaddressedDoneTurns(trx: Trx, config: Config, at: Date): Promise<void> {
+async function closeUnaddressedDoneTurns(
+  trx: Trx,
+  config: Config,
+  at: Date,
+  unobserved: (sources: readonly string[]) => boolean,
+): Promise<void> {
   const turns = await trx
     .selectFrom('turn')
     .innerJoin('task', 'task.id', 'turn.task_id')
@@ -1500,6 +1548,8 @@ async function closeUnaddressedDoneTurns(trx: Trx, config: Config, at: Date): Pr
     const orchestrator =
       project.columns.find((column) => column.id === 'done')?.orchestrator ?? 'none';
     if (orchestrator !== 'none') continue;
+    const linked = await readTaskSessionSources(trx, config, turn.task_id);
+    if (unobserved(workerSources(config, project.id, linked))) continue;
     if ((await linkedSession(trx, turn.task_id, 'worker', ringableSession)) !== undefined) continue;
     await closeTurns(trx, { taskId: turn.task_id, reason: 'moved', at });
   }
@@ -1600,7 +1650,7 @@ export async function raiseCycleLimit(
 }
 
 /**
- * The Spur-derived anomaly keys a blind Spur holds open: a health flag of a session still linked
+ * The session-derived anomaly keys a blind source holds open: a health flag of a session still linked
  * to its task, and a stuck turn `quietTurns` still lists, so a removed worker holder's link ends
  * the hold by the same rule that keeps its block closed after Spur recovers.
  */
@@ -1617,6 +1667,45 @@ async function blindHeldKeys(
   for (const { turn, ended } of await quietTurns(trx))
     if (!ended) held.add(`stuck-turn:${String(turn.id)}`);
   return held;
+}
+
+/**
+ * Updates one session source's turn-stall observation, kept in `meta` under its
+ * `sessionMetaKey('turn_stall_observation', source)`: blind while the source is unobserved, and
+ * resumed at a fresh complete batch (`resumedAt`) or at the first new observation after a gap.
+ */
+async function observeStall(
+  trx: Trx,
+  source: string,
+  state: { unobserved: boolean; complete: boolean; observedAt: string | null; resumedAt?: number },
+): Promise<z.infer<typeof stallObservationSchema>> {
+  const key = sessionMetaKey('turn_stall_observation', source);
+  const row = await trx
+    .selectFrom('meta')
+    .select('value')
+    .where('key', '=', key)
+    .executeTakeFirst();
+  const previous =
+    row === undefined
+      ? { blind: false, observedAt: null, resumedAt: null }
+      : parseJson(stallObservationSchema, row.value);
+  const { observedAt } = state;
+  const observation = state.unobserved
+    ? { ...previous, blind: true, observedAt: state.complete ? observedAt : null }
+    : state.resumedAt !== undefined
+      ? { blind: false, observedAt, resumedAt: state.resumedAt }
+      : previous.blind && observedAt !== null && observedAt !== previous.observedAt
+        ? { blind: false, observedAt, resumedAt: Date.parse(observedAt) }
+        : previous;
+  if (JSON.stringify(observation) !== JSON.stringify(previous)) {
+    const value = toJson(stallObservationSchema, observation);
+    await trx
+      .insertInto('meta')
+      .values({ key, value })
+      .onConflict((oc) => oc.column('key').doUpdateSet({ value }))
+      .execute();
+  }
+  return observation;
 }
 
 /** A producer's local healthSince can restart without a new current observed health state. */

@@ -1,8 +1,19 @@
 import { configSchema, type SessionFacts } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  projectSources,
+  projectsUsingSource,
+  recipientSources,
+  scopeSessionSources,
+  sessionMetaKey,
+  spurProjectSource,
+  workerSources,
+} from '../../src/app/session-sets.ts';
+import {
   blindSessionSource,
+  readHostLoad,
   readSessionSource,
+  readTaskSessionSources,
   retireSessionSources,
   sessionComplete,
   sessionExpired,
@@ -271,5 +282,125 @@ describe('session sources', () => {
       { id: 'other-1', end_reason: null },
       { id: 'web-1', end_reason: 'vanished' },
     ]);
+  });
+});
+
+describe('session source sets', () => {
+  // `proj` works with Spur project `web` and provider project `remote`; `other` only with Spur's
+  // `local`, and its curator `cur` is on the provider.
+  const sets = configSchema.parse({
+    ...testConfig,
+    adapters: {
+      sessionSources: [providerEntry, { ...providerEntry, name: 'idle', idPrefix: 'i-' }],
+    },
+    projects: [
+      {
+        ...testConfig.projects[0],
+        spurProjects: [
+          { name: 'web', role: 'worker' },
+          { name: 'remote', role: 'worker', sessionSource: 'provider' },
+        ],
+      },
+      {
+        ...testConfig.projects[0],
+        id: 'other',
+        tracker: { type: 'github-issues', repo: 'o/other', milestone: 'M1' },
+        repos: ['o/other'],
+        spurProjects: [
+          { name: 'local', role: 'worker' },
+          { name: 'cur', role: 'curator', sessionSource: 'provider' },
+        ],
+      },
+    ],
+  });
+
+  it('resolves Spur for an unlisted Spur project and the provider for an assigned one', () => {
+    expect(spurProjectSource(sets, 'remote')).toBe('sessions:provider');
+    expect(spurProjectSource(sets, 'web')).toBe('spur');
+    expect(spurProjectSource(sets, 'unlisted')).toBe('spur');
+  });
+
+  it("asks a recipient's own source, and Spur for none and the operator", () => {
+    expect(recipientSources(sets, 'cur')).toEqual(['sessions:provider']);
+    expect(recipientSources(sets, 'web')).toEqual(['spur']);
+    expect(recipientSources(sets, 'none')).toEqual(['spur']);
+    expect(recipientSources(sets, 'operator')).toEqual(['spur']);
+  });
+
+  it("asks the worker projects' sources plus the linked sessions', configured only", () => {
+    expect(workerSources(sets, 'proj', [])).toEqual(['spur', 'sessions:provider']);
+    expect(workerSources(sets, 'other', [])).toEqual(['spur']);
+    expect(workerSources(sets, 'other', ['sessions:provider', 'sessions:gone'])).toEqual([
+      'spur',
+      'sessions:provider',
+    ]);
+    // A project that left the config, or a set of unconfigured sources only, falls back to Spur.
+    expect(workerSources(sets, 'gone', ['sessions:gone'])).toEqual(['spur']);
+  });
+
+  it('asks every source a project lists, and never a source no project uses', () => {
+    expect(projectSources(sets, 'proj')).toEqual(['spur', 'sessions:provider']);
+    expect(projectSources(sets, 'other')).toEqual(['spur', 'sessions:provider']);
+    expect(scopeSessionSources(sets, [{ id: 'proj' }])).toEqual(['spur', 'sessions:provider']);
+    expect(scopeSessionSources(sets)).toEqual(['spur', 'sessions:provider', 'sessions:idle']);
+    expect(scopeSessionSources(testConfig, [{ id: 'proj' }])).toEqual(['spur']);
+  });
+
+  it('projectsUsingSource lists only the projects whose session projects use the source', () => {
+    expect(projectsUsingSource(sets, 'sessions:provider')).toEqual(['proj', 'other']);
+    expect(projectsUsingSource(sets, 'sessions:idle')).toEqual([]);
+    expect(projectsUsingSource(sets, 'spur')).toEqual(['proj', 'other']);
+  });
+
+  it("keeps Spur's meta keys and suffixes another source's", () => {
+    expect(sessionMetaKey('host_load_episode', 'spur')).toBe('host_load_episode');
+    expect(sessionMetaKey('host_load_episode', 'sessions:provider')).toBe(
+      'host_load_episode:sessions:provider',
+    );
+  });
+
+  it("reads a task's linked session sources and any configured source's host-load episode", async () => {
+    const { store } = openTempStore('board-session-sources-');
+    stores.push(store);
+    await store.db.insertInto('task').values(sampleRows.task).execute();
+    await store.db
+      .insertInto('session_snapshot')
+      .values({ ...sampleRows.session_snapshot, id: 'prov-1', source: 'sessions:provider' })
+      .execute();
+    const link = {
+      ...sampleRows.link,
+      entity: 'session' as const,
+      repo: null,
+      number: null,
+      role: 'worker' as const,
+    };
+    await store.db
+      .insertInto('link')
+      .values([
+        { ...link, id: 1, session_id: 'prov-1' },
+        { ...link, id: 2, session_id: 'worker-1' },
+        { ...link, id: 3, session_id: 'prov-9', banned: 1 },
+      ])
+      .execute();
+    // Configured sources only, in poll order.
+    expect(await readTaskSessionSources(store.db, provided, 1)).toEqual([
+      'spur',
+      'sessions:provider',
+    ]);
+    expect(await readTaskSessionSources(store.db, testConfig, 1)).toEqual(['spur']);
+    expect(await readHostLoad(store.db, provided)).toBe(false);
+    await store.db
+      .insertInto('meta')
+      .values([
+        { key: 'host_load_episode', value: 'null' },
+        { key: 'host_load_episode:sessions:gone', value: '{"startedAt":1}' },
+      ])
+      .execute();
+    expect(await readHostLoad(store.db, provided)).toBe(false);
+    await store.db
+      .insertInto('meta')
+      .values({ key: 'host_load_episode:sessions:provider', value: '{"startedAt":1}' })
+      .execute();
+    expect(await readHostLoad(store.db, provided)).toBe(true);
   });
 });

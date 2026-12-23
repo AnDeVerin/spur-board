@@ -407,6 +407,17 @@ describe('evaluateSessionHealth', () => {
     }
   });
 
+  it("keeps an ended worker's flag down while a worker of another source is live (liveWorkerTasks)", () => {
+    const ended = session('a', 'stale', 0, {
+      endedAt: new Date(start - 1_000).toISOString(),
+      endReason: 'complete',
+    });
+    expect(evaluate({ sessions: [ended] }).flags.map((flag) => flag.kind)).toEqual([
+      'worker_completed',
+    ]);
+    expect(evaluate({ sessions: [ended], liveWorkerTasks: new Set(['TASK-1']) }).flags).toEqual([]);
+  });
+
   it('holds worker_idle until the PR sources completed a poll since it began waiting', () => {
     const waiting = session('a', 'waiting', 1_800_000);
     const since = start - 1_800_000;

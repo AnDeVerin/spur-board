@@ -54,14 +54,19 @@ interface DispatchInput {
   hasOpenLinkedPr: boolean;
   /** Every configured repository is unblind with a complete poll started after the task changed. */
   allGithubReposReady: boolean;
-  /** Spur is unblind with a complete poll started after the task changed. */
+  /** Every source of the task's worker set is unblind with a complete poll started after the task changed. */
   spurReady: boolean;
   /** The task has an open PR link past its reopen floor. */
   openPr: boolean;
   /** GitHub has no fresh view of the task: blind, or no complete poll since start. */
   githubBlind: boolean;
-  /** Spur has no fresh view: blind, or no complete poll since start. */
+  /** A source of the task's worker set has no fresh view: blind, or no complete poll since start. */
   spurBlind: boolean;
+  /**
+   * The source of the task's worker set that `spurBlind` or `spurReady` waits on, for the wait
+   * text; absent means Spur.
+   */
+  spurBlindSource?: string;
   /** A worker session linked to the task is live, as Spur last reported. */
   liveWorker: boolean;
   /** An active cycle-limit or course-check item holds the task. */
@@ -238,6 +243,7 @@ export type CompletionFacts = Pick<
   | 'allGithubReposReady'
   | 'spurReady'
   | 'spurBlind'
+  | 'spurBlindSource'
 >;
 
 function ticketFinished(input: CompletionFacts): boolean {

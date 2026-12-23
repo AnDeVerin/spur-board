@@ -1173,7 +1173,7 @@ describe('curator limits', () => {
 describe('curator delivery', () => {
   const used = withCurator();
   const reconcile = (store: Store) =>
-    scanTransaction(store, used, (trx) => reconcileItems(trx, used, NOW, true));
+    scanTransaction(store, used, (trx) => reconcileItems(trx, used, NOW, { has: () => true }));
   const operatorItems = async (store: Store) =>
     (await store.db.selectFrom('operator_item').select('item_key').execute())
       .map((row) => row.item_key)
@@ -2122,7 +2122,7 @@ describe('project question', () => {
     const b = await board();
     const { block } = await ask(b, curator);
     const reconcile = () =>
-      scanTransaction(b.store, used, (trx) => reconcileItems(trx, used, NOW, true));
+      scanTransaction(b.store, used, (trx) => reconcileItems(trx, used, NOW, { has: () => true }));
     await reconcile();
     const items = () =>
       b.store.db

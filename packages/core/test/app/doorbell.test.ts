@@ -1881,7 +1881,7 @@ describe('curator doorbells', () => {
       await scanTransaction(ctx.store, ctx.config, async (trx) => {
         await trx.deleteFrom('link').execute();
         await trx.deleteFrom('session_snapshot').execute();
-        await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+        await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
       });
       expect(await itemKinds(ctx)).toEqual([
         {
@@ -2740,6 +2740,60 @@ describe('course-check hold', () => {
     await steps(ctx, 4);
     return { queued, course, late };
   }
+
+  it("rings a Spur curator's course check while the worker's provider is blind, and holds it while the curator works", async () => {
+    const provided = configSchema.parse({
+      ...policyConfig,
+      adapters: {
+        ...policyConfig.adapters,
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: policyConfig.projects.map((project) => ({
+        ...project,
+        spurProjects: project.spurProjects.map((entry) =>
+          entry.name === 'web' ? { ...entry, sessionSource: 'provider' } : entry,
+        ),
+      })),
+    });
+    const ctx = await setup({ config: provided });
+    await addSession(ctx, 'cur-1', 'cur');
+    await ctx.store.db
+      .updateTable('session_snapshot')
+      .set({ source: 'sessions:provider' })
+      .where('id', '=', 'worker-1')
+      .execute();
+    await ctx.store.db
+      .insertInto('source_state')
+      .values({ ...sampleRows.source_state, source: 'sessions:provider', blind_reason: 'stale' })
+      .execute();
+    const curator = (health: string) =>
+      setSession(ctx, 'cur-1', {
+        detail: toJson(sessionFactsSchema, {
+          id: 'cur-1',
+          spurProject: 'cur',
+          branch: null,
+          pr: null,
+          links: {},
+          lifecycle: 'running',
+          health,
+          healthSince: ctx.now().toISOString(),
+          lastActivityAt: null,
+          endedAt: null,
+          endReason: null,
+        }),
+      });
+    await curator('working');
+    const course = await raiseCourse(ctx);
+    await steps(ctx, 3);
+    const curatorRings = () =>
+      ctx.sent.filter(
+        (entry) => entry.session === 'cur-1' && entry.text.includes(`block ${course.block}:`),
+      );
+    expect(curatorRings()).toEqual([]);
+    await curator('waiting');
+    await steps(ctx, 3);
+    expect(curatorRings()).toHaveLength(1);
+  });
 
   it('holds a queued and a new worker ring while the curator is rung', async () => {
     const ctx = await board();
@@ -5051,7 +5105,7 @@ describe('turns', () => {
     await health(ctx, 'worker-1', 'web', 'working', ctx.now());
     await health(ctx, 'qa-2', 'qa', 'working', ctx.now());
     await scanTransaction(ctx.store, ctx.config, async (trx) => {
-      await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+      await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
     });
     expect(await itemKinds(ctx)).toContainEqual({ kind: 'anomaly', item_key: 'stuck-turn:1' });
   });
@@ -5176,7 +5230,7 @@ describe('turns', () => {
       }),
     ]);
     await scanTransaction(ctx.store, ctx.config, async (trx) => {
-      await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+      await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
     });
     expect(await itemKinds(ctx)).toContainEqual({ kind: 'anomaly', item_key: 'stuck-turn:1' });
   });
@@ -5247,7 +5301,7 @@ describe('turns', () => {
     const link = { mode: 'session', task: KEY, session: 'worker-1', reason: 'Relink.' } as const;
     const reconcile = () =>
       scanTransaction(ctx.store, ctx.config, async (trx) => {
-        await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+        await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
       });
     const stuck = async () =>
       (await itemKinds(ctx)).filter((item) => item.item_key === 'stuck-turn:1');
@@ -5304,7 +5358,7 @@ describe('turns', () => {
 
     function reconcile(ctx: Board, spurComplete = true) {
       return scanTransaction(ctx.store, ctx.config, async (trx) => {
-        await reconcileItems(trx, ctx.config, ctx.now().getTime(), spurComplete);
+        await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => spurComplete });
       });
     }
 

@@ -66,12 +66,7 @@ import { enqueueLiveAfterFirstPoll } from './doctor.ts';
 import { earliestTime, FINISHED_STATES } from './doorbells.ts';
 import { reconcileMembership } from './membership-rules.ts';
 import { reconcileItems } from './fromYou.ts';
-import {
-  sessionComplete,
-  sessionExpired,
-  sessionSourceIds,
-  vanishSession,
-} from './session-sources.ts';
+import { sessionExpired, vanishSession } from './session-sources.ts';
 import {
   applyMirror,
   dispatchDoneTickets,
@@ -1838,12 +1833,12 @@ export function createObservationCore(deps: {
           trx,
           config,
           now,
-          sessionComplete(currentComplete, sessionSourceIds(config)),
+          currentComplete,
           warnSkipped,
           isSessionSource(source) &&
             observation.effectiveComplete &&
             (!completeSince.has(source) || spurGap)
-            ? Date.parse(batch.observedAt)
+            ? { source, at: Date.parse(batch.observedAt) }
             : undefined,
           healthySince,
         );
@@ -1868,15 +1863,7 @@ export function createObservationCore(deps: {
         await recordUsage(trx, source, usage, now);
         if (wasBlind !== null && state.blind === undefined)
           await dispatchSource(trx, source, { config, at: new Date(now), complete: completeSince });
-        await reconcileItems(
-          trx,
-          config,
-          now,
-          sessionComplete(completeSince, sessionSourceIds(config)),
-          warnSkipped,
-          undefined,
-          healthySince,
-        );
+        await reconcileItems(trx, config, now, completeSince, warnSkipped, undefined, healthySince);
       });
       if (state.blind !== undefined) healthySince.delete(source);
     },

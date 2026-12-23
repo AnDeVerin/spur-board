@@ -1,4 +1,4 @@
-import { formatInstant, prSourceId, type Config } from '@spur-board/contracts';
+import { formatInstant, parseActorId, prSourceId, type Config } from '@spur-board/contracts';
 import type { Selectable } from 'kysely';
 import { modeOf } from '../domain/flows.ts';
 import {
@@ -15,7 +15,8 @@ import { REVIEW_COLUMN, reviewGaps } from './review-reports.ts';
 import { readReviewsPr, turnRef, visitTurn } from './review-rounds.ts';
 import { reviewsRoundDue } from './review-tasks.ts';
 import { readStatusColumnEntries, sourceInterval } from './status-views.ts';
-import { sessionSourceIds } from './session-sources.ts';
+import { configuredSources, recipientSources } from './session-sets.ts';
+import { readSessionSource } from './session-sources.ts';
 
 // The operator items of stalled reviews tasks: a due round nobody started, a review of ours without
 // a report, a report without a review and an unconfirmed cancellation. A condition that ended gives
@@ -150,15 +151,17 @@ export async function reviewItems(
     const read = await readReviewsPr(trx, task, project);
     const source = read === null ? null : prSourceId(project.id, read.link.repo);
     const factAt = source === null ? null : clock.completeAt(source);
-    // A ring goes through Spur, so a round nobody took and a stop nobody confirmed need both.
+    // A ring goes through the reviewer's session source, so a round nobody took needs both it and
+    // the PR source.
+    const reviewer = recipientSources(config, flow.orchestrator ?? 'none');
     const waited = (start: string, threshold: number) =>
-      source !== null && clock.waited([source, ...sessionSourceIds(config)], start, threshold);
+      source !== null && clock.waited([source, ...reviewer], start, threshold);
     const turn = await visitTurn(trx, task);
     const unclosed = turn?.closed_at === null ? turn : undefined;
     const running = unclosed !== undefined && unclosed.acked_at !== null ? unclosed : undefined;
     const cancelled = await trx
       .selectFrom('turn')
-      .select(['id', 'closed_at'])
+      .select(['id', 'closed_at', 'acked_by'])
       .where('task_id', '=', task.id)
       .where('closed_reason', '=', 'cancelled')
       .where('cancel_confirmed_at', 'is', null)
@@ -232,9 +235,20 @@ export async function reviewItems(
         });
       }
 
-    for (const { id, closed_at: closedAt } of cancelled) {
+    for (const { id, closed_at: closedAt, acked_by: ackedBy } of cancelled) {
       if (closedAt === null) continue;
-      put(waited(closedAt, cancelAfterMs), {
+      // The stop ring goes to the session that held the turn: its own source must have read
+      // after the deadline, whatever source the current orchestrator uses. A holder of a source
+      // the config no longer lists, or no agent holder, falls back to the orchestrator's.
+      const holder = ackedBy === null ? null : parseActorId(ackedBy);
+      const own =
+        holder?.actor === 'agent'
+          ? configuredSources(config, [
+              await readSessionSource(trx, config, holder.actorRef.session),
+            ])
+          : [];
+      const stopped = own.length > 0 ? own : reviewer;
+      put(source !== null && clock.waited([source, ...stopped], closedAt, cancelAfterMs), {
         key: `${REVIEW_CANCEL_KEY}${String(task.id)}:${String(id)}`,
         taskId: task.id,
         summary: `${task.key}: ${turnRef(id)} was cancelled ${clock.minutes(closedAt)} min ago and its reviewer is not confirmed stopped`,

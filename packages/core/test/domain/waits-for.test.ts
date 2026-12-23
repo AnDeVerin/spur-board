@@ -159,6 +159,11 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
     { kind: 'spur', text: 'Spur to be readable', actor: null },
   ],
   [
+    'names the session provider in the spur wait',
+    facts({ holds: ['spur_blind'], work: work({ spurBlindSource: 'sessions:provider' }) }),
+    { kind: 'spur', text: 'session provider provider to be readable', actor: null },
+  ],
+  [
     'work_not_started',
     facts({ column: 'todo', holds: ['work_not_started'], pr: null }),
     { kind: 'work', text: 'work to start: an open PR or a live worker', actor: null },
@@ -326,6 +331,21 @@ describe('waitsFor in plain wording', () => {
     expect(waitsFor(held, 'UTC').text).toBe('answer to B4, B9 (curator)');
   });
 
+  it('names no session provider in the spur wait, and keeps Spur', () => {
+    const provider = facts({
+      holds: ['spur_blind'],
+      work: work({ spurBlindSource: 'sessions:provider' }),
+    });
+    expect(waitsFor(provider, 'UTC', plain)).toEqual({
+      kind: 'spur',
+      text: 'a session provider to be readable',
+      actor: null,
+    });
+    expect(waitsFor(facts({ holds: ['spur_blind'] }), 'UTC', plain).text).toBe(
+      'Spur to be readable',
+    );
+  });
+
   it('gives no reason of a hold or of a waiting turn', () => {
     const turn = { id: 'T4', column: 'dev', addressee: 'worker', byOperator: false } as const;
     const held = facts({ holds: ['on_hold'], turn, hold: HOLD });
@@ -349,7 +369,8 @@ describe('waitsFor in plain wording', () => {
   it('changes no other text', () => {
     for (const [name, input] of rows) {
       const text = waitsFor(input, 'UTC').text;
-      if (/B\d|outside the Board: |waiting until/.test(text)) continue;
+      // Plain wording drops block IDs, reasons and provider names; every other text stays.
+      if (/B\d|outside the Board: |waiting until|session provider /.test(text)) continue;
       expect(waitsFor(input, 'UTC', plain).text, name).toBe(text);
     }
   });
