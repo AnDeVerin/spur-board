@@ -1,4 +1,5 @@
 import type { Config } from './config.ts';
+import { err, ok, type Result } from './errors.ts';
 
 /** The source id of the Spur session source; the only place the board writes it as a literal. */
 export const SPUR_SOURCE_ID = 'spur';
@@ -57,6 +58,39 @@ export function sessionSourceForId(config: Pick<Config, 'adapters'>, sessionId: 
     sessionId.startsWith(source.idPrefix),
   );
   return extra === undefined ? SPUR_SOURCE_ID : `${SESSION_SOURCE_PREFIX}${extra.name}`;
+}
+
+/** The shortest token the board sends to a session source with `auth: token`. */
+export const SESSION_SOURCE_TOKEN_MIN = 32;
+
+/** The `secrets.env` key holding a source's token: the name upper-cased, `-` as `_`. */
+export function sessionSourceTokenKey(name: string): string {
+  return `SESSION_SOURCE_TOKEN_${name.toUpperCase().replaceAll('-', '_')}`;
+}
+
+/**
+ * The headers of every call to a session source: none for Spur or `auth: none`, else the
+ * source's own Bearer token. An error names the missing or short key, never its value; a
+ * config entry without `auth` counts as `token`.
+ */
+export function sessionSourceHeaders(
+  config: Pick<Config, 'adapters'>,
+  sourceId: string,
+  secrets: Readonly<Record<string, string>>,
+): Result<Record<string, string>, string> {
+  if (!sourceId.startsWith(SESSION_SOURCE_PREFIX)) return ok({});
+  const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
+  const entry = config.adapters.sessionSources.find((source) => source.name === name);
+  if (entry === undefined || (entry.auth as string | undefined) === 'none') return ok({});
+  const key = sessionSourceTokenKey(name);
+  const token = secrets[key];
+  if (token === undefined || token === '') {
+    return err(`${key} is not set in secrets.env`);
+  }
+  if (token.length < SESSION_SOURCE_TOKEN_MIN) {
+    return err(`${key} in secrets.env is shorter than ${SESSION_SOURCE_TOKEN_MIN} characters`);
+  }
+  return ok({ Authorization: `Bearer ${token}` });
 }
 
 /**

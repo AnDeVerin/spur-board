@@ -240,6 +240,7 @@ export {
 } from './tokens.ts';
 export {
   DOCTOR_FIX_MAX,
+  SESSION_PROVIDER_CONTRACT,
   SLACK_OFF_FIX,
   SLACK_PARTLY_FIX,
   SPUR_MIN_VERSION,
@@ -252,14 +253,17 @@ export { apiBaseUrl } from './urls.ts';
 export { formatDuration, formatDurationExact, formatInstant } from './time-text.ts';
 export {
   SESSION_SOURCE_PREFIX,
+  SESSION_SOURCE_TOKEN_MIN,
   SPUR_SOURCE_ID,
   acceptsSession,
   isSessionSource,
   projectSessionSource,
   sessionSource,
   sessionSourceForId,
+  sessionSourceHeaders,
   sessionSourceLabel,
   sessionSourceName,
+  sessionSourceTokenKey,
   sessionSources,
   type SessionSource,
 } from './session-sources.ts';

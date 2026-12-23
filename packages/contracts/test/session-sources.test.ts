@@ -6,7 +6,9 @@ import {
   projectSessionSource,
   sessionSource,
   sessionSourceForId,
+  sessionSourceHeaders,
   sessionSourceName,
+  sessionSourceTokenKey,
   sessionSources,
 } from '../src/index.ts';
 
@@ -100,6 +102,53 @@ describe('session sources', () => {
     ['spur', 'prov-1', 'local', false],
   ])('source %s accepts session %s of project %s: %s', (source, id, project, accepted) => {
     expect(acceptsSession(config, source, { id, project })).toBe(accepted);
+  });
+
+  it('names the token key of a source from its name', () => {
+    expect(sessionSourceTokenKey('my-remote')).toBe('SESSION_SOURCE_TOKEN_MY_REMOTE');
+    expect(sessionSourceTokenKey('provider')).toBe('SESSION_SOURCE_TOKEN_PROVIDER');
+  });
+
+  it('gives a token source its own Bearer header and Spur or auth none no header', () => {
+    const token = 'a'.repeat(32);
+    const secrets = {
+      SESSION_SOURCE_TOKEN_PROVIDER: token,
+      SESSION_SOURCE_TOKEN_FAR: 'b'.repeat(40),
+    };
+    expect(sessionSourceHeaders(config, 'spur', secrets)).toEqual({ ok: true, value: {} });
+    expect(sessionSourceHeaders(config, 'sessions:provider', secrets)).toEqual({
+      ok: true,
+      value: { Authorization: `Bearer ${token}` },
+    });
+    const none = {
+      adapters: {
+        ...config.adapters,
+        sessionSources: config.adapters.sessionSources.map((source) => ({
+          ...source,
+          auth: 'none' as const,
+        })),
+      },
+    };
+    expect(sessionSourceHeaders(none, 'sessions:provider', secrets)).toEqual({
+      ok: true,
+      value: {},
+    });
+  });
+
+  it('refuses a missing or short token naming the key, not the value', () => {
+    const short = 'c'.repeat(31);
+    expect(sessionSourceHeaders(config, 'sessions:provider', {})).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER is not set in secrets.env',
+    });
+    const result = sessionSourceHeaders(config, 'sessions:provider', {
+      SESSION_SOURCE_TOKEN_PROVIDER: short,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env is shorter than 32 characters',
+    });
+    expect(JSON.stringify(result)).not.toContain(short);
   });
 
   it('names a source for people', () => {

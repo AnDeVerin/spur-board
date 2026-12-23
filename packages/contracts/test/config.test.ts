@@ -159,6 +159,35 @@ describe('fixtures', () => {
     expect(configSchema.parse(validConfig()).adapters.sessionSources).toEqual([]);
   });
 
+  it('defaults a session source to auth token without plain HTTP', () => {
+    const parse = (entry: object) =>
+      configSchema.parse(validConfig({}, { adapters: { sessionSources: [entry] } })).adapters
+        .sessionSources[0];
+    expect(parse(provider)).toMatchObject({ auth: 'token', allowPlainHttp: false });
+    expect(parse({ ...provider, auth: 'none' })).toMatchObject({ auth: 'none' });
+  });
+
+  it.each([
+    'http://127.0.0.1:4410',
+    'http://localhost:4410',
+    'http://[::1]:4410',
+    'https://provider.example.com',
+  ])('accepts session source baseUrl %s without allowPlainHttp', (baseUrl) => {
+    const config = configSchema.parse(
+      validConfig({}, { adapters: { sessionSources: [{ ...provider, baseUrl }] } }),
+    );
+    expect(config.adapters.sessionSources[0]?.baseUrl).toBe(baseUrl);
+  });
+
+  it('accepts http: to another host with allowPlainHttp and auth token', () => {
+    const entry = { ...provider, baseUrl: 'http://10.0.0.5:4410', allowPlainHttp: true };
+    const config = configSchema.parse(validConfig({}, { adapters: { sessionSources: [entry] } }));
+    expect(config.adapters.sessionSources[0]).toMatchObject({
+      auth: 'token',
+      allowPlainHttp: true,
+    });
+  });
+
   it('leaves flows out of a project without the block', () => {
     expect(configSchema.parse(validConfig()).projects[0]).not.toHaveProperty('flows');
   });
@@ -1076,7 +1105,9 @@ describe('board-wide spur projects', () => {
           { adapters: { sessionSources: [provider] } },
         ),
       );
-      expect(config.adapters.sessionSources).toStrictEqual([{ ...provider, intervalMs: 15_000 }]);
+      expect(config.adapters.sessionSources).toStrictEqual([
+        { ...provider, intervalMs: 15_000, auth: 'token', allowPlainHttp: false },
+      ]);
       expect(config.projects[0]?.spurProjects).toStrictEqual([
         { name: 'shared', role: 'worker', sessionSource: 'provider' },
         { name: 'br', role: 'orchestrator', sessionSource: 'provider' },
@@ -2111,6 +2142,36 @@ describe('invalid configs', () => {
         'adapters.sessionSources[0].name',
       ],
     ),
+    [
+      'a session source auth value other than token or none',
+      validConfig({}, { adapters: { sessionSources: [{ ...provider, auth: 'bogus' }] } }),
+      'Invalid option: expected one of "token"|"none"',
+      'adapters.sessionSources[0].auth',
+    ],
+    [
+      'a session source with http: to another host',
+      validConfig(
+        {},
+        { adapters: { sessionSources: [{ ...provider, baseUrl: 'http://10.0.0.5:4410' }] } },
+      ),
+      'Session source "provider" uses http: to a host that is not loopback: use https:, or set allowPlainHttp: true for a trusted network',
+      'adapters.sessionSources[0].baseUrl',
+    ],
+    [
+      'a session source with allowPlainHttp and auth none',
+      validConfig(
+        {},
+        {
+          adapters: {
+            sessionSources: [
+              { ...provider, baseUrl: 'http://10.0.0.5:4410', allowPlainHttp: true, auth: 'none' },
+            ],
+          },
+        },
+      ),
+      'Session source "provider" sets allowPlainHttp with auth: none: plain HTTP to another host needs auth: token',
+      'adapters.sessionSources[0].allowPlainHttp',
+    ],
     [
       'a session source name with capitals',
       validConfig({}, { adapters: { sessionSources: [{ ...provider, name: 'Prov' }] } }),
