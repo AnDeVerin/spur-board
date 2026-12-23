@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [1.44.0](https://github.com/AnDeVerin/spur-board/compare/v1.43.0...v1.44.0) (2026-12-23)
+
+### Features
+
+* **core:** [#1104](https://github.com/AnDeVerin/spur-board/issues/1104) serve integrations on a trusted network bind, with limits ([#1114](https://github.com/AnDeVerin/spur-board/issues/1114)) ([e4f699e](https://github.com/AnDeVerin/spur-board/commit/e4f699e9c7b389f31b98b76b8061bdc6a0c4608e))
+
 ## [1.43.0](https://github.com/AnDeVerin/spur-board/compare/v1.42.0...v1.43.0) (2026-12-22)
 
 ### Features

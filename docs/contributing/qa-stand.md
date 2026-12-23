@@ -42,6 +42,10 @@ named scenarios only.
   valid for two hours, and `stand-revoked`, revoked. Issue 1 of `stand` waits in Review with PR #1,
   and ticket STAND-1 of `stand-jira` is outside their scope. `integration-token-approval` stops at a
   pending integration request, with its approval message in the fake Slack.
+- `integration-network` binds the integration listener on `127.0.0.2` with 10 requests per token a
+  minute. Token `stand-network-reader` reads issue 1 of `stand` in Review, `stand-flooder` gets 429
+  `rate_limited` with `Retry-After` once it passes the limit, and the agent API's port on
+  `127.0.0.2` refuses the connection. It needs Linux: macOS has no `127.0.0.2` without an alias.
 - `showcase` fills all ten columns with invented tasks for a demo and keeps the role sessions
   `working`, so nothing moves on its own; how to run and show it: [Demo board](demo.md).
 - `walkthrough` adds issue 440 in Todo to `showcase`; each `pnpm stand demo next` moves it one

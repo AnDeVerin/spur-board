@@ -1260,6 +1260,40 @@ Example:
 }
 ```
 
+## rate_limited
+
+The listener is over one of its limits; nothing was applied.
+
+HTTP: 429  
+Exit code: 3  
+Hint: Wait at least the Retry-After seconds, then retry the same request.  
+Recovery: Retry after the Retry-After seconds.  
+Side effects: none  
+Retry: maximum 3; After the Retry-After seconds.
+
+Example:
+
+```json
+{
+  "ok": false,
+  "requestId": "req-example-123",
+  "error": {
+    "code": "rate_limited",
+    "requestId": "req-example-123",
+    "message": "The listener is over one of its limits; nothing was applied.",
+    "hint": "Wait at least the Retry-After seconds, then retry the same request.",
+    "docs": "docs/errors.md#rate_limited",
+    "recovery": {
+      "action": "Retry after the Retry-After seconds.",
+      "sideEffects": "none",
+      "maxRetries": 3,
+      "retryTiming": "After the Retry-After seconds."
+    },
+    "context": {}
+  }
+}
+```
+
 ## github_unavailable
 
 GitHub did not confirm current pull request facts.

@@ -852,10 +852,80 @@
       "type": "object",
       "properties": {
         "port": {
-          "description": "Optional port of the read-only listener for integration tokens, on 127.0.0.1 only (0 assigns a free port); omitted means off. A port other than 0 must differ from http.port and web.port.",
+          "description": "Optional port of the read-only listener for integration tokens (0 assigns a free port); omitted means off. A port other than 0 must differ from http.port and web.port.",
           "type": "integer",
           "minimum": 0,
           "maximum": 65535
+        },
+        "bind": {
+          "default": "127.0.0.1",
+          "description": "IP address the integration listener binds, such as a private or tailnet address; never a hostname. It serves plain HTTP there. A failed bind is retried every 10 s, never on another address. The agent API and the web listener stay on 127.0.0.1.",
+          "type": "string"
+        },
+        "hosts": {
+          "description": "Optional extra Host names the integration listener accepts, each with its bound port; the bind address itself is always accepted.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "A host name integrations call the listener by, in canonical lower-case form without a port."
+          }
+        },
+        "limits": {
+          "description": "Limits of the integration listener.",
+          "default": {},
+          "type": "object",
+          "properties": {
+            "connections": {
+              "default": 16,
+              "description": "Open connections the integration listener holds; the next gets 429 rate_limited with Retry-After: 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "headersTimeoutMs": {
+              "default": 10000,
+              "description": "Time in milliseconds a connection may take to send its request headers before it gets 408; at most requestTimeoutMs.",
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 600000
+            },
+            "requestTimeoutMs": {
+              "default": 30000,
+              "description": "Time in milliseconds a request may take to arrive (else 408) and its operation to answer (else 500 unexpected); a connection idle that long is closed.",
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 600000
+            },
+            "bodyBytes": {
+              "default": 16384,
+              "description": "Largest request body in bytes; a larger one gets 400 usage.",
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 1048576
+            },
+            "integrationRequestsPerMinute": {
+              "default": 60,
+              "description": "Requests one integration token may make per minute; the next gets 429 rate_limited with Retry-After.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "integrationConcurrent": {
+              "default": 2,
+              "description": "Requests of one integration token answered at once; the next gets 429 rate_limited with Retry-After: 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "sourceRequestsPerMinute": {
+              "default": 60,
+              "description": "Refused bearers one source address may send per minute before it gets 429 rate_limited; requests with an accepted token do not count.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

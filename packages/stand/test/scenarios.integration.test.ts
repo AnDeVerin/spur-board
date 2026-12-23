@@ -14,6 +14,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,7 +32,13 @@ import { shellWord } from '../src/guards.ts';
 import { MANIFEST_FILE, readManifest, STAND_PREFIX, type StandManifest } from '../src/manifest.ts';
 import { SCENARIOS, scenarioNames, type Scenario } from '../src/scenarios/index.ts';
 import { SHOWCASE_TASKS } from '../src/scenarios/showcase.ts';
-import { startStand, type Stand, type StandOptions } from '../src/stand.ts';
+import {
+  pickWebPort,
+  retryWebPort,
+  startStand,
+  type Stand,
+  type StandOptions,
+} from '../src/stand.ts';
 import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -307,6 +314,7 @@ describe('scenarios', () => {
       'source-blind',
       'token-approval',
       'integration-scope',
+      'integration-network',
       'integration-token-approval',
       'feed-code-hints',
       'columns-basic-jira',
@@ -1280,6 +1288,45 @@ describe('each scenario', () => {
     expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
     await ok(current(), '/wait', SEED_WAIT);
   }, 120_000);
+
+  it.skipIf(process.platform !== 'linux')(
+    'integration-network: the listener on another loopback address limits a flood and has no console',
+    async () => {
+      // A live config whose web origin has {port}, so the stand runs its web listener too.
+      writeLiveConfig(liveConfigDir(osHome), {
+        web: { port: 4778, publicOrigin: 'http://127.0.0.1:{port}' },
+      });
+      const first = await pickWebPort({ port: 0, env: {}, osHome });
+      if (first === undefined) throw new Error('no stand web port');
+      await retryWebPort({ port: 0, env: {}, osHome }, first, (webPort) => up({ webPort }));
+      const { scenario } = await seed('integration-network');
+      expect(scenario).toMatchObject({
+        tasks: { readable: 'stand-org/board#1' },
+        tokens: { reader: 'stand-network-reader', flooder: 'stand-flooder' },
+      });
+      const { integrationsUrl, webUrl } = current();
+      expect(integrationsUrl).toMatch(/^http:\/\/127\.0\.0\.2:\d+$/);
+      // The console answers on 127.0.0.1 and is not on the integration address.
+      expect(webUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      const webPort = Number(new URL(webUrl ?? '').port);
+      expect((await fetch(`${webUrl ?? ''}/v1/health`)).status).toBe(200);
+      const refused = await new Promise<string>((resolve) => {
+        const socket = connect(webPort, '127.0.0.2');
+        socket.once('connect', () => {
+          socket.destroy();
+          resolve('connected');
+        });
+        socket.once('error', (err: NodeJS.ErrnoException) => {
+          resolve(err.code ?? 'error');
+        });
+      });
+      expect(refused).toBe('ECONNREFUSED');
+      await ok(current(), '/wait', SEED_WAIT);
+      expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
+      await ok(current(), '/wait', SEED_WAIT);
+    },
+    120_000,
+  );
 
   it('integration-token-approval: a pending integration token whose approve button approves it', async () => {
     await up();
@@ -4280,7 +4327,12 @@ describe('snapshots', () => {
     await ok(current(), '/wait', SEED_WAIT);
   }, 60_000);
 
-  it.each(scenarioNames())(
+  // integration-network binds 127.0.0.2, which only Linux has without an alias.
+  it.each(
+    scenarioNames().filter(
+      (name) => process.platform === 'linux' || name !== 'integration-network',
+    ),
+  )(
     '%s reaches wait scenario after a restore-reset',
     async (name) => {
       const { scenario, shiftedAfterDone } = shiftsAfterDone(

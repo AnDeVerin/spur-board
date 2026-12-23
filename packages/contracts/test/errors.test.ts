@@ -32,7 +32,7 @@ describe('error catalog', () => {
     });
   });
 
-  it('pins the 50 codes in order, with HTTP status and exit code', () => {
+  it('pins the 51 codes in order, with HTTP status and exit code', () => {
     const table = Object.entries(ERRORS).map(([code, { status, exit }]) => [code, status, exit]);
     expect(table).toEqual([
       ['usage', 400, 2],
@@ -72,6 +72,7 @@ describe('error catalog', () => {
       ['identity_unavailable', 503, 3],
       ['starting', 503, 3],
       ['stopping', 503, 3],
+      ['rate_limited', 429, 3],
       ['github_unavailable', 503, 3],
       ['tracker_unavailable', 503, 3],
       ['pr_unavailable', 503, 3],

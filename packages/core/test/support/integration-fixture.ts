@@ -79,6 +79,11 @@ export const integrationConfig = configSchema.parse({
   operator: { slack: 'operator' },
   slack: SLACK_ON,
   digest: { tz: 'UTC' },
+  // Tests here send hundreds of calls from one token and one address at a frozen time; the rate
+  // limits have their own tests in integration-limits.test.ts.
+  integrations: {
+    limits: { integrationRequestsPerMinute: 100_000, sourceRequestsPerMinute: 100_000 },
+  },
 });
 
 export const SHARED_SOURCE = prSourceId('a', 'o/shared');

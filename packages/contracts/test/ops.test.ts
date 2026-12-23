@@ -1489,9 +1489,11 @@ describe('snapshot', () => {
     // #1110 adds the optional session source of status.get sessions, unlinkedSessions and
     // links.sessions, of task.get links and sessions, absent from an older daemon, and says that
     // status.get sources[].project is null for every session source, and that the warmingUp,
-    // spurUnavailable and services texts of status.get cover the extra session sources.
+    // spurUnavailable and services texts of status.get cover the extra session sources. The
+    // optional source of the columns.describe session view is outside this pin.
+    // #1104 adds the rate_limited error code of the integration listener.
     expect(await catalogVersion(baseline)).toBe(
-      'c7e384ecddcc8383c51377f7c3ee0224d1b5fe3872d8a0ae9bb054bd034eadc4',
+      '0ca312ac83483432d1a93a39594d703710d57543ea918a69abf12088426f5c5d',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

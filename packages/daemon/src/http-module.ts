@@ -207,20 +207,68 @@ export function createWebModule(
   };
 }
 
-/** Optional read-only listener for integration tokens: a bind failure must not stop the daemon. */
+/** How often a failed integration bind is tried again, on the same address. */
+const INTEGRATION_RETRY_MS = 10_000;
+
+const errorCode = (err: unknown): string | undefined =>
+  err instanceof Error && 'code' in err ? String(err.code) : undefined;
+
+/**
+ * Optional read-only listener for integration tokens: a bind failure must not stop the daemon.
+ * A failed bind is retried every `retryMs` on `integrations.bind` only, and logged again only
+ * when its error code changes, so an address that comes up later (a VPN interface) is served.
+ */
 export function createIntegrationModule(
   ctx: ModuleContext<Store>,
-  options: { registry: OperationRegistry; onListening?: (address: string) => void },
+  options: {
+    registry: OperationRegistry;
+    onListening?: (address: string) => void;
+    retryMs?: number;
+  },
 ): Module {
+  const port = ctx.config.integrations.port ?? 0;
+  const host = ctx.config.integrations.bind;
+  const retryMs = options.retryMs ?? INTEGRATION_RETRY_MS;
   let app: ReturnType<typeof createIntegrationServer> | undefined;
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  let attempt: Promise<void> = Promise.resolve();
+  let failed: { code: string | undefined } | undefined;
+
+  async function bind(server: ReturnType<typeof createIntegrationServer>): Promise<void> {
+    try {
+      const address = await listenIntegrationServer(server, port);
+      if (stopped) return;
+      options.onListening?.(address);
+      ctx.log.info({ host, port: listenerPort(address) }, 'integrations listening');
+    } catch (err) {
+      if (stopped) return;
+      const code = errorCode(err);
+      if (failed === undefined || failed.code !== code)
+        ctx.log.error({ err, host, port }, 'integrations listener failed');
+      failed = { code };
+      timer = setTimeout(() => {
+        timer = undefined;
+        attempt = bind(server);
+      }, retryMs);
+    }
+  }
+
+  async function stop(): Promise<void> {
+    stopped = true;
+    clearTimeout(timer);
+    timer = undefined;
+    await attempt;
+    const server = app;
+    app = undefined;
+    await server?.close();
+  }
+
   return {
     async start(signal) {
-      const aborted = (): boolean => signal.aborted;
-      if (aborted()) return;
-      const port = ctx.config.integrations.port ?? 0;
-      let server: ReturnType<typeof createIntegrationServer> | undefined;
+      if (signal.aborted) return;
       try {
-        server = createIntegrationServer({
+        app = createIntegrationServer({
           store: ctx.store,
           config: ctx.config,
           port,
@@ -238,22 +286,20 @@ export function createIntegrationModule(
           logError: ({ requestId, err }) => {
             ctx.log.error({ requestId, err }, 'integration request failed');
           },
+          logConnectionLimit: (entry) => {
+            ctx.log.warn(entry, 'integrations connection limit reached');
+          },
         });
-        const address = await listenIntegrationServer(server, port);
-        if (aborted()) return;
-        options.onListening?.(address);
-        app = server;
-        ctx.log.info({ port: listenerPort(address) }, 'integrations listening');
       } catch (err) {
-        ctx.log.error({ err, port }, 'integrations listener failed');
-      } finally {
-        if (server !== undefined && app !== server) await server.close();
+        ctx.log.error({ err, host, port }, 'integrations listener failed');
+        return;
       }
+      attempt = bind(app);
+      await attempt;
+      // A function, so the check is not narrowed by the one before the await.
+      const aborted = (): boolean => signal.aborted;
+      if (aborted()) await stop();
     },
-    async stop() {
-      const server = app;
-      app = undefined;
-      await server?.close();
-    },
+    stop,
   };
 }

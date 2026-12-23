@@ -138,7 +138,9 @@ export async function approvedToken(
 /** The integration listener over `store`, its clock at `clock.at`. */
 export function integrationApp(
   store: Store,
-  options: Partial<Pick<IntegrationOptions, 'config' | 'ready' | 'stopping' | 'verifyToken'>> = {},
+  options: Partial<
+    Pick<IntegrationOptions, 'config' | 'ready' | 'stopping' | 'verifyToken' | 'logConnectionLimit'>
+  > = {},
 ) {
   const clock = { at: Date.parse(NOW), now: () => clock.at };
   const config = options.config ?? integrationConfig;

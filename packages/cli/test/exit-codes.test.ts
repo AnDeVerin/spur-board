@@ -113,6 +113,7 @@ const SERVER_EXITS = {
   // The client reports a starting daemon as unavailable (problemError in client.ts).
   starting: { exit: 3, code: 'daemon_unavailable' },
   stopping: { exit: 3, code: 'stopping' },
+  rate_limited: { exit: 3, code: 'rate_limited' },
   github_unavailable: { exit: 3, code: 'github_unavailable' },
   tracker_unavailable: { exit: 3, code: 'tracker_unavailable' },
   pr_unavailable: { exit: 3, code: 'pr_unavailable' },

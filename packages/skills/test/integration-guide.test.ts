@@ -66,4 +66,34 @@ describe('integration guide', () => {
       '`board rollback` restores the database backup made before the update. Tokens issued after that update are then gone',
     );
   });
+
+  it('documents the limits, their answers and the event stream contract', () => {
+    const errors = section('## Errors');
+    const row = (start: string) =>
+      errors.split('\n').find((line) => line.startsWith(`| ${start}`)) ?? '';
+    expect(row('429 `rate_limited`')).toContain('Retry-After');
+    expect(row('408')).toContain('requestTimeoutMs');
+    expect(row('500 `unexpected`')).toContain('requestTimeoutMs');
+    expect(row('400 `usage`, `Send a smaller JSON body.`')).toContain('bodyBytes');
+
+    // Every limit is named with its default.
+    const limits = section('## Limits');
+    const schema = JSON.parse(read('../../contracts/config.schema.json')) as {
+      properties: {
+        integrations: {
+          properties: { limits: { properties: Record<string, { default: number }> } };
+        };
+      };
+    };
+    const keys = Object.entries(schema.properties.integrations.properties.limits.properties);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const [key, { default: value }] of keys)
+      expect(limits).toMatch(new RegExp(`\\| \`${key}\`\\s+\\| ${String(value)}\\s+\\|`));
+    expect(flat(limits)).toContain('Wait at least that long, then send the same request again.');
+
+    const stream = flat(section('## Event stream (later release)'));
+    for (const term of ['15 s', '30 s', 'at most 2 streams', 'at most 8 streams', 'Retry-After'])
+      expect(stream).toContain(term);
+    expect(stream).toContain('reconnect with the last cursor');
+  });
 });

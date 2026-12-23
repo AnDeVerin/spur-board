@@ -1,5 +1,5 @@
 {
-  "version": "eaf7973b9ef433bbc951e9224d0f0eda23e24d62a57e05a73ac1ed3d47be0425",
+  "version": "010620d80b1985b7fe6474423e8e59173fb4803854c38fe966f45bf33907bdbe",
   "grants": [
     "operator",
     "project-agent",
@@ -1075,6 +1075,35 @@
         "retryTiming": "After the daemon is running again; wait briefly between retries."
       },
       "docs": "docs/errors.md#stopping",
+      "context": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "clientVersion": { "type": "string" },
+          "serverVersion": { "type": "string" },
+          "configPath": { "type": "string" },
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "idempotencyKey": { "type": "string", "minLength": 1 },
+          "causeLabel": {
+            "type": "string",
+            "enum": ["storage_unavailable", "transport_unavailable", "internal_failure"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "rate_limited": {
+      "status": 429,
+      "exit": 3,
+      "message": "The listener is over one of its limits; nothing was applied.",
+      "hint": "Wait at least the Retry-After seconds, then retry the same request.",
+      "recovery": {
+        "action": "Retry after the Retry-After seconds.",
+        "sideEffects": "none",
+        "maxRetries": 3,
+        "retryTiming": "After the Retry-After seconds."
+      },
+      "docs": "docs/errors.md#rate_limited",
       "context": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

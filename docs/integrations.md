@@ -6,8 +6,10 @@ its own listener. It never acts as the operator.
 
 ## Before you start
 
-The supported setup is an integration process on the Board host that reaches the listener on
-`127.0.0.1`. There is no option to bind another address.
+By default the listener is on `127.0.0.1`, for an integration process on the Board host. It can
+also bind an address of a trusted private network, such as a tailnet, for an integration on another
+machine of that network: see [Another machine on a trusted network](#another-machine-on-a-trusted-network).
+The agent API and the web console stay on `127.0.0.1` either way.
 
 - The process must not be able to reach the web console without authentication. The optional web
   listener has no login of its own, and any process on the host that can connect to `web.port`
@@ -35,9 +37,45 @@ Choose a port outside the range of the QA stands, 4780 to 4799 unless `stand.por
 a stand started while the Board is down could take the port. Do not use port 80: the listener wants
 the port in the `Host` header, and HTTP clients leave out the default one.
 
-The service log then has an `integrations listening` line with the port. When the port is taken it
-has `integrations listener failed` instead, and the rest of the Board keeps running. No doctor
-check covers this listener.
+The service log then has an `integrations listening` line with the address and port. When the
+address is missing or the port is taken it has `integrations listener failed` instead, and the rest
+of the Board keeps running. The daemon tries the same address again every 10 seconds and logs again
+only when the cause changes, so a network interface that comes up after the Board is served once it
+is there. It never falls back to another address.
+
+`board doctor`, `--offline` included, has an `integrations.bind` check. It warns when the listener
+binds every address (`0.0.0.0` or `::`) or a public one, and when it binds an address that is
+not loopback while the web console has a public origin that is not loopback.
+
+## Another machine on a trusted network
+
+Set `integrations.bind` to the Board host's address on that network, such as its tailnet address,
+and restart the daemon:
+
+```yaml
+integrations:
+  port: 7788
+  bind: 100.101.102.103
+  hosts:
+    - board.example-tailnet.ts.net
+```
+
+- `bind` is an IP address, never a host name. An IPv6 address is written without brackets, such as
+  `fd7a:115c:a1e0::1`.
+- The `Host` of a request must be the bind address with the port, such as `100.101.102.103:7788`,
+  or `[fd7a:115c:a1e0::1]:7788` for IPv6. To call the listener by a name, list that name under
+  `hosts`; the port is added to it. A name is matched without regard to case, but an address must be
+  written as the Board prints it: `127.2` or a leading zero is refused.
+- The listener serves plain HTTP. Anyone who can read the traffic on that network can read the
+  secret and the answers, so bind only an address of a network you trust, such as an encrypted
+  tailnet or a private LAN. A TLS proxy in front of the listener is possible but not covered here.
+- Copy the secret from the `--into` folder to a file on the other machine that only the
+  integration's OS user can read.
+- The network decides who can connect. The token still decides who is served and which projects it
+  reads, and the [limits](#limits) cap what one client can take.
+- Keep the web console off that network. It has no login, and a client that reaches it acts as the
+  operator. It stays on `127.0.0.1`, but a proxy that publishes it on that network makes it
+  reachable there, and `board doctor` warns about that setup.
 
 ## Issue a token
 
@@ -121,7 +159,9 @@ When an update changed the database schema, as the one that adds this listener d
 update are then gone and their secrets stop working. Issue them again after the next update. A token
 approved before the update and revoked after it works again, so revoke it once more. Before a
 rollback to a version without this listener, remove `integrations` from `config.yaml`: that
-version refuses a key it does not know, and a rollback does not change the file.
+version refuses a key it does not know, and a rollback does not change the file. For the same
+reason, remove `integrations.bind`, `hosts` and `limits` before a rollback to a version without
+them.
 
 ## Requests
 
@@ -130,7 +170,9 @@ The listener serves `POST /v1/ops/<operation>` for three operations: `status.get
 
 - Send the token as `Authorization: Bearer <secret>`. An operator token does not work here, and an
   `x-board-session` header has no effect. An integration token does not work on the agent API.
-- Call `127.0.0.1`, not `localhost`: `Host` must be exactly `127.0.0.1:<port>`.
+- Call the bind address, `127.0.0.1` by default, not `localhost`: `Host` must be exactly
+  `<bind>:<port>` or `<name>:<port>` for a name under `hosts`. It is compared as written, so a
+  `Host` with a path, user, other spelling of the address or no port is refused.
 - A request with an `Origin` header is refused, and so is a body that is not `application/json`.
 - The body is `{"input": {...}}`. An input field that is not listed below is refused.
 
@@ -252,20 +294,49 @@ Some free text can still appear, and it can name anything its author wrote:
 - the `note` of a review report, in `rounds[].report` and in the `review_reported` summary;
 - the `title` and `headBranch` of a pull request linked to a task in scope.
 
+## Limits
+
+The listener caps what each connection, token and address can take. The defaults fit an integration
+that polls a few times a minute; set others under `integrations.limits` in `config.yaml`:
+
+| Key                            | Default | Effect                                                                                               |
+| ------------------------------ | ------- | ---------------------------------------------------------------------------------------------------- |
+| `connections`                  | 16      | open connections at once; the next gets 429 `rate_limited` and is closed                             |
+| `headersTimeoutMs`             | 10000   | time to send the request headers, at most `requestTimeoutMs`; then a raw 408 and the connection ends |
+| `requestTimeoutMs`             | 30000   | time to send the whole request (else a raw 408) and for the operation to answer (else 500)           |
+| `bodyBytes`                    | 16384   | largest request body; a larger one gets 400 `usage`                                                  |
+| `integrationRequestsPerMinute` | 60      | requests of one token per minute, refilled evenly; the next gets 429 `rate_limited`                  |
+| `integrationConcurrent`        | 2       | requests of one token answered at once; the next gets 429 `rate_limited`                             |
+| `sourceRequestsPerMinute`      | 60      | refused bearers from one address per minute; past that the refusal is 429 `rate_limited`             |
+
+A request with an accepted token never counts against its address, so a client that sent wrong
+secrets can still be served with the right one. The address limit caps refusals only: a 32-byte
+secret, not this limit, is what keeps a secret from being guessed. An idle connection is closed
+after 5 seconds between requests, so idle clients do not hold the connections.
+
+A 429 answer has a `Retry-After` header in whole seconds, and the listener closes the connection
+after it, so a client held at a limit does not hold one of the `connections`. Wait at least that long, then send the
+same request again.
+
 ## Errors
 
 An error is a problem body with `status`, `code`, `requestId` and `hint`; [errors](errors.md) has
 every code.
 
-| Answer                                                        | When                                                                                                                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 403 `forbidden`, `An accepted integration token is required.` | the token is missing, malformed, unknown, pending, expired or revoked; the answer never says which                                    |
-| 403 `forbidden`, another hint                                 | wrong `Host`, an `Origin` header or a body that is not JSON; the hint names the cause                                                 |
-| 404 `not_found`, `This route is not available.`               | anything the listener does not serve: a write, another operation, an unknown operation or another path, with or without a valid token |
-| 404 `not_found`, `Check the target ID.`                       | the task or project does not exist or is outside the scope of the token; both answer the same                                         |
-| 400 `wrong_id_kind`                                           | `task` is another kind of id, such as `B12` or `T4`                                                                                   |
-| 400 `usage`                                                   | the body or an input field is wrong                                                                                                   |
-| 503 `starting` or `stopping`                                  | the daemon is not ready; retry later                                                                                                  |
+| Answer                                                        | When                                                                                                                                                                                                                        |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 403 `forbidden`, `An accepted integration token is required.` | the token is missing, malformed, unknown, pending, expired or revoked; the answer never says which                                                                                                                          |
+| 403 `forbidden`, another hint                                 | wrong `Host`, an `Origin` header or a body that is not JSON; the hint names the cause                                                                                                                                       |
+| 404 `not_found`, `This route is not available.`               | anything the listener does not serve: a write, another operation, an unknown operation or another path, with or without a valid token                                                                                       |
+| 404 `not_found`, `Check the target ID.`                       | the task or project does not exist or is outside the scope of the token; both answer the same                                                                                                                               |
+| 400 `wrong_id_kind`                                           | `task` is another kind of id, such as `B12` or `T4`                                                                                                                                                                         |
+| 400 `usage`                                                   | the body or an input field is wrong                                                                                                                                                                                         |
+| 503 `starting` or `stopping`                                  | the daemon is not ready; retry later                                                                                                                                                                                        |
+| 429 `rate_limited`, with `Retry-After`                        | the token is over its requests per minute or its concurrent requests, the address sent too many refused bearers, or the listener has `limits.connections` open connections; wait at least `Retry-After` seconds, then retry |
+| 400 `usage`, `Send a smaller JSON body.`                      | the body is larger than `limits.bodyBytes`                                                                                                                                                                                  |
+| 408, not a problem body                                       | the headers or the body did not arrive within `headersTimeoutMs` or `requestTimeoutMs`; the connection is closed; send the request again at once                                                                            |
+| 500 `unexpected`                                              | the operation did not answer within `requestTimeoutMs`, or another fault of the Board; retry after a short delay, and the service log has `integration request failed`                                                      |
+| connection closed with no answer                              | more than 64 connections past `limits.connections` within a second; retry after 1 second                                                                                                                                    |
 
 `refresh` in `task.get` is refused, `true` or `false`, with 400 `usage` and this hint:
 
@@ -279,3 +350,24 @@ says nothing about the task.
 A refused request writes nothing to the journal. The service log has one `integration request` line
 for each request, with the request id, method, path and status, and the token's name once the token
 is accepted. It never has the secret or the query string.
+
+A 408 and the 429 of a connection past `limits.connections` never reach the request handling, so
+they have no `integration request` line. A 408 is not logged at all. Connections refused over the
+cap log `integrations connection limit reached` at warn level with `limit` and `refused`, the
+number refused since the last such line: once for the first, then at most once a minute while
+refusals go on.
+
+## Event stream (later release)
+
+A later release adds an event stream to this listener
+([issue 1103](https://github.com/AnDeVerin/spur-board/issues/1103)); this release does not serve
+it. Its contract is fixed now, so an integration can plan for it:
+
+- A stream has no lifetime limit. It stays open until either side closes it.
+- The listener sends a heartbeat every 15 s.
+- A reader that takes no data for 30 s is closed.
+- A token holds at most 2 streams. A third closes the oldest stream of that token.
+- The listener holds at most 8 streams in all. The web console's streams are counted apart.
+- Streams have a quota of their own: they never take the 2 concurrent request slots of a token.
+- A stream refused for a limit gets 429 `rate_limited` with `Retry-After`. Wait at least that many
+  seconds, then reconnect with the last cursor you received, so no event is lost.
