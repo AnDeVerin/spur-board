@@ -1,4 +1,11 @@
-import { SESSION_STATUSES, actorIdSchema, type ActorId, type Config } from '@spur-board/contracts';
+import {
+  SESSION_STATUSES,
+  actorIdSchema,
+  projectSessionSource,
+  sessionSourceForId,
+  type ActorId,
+  type Config,
+} from '@spur-board/contracts';
 import type { Store } from '../store/store.ts';
 import { CommandError } from '../app/commands.ts';
 import { sessionEnded } from '../app/comment-readers.ts';
@@ -74,6 +81,15 @@ export async function identifyCaller(
     }
     if (live.status === 'completed' || live.status === 'killed') {
       throw new CommandError('forbidden', 'The session has ended.');
+    }
+    // The source that owns the id answered; its project must take its sessions from that source.
+    const assigned = projectSessionSource(ports.config, live.project);
+    const owner = sessionSourceForId(ports.config, session);
+    if (assigned !== undefined && assigned !== owner) {
+      throw new CommandError(
+        'forbidden',
+        `Session ${session} comes from session source ${owner}, but Spur project "${live.project}" takes its sessions from ${assigned}.`,
+      );
     }
     return { actor: sessionActor(live.project, session, ports.config) };
   }

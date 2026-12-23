@@ -192,11 +192,58 @@ describe('manual task links', () => {
       for (const detail of [false, true]) {
         const result = await query(registry['status.get'], { detail }, 'operator');
         expect(result.tasks.find((row) => row.key === task)?.links.sessions).toEqual([
-          { id: session },
+          { id: session, source: 'spur' },
         ]);
       }
     },
   );
+
+  it('names the session source of each task.get session link and session', async () => {
+    const config = configSchema.parse({
+      ...defaultConfig,
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: defaultConfig.projects.map((project) => ({
+        ...project,
+        spurProjects: [
+          ...project.spurProjects,
+          { name: 'remote', role: 'worker', sessionSource: 'provider' },
+        ],
+      })),
+    });
+    const { store, registry, call, observe } = await setup(config);
+    const reason = 'Link before observation.';
+    await call('link.add', { mode: 'session', task, session: 'prov-7', reason }, 'operator', 'p7');
+    await call(
+      'link.add',
+      { mode: 'session', task, session: 'worker-1', reason },
+      'operator',
+      'w1',
+    );
+    await observe('sessions:provider', {
+      kind: 'session',
+      facts: { ...sessionFact('prov-8'), spurProject: 'remote' },
+    });
+    const detail = (await dispatchOperation(
+      { store, config, clock, registry },
+      'task.get',
+      { task },
+      'operator',
+    )) as {
+      links: { kind: string; ref: string; source?: string }[];
+      sessions: { id: string; source?: string }[];
+    };
+    // prov-7 has no snapshot: its id names its source; worker-1 likewise belongs to Spur.
+    expect(detail.links.map((link) => [link.kind, link.ref, link.source])).toEqual([
+      ['session', 'prov-7', 'sessions:provider'],
+      ['session', 'worker-1', 'spur'],
+      ['session', 'prov-8', 'sessions:provider'],
+    ]);
+    expect(detail.sessions.map((session) => [session.id, session.source])).toEqual([
+      ['prov-8', 'sessions:provider'],
+    ]);
+  });
 
   it.each([false, true])(
     'demotes an unknown manual worker when orchestrator facts arrive, banned=%s',

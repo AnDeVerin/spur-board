@@ -322,6 +322,29 @@ it('keeps a stale tracker source quiet and raises auth blindness', async () => {
   expect(spur.line_outbox_id).not.toBeNull();
 });
 
+it('raises a stale extra session source as a board item, not as Spur unavailable', async () => {
+  const provided = configSchema.parse({
+    ...config,
+    adapters: {
+      ...config.adapters,
+      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+    },
+  });
+  const store = openTempStore('board-items-').store;
+  stores.push(store);
+  const core = createObservationCore({ store, config: provided, clock });
+  const stale = { reason: 'stale', message: 'No complete observation' } as const;
+  await core.reportSourceState('sessions:provider', { blind: stale, gone: [] });
+  const current = await getStatus({
+    store,
+    config: provided,
+    clock,
+    completeSince: core.completeSince,
+  });
+  expect(current.items.some((item) => item.key === 'source:sessions:provider')).toBe(true);
+  expect(current.spurUnavailable).toBeNull();
+});
+
 it('keeps a dismissed item hidden until the outcome fingerprint changes', async () => {
   const { store, core, status } = setup();
   await createApply({ store, config, clock })(

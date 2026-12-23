@@ -728,6 +728,109 @@ describe('accepted observation', () => {
     expect((await core.context('spur')).observe.sessions).toEqual([]);
   });
 
+  describe('an extra session source', () => {
+    const provided = configSchema.parse({
+      ...config,
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: config.projects.map((project) => ({
+        ...project,
+        spurProjects: [
+          ...project.spurProjects,
+          { name: 'remote', role: 'worker', sessionSource: 'provider' },
+        ],
+      })),
+    });
+    const observeSessions = async (
+      core: ReturnType<typeof setup>['core'],
+      from: string,
+      items: SessionFacts[],
+      entities: Batch['entities'] = [],
+    ) => {
+      await core.observe(from, {
+        batch: {
+          source: from,
+          observedAt: at,
+          complete: true,
+          items: items.map((facts) => ({ kind: 'session' as const, facts })),
+          entities,
+        },
+        effectiveComplete: true,
+        state: { lastCompleteAt: at, gone: [] },
+        outcomes: [],
+      });
+    };
+
+    it("ends a not_found session only at its own source, never at another's", async () => {
+      const { store, core } = setup(provided);
+      await observeSessions(core, 'spur', [sessionFact('worker-1')]);
+      await observeSessions(
+        core,
+        'sessions:provider',
+        [],
+        [{ ref: { kind: 'session', id: 'worker-1' }, status: 'not_found' }],
+      );
+      const kept = await store.db.selectFrom('session_snapshot').selectAll().execute();
+      expect(kept.map((row) => [row.id, row.source, row.ended_at])).toEqual([
+        ['worker-1', 'spur', null],
+      ]);
+      await observeSessions(
+        core,
+        'spur',
+        [],
+        [{ ref: { kind: 'session', id: 'worker-1' }, status: 'not_found' }],
+      );
+      const ended = await store.db.selectFrom('session_snapshot').selectAll().execute();
+      expect(ended.map((row) => [row.id, row.end_reason])).toEqual([['worker-1', 'vanished']]);
+    });
+
+    it('lists the source and carries each session source in status.get', async () => {
+      const { store, core, apply, mutations } = setup(provided);
+      await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+      const issue = { 'board-worker': 'https://github.com/o/r/issues/9' };
+      await observeSessions(core, 'sessions:provider', [
+        { ...sessionFact('prov-1', issue), spurProject: 'remote' },
+        { ...sessionFact('prov-2'), spurProject: 'remote', branch: null },
+      ]);
+      // A linked Spur session with no snapshot yet belongs to Spur by its id.
+      const task = await store.db.selectFrom('task').select('id').executeTakeFirstOrThrow();
+      await store.db
+        .insertInto('link')
+        .values({
+          task_id: task.id,
+          entity: 'session',
+          session_id: 'worker-1',
+          role: 'worker',
+          source: 'manual',
+          created_at: at,
+        })
+        .execute();
+      await core.reportSourceState('sessions:provider', {
+        lastCompleteAt: at,
+        blind: { reason: 'stale', message: 'No complete observation' },
+        gone: [],
+      });
+      const status = await getStatus(
+        { store, config: provided, clock, completeSince: core.completeSince },
+        { detail: true },
+      );
+      expect(status.sources.map((row) => row.source)).toContain('sessions:provider');
+      expect(status.spurUnavailable).toBeNull();
+      const row = status.tasks.find((entry) => entry.key === 'o/r#9');
+      expect(row?.links.sessions).toEqual([
+        { id: 'prov-1', source: 'sessions:provider' },
+        { id: 'worker-1', source: 'spur' },
+      ]);
+      expect(row?.sessions?.map((session) => [session.id, session.source])).toEqual([
+        ['prov-1', 'sessions:provider'],
+      ]);
+      expect(status.unlinkedSessions.map((session) => [session.id, session.source])).toEqual([
+        ['prov-2', 'sessions:provider'],
+      ]);
+    });
+  });
+
   it('hides an unlinked session gone from complete Spur lists for over 7 days until it is listed again', async () => {
     const { store, core } = setup();
     const poll = async (sessions: readonly string[]) => {

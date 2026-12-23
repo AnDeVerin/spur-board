@@ -66,7 +66,12 @@ import { enqueueLiveAfterFirstPoll } from './doctor.ts';
 import { earliestTime, FINISHED_STATES } from './doorbells.ts';
 import { reconcileMembership } from './membership-rules.ts';
 import { reconcileItems } from './fromYou.ts';
-import { sessionComplete, sessionExpired, sessionSourceIds } from './session-sources.ts';
+import {
+  sessionComplete,
+  sessionExpired,
+  sessionSourceIds,
+  vanishSession,
+} from './session-sources.ts';
 import {
   applyMirror,
   dispatchDoneTickets,
@@ -1708,37 +1713,9 @@ export function createObservationCore(deps: {
             .selectAll()
             .where('id', '=', entity.ref.id)
             .executeTakeFirst();
-          if (old === undefined || old.ended_at !== null) continue;
-          const fact = parseJson(sessionFactsSchema, old.detail);
-          const ended = { ...fact, endedAt: batch.observedAt, endReason: 'vanished' as const };
-          await trx
-            .updateTable('session_snapshot')
-            .set({
-              ended_at: batch.observedAt,
-              end_reason: 'vanished',
-              detail: toJson(sessionFactsSchema, ended),
-              observed_at: batch.observedAt,
-            })
-            .where('id', '=', old.id)
-            .execute();
-          const links = await trx
-            .selectFrom('link')
-            .select(['task_id'])
-            .where('entity', '=', 'session')
-            .where('session_id', '=', old.id)
-            .execute();
-          for (const link of links) {
-            const task = await trx
-              .selectFrom('task')
-              .selectAll()
-              .where('id', '=', link.task_id)
-              .executeTakeFirstOrThrow();
-            // The lifecycle did not change, so only the facts row journals the end.
-            await markTaskChanged(trx, task.id, batch.observedAt);
-            await emit(trx, 'session_facts_changed', task.project, task.id, batch.observedAt, {
-              facts: ended,
-            });
-          }
+          // Only a session's own source ends it.
+          if (old === undefined || old.ended_at !== null || old.source !== source) continue;
+          await vanishSession(trx, old, batch.observedAt);
         }
         // A complete poll that omits a session starts its absence; a later listing clears it.
         if (observation.effectiveComplete)

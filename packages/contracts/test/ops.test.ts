@@ -1488,9 +1488,10 @@ describe('snapshot', () => {
     // token.list, and rewords the token.list and token.revoke texts for both token kinds.
     // #1110 adds the optional session source of status.get sessions, unlinkedSessions and
     // links.sessions, of task.get links and sessions, absent from an older daemon, and says that
-    // status.get sources[].project is null for every session source.
+    // status.get sources[].project is null for every session source, and that the warmingUp,
+    // spurUnavailable and services texts of status.get cover the extra session sources.
     expect(await catalogVersion(baseline)).toBe(
-      '40ce66b09a38fc29e8a4cb7b1b9e6b448c7133465fec72aa32690f00e6dddfde',
+      'c7e384ecddcc8383c51377f7c3ee0224d1b5fe3872d8a0ae9bb054bd034eadc4',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

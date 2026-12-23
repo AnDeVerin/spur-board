@@ -604,7 +604,8 @@ export function taskView(task: Task) {
   };
 }
 
-export function linkView(link: Link) {
+/** A link as task.get shows it; `source` is the session source, set only for a session link. */
+export function linkView(link: Link, source?: string) {
   return {
     kind: link.entity,
     ref:
@@ -614,5 +615,6 @@ export function linkView(link: Link) {
           ? (link.session_id ?? '')
           : (link.ticket_key ?? ''),
     role: link.role,
+    ...(link.entity === 'session' && source !== undefined ? { source } : {}),
   };
 }

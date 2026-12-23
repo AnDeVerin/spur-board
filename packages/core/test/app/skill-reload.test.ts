@@ -171,6 +171,26 @@ describe('requestSkillReload', () => {
     expect(ctx.sent).toHaveLength(2);
   });
 
+  it('queues no reload for a live session of another session source', async () => {
+    const ctx = await setup();
+    await ctx.store.db
+      .insertInto('session_snapshot')
+      .values({
+        ...sampleRows.session_snapshot,
+        ended_at: null,
+        end_reason: null,
+        absent_since: null,
+        id: 'prov-1',
+        spur_project: 'web',
+        state: 'waiting',
+        source: 'sessions:p',
+      })
+      .execute();
+    expect(await requestSkillReload(ctx.store, config, '1.2.3', AT)).toEqual({ queued: 2 });
+    const keys = await ctx.store.db.selectFrom('outbox').select('dedupe_key').execute();
+    expect(keys.map((row) => row.dedupe_key)).not.toContain('doorbell:skill-reload:1.2.3:prov-1');
+  });
+
   it('queues nothing when every listed file is older than the session or its delivered reload', async () => {
     const ctx = await setup();
     expect(

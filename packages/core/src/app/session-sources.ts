@@ -1,9 +1,19 @@
 // The session-source questions core asks: blind, complete, expired, interval and which source a
 // session belongs to. Every check takes the sources it asks about; callers pass
 // `sessionSourceIds(config)`.
-import { sessionSource, sessionSources, type Config } from '@spur-board/contracts';
+import {
+  sessionFactsSchema,
+  sessionSource,
+  isSessionSource,
+  sessionSourceForId,
+  sessionSources,
+  type Config,
+} from '@spur-board/contracts';
+import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
-import type { Trx } from './board-utils.ts';
+import type { Store } from '../store/store.ts';
+import { emit, markTaskChanged, type Trx } from './board-utils.ts';
+import { scanTransaction } from './secrets.ts';
 
 type SourceState = Pick<Row<'source_state'>, 'blind_reason' | 'last_complete_at' | 'observed_at'>;
 type SourceStates = ReadonlyMap<string, SourceState>;
@@ -117,12 +127,16 @@ export function sessionTimes(
   };
 }
 
-/** The session source of a stored session, or the first configured one when none is stored. */
+/**
+ * The session source of a session: the stored one, else the source that owns its id
+ * (`sessionSourceForId`). A stored source always wins, even one the config no longer lists.
+ */
 export function sessionSourceOf(
   config: Pick<Config, 'adapters'>,
+  sessionId: string,
   row: { source?: string | null | undefined } | undefined,
 ): string {
-  return row?.source ?? sessionSources(config)[0].id;
+  return row?.source ?? sessionSourceForId(config, sessionId);
 }
 
 /** The session source of the session with this id, read from `session_snapshot`. */
@@ -136,5 +150,77 @@ export async function readSessionSource(
     .select('source')
     .where('id', '=', sessionId)
     .executeTakeFirst();
-  return sessionSourceOf(config, row);
+  return sessionSourceOf(config, sessionId, row);
+}
+
+/**
+ * End an unended stored session as `vanished` at `at`, and journal the end on each linked task:
+ * the lifecycle did not change, so only the facts row journals it.
+ */
+export async function vanishSession(
+  trx: Trx,
+  old: Row<'session_snapshot'>,
+  at: string,
+): Promise<void> {
+  const fact = parseJson(sessionFactsSchema, old.detail);
+  const ended = { ...fact, endedAt: at, endReason: 'vanished' as const };
+  await trx
+    .updateTable('session_snapshot')
+    .set({
+      ended_at: at,
+      end_reason: 'vanished',
+      detail: toJson(sessionFactsSchema, ended),
+      observed_at: at,
+    })
+    .where('id', '=', old.id)
+    .execute();
+  const links = await trx
+    .selectFrom('link')
+    .select(['task_id'])
+    .where('entity', '=', 'session')
+    .where('session_id', '=', old.id)
+    .execute();
+  for (const link of links) {
+    const task = await trx
+      .selectFrom('task')
+      .selectAll()
+      .where('id', '=', link.task_id)
+      .executeTakeFirstOrThrow();
+    await markTaskChanged(trx, task.id, at);
+    await emit(trx, 'session_facts_changed', task.project, task.id, at, { facts: ended });
+  }
+}
+
+/**
+ * Retire the session sources the config no longer lists: end their unended sessions as
+ * `vanished` and delete their `source_state` rows. Runs at start, before the first tick and poll.
+ */
+export async function retireSessionSources(
+  store: Store,
+  config: Config,
+  clock: { now(): number },
+): Promise<void> {
+  const known = sessionSourceIds(config);
+  const at = new Date(clock.now()).toISOString();
+  await scanTransaction(
+    store,
+    config,
+    async (trx) => {
+      const sessions = await trx
+        .selectFrom('session_snapshot')
+        .selectAll()
+        .where('source', 'not in', known)
+        .where('ended_at', 'is', null)
+        .execute();
+      for (const old of sessions) await vanishSession(trx, old, at);
+      const states = await trx.selectFrom('source_state').select('source').execute();
+      const retired = states.map((row) => row.source).filter(isRetired);
+      if (retired.length > 0)
+        await trx.deleteFrom('source_state').where('source', 'in', retired).execute();
+    },
+    clock,
+  );
+  function isRetired(source: string): boolean {
+    return isSessionSource(source) && !known.includes(source);
+  }
 }

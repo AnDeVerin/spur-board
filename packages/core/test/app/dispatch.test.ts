@@ -3975,7 +3975,7 @@ describe('shadow mode', () => {
       links: {
         ticket: 'https://github.com/o/r/issues/9',
         prs: [{ repo: 'o/r', number: 7, url: 'https://github.com/o/r/pull/7' }],
-        sessions: [{ id: 'worker-1' }],
+        sessions: [{ id: 'worker-1', source: 'spur' }],
       },
     });
   });
@@ -6386,7 +6386,11 @@ describe('mode switch', () => {
         stalledSince: null,
       },
       prSummary: null,
-      links: { ticket: 'https://github.com/o/r/issues/9', prs: [], sessions: [{ id: 'worker-1' }] },
+      links: {
+        ticket: 'https://github.com/o/r/issues/9',
+        prs: [],
+        sessions: [{ id: 'worker-1', source: 'spur' }],
+      },
     });
 
     const ctx = await started({ mode: 'shadow' });

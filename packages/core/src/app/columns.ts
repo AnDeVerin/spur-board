@@ -103,6 +103,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
           ? null
           : {
               id: session.id,
+              source: session.source,
               links: Object.entries(facts?.links ?? {}).map(([label, url]) => ({ label, url })),
             },
       text:

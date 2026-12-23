@@ -371,8 +371,13 @@ export function counts(values: readonly string[], order: readonly string[]): str
 }
 
 /** Session facts rendered in status detail. */
-export function sessionView(fact: SessionFacts) {
-  return { ...fact, links: Object.entries(fact.links).map(([label, url]) => ({ label, url })) };
+/** A session's facts as status.get shows them, with its session source. */
+export function sessionView(fact: SessionFacts, source: string) {
+  return {
+    ...fact,
+    source,
+    links: Object.entries(fact.links).map(([label, url]) => ({ label, url })),
+  };
 }
 
 type UnlinkedSessionState = z.output<
@@ -416,8 +421,9 @@ export function unlinkedSessionView(
 ) {
   const shown = unlinkedSessionState(session);
   const live = shown.state === 'live';
+  const { source } = session;
   if (detail) {
-    const view = sessionView(facts);
+    const view = sessionView(facts, source);
     if (live) return { ...view, ...shown };
     const { id, spurProject, branch, pr, links, lastActivityAt } = view;
     const rings = view.queuedRings === undefined ? {} : { queuedRings: view.queuedRings };
@@ -433,6 +439,7 @@ export function unlinkedSessionView(
     return {
       id,
       spurProject,
+      source,
       branch,
       pr,
       links,
@@ -445,7 +452,7 @@ export function unlinkedSessionView(
     };
   }
   const { id, spurProject, branch, lifecycle, health } = facts;
-  return { id, spurProject, branch, ...shown, ...(live ? { lifecycle, health } : {}) };
+  return { id, spurProject, source, branch, ...shown, ...(live ? { lifecycle, health } : {}) };
 }
 
 /** Order group visits in their own slots, preserving non-group relative ordering. */

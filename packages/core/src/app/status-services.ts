@@ -1,4 +1,4 @@
-import { isSessionSource, BOARD_TICK_MS } from '@spur-board/contracts';
+import { isSessionSource, BOARD_TICK_MS, SPUR_SOURCE_ID } from '@spur-board/contracts';
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import type { Kysely } from 'kysely';
 import type { z } from 'zod';
@@ -20,9 +20,13 @@ const SOURCE_SERVICES: Readonly<Record<string, string>> = {
   jira: 'jira',
 };
 
-/** The service row a source counts toward: the Spur service for a session source, else by id prefix. */
+/**
+ * The service row a source counts toward: the Spur service for Spur, none for another session
+ * source (it shows in `sources[]` only), else by id prefix.
+ */
 function serviceOf(source: string): string | undefined {
-  return isSessionSource(source) ? 'spur' : SOURCE_SERVICES[source.split(':')[0] ?? ''];
+  if (source === SPUR_SOURCE_ID) return 'spur';
+  return isSessionSource(source) ? undefined : SOURCE_SERVICES[source.split(':')[0] ?? ''];
 }
 
 const STATE_RANK = { healthy: 0, degraded: 1, failing: 2 } as const;

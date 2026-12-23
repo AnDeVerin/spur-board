@@ -1,5 +1,5 @@
 {
-  "version": "ffd13df3b3828e5118938b1cbf8d5044aa82bbf2909348b7126b31fd7567345f",
+  "version": "eaf7973b9ef433bbc951e9224d0f0eda23e24d62a57e05a73ac1ed3d47be0425",
   "grants": [
     "operator",
     "project-agent",
@@ -1752,10 +1752,10 @@
           },
           "warmingUp": {
             "type": "boolean",
-            "description": "Whether a source of the requested projects or spur still needs a complete poll."
+            "description": "Whether a source of the requested projects or a session source, spur or sessions:<name>, still needs a complete poll."
           },
           "spurUnavailable": {
-            "description": "One combined Spur availability line, or null when available.",
+            "description": "One combined Spur availability line, or null when available. Only the spur source sets it.",
             "type": ["string", "null"]
           },
           "hostLoad": {
@@ -1929,7 +1929,7 @@
               "additionalProperties": false,
               "description": "Health of one service."
             },
-            "description": "One health row per service: daemon, each chat gateway, then github, github-project (only when a column mirrors a GitHub Project), spur and jira when sources lists one. Daemon and gateway rows are board-wide; source services roll up the sources listed, which cover every project the caller may see whatever project says."
+            "description": "One health row per service: daemon, each chat gateway, then github, github-project (only when a column mirrors a GitHub Project), spur and jira when sources lists one. The spur row rolls up the spur source only; another session source, sessions:<name>, is listed in sources only. Daemon and gateway rows are board-wide; source services roll up the sources listed, which cover every project the caller may see whatever project says."
           },
           "transport": {
             "type": "array",

@@ -203,6 +203,11 @@ describe('inbox.operator', () => {
       await sourceState(trx, 'github:first:o/first', { reason: 'auth', message: null });
       await sourceState(trx, 'jira:second', { reason: 'config', message: 'bad JQL' });
       await sourceState(trx, 'github-issues:second:o/second', null);
+      await sourceState(trx, 'sessions:provider', { reason: 'stale', message: null });
+      const provider = await item(trx, {
+        key: 'source:sessions:provider',
+        kind: 'board_observation',
+      });
       const spur = await item(trx, {
         key: 'source:spur',
         kind: 'board_observation',
@@ -226,7 +231,7 @@ describe('inbox.operator', () => {
         clearedAt: ago(HOUR),
       });
       const operatorTurn = await turn(trx, { taskId: first, reason: 'Merge it.' });
-      return { byKind, spur, github, jira, recovered, operatorTurn };
+      return { byKind, provider, spur, github, jira, recovered, operatorTurn };
     });
 
     const { items, handled } = await inbox();
@@ -273,6 +278,9 @@ describe('inbox.operator', () => {
       text: 'Spur unreachable (connection refused): check the Spur daemon',
       action: 'check the Spur daemon',
     });
+    expect(entry(ids.provider)?.text).toBe(
+      'Session provider provider unreachable: check the provider and the adapters.sessionSources entry provider',
+    );
     expect(entry(ids.github)?.text).toBe('GitHub auth failed: check the GitHub token');
     expect(entry(ids.jira)?.text).toBe(
       'Jira config rejected (bad JQL): check the jira:second settings in the board config',

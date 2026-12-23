@@ -1,7 +1,9 @@
+import { configSchema, type SessionFacts } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   blindSessionSource,
   readSessionSource,
+  retireSessionSources,
   sessionComplete,
   sessionExpired,
   sessionInterval,
@@ -10,7 +12,13 @@ import {
   sessionUnobserved,
   sessionUnseen,
 } from '../../src/app/session-sources.ts';
-import type { Store } from '../../src/index.ts';
+import {
+  createApply,
+  createMembershipMutations,
+  createObservationCore,
+  tickBoard,
+  type Store,
+} from '../../src/index.ts';
 import { sampleRows } from '../store/sample-rows.ts';
 import { testConfig } from '../support/config.ts';
 import { openTempStore } from '../support/store.ts';
@@ -27,6 +35,12 @@ const state = (blind_reason: string | null, last_complete_at: string | null = la
   blind_reason,
   last_complete_at,
   observed_at: last_complete_at,
+});
+
+const providerEntry = { name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' };
+const provided = configSchema.parse({
+  ...testConfig,
+  adapters: { sessionSources: [providerEntry] },
 });
 
 describe('session sources', () => {
@@ -115,14 +129,100 @@ describe('session sources', () => {
     });
   });
 
-  it("reads a session's stored source, the first configured one for an unknown id", async () => {
+  it("reads a session's stored source, else the source that owns its id", async () => {
     const { store } = openTempStore('board-session-sources-');
     stores.push(store);
     await store.db
       .insertInto('session_snapshot')
-      .values({ ...sampleRows.session_snapshot, id: 'sess-other', source: 'other' })
+      .values([
+        { ...sampleRows.session_snapshot, id: 'sess-other', source: 'other' },
+        { ...sampleRows.session_snapshot, id: 'prov-gone', source: 'sessions:gone' },
+      ])
       .execute();
     expect(await readSessionSource(store.db, testConfig, 'sess-other')).toBe('other');
     expect(await readSessionSource(store.db, testConfig, 'sess-unknown')).toBe('spur');
+    expect(await readSessionSource(store.db, provided, 'prov-9')).toBe('sessions:provider');
+    expect(await readSessionSource(store.db, provided, 'worker-1')).toBe('spur');
+    // A stored source wins, even one the config no longer lists.
+    expect(await readSessionSource(store.db, provided, 'prov-gone')).toBe('sessions:gone');
+  });
+
+  it('retires a removed source: its sessions end vanished and no item names it', async () => {
+    const { store } = openTempStore('board-session-sources-');
+    stores.push(store);
+    const clock = { now: () => Date.parse(last) };
+    const before = configSchema.parse({
+      ...testConfig,
+      adapters: { sessionSources: [{ ...providerEntry, name: 'gone', idPrefix: 'gone-' }] },
+      projects: testConfig.projects.map((project) => ({
+        ...project,
+        spurProjects: [{ name: 'web', role: 'worker', sessionSource: 'gone' }],
+      })),
+    });
+    const core = createObservationCore({ store, config: before, clock });
+    await createApply({ store, config: before, clock })(
+      createMembershipMutations(before).add,
+      { task: 'o/r#9' },
+      'operator',
+    );
+    const facts: SessionFacts = {
+      id: 'gone-1',
+      spurProject: 'web',
+      branch: null,
+      pr: null,
+      links: { 'board-worker': 'https://github.com/o/r/issues/9' },
+      lifecycle: 'running',
+      health: 'working',
+      healthSince: last,
+      lastActivityAt: null,
+      endedAt: null,
+      endReason: null,
+    };
+    await core.observe('sessions:gone', {
+      batch: {
+        source: 'sessions:gone',
+        observedAt: last,
+        complete: true,
+        items: [{ kind: 'session', facts }],
+        entities: [],
+      },
+      effectiveComplete: true,
+      state: { lastCompleteAt: last, gone: [] },
+      outcomes: [],
+    });
+    await core.reportSourceState('sessions:gone', {
+      lastCompleteAt: last,
+      blind: { reason: 'auth', message: 'Access rejected' },
+      gone: [],
+    });
+    const openItems = () =>
+      store.db
+        .selectFrom('operator_item')
+        .select('item_key')
+        .where('item_key', '=', 'source:sessions:gone')
+        .where('cleared_at', 'is', null)
+        .execute();
+    expect(await openItems()).toHaveLength(1);
+    const events = () =>
+      store.db.selectFrom('event').select('kind').where('kind', '=', 'session_facts_changed');
+    const eventsBefore = (await events().execute()).length;
+
+    await retireSessionSources(store, testConfig, clock);
+    const row = await store.db
+      .selectFrom('session_snapshot')
+      .selectAll()
+      .where('id', '=', 'gone-1')
+      .executeTakeFirstOrThrow();
+    expect([row.ended_at, row.end_reason]).toEqual([last, 'vanished']);
+    expect((await events().execute()).length).toBe(eventsBefore + 1);
+    expect(
+      await store.db
+        .selectFrom('source_state')
+        .select('source')
+        .where('source', '=', 'sessions:gone')
+        .execute(),
+    ).toEqual([]);
+    await tickBoard({ store, config: testConfig, clock, completeSince: new Map() });
+    expect(await openItems()).toEqual([]);
   });
 });

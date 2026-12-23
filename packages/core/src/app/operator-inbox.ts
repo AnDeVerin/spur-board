@@ -1,5 +1,7 @@
 import {
+  SPUR_SOURCE_ID,
   isSessionSource,
+  sessionSourceName,
   RESERVED_PROJECT,
   SPUR_REQUEST_TIMEOUT,
   type Config,
@@ -189,7 +191,8 @@ function capitalized(text: string): string {
 }
 
 function serviceOf(source: string): string | undefined {
-  if (isSessionSource(source)) return 'Spur';
+  if (source === SPUR_SOURCE_ID) return 'Spur';
+  if (isSessionSource(source)) return `session provider ${sessionSourceName(source)}`;
   if (
     source.startsWith('github:') ||
     source.startsWith('github-issues:') ||
@@ -280,12 +283,14 @@ function sourceText(
         : reason === 'stale' && isSessionSource(source)
           ? spurTimedOut
             ? 'tracked session count and host load'
-            : 'the Spur daemon'
+            : source === SPUR_SOURCE_ID
+              ? 'the Spur daemon'
+              : `the provider and the adapters.sessionSources entry ${sessionSourceName(source)}`
           : undefined;
   if (problem === undefined || thing === undefined) return stored;
   const message = state?.blind_message ?? null;
   return {
-    condition: `${service} ${problem}${message === null ? '' : ` (${message})`}`,
+    condition: capitalized(`${service} ${problem}${message === null ? '' : ` (${message})`}`),
     action: `check ${thing}`,
   };
 }

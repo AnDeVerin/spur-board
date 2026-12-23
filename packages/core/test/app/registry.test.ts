@@ -447,6 +447,7 @@ it('uses effective bindings, project session selection, routing and configured t
     displayName: 'reviewer',
     session: {
       id: (await bestProjectSession(store.db, 'reviewer'))?.id,
+      source: (await bestProjectSession(store.db, 'reviewer'))?.source,
       links: [{ label: 'logs', url: 'https://example.test/logs' }],
     },
   });
@@ -547,7 +548,7 @@ it('uses effective bindings, project session selection, routing and configured t
   const malformed = await query(registry['columns.describe'], { project: 'first' }, 'operator');
   expect(
     malformed.projects[0]?.columns.find((column) => column.id === 'review')?.executor.session,
-  ).toEqual({ id: 'selected', links: [] });
+  ).toEqual({ id: 'selected', source: 'spur', links: [] });
 });
 
 it.each([
@@ -1319,6 +1320,52 @@ it('rolls sources and the daemon into one health row per service', async () => {
   });
 });
 
+it('keeps the spur service row to Spur while an extra session source is blind', async () => {
+  const providerConfig = configSchema.parse({
+    adapters: {
+      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+    },
+    projects: [
+      {
+        id: 'alpha',
+        tracker: { type: 'github-issues', repo: 'o/a', label: 'board' },
+        repos: ['o/a'],
+        operatorGithubLogin: 'operator',
+        spurProjects: [{ name: 'remote', role: 'worker', sessionSource: 'provider' }],
+      },
+    ],
+    operator: { slack: 'operator' },
+    slack: SLACK_ON,
+    digest: { tz: 'UTC' },
+  });
+  const store = openTempStore('board-registry-').store;
+  stores.push(store);
+  const core = createObservationCore({ store, config: providerConfig, clock });
+  const registry = createOperationRegistry({
+    config: providerConfig,
+    clock,
+    completeSince: core.completeSince,
+  });
+  const query = createQuery({ store, config: providerConfig, clock });
+  const at = new Date(clock.now()).toISOString();
+  for (const source of ['spur', 'sessions:provider'])
+    await core.observe(source, {
+      batch: { source, observedAt: at, complete: true, items: [], entities: [] },
+      effectiveComplete: true,
+      state: { lastCompleteAt: at, gone: [] },
+      outcomes: [],
+    });
+  await core.reportSourceState('sessions:provider', {
+    lastCompleteAt: at,
+    blind: { reason: 'stale', message: 'No complete observation' },
+    gone: [],
+  });
+  const result = await query(registry['status.get'], {}, 'operator');
+  expect(result.sources.map((entry) => entry.source)).toContain('sessions:provider');
+  expect(result.services.find((entry) => entry.service === 'spur')?.state).toBe('healthy');
+  expect(result.spurUnavailable).toBeNull();
+});
+
 it('keeps the default status for 100 tasks under the budget and lists every item', async () => {
   const store = openTempStore('board-registry-').store;
   stores.push(store);
@@ -1616,7 +1663,7 @@ it('keeps the default status for 100 tasks under the budget and lists every item
     links: {
       ticket: 'https://github.com/o/first/issues/1',
       prs: [{ repo: 'o/first', number: 1, url: 'https://github.com/o/first/pull/1' }],
-      sessions: [{ id: 'session-1' }],
+      sessions: [{ id: 'session-1', source: 'spur' }],
     },
   });
   expect(result.tasks.find((row) => row.key === 'o/first#100')?.state).toBe('ticket not observed');
@@ -1636,6 +1683,7 @@ it('keeps the default status for 100 tasks under the budget and lists every item
     'id',
     'lifecycle',
     'since',
+    'source',
     'spurProject',
     'state',
   ]);
@@ -1648,13 +1696,14 @@ it('keeps the default status for 100 tasks under the budget and lists every item
   expect(full?.sessions).toEqual([
     {
       ...sessionFacts('session-1'),
+      source: 'spur',
       links: [{ label: 'log', url: 'https://spur.example.com/sessions/session-1/log' }],
     },
   ]);
   expect(full?.links).toEqual({
     ticket: 'https://github.com/o/first/issues/1',
     prs: [{ repo: 'o/first', number: 1, url: 'https://github.com/o/first/pull/1' }],
-    sessions: [{ id: 'session-1' }],
+    sessions: [{ id: 'session-1', source: 'spur' }],
   });
   expect(detail.tasks.find((row) => row.key === 'o/first#100')?.ticket).toBeNull();
   expect(detail.unlinkedPrs[0]?.checks).toHaveLength(13);
@@ -3278,7 +3327,7 @@ it('summarizes each observed PR without gates and exposes effective navigation b
       number,
       url: `https://github.com/o/first/pull/${String(number)}`,
     })),
-    sessions: [{ id: 'unobserved' }],
+    sessions: [{ id: 'unobserved', source: 'spur' }],
   });
   expect(result.tasks[1]?.links).toEqual({
     ticket: 'https://jira.example.com/browse/PROJ-2',

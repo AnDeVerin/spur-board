@@ -1125,7 +1125,7 @@ export async function reconcileItems(
         endedLabel === undefined
           ? (fact?.healthSince ?? null)
           : (spurTimes.lastCompleteAt ?? fact?.endedAt ?? null),
-      source: sessionSourceOf(config, fact),
+      source: sessionSourceOf(config, flag.sessionId, fact),
       priority: 4,
       revision: endedLabel === undefined ? (fact?.healthSince ?? null) : (fact?.endedAt ?? null),
     });
@@ -1164,7 +1164,7 @@ export async function reconcileItems(
         taskId: task.id,
         summary: `${task.key}: turn T${String(turn.id)} taken by ${sessionId} has no submit or question`,
         factAt: quietSince,
-        source: sessionSourceOf(config, { source }),
+        source: sessionSourceOf(config, sessionId, { source }),
         priority: 4,
         revision: turn.acked_at,
       });
