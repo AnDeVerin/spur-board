@@ -147,7 +147,10 @@ its title or head branch, and sets `projects[].link` only when its repos name ke
 
 Put tokens in a private regular `secrets.env` file with mode `0600`; never put them in
 `config.yaml`. `GITHUB_TOKEN` is required, `JIRA_EMAIL` and `JIRA_API_TOKEN` are needed for Jira,
-and `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` are needed when Slack is configured. The
+`SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` are needed when Slack is configured, and
+`SESSION_SOURCE_TOKEN_<NAME>` is needed for each `adapters.sessionSources` entry with
+`auth: token`, the default, where `<NAME>` is the source name in upper case with `-` as `_` and
+the value has at least 32 characters. The
 [configuration reference](docs/configuration.md#secretsenv-keys) lists optional names. Provide
 values through a private local input method and check only key names and file mode afterward.
 

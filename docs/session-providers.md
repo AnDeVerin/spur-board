@@ -227,8 +227,8 @@ counts its rings from 1 again.
 
 ## GET info
 
-`board doctor` reads the provider's version and the contract it implements. The daemon never
-reads it at run time.
+`board doctor` reads it and checks only `contract`; `version` is informational and not checked.
+The daemon never reads it at run time.
 
 ```http
 GET /info
