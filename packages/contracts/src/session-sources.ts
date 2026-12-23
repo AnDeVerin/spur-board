@@ -88,7 +88,9 @@ export function sessionSourceHeaders(
     return err(`${key} is not set in secrets.env`);
   }
   if (token.length < SESSION_SOURCE_TOKEN_MIN) {
-    return err(`${key} in secrets.env is shorter than ${SESSION_SOURCE_TOKEN_MIN} characters`);
+    return err(
+      `${key} in secrets.env is shorter than ${String(SESSION_SOURCE_TOKEN_MIN)} characters`,
+    );
   }
   return ok({ Authorization: `Bearer ${token}` });
 }
