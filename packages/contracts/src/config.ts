@@ -2220,7 +2220,7 @@ export const SECRET_ENV_KEYS = [
     name: 'SESSION_SOURCE_TOKEN_<NAME>',
     requiredWhen: 'sessionSources',
     purpose:
-      'Bearer token for each adapters.sessionSources entry with auth: token, the default. <NAME> is the source name in upper case with - as _, so source my-remote reads SESSION_SOURCE_TOKEN_MY_REMOTE. At least 32 characters; without it the source is blind with reason config.',
+      'Bearer token for each adapters.sessionSources entry with auth: token, the default. <NAME> is the source name in upper case with - as _, so source my-remote reads SESSION_SOURCE_TOKEN_MY_REMOTE. At least 32 characters with no whitespace; without it the source is blind with reason config.',
   },
 ] as const;
 

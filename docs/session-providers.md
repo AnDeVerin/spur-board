@@ -43,7 +43,8 @@ probes. Calls to Spur carry no such header.
 
 - The token is the `secrets.env` key `SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper
   case with `-` as `_`, so source `my-remote` reads `SESSION_SOURCE_TOKEN_MY_REMOTE`. It is at
-  least 32 characters. No token goes in `config.yaml`.
+  least 32 characters with no whitespace; a key with any space, tab or newline counts as missing.
+  No token goes in `config.yaml`.
 - Each provider gets only its own token, and never after a redirect: a request with a token
   fails on a redirect instead of following it.
 - Without the key, or with a key under 32 characters, the Board sends the provider nothing. The

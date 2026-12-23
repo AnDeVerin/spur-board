@@ -151,6 +151,21 @@ describe('session sources', () => {
     expect(JSON.stringify(result)).not.toContain(short);
   });
 
+  it.each([
+    ['a trailing space', `${'d'.repeat(32)} `],
+    ['a leading space', ` ${'d'.repeat(32)}`],
+    ['an inner tab', `${'d'.repeat(16)}\t${'d'.repeat(16)}`],
+  ])('refuses a token with %s, naming the key, not the value', (_name, token) => {
+    const result = sessionSourceHeaders(config, 'sessions:provider', {
+      SESSION_SOURCE_TOKEN_PROVIDER: token,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env contains whitespace',
+    });
+    expect(JSON.stringify(result)).not.toContain('d'.repeat(16));
+  });
+
   it('names a source for people', () => {
     expect(sessionSourceName('spur')).toBe('Spur');
     expect(sessionSourceName('sessions:provider')).toBe('provider');

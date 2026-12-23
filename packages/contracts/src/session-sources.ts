@@ -92,6 +92,8 @@ export function sessionSourceHeaders(
       `${key} in secrets.env is shorter than ${String(SESSION_SOURCE_TOKEN_MIN)} characters`,
     );
   }
+  // Fetch would strip outer whitespace from the header, so an echo would not match the value.
+  if (/\s/.test(token)) return err(`${key} in secrets.env contains whitespace`);
   return ok({ Authorization: `Bearer ${token}` });
 }
 
