@@ -21,7 +21,8 @@ Columns follow configuration order:
   (`pm · curator`), not the operator's. Escape, Close, an outside or second click, focus leaving
   head and panel, or a sort menu opening close it; opening help closes a sort menu. A column
   whose Spur project has no live session turns the line attention-coloured with
-  ` · no live session`. Spines have no help; Backlog parts do.
+  ` · no live session`. A session of a [session provider](https://github.com/AnDeVerin/spur-board/blob/main/docs/session-providers.md) shows there as
+  plain text with a terminal icon, never a Spur UI link. Spines have no help; Backlog parts do.
 - An empty column collapses to a spine with its name and `0`.
 - Two or three adjacent Todo-group columns sit under one `Backlog` band with their total; `todo`
   alone stays a plain column. Each part's head reads `manual` instead of the executor, or
@@ -40,6 +41,7 @@ Columns follow configuration order:
   key (full key on hover) and its time in the column, the ticket title, then:
   - Ticket, first pull request and Spur session links open new tabs; Tab reaches them after the
     card. Sessions need `web.spurUiOrigin`; else a `session <id>` chip, cut at 20 characters.
+    A session provider's session is always that chip, titled `Session <id> from <name>`.
     Jira links use `ticketBrowseBase` plus the key; other tickets and PRs use observed URLs.
   - Four cells for the first pull request: checks, merge, resolved threads, reviews on the head.
     Red: failed, conflicting or changes requested. Soft fill and glyph in the status colour with

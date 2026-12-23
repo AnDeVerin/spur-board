@@ -23,7 +23,9 @@ with its `mount`, least free space first; a volume that cannot be read is left o
 is the first of them, the volume closest to running out. `services[]` gives one row per service (daemon, each chat gateway, then github, github-project
 when a column mirrors a GitHub Project, spur and jira) with `state` (healthy, degraded or failing), `since`, `lastGoodAt` and `reason`. The
 daemon row turns degraded after 120 s without a completed tick; a gateway fails while it is
-down; github, github-project, spur and jira take their worst source among the `sources` you see,
+down; github, github-project, spur and jira take their worst source among the `sources` you see; spur
+takes only the `spur` source, and a [session provider](https://github.com/AnDeVerin/spur-board/blob/main/docs/session-providers.md) `sessions:<name>`
+is in `sources` alone,
 failing when blind or a mirror read failed and degraded when never completed, stale, warming up or waiting for the rate budget.
 `sources[].waitsForBudget` marks each source whose next regular poll the daemon put off for a
 rate limit: its last poll in this daemon run, complete or not, left a GitHub budget under
@@ -49,7 +51,8 @@ without the key. `notCounted` replaces them with `history_rewritten`, `rate_limi
 same `approvals` on its PR links.
 
 Status `links` is always `{ticket, prs, sessions}`: the observed ticket URL or null, effective PR
-URLs (also before observation), and effective session IDs. Banned links are excluded. Clients own
+URLs (also before observation), and effective sessions, each `{id, source}` with `source`
+`spur` or `sessions:<name>`; other session views carry `source` too. Banned links are excluded. Clients own
 session navigation. This replaces the former detail-only association array; use `board task PROJ-123`
 for the detailed association list. `board status --detail` adds full ticket, PR and session facts
 and, on a reviews task, [`review`](how-board-works-reviews-done.md).

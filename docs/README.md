@@ -20,6 +20,8 @@ Start with the user guides in order; contributors read the second list.
 - Reviews of other authors' pull requests: the [Reviews flow](how-board-works-reviews.md), its
   [setup and limits](how-board-works-reviews-setup.md) and the
   [Reviews board](web-ui-reviews.md).
+- [Session providers](session-providers.md): the session API another orchestrator answers so the
+  Board reads and rings its sessions next to Spur, and how to roll back.
 - [Integration access](integrations.md): a read-only token for an external service, limited to the
   projects it lists, and the listener it works on.
 - [Minimal example](../examples/minimal/): a complete Slack-free config for one repository.
