@@ -337,5 +337,11 @@ An older release does not know these keys. Before `board rollback`:
    ended.
 3. Run `board rollback`.
 
+A release before the one that added provider tokens does not know `auth` or `allowPlainHttp`
+either, and refuses a config that sets them. If `board update` rolls back, automatically after
+a failed update or by `board rollback`, remove both keys from every `adapters.sessionSources`
+entry before the restored release restarts; until then it does not start. A provider reached over
+`http:` on a host that is not loopback then works on the older release again, without a token.
+
 The provider's turn-stall and host-load rows (keys ending in `:sessions:<name>`) stay in the
 database; an older release never reads them. Spur's rows keep their keys and shape.

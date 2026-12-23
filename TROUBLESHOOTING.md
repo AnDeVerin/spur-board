@@ -602,7 +602,9 @@ it starts; the lock ends when all of them have exited, and the file stays.
   minutes; check the source's credentials and network with `board doctor`. After a later step,
   the hint says whether the database was kept or restored from the backup. When it was
   restored, the hint names the recovery copy below, or names none when no copy was made. Fix the
-  cause, then run `board update` again.
+  cause, then run `board update` again. With `adapters.sessionSources`, an older release refuses
+  the `auth` and `allowPlainHttp` keys: see
+  [rolling back](docs/session-providers.md#rolling-back).
 - `update_source_too_old`: an update started on a release older than 1.34.0 and aimed at a
   later one, whose rollback keeps no copy of the changes the new version makes. The new
   version's `board service install` refuses before it changes the unit or starts the daemon, so
