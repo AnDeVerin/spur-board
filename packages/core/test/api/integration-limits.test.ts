@@ -170,8 +170,9 @@ describe('connections', () => {
   });
 
   it('closes idle and header-dribbling sockets after headersTimeoutMs', async () => {
+    // requestTimeoutMs far past the bound below, so only the header timeout can meet it.
     const { app } = integrationApp(await seededStore(), {
-      config: withLimits({ headersTimeoutMs: 300, requestTimeoutMs: 600 }),
+      config: withLimits({ headersTimeoutMs: 300, requestTimeoutMs: 5000 }),
     });
     const target = await listening(app);
     const started = Date.now();
