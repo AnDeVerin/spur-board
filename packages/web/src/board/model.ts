@@ -1,4 +1,4 @@
-import { COLUMNS } from '@spur-board/contracts/browser';
+import { COLUMNS, isSessionSource } from '@spur-board/contracts/browser';
 import type { BannerVariant, IconName, StatusDotTone } from '../ds/index.ts';
 import type { Output } from '../lib/api.ts';
 import type { BoardConfig, BoardSnapshot } from './data.ts';
@@ -278,7 +278,7 @@ export interface BoardBanner {
 }
 
 const sourceName = ({ source }: BoardSource) =>
-  source === 'spur'
+  isSessionSource(source)
     ? 'Spur'
     : source.startsWith('github-project:')
       ? `GitHub Project ${source.split(':').at(-1) ?? ''}`
@@ -330,10 +330,9 @@ function blindBanner(
       variant: 'warning',
       icon: 'clock',
       text: `${sourceName(first)} ${sinceText(first)}.`,
-      detail:
-        first.source === 'spur'
-          ? 'Session states may be out of date.'
-          : (notes[0] ?? 'Its facts may be out of date.'),
+      detail: isSessionSource(first.source)
+        ? 'Session states may be out of date.'
+        : (notes[0] ?? 'Its facts may be out of date.'),
     };
   const times = blind.flatMap((source) =>
     source.lastCompleteAt === null ? [] : [Date.parse(source.lastCompleteAt)],

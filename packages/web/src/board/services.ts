@@ -1,4 +1,4 @@
-import { HOST_USAGE_LEVELS, hostUsageLevel } from '@spur-board/contracts/browser';
+import { HOST_USAGE_LEVELS, hostUsageLevel, isSessionSource } from '@spur-board/contracts/browser';
 import type { IconName, MeterThresholds, StatusDotTone } from '../ds/index.ts';
 import type { Output } from '../lib/api.ts';
 import type { BoardSnapshot } from './data.ts';
@@ -42,11 +42,12 @@ const TONES: Record<ServiceRow['state'], StatusDotTone> = {
   failing: 'error',
 };
 
-/** Service of a source id, by its prefix as core rolls it up; null for any other source. */
+/** Service of a source id as core rolls it up: a session source, else by prefix; null otherwise. */
 function serviceOf(source: string): 'github' | 'spur' | 'jira' | null {
+  if (isSessionSource(source)) return 'spur';
   const prefix = source.split(':')[0];
   if (prefix === 'github' || prefix === 'github-issues') return 'github';
-  if (prefix === 'spur' || prefix === 'jira') return prefix;
+  if (prefix === 'jira') return prefix;
   return null;
 }
 
@@ -392,7 +393,7 @@ export function panelBoxes(
     if (source.blindReason !== null || failure != null) rows.push({ key: FROZEN, note: true });
     return { ...box, rows };
   };
-  const sources = (status?.sources ?? []).filter((source) => source.source !== 'spur');
+  const sources = (status?.sources ?? []).filter((source) => !isSessionSource(source.source));
   // A kind with several sources in one project's group names each by its repo.
   const named = (
     project: string | null,
@@ -428,7 +429,7 @@ export function panelBoxes(
     ],
   );
   const hasGithub = sources.some((source) => serviceOf(source.source) === 'github');
-  const spurSource = status?.sources.find((source) => source.source === 'spur');
+  const spurSource = status?.sources.find((source) => isSessionSource(source.source));
   const spur = spurSource
     ? sourceBox(spurSource, 'spur', 'spur', ICONS.spur)
     : serviceBox('spur', live ? [] : GONE);
