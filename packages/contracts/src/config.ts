@@ -1031,7 +1031,12 @@ const sessionSourcesSection = z
   .superRefine((items, ctx) => {
     rejectDuplicates(items, 'name', 'session source name', ctx);
     items.forEach((item, i) => {
-      if (!item.allowPlainHttp && !plainHttpAllowed(new URL(item.baseUrl))) {
+      // An unparsable baseUrl already has its own issue.
+      if (
+        URL.canParse(item.baseUrl) &&
+        !item.allowPlainHttp &&
+        !plainHttpAllowed(new URL(item.baseUrl))
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: [i, 'baseUrl'],

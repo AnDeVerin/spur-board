@@ -2148,6 +2148,12 @@ describe('invalid configs', () => {
       'Invalid option: expected one of "token"|"none"',
       'adapters.sessionSources[0].auth',
     ],
+    ...['not-a-url', '127.0.0.1:4410'].map((baseUrl): [string, unknown, string, string] => [
+      `a session source baseUrl ${JSON.stringify(baseUrl)}`,
+      validConfig({}, { adapters: { sessionSources: [{ ...provider, baseUrl }] } }),
+      'Invalid URL',
+      'adapters.sessionSources[0].baseUrl',
+    ]),
     [
       'a session source with http: to another host',
       validConfig(
