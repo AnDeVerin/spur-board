@@ -109,6 +109,7 @@ import {
   spurTurnStall,
 } from './spur-transitions.ts';
 import { sessionProvider } from './session-provider.ts';
+import { twoSessionSources } from './two-session-sources.ts';
 export { createScenarioFakes } from './fakes.ts';
 import { spurSourceSilent } from './spur-source-silent.ts';
 import { taskPrFacts } from './task-pr-facts.ts';
@@ -362,6 +363,7 @@ export const SCENARIOS: readonly Scenario[] = [
   spurTransitionsKilledHolder,
   spurTurnStall,
   sessionProvider,
+  twoSessionSources,
   holdOutsideAnswer,
   holdWrongMode,
   holdTicketComment,

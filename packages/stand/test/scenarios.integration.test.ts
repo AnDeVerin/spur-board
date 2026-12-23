@@ -231,7 +231,7 @@ async function later(minutes: number): Promise<void> {
 interface Inspected {
   instanceId: string;
   sessions: { id: string; status: string; stopReason?: string; retainInList?: true }[];
-  requests: { method: string; path: string }[];
+  requests: { at: string; method: string; path: string; route: string }[];
   sends: { session: string; message: string }[];
 }
 
@@ -385,6 +385,7 @@ describe('scenarios', () => {
       'spur-transitions-killed-holder',
       'spur-turn-stall',
       'session-provider',
+      'two-session-sources',
       'hold-outside-answer',
       'hold-wrong-mode',
       'hold-ticket-comment',
@@ -2304,6 +2305,254 @@ describe('dispatcher scenarios', () => {
     },
     TIMEOUT,
   );
+
+  describe('two session sources', () => {
+    const TWO_TIMEOUT = 240_000;
+    const WAIT = { timeout: 60_000, interval: 250 };
+    const STAND_1 = 'STAND-1';
+    const STAND_2 = 'STAND-2';
+    const issue = (number: number) => `stand-org/board#${String(number)}`;
+    interface TaskView {
+      task: { id: string; column: string };
+      turn: TurnView | null;
+      why?: { holds: string[]; waitsFor: { kind: string; text: string } };
+    }
+    const fake = (system: 'spur' | 'provider' | 'github', verb: string, args: object = {}) =>
+      ok(current(), '/fake', { system, verb, args });
+    const task = (key: string) => op<TaskView>(current(), 'task.get', { task: key, why: true });
+    const clock = (shiftMs: number) => ok(current(), '/clock', { shiftMs });
+    /** The open operator items with their stored source; status.get does not show it. */
+    const openItems = () =>
+      withStore((store) =>
+        store.db
+          .selectFrom('operator_item')
+          .select(['item_key', 'source'])
+          .where('cleared_at', 'is', null)
+          .orderBy('item_key')
+          .execute(),
+      );
+    const sends = async (system: 'spur' | 'provider', session: string, text: string) =>
+      (await inspect(current(), system)).sends.filter(
+        (send) => send.session === session && send.message.includes(text),
+      );
+    const taskId = (key: string) =>
+      withStore(
+        async (store) =>
+          (
+            await store.db
+              .selectFrom('task')
+              .select('id')
+              .where('key', '=', key)
+              .executeTakeFirstOrThrow()
+          ).id,
+      );
+    const ended = () =>
+      withStore((store) =>
+        store.db
+          .selectFrom('session_snapshot')
+          .select('id')
+          .where('ended_at', 'is not', null)
+          .orderBy('id')
+          .execute(),
+      );
+    const blindReason = async (source: string) =>
+      (await status(current())).sources.find((row) => row.source === source)?.blindReason;
+    /** Waits until `system`'s fake serves a session list read after this call. */
+    async function scheduledPoll(system: 'spur' | 'provider') {
+      const last = async () =>
+        (await inspect(current(), system)).requests
+          .filter(({ route }) => route === 'list')
+          .map(({ at }) => at)
+          .sort()
+          .at(-1) ?? '';
+      const before = await last();
+      await vi.waitFor(async () => {
+        expect(await last()).not.toBe(before);
+      }, WAIT);
+    }
+    /** The session's open turn on `key` from its inbox, which carries the reason. */
+    const inboxTurn = async (session: string, key: string) =>
+      (await sessionOp<Inbox>(session, 'inbox.get')).turns.find((turn) => turn.task === key);
+    const sessionLink = (key: string, session: string) =>
+      op(current(), 'link.add', {
+        mode: 'session',
+        task: key,
+        session,
+        reason: 'Stand two session sources',
+      });
+
+    it(
+      'two-session-sources: provider blind, the Spur project goes on and the provider project waits',
+      async () => {
+        await up();
+        const { scenario } = await seed('two-session-sources');
+        const question = scenario.blocks?.['question'] ?? 'B?';
+        await fake('provider', 'session', { id: 'prov-1', state: 'error' });
+        await fake('spur', 'session', { id: as('worker'), state: 'error' });
+        await scheduledPoll('spur');
+        await scheduledPoll('provider');
+
+        // Only the provider goes stale: its window is 1,000 s, Spur's 2,000 s. No /poll from here
+        // on, since a poll starts a new runner and restarts the window.
+        await fake('provider', 'fail', { mode: 'refuse', route: 'all' });
+        await clock(1_200_000);
+        await vi.waitFor(async () => {
+          expect(await blindReason('sessions:provider')).toBe('stale');
+        }, WAIT);
+        expect(await blindReason('spur')).toBeNull();
+        const issue1 = await taskId(issue(1));
+        await vi.waitFor(async () => {
+          expect(await openItems()).toContainEqual({
+            item_key: `health:${String(issue1)}:${as('worker')}:stuck_worker`,
+            source: 'spur',
+          });
+        }, WAIT);
+        const items = await openItems();
+        expect(items.filter(({ item_key }) => item_key.startsWith('source:'))).toEqual([
+          { item_key: 'source:sessions:provider', source: 'sessions:provider' },
+        ]);
+        expect(items.filter(({ source }) => source === 'sessions:provider')).toEqual([
+          { item_key: 'source:sessions:provider', source: 'sessions:provider' },
+        ]);
+        expect(
+          items.filter(({ item_key }) => item_key.startsWith('no-session:stand-jira:')),
+        ).toEqual([]);
+
+        // A worker linked on each side: the Spur one gets its turn, the provider one waits.
+        await sessionLink(issue(3), 'spur-2');
+        await sessionLink(STAND_2, 'prov-2');
+        await clock(1_000);
+        await vi.waitFor(async () => {
+          expect(await inboxTurn('spur-2', issue(3))).toMatchObject({
+            reason: 'dev: no_pr',
+            addressee: 'worker',
+          });
+          expect(await sends('spur', 'spur-2', `${issue(3)} turn T`)).not.toEqual([]);
+        }, WAIT);
+        const held = await task(STAND_2);
+        expect(held.turn).toBeNull();
+        expect(held.why?.holds).toContain('spur_blind');
+        expect(held.why?.waitsFor.text).toBe('session provider provider to be readable');
+
+        // A Spur task closes with no PR.
+        await fake('github', 'issue-close', { repo: 'stand-org/board', number: 2 });
+        await vi.waitFor(async () => {
+          expect((await task(issue(2))).task.column).toBe('done');
+        }, WAIT);
+        // A health item clears on Spur's next read.
+        // A new health shows once it holds for flipSmoothingMs (30 s).
+        await fake('spur', 'session', { id: as('worker'), state: 'waiting' });
+        await scheduledPoll('spur');
+        await clock(31_000);
+        await vi.waitFor(async () => {
+          expect((await openItems()).map(({ item_key }) => item_key)).not.toContain(
+            `health:${String(issue1)}:${as('worker')}:stuck_worker`,
+          );
+        }, WAIT);
+
+        // The question already open from prov-1 rings the Spur curator once it stops working.
+        expect(await sends('spur', as('curator'), `${STAND_1} block ${question}:`)).toEqual([]);
+        await fake('spur', 'session', { id: as('curator'), state: 'waiting' });
+        await scheduledPoll('spur');
+        await clock(31_000);
+        await vi.waitFor(async () => {
+          expect(await sends('spur', as('curator'), `${STAND_1} block ${question}:`)).not.toEqual(
+            [],
+          );
+        }, WAIT);
+        await sessionOp(
+          as('curator'),
+          'block.answer',
+          { block: question, text: 'Use the created date.' },
+          randomUUID(),
+        );
+
+        // No session ended and no turn closed because of the blind provider.
+        expect(await ended()).toEqual([]);
+        expect((await task(STAND_1)).turn).toMatchObject({ column: 'dev', addressee: 'worker' });
+        expect((await task(issue(1))).turn).toMatchObject({ column: 'review' });
+
+        // Once the provider answers, its item clears, the held turn opens and the answer arrives.
+        await fake('provider', 'clear');
+        await vi.waitFor(async () => {
+          expect(await blindReason('sessions:provider')).toBeNull();
+        }, WAIT);
+        // The answer's ring backed off while the provider refused it; a shift brings its retry.
+        await clock(70_000);
+        await vi.waitFor(async () => {
+          expect((await openItems()).map(({ item_key }) => item_key)).not.toContain(
+            'source:sessions:provider',
+          );
+          expect(await inboxTurn('prov-2', STAND_2)).toMatchObject({ reason: 'dev: no_pr' });
+          expect(await sends('provider', 'prov-2', `${STAND_2} turn T`)).not.toEqual([]);
+          expect(await sends('provider', 'prov-1', `${STAND_1} block ${question}:`)).not.toEqual(
+            [],
+          );
+        }, WAIT);
+      },
+      TWO_TIMEOUT,
+    );
+
+    it(
+      'two-session-sources: spur blind, the provider project goes on and the Spur project waits',
+      async () => {
+        await up();
+        await seed('two-session-sources');
+        await fake('spur', 'fail', { mode: 'refuse', route: 'all' });
+        await clock(2_400_000);
+        await vi.waitFor(async () => {
+          expect(await blindReason('spur')).toBe('stale');
+          expect(await blindReason('sessions:provider')).toBeNull();
+        }, WAIT);
+        expect((await openItems()).map(({ item_key }) => item_key)).toContain('source:spur');
+        expect(
+          (await op<{ spurUnavailable: unknown }>(current(), 'status.get', {})).spurUnavailable,
+        ).not.toBeNull();
+
+        await sessionLink(STAND_2, 'prov-2');
+        await sessionLink(issue(3), 'spur-2');
+        await clock(1_000);
+        await vi.waitFor(async () => {
+          expect(await inboxTurn('prov-2', STAND_2)).toMatchObject({ reason: 'dev: no_pr' });
+          expect(await sends('provider', 'prov-2', `${STAND_2} turn T`)).not.toEqual([]);
+        }, WAIT);
+        const held = await task(issue(3));
+        expect(held.turn).toBeNull();
+        expect(held.why?.holds).toContain('spur_blind');
+        expect(held.why?.waitsFor.text).toBe('Spur to be readable');
+
+        // The provider ends its own session: its worker-end item carries the provider's source.
+        await fake('provider', 'session', { id: 'prov-1', status: 'killed', state: 'killed' });
+        const remote = await taskId(STAND_1);
+        await vi.waitFor(async () => {
+          expect(await openItems()).toContainEqual({
+            item_key: `health:${String(remote)}:prov-1:worker_killed`,
+            source: 'sessions:provider',
+          });
+        }, WAIT);
+
+        // A Spur task's done ticket waits for Spur.
+        await fake('github', 'issue-close', { repo: 'stand-org/board', number: 2 });
+        await vi.waitFor(async () => {
+          expect((await task(issue(2))).why?.holds).toContain('spur_blind');
+        }, WAIT);
+        expect((await task(issue(2))).task.column).not.toBe('done');
+
+        // No Spur session ended and the Review turn stays open.
+        expect((await ended()).map(({ id }) => id)).toEqual(['prov-1']);
+        expect((await task(issue(1))).turn).toMatchObject({ column: 'review' });
+
+        await fake('spur', 'clear');
+        await vi.waitFor(async () => {
+          expect((await openItems()).map(({ item_key }) => item_key)).not.toContain('source:spur');
+          expect(await inboxTurn('spur-2', issue(3))).toMatchObject({ reason: 'dev: no_pr' });
+          expect(await sends('spur', 'spur-2', `${issue(3)} turn T`)).not.toEqual([]);
+          expect((await task(issue(2))).task.column).toBe('done');
+        }, WAIT);
+      },
+      TWO_TIMEOUT,
+    );
+  });
 
   it(
     'dispatch-happy-path: merge and the ticket close move the task to Done with a wrap-up turn',
