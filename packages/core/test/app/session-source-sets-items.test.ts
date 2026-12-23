@@ -282,6 +282,22 @@ describe('per-source host load', () => {
     expect(await board.meta(`host_load_episode:${PROVIDER}`)).toBe('null');
   });
 
+  it("keeps each source's turn-stall observation under its own key", async () => {
+    const board = twoSources(provided());
+    await started(board);
+    const observation = async (key: string) =>
+      JSON.parse((await board.meta(key)) ?? 'null') as { blind: boolean } | null;
+    expect(await observation('turn_stall_observation')).toMatchObject({ blind: false });
+    expect(await observation(`turn_stall_observation:${PROVIDER}`)).toMatchObject({
+      blind: false,
+    });
+    await board.blind(PROVIDER);
+    expect(await observation(`turn_stall_observation:${PROVIDER}`)).toMatchObject({
+      blind: true,
+    });
+    expect(await observation('turn_stall_observation')).toMatchObject({ blind: false });
+  });
+
   it('stores a provider episode under its own key and shows it in status', async () => {
     const board = twoSources(provided(2));
     const since = board.at();
