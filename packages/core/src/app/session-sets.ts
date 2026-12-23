@@ -11,12 +11,23 @@ import {
 
 type SetConfig = Pick<Config, 'adapters' | 'projects' | 'spurProjects'>;
 
-/** The configured sources among `wanted`, in poll order; Spur when none is configured. */
-function configured(config: Pick<Config, 'adapters'>, wanted: Iterable<string>): string[] {
+/**
+ * The configured session sources among `wanted`, in poll order; none for a source the config no
+ * longer lists, which has no state row and never completes a poll again.
+ */
+export function configuredSources(
+  config: Pick<Config, 'adapters'>,
+  wanted: Iterable<string>,
+): string[] {
   const set = new Set(wanted);
-  const ids = sessionSources(config)
+  return sessionSources(config)
     .map((source) => source.id)
     .filter((id) => set.has(id));
+}
+
+/** The configured sources among `wanted`, in poll order; Spur when none is configured. */
+function configured(config: Pick<Config, 'adapters'>, wanted: Iterable<string>): string[] {
+  const ids = configuredSources(config, wanted);
   return ids.length === 0 ? [SPUR_SOURCE_ID] : ids;
 }
 

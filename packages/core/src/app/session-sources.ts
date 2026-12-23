@@ -15,7 +15,7 @@ import type { Row } from '../store/schema.ts';
 import type { Store } from '../store/store.ts';
 import { emit, markTaskChanged, type Trx } from './board-utils.ts';
 import { scanTransaction } from './secrets.ts';
-import { sessionMetaKey } from './session-sets.ts';
+import { configuredSources, sessionMetaKey } from './session-sets.ts';
 
 type SourceState = Pick<Row<'source_state'>, 'blind_reason' | 'last_complete_at' | 'observed_at'>;
 type SourceStates = ReadonlyMap<string, SourceState>;
@@ -155,7 +155,10 @@ export async function readSessionSource(
   return sessionSourceOf(config, sessionId, row);
 }
 
-/** The session source of each unbanned session link of a task (`sessionSourceOf`), deduplicated. */
+/**
+ * The configured session sources of a task's unbanned session links (`sessionSourceOf`), in poll
+ * order: a stored source the config no longer lists is left out, as no read can wait on it.
+ */
 export async function readTaskSessionSources(
   trx: Trx,
   config: Pick<Config, 'adapters'>,
@@ -169,13 +172,12 @@ export async function readTaskSessionSources(
     .where('link.entity', '=', 'session')
     .where('link.banned', '=', 0)
     .execute();
-  return [
-    ...new Set(
-      rows.flatMap((row) =>
-        row.session_id === null ? [] : [sessionSourceOf(config, row.session_id, row)],
-      ),
+  return configuredSources(
+    config,
+    rows.flatMap((row) =>
+      row.session_id === null ? [] : [sessionSourceOf(config, row.session_id, row)],
     ),
-  ];
+  );
 }
 
 /** Whether any configured session source has a running host-load episode in `meta`. */

@@ -15,7 +15,7 @@ import { REVIEW_COLUMN, reviewGaps } from './review-reports.ts';
 import { readReviewsPr, turnRef, visitTurn } from './review-rounds.ts';
 import { reviewsRoundDue } from './review-tasks.ts';
 import { readStatusColumnEntries, sourceInterval } from './status-views.ts';
-import { recipientSources } from './session-sets.ts';
+import { configuredSources, recipientSources } from './session-sets.ts';
 import { readSessionSource } from './session-sources.ts';
 
 // The operator items of stalled reviews tasks: a due round nobody started, a review of ours without
@@ -238,12 +238,16 @@ export async function reviewItems(
     for (const { id, closed_at: closedAt, acked_by: ackedBy } of cancelled) {
       if (closedAt === null) continue;
       // The stop ring goes to the session that held the turn: its own source must have read
-      // after the deadline, whatever source the current orchestrator uses.
+      // after the deadline, whatever source the current orchestrator uses. A holder of a source
+      // the config no longer lists, or no agent holder, falls back to the orchestrator's.
       const holder = ackedBy === null ? null : parseActorId(ackedBy);
-      const stopped =
+      const own =
         holder?.actor === 'agent'
-          ? [await readSessionSource(trx, config, holder.actorRef.session)]
-          : reviewer;
+          ? configuredSources(config, [
+              await readSessionSource(trx, config, holder.actorRef.session),
+            ])
+          : [];
+      const stopped = own.length > 0 ? own : reviewer;
       put(source !== null && clock.waited([source, ...stopped], closedAt, cancelAfterMs), {
         key: `${REVIEW_CANCEL_KEY}${String(task.id)}:${String(id)}`,
         taskId: task.id,
