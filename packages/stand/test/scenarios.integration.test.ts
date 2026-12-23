@@ -32,7 +32,13 @@ import { shellWord } from '../src/guards.ts';
 import { MANIFEST_FILE, readManifest, STAND_PREFIX, type StandManifest } from '../src/manifest.ts';
 import { SCENARIOS, scenarioNames, type Scenario } from '../src/scenarios/index.ts';
 import { SHOWCASE_TASKS } from '../src/scenarios/showcase.ts';
-import { startStand, type Stand, type StandOptions } from '../src/stand.ts';
+import {
+  pickWebPort,
+  retryWebPort,
+  startStand,
+  type Stand,
+  type StandOptions,
+} from '../src/stand.ts';
 import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -1282,7 +1288,13 @@ describe('each scenario', () => {
   it.skipIf(process.platform !== 'linux')(
     'integration-network: the listener on another loopback address limits a flood and has no console',
     async () => {
-      await up();
+      // A live config whose web origin has {port}, so the stand runs its web listener too.
+      writeLiveConfig(liveConfigDir(osHome), {
+        web: { port: 4778, publicOrigin: 'http://127.0.0.1:{port}' },
+      });
+      const first = await pickWebPort({ port: 0, env: {}, osHome });
+      if (first === undefined) throw new Error('no stand web port');
+      await retryWebPort({ port: 0, env: {}, osHome }, first, (webPort) => up({ webPort }));
       const { scenario } = await seed('integration-network');
       expect(scenario).toMatchObject({
         tasks: { readable: 'stand-org/board#1' },
@@ -1290,19 +1302,21 @@ describe('each scenario', () => {
       });
       const { integrationsUrl, webUrl } = current();
       expect(integrationsUrl).toMatch(/^http:\/\/127\.0\.0\.2:\d+$/);
-      if (webUrl !== undefined) {
-        const refused = await new Promise<string>((resolve) => {
-          const socket = connect(Number(new URL(webUrl).port), '127.0.0.2');
-          socket.once('connect', () => {
-            socket.destroy();
-            resolve('connected');
-          });
-          socket.once('error', (err: NodeJS.ErrnoException) => {
-            resolve(err.code ?? 'error');
-          });
+      // The console answers on 127.0.0.1 and is not on the integration address.
+      expect(webUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      const webPort = Number(new URL(webUrl ?? '').port);
+      expect((await fetch(`${webUrl ?? ''}/v1/health`)).status).toBe(200);
+      const refused = await new Promise<string>((resolve) => {
+        const socket = connect(webPort, '127.0.0.2');
+        socket.once('connect', () => {
+          socket.destroy();
+          resolve('connected');
         });
-        expect(refused).toBe('ECONNREFUSED');
-      }
+        socket.once('error', (err: NodeJS.ErrnoException) => {
+          resolve(err.code ?? 'error');
+        });
+      });
+      expect(refused).toBe('ECONNREFUSED');
       await ok(current(), '/wait', SEED_WAIT);
       expect(((await ok(current(), '/reset')) as ResetAnswer).snapshot).toBe('restored');
       await ok(current(), '/wait', SEED_WAIT);
