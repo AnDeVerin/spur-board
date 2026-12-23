@@ -192,7 +192,7 @@ describe('manual task links', () => {
       for (const detail of [false, true]) {
         const result = await query(registry['status.get'], { detail }, 'operator');
         expect(result.tasks.find((row) => row.key === task)?.links.sessions).toEqual([
-          { id: session, source: 'spur' },
+          { id: session },
         ]);
       }
     },
@@ -234,12 +234,13 @@ describe('manual task links', () => {
       links: { kind: string; ref: string; source?: string }[];
       sessions: { id: string; source?: string }[];
     };
-    // prov-7 has no snapshot: its id names its source; worker-1 likewise belongs to Spur.
+    // prov-7 has no snapshot: its id names its source; Spur's worker-1 carries no source key.
     expect(detail.links.map((link) => [link.kind, link.ref, link.source])).toEqual([
       ['session', 'prov-7', 'sessions:provider'],
-      ['session', 'worker-1', 'spur'],
+      ['session', 'worker-1', undefined],
       ['session', 'prov-8', 'sessions:provider'],
     ]);
+    expect(detail.links[1]).not.toHaveProperty('source');
     expect(detail.sessions.map((session) => [session.id, session.source])).toEqual([
       ['prov-8', 'sessions:provider'],
     ]);

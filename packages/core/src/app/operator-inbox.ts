@@ -275,17 +275,22 @@ function sourceText(
   const spurTimedOut =
     reason === 'stale' && isSessionSource(source) && state?.failure_code === SPUR_REQUEST_TIMEOUT;
   const problem = spurTimedOut ? 'answered slower than the timeout' : PROBLEMS[reason];
+  // This release has no provider token: an extra source's auth failure points at its entry.
+  const providerEntry = `the provider and the adapters.sessionSources entry ${sessionSourceName(source)}`;
+  const extra = isSessionSource(source) && source !== SPUR_SOURCE_ID;
   const thing =
     reason === 'auth'
-      ? `the ${service} token`
+      ? extra
+        ? providerEntry
+        : `the ${service} token`
       : reason === 'config'
         ? `the ${source} settings in the board config`
         : reason === 'stale' && isSessionSource(source)
           ? spurTimedOut
             ? 'tracked session count and host load'
-            : source === SPUR_SOURCE_ID
-              ? 'the Spur daemon'
-              : `the provider and the adapters.sessionSources entry ${sessionSourceName(source)}`
+            : extra
+              ? providerEntry
+              : 'the Spur daemon'
           : undefined;
   if (problem === undefined || thing === undefined) return stored;
   const message = state?.blind_message ?? null;

@@ -296,7 +296,7 @@ export const linkViewSchema = z
       .nullable()
       .describe('Session role; null for a pull request or ticket.'),
     source: sessionSourceField.describe(
-      'Session source id, such as spur or sessions:<name>; present only for a session, and absent from an older daemon.',
+      'Session source id of an extra session source, sessions:<name>; present only for such a session, absent for a Spur session, a pull request or ticket, and from an older daemon.',
     ),
     state: z
       .enum(PR_STATES)

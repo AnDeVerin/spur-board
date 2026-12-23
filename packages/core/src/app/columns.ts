@@ -27,6 +27,7 @@ import type { Query } from './queries.ts';
 import { projectTargets, visibleProjects } from './task-queries.ts';
 import { stuckTurnAfterMs } from './quiet-turns.ts';
 import { turnExecutor } from './turns.ts';
+import { sourceField } from './status-views.ts';
 
 type Project = Config['projects'][number];
 
@@ -103,7 +104,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
           ? null
           : {
               id: session.id,
-              source: session.source,
+              ...sourceField(session.source),
               links: Object.entries(facts?.links ?? {}).map(([label, url]) => ({ label, url })),
             },
       text:

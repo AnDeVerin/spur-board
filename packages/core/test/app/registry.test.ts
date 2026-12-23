@@ -447,7 +447,6 @@ it('uses effective bindings, project session selection, routing and configured t
     displayName: 'reviewer',
     session: {
       id: (await bestProjectSession(store.db, 'reviewer'))?.id,
-      source: (await bestProjectSession(store.db, 'reviewer'))?.source,
       links: [{ label: 'logs', url: 'https://example.test/logs' }],
     },
   });
@@ -548,7 +547,7 @@ it('uses effective bindings, project session selection, routing and configured t
   const malformed = await query(registry['columns.describe'], { project: 'first' }, 'operator');
   expect(
     malformed.projects[0]?.columns.find((column) => column.id === 'review')?.executor.session,
-  ).toEqual({ id: 'selected', source: 'spur', links: [] });
+  ).toEqual({ id: 'selected', links: [] });
 });
 
 it.each([
@@ -1663,7 +1662,7 @@ it('keeps the default status for 100 tasks under the budget and lists every item
     links: {
       ticket: 'https://github.com/o/first/issues/1',
       prs: [{ repo: 'o/first', number: 1, url: 'https://github.com/o/first/pull/1' }],
-      sessions: [{ id: 'session-1', source: 'spur' }],
+      sessions: [{ id: 'session-1' }],
     },
   });
   expect(result.tasks.find((row) => row.key === 'o/first#100')?.state).toBe('ticket not observed');
@@ -1683,7 +1682,6 @@ it('keeps the default status for 100 tasks under the budget and lists every item
     'id',
     'lifecycle',
     'since',
-    'source',
     'spurProject',
     'state',
   ]);
@@ -1696,14 +1694,13 @@ it('keeps the default status for 100 tasks under the budget and lists every item
   expect(full?.sessions).toEqual([
     {
       ...sessionFacts('session-1'),
-      source: 'spur',
       links: [{ label: 'log', url: 'https://spur.example.com/sessions/session-1/log' }],
     },
   ]);
   expect(full?.links).toEqual({
     ticket: 'https://github.com/o/first/issues/1',
     prs: [{ repo: 'o/first', number: 1, url: 'https://github.com/o/first/pull/1' }],
-    sessions: [{ id: 'session-1', source: 'spur' }],
+    sessions: [{ id: 'session-1' }],
   });
   expect(detail.tasks.find((row) => row.key === 'o/first#100')?.ticket).toBeNull();
   expect(detail.unlinkedPrs[0]?.checks).toHaveLength(13);
@@ -3327,7 +3324,7 @@ it('summarizes each observed PR without gates and exposes effective navigation b
       number,
       url: `https://github.com/o/first/pull/${String(number)}`,
     })),
-    sessions: [{ id: 'unobserved', source: 'spur' }],
+    sessions: [{ id: 'unobserved' }],
   });
   expect(result.tasks[1]?.links).toEqual({
     ticket: 'https://jira.example.com/browse/PROJ-2',

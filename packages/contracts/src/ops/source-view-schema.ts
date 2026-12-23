@@ -30,7 +30,7 @@ export const sessionSourceField = z
   .min(1)
   .optional()
   .describe(
-    'Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.',
+    'Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.',
   );
 
 export const sourceViewSchema = z

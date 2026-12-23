@@ -2,6 +2,7 @@ import { sessionFactsSchema, type Config } from '@spur-board/contracts';
 import { parseJson } from '../store/json.ts';
 import type { Trx } from './board-utils.ts';
 import { sessionSourceOf } from './session-sources.ts';
+import { sourceField } from './status-views.ts';
 
 /**
  * The session source of each session link of a task, by link id, in one query: the stored source,
@@ -41,7 +42,7 @@ export async function taskSessions(trx: Trx, taskId: number) {
     const facts = parseJson(sessionFactsSchema, row.detail);
     return {
       ...facts,
-      source: row.source,
+      ...sourceField(row.source),
       links: Object.entries(facts.links).map(([label, url]) => ({ label, url })),
     };
   });

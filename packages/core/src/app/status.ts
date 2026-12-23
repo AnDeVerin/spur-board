@@ -41,6 +41,7 @@ import {
   sessionView,
   linkedPrFacts,
   sourceInterval,
+  sourceField,
   sourceView,
   unlinkedSessionView,
 } from './status-views.ts';
@@ -185,7 +186,7 @@ export async function getStatus(
     const prs: PrFacts[] = [];
     const summaries = [];
     const sessions: SessionFacts[] = [];
-    const linkedSessions: { id: string; source: string }[] = [];
+    const linkedSessions: { id: string; source?: string }[] = [];
     const sessionViews: ReturnType<typeof sessionView>[] = [];
     const sessionStates: { fact: SessionFacts; absentSince: string | null }[] = [];
     for (const link of links) {
@@ -212,7 +213,7 @@ export async function getStatus(
           .where('id', '=', link.session_id)
           .executeTakeFirst();
         const source = sessionSourceOf(config, link.session_id, snapshot);
-        linkedSessions.push({ id: link.session_id, source });
+        linkedSessions.push({ id: link.session_id, ...sourceField(source) });
         if (snapshot !== undefined) {
           const fact = parseJson(sessionFactsSchema, snapshot.detail);
           sessions.push(fact);

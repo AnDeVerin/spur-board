@@ -1281,7 +1281,7 @@ it('task.get and detailed status expose known reset facts and clear them only on
   await observe('rate_limited', reset);
   const known = await query(taskGet, { task: KEY }, 'operator');
   expect(known.sessions).toEqual([
-    { ...base, health: 'rate_limited', rateLimitResetAt: reset, source: 'spur', links: [] },
+    { ...base, health: 'rate_limited', rateLimitResetAt: reset, links: [] },
   ]);
   expect(OPERATIONS.find(({ id }) => id === 'task.get')?.output.safeParse(known).success).toBe(
     true,

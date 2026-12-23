@@ -1,6 +1,7 @@
 import type { Row } from '../store/schema.ts';
 import { sql } from 'kysely';
 import {
+  SPUR_SOURCE_ID,
   COLUMN_GROUPS,
   TODO_GROUP_COLUMN_IDS,
   COLUMNS,
@@ -371,11 +372,19 @@ export function counts(values: readonly string[], order: readonly string[]): str
 }
 
 /** Session facts rendered in status detail. */
+/**
+ * The `source` key of a session view: absent for a Spur session, so a client of an older release,
+ * whose output schemas reject unknown keys, still reads every Spur session.
+ */
+export function sourceField(source: string): { source?: string } {
+  return source === SPUR_SOURCE_ID ? {} : { source };
+}
+
 /** A session's facts as status.get shows them, with its session source. */
 export function sessionView(fact: SessionFacts, source: string) {
   return {
     ...fact,
-    source,
+    ...sourceField(source),
     links: Object.entries(fact.links).map(([label, url]) => ({ label, url })),
   };
 }
@@ -439,7 +448,7 @@ export function unlinkedSessionView(
     return {
       id,
       spurProject,
-      source,
+      ...sourceField(source),
       branch,
       pr,
       links,
@@ -452,7 +461,14 @@ export function unlinkedSessionView(
     };
   }
   const { id, spurProject, branch, lifecycle, health } = facts;
-  return { id, spurProject, source, branch, ...shown, ...(live ? { lifecycle, health } : {}) };
+  return {
+    id,
+    spurProject,
+    ...sourceField(source),
+    branch,
+    ...shown,
+    ...(live ? { lifecycle, health } : {}),
+  };
 }
 
 /** Order group visits in their own slots, preserving non-group relative ordering. */

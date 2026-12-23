@@ -1102,6 +1102,7 @@ export async function reconcileItems(
           author.actorRef.session === fact.id
         );
       });
+    const source = sessionSourceOf(config, flag.sessionId, fact);
     candidates.push({
       key: healthKey(task.id, flag),
       kind:
@@ -1120,12 +1121,13 @@ export async function reconcileItems(
       ...(endedLabel === undefined
         ? {}
         : { hashedSummary: `${task.key}: ${endedLabel}, no PR (${flag.sessionId})` }),
-      // An ended worker's "no PR" holds while Spur keeps completing polls.
+      // An ended worker's "no PR" holds while its own session source keeps completing polls;
+      // status checks this time against that source's interval.
       factAt:
         endedLabel === undefined
           ? (fact?.healthSince ?? null)
-          : (spurTimes.lastCompleteAt ?? fact?.endedAt ?? null),
-      source: sessionSourceOf(config, flag.sessionId, fact),
+          : (sourceById.get(source)?.last_complete_at ?? fact?.endedAt ?? null),
+      source,
       priority: 4,
       revision: endedLabel === undefined ? (fact?.healthSince ?? null) : (fact?.endedAt ?? null),
     });

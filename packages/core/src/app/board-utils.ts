@@ -1,4 +1,5 @@
 import {
+  SPUR_SOURCE_ID,
   sessionSources,
   EVENT_VERSION,
   defaultBranchViewSchema,
@@ -615,6 +616,9 @@ export function linkView(link: Link, source?: string) {
           ? (link.session_id ?? '')
           : (link.ticket_key ?? ''),
     role: link.role,
-    ...(link.entity === 'session' && source !== undefined ? { source } : {}),
+    // Absent for a Spur session, so a client of an older release still reads it.
+    ...(link.entity === 'session' && source !== undefined && source !== SPUR_SOURCE_ID
+      ? { source }
+      : {}),
   };
 }

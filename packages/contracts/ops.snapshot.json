@@ -1,5 +1,5 @@
 {
-  "version": "010620d80b1985b7fe6474423e8e59173fb4803854c38fe966f45bf33907bdbe",
+  "version": "7b71c3e1b102fde2094f754054538324318386209b66a88eddb02df2d45041ba",
   "grants": [
     "operator",
     "project-agent",
@@ -3421,7 +3421,7 @@
                         }
                       },
                       "source": {
-                        "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                        "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                         "type": "string",
                         "minLength": 1
                       }
@@ -4060,7 +4060,7 @@
                             "description": "Stored session ID."
                           },
                           "source": {
-                            "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                            "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                             "type": "string",
                             "minLength": 1
                           }
@@ -4798,7 +4798,7 @@
                   }
                 },
                 "source": {
-                  "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                  "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -6453,7 +6453,7 @@
                   "description": "Session role; null for a pull request or ticket."
                 },
                 "source": {
-                  "description": "Session source id, such as spur or sessions:<name>; present only for a session, and absent from an older daemon.",
+                  "description": "Session source id of an extra session source, sessions:<name>; present only for such a session, absent for a Spur session, a pull request or ticket, and from an older daemon.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -7378,7 +7378,7 @@
                   }
                 },
                 "source": {
-                  "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                  "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                   "type": "string",
                   "minLength": 1
                 }
@@ -17380,7 +17380,7 @@
                                             "description": "Spur session name."
                                           },
                                           "source": {
-                                            "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                                            "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                                             "type": "string",
                                             "minLength": 1
                                           },
@@ -17475,7 +17475,7 @@
                                     "description": "Spur session name."
                                   },
                                   "source": {
-                                    "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                                    "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                                     "type": "string",
                                     "minLength": 1
                                   },
@@ -17575,7 +17575,7 @@
                                           "description": "Spur session name."
                                         },
                                         "source": {
-                                          "description": "Session source id, such as spur or sessions:<name>; absent from an older daemon. Clients link a session to the Spur UI only when it is spur or absent.",
+                                          "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
                                           "type": "string",
                                           "minLength": 1
                                         },

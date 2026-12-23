@@ -820,8 +820,10 @@ describe('accepted observation', () => {
       const row = status.tasks.find((entry) => entry.key === 'o/r#9');
       expect(row?.links.sessions).toEqual([
         { id: 'prov-1', source: 'sessions:provider' },
-        { id: 'worker-1', source: 'spur' },
+        { id: 'worker-1' },
       ]);
+      // A Spur session carries no source key, so an older client's strict schema still reads it.
+      expect(row?.links.sessions[1]).not.toHaveProperty('source');
       expect(row?.sessions?.map((session) => [session.id, session.source])).toEqual([
         ['prov-1', 'sessions:provider'],
       ]);
@@ -1524,6 +1526,56 @@ describe('accepted observation', () => {
       outcomes: [],
     });
   };
+
+  it("dates a Spur worker's end by Spur's own last complete poll, not a slower provider's", async () => {
+    const slow = configSchema.parse({
+      ...config,
+      adapters: {
+        sessionSources: [
+          {
+            name: 'provider',
+            baseUrl: 'http://127.0.0.1:4410',
+            idPrefix: 'prov-',
+            intervalMs: 3_600_000,
+          },
+        ],
+      },
+    });
+    const { store, core, apply, mutations } = setup(slow);
+    const providerAt = new Date(now).toISOString();
+    await core.observe('sessions:provider', {
+      batch: {
+        source: 'sessions:provider',
+        observedAt: providerAt,
+        complete: true,
+        items: [],
+        entities: [],
+      },
+      effectiveComplete: true,
+      state: { lastCompleteAt: providerAt, gone: [] },
+      outcomes: [],
+    });
+    // Ten minutes on the provider is healthy; for Spur it would be past its stale bound.
+    now += 600_000;
+    await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+    await observeSpur(core, [sessionFact('worker-1', workerLink)]);
+    now += 1_000;
+    await observeEnded(core, 'complete');
+    await pollGithub(core);
+    const item = await store.db
+      .selectFrom('operator_item')
+      .select(['item_key', 'fact_at'])
+      .where('item_key', 'like', 'health:%:worker_completed')
+      .executeTakeFirstOrThrow();
+    expect(item.fact_at).toBe(new Date(now).toISOString());
+    const status = await getStatus({
+      store,
+      config: slow,
+      clock,
+      completeSince: core.completeSince,
+    });
+    expect(status.items.find((entry) => entry.key === item.item_key)?.unconfirmed).toBe(false);
+  });
 
   it.each([
     {
