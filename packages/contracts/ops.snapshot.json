@@ -1,5 +1,5 @@
 {
-  "version": "6054831058198ffc12032aff5dfdb939924bdf2c94d0b4febd05c6e7be812779",
+  "version": "7b71c3e1b102fde2094f754054538324318386209b66a88eddb02df2d45041ba",
   "grants": [
     "operator",
     "project-agent",
@@ -1781,10 +1781,10 @@
           },
           "warmingUp": {
             "type": "boolean",
-            "description": "Whether a source of the requested projects or spur still needs a complete poll."
+            "description": "Whether a source of the requested projects or a session source, spur or sessions:<name>, still needs a complete poll."
           },
           "spurUnavailable": {
-            "description": "One combined Spur availability line, or null when available.",
+            "description": "One combined Spur availability line, or null when available. Only the spur source sets it.",
             "type": ["string", "null"]
           },
           "hostLoad": {
@@ -1958,7 +1958,7 @@
               "additionalProperties": false,
               "description": "Health of one service."
             },
-            "description": "One health row per service: daemon, each chat gateway, then github, github-project (only when a column mirrors a GitHub Project), spur and jira when sources lists one. Daemon and gateway rows are board-wide; source services roll up the sources listed, which cover every project the caller may see whatever project says."
+            "description": "One health row per service: daemon, each chat gateway, then github, github-project (only when a column mirrors a GitHub Project), spur and jira when sources lists one. The spur row rolls up the spur source only; another session source, sessions:<name>, is listed in sources only. Daemon and gateway rows are board-wide; source services roll up the sources listed, which cover every project the caller may see whatever project says."
           },
           "transport": {
             "type": "array",
@@ -2020,7 +2020,7 @@
                 },
                 "project": {
                   "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
-                  "description": "Board project whose tracker or repository this source polls; null for the shared spur source."
+                  "description": "Board project whose tracker or repository this source polls; null for a session source, spur or sessions:<name>."
                 },
                 "observedAt": {
                   "anyOf": [
@@ -3419,6 +3419,11 @@
                           "additionalProperties": false,
                           "description": "One board ring waiting in the session queue."
                         }
+                      },
+                      "source": {
+                        "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
@@ -4053,6 +4058,11 @@
                             "type": "string",
                             "minLength": 1,
                             "description": "Stored session ID."
+                          },
+                          "source": {
+                            "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": ["id"],
@@ -4786,6 +4796,11 @@
                     "additionalProperties": false,
                     "description": "One board ring waiting in the session queue."
                   }
+                },
+                "source": {
+                  "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "state": {
                   "type": "string",
@@ -6437,6 +6452,11 @@
                   ],
                   "description": "Session role; null for a pull request or ticket."
                 },
+                "source": {
+                  "description": "Session source id of an extra session source, sessions:<name>; present only for such a session, absent for a Spur session, a pull request or ticket, and from an older daemon.",
+                  "type": "string",
+                  "minLength": 1
+                },
                 "state": {
                   "description": "Pull request state as last observed; absent for a session or ticket and for a pull request not observed yet. Only task.get sets it.",
                   "type": "string",
@@ -7356,6 +7376,11 @@
                     "additionalProperties": false,
                     "description": "One board ring waiting in the session queue."
                   }
+                },
+                "source": {
+                  "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "required": [
@@ -17354,6 +17379,11 @@
                                             "pattern": "^[A-Za-z0-9._-]+$",
                                             "description": "Spur session name."
                                           },
+                                          "source": {
+                                            "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
                                           "links": {
                                             "type": "array",
                                             "items": {
@@ -17443,6 +17473,11 @@
                                     "type": "string",
                                     "pattern": "^[A-Za-z0-9._-]+$",
                                     "description": "Spur session name."
+                                  },
+                                  "source": {
+                                    "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                                    "type": "string",
+                                    "minLength": 1
                                   },
                                   "links": {
                                     "type": "array",
@@ -17538,6 +17573,11 @@
                                           "type": "string",
                                           "pattern": "^[A-Za-z0-9._-]+$",
                                           "description": "Spur session name."
+                                        },
+                                        "source": {
+                                          "description": "Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.",
+                                          "type": "string",
+                                          "minLength": 1
                                         },
                                         "links": {
                                           "type": "array",

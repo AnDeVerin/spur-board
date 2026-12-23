@@ -39,7 +39,7 @@ import { latestSubmissionSchema } from './ops/turn-schemas.ts';
 import { errorDetailSchema } from './error-envelopes.ts';
 export { successEnvelopeSchema } from './error-envelopes.ts';
 export { prSourceId } from './adapters.ts';
-export { isSessionSource } from './session-sources.ts';
+export { SPUR_SOURCE_ID, isSessionSource, sessionSourceName } from './session-sources.ts';
 export { JIRA_PROJECT_KEY, REF_NUMBER } from './ids.ts';
 export { HOST_USAGE_LEVELS, hostUsageLevel, type HostUsageLevel } from './host-usage.ts';
 export const problemSchema = errorDetailSchema.extend({
@@ -167,17 +167,21 @@ export const statusOutputSchema = z.strictObject({
   items: z.array(statusItemSchema).describe('Actionable items in priority order.'),
   warmingUp: z
     .boolean()
-    .describe('Whether a source of the requested projects or spur still needs a complete poll.'),
+    .describe(
+      'Whether a source of the requested projects or a session source, spur or sessions:<name>, still needs a complete poll.',
+    ),
   spurUnavailable: z
     .string()
     .nullable()
-    .describe('One combined Spur availability line, or null when available.'),
+    .describe(
+      'One combined Spur availability line, or null when available. Only the spur source sets it.',
+    ),
   hostLoad: z.string().nullable().describe('Host-load episode line, or null when absent.'),
   host: hostSchema,
   services: z
     .array(serviceSchema)
     .describe(
-      'One health row per service: daemon, each chat gateway, then github, github-project (only when a column mirrors a GitHub Project), spur and jira when sources lists one. Daemon and gateway rows are board-wide; source services roll up the sources listed, which cover every project the caller may see whatever project says.',
+      'One health row per service: daemon, each chat gateway, then github, github-project (only when a column mirrors a GitHub Project), spur and jira when sources lists one. The spur row rolls up the spur source only; another session source, sessions:<name>, is listed in sources only. Daemon and gateway rows are board-wide; source services roll up the sources listed, which cover every project the caller may see whatever project says.',
     ),
   transport: z
     .array(

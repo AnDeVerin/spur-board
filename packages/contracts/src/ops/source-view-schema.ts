@@ -24,6 +24,15 @@ export const defaultBranchViewSchema = z
   );
 export type DefaultBranchView = z.output<typeof defaultBranchViewSchema>;
 
+/** The session source of a session view: optional so an older daemon's answer still parses. */
+export const sessionSourceField = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    'Session source id of an extra session source, sessions:<name>; absent for a Spur session and from an older daemon. Clients link a session to the Spur UI only when it is absent or spur.',
+  );
+
 export const sourceViewSchema = z
   .strictObject({
     pointsLastHour: z
@@ -37,7 +46,7 @@ export const sourceViewSchema = z
       .min(1)
       .nullable()
       .describe(
-        'Board project whose tracker or repository this source polls; null for the shared spur source.',
+        'Board project whose tracker or repository this source polls; null for a session source, spur or sessions:<name>.',
       ),
     observedAt: z.iso.datetime().nullable().describe('Time of the latest observation, if any.'),
     lastCompleteAt: z.iso

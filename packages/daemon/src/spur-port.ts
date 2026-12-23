@@ -1,4 +1,4 @@
-import { apiBaseUrl, sessionSource, type Config } from '@spur-board/contracts';
+import { apiBaseUrl, sessionSource, sessionSourceLabel, type Config } from '@spur-board/contracts';
 import { SpurRejectedError, type SpurPort } from '@spur-board/core';
 import { z } from 'zod';
 
@@ -43,7 +43,10 @@ export function createSpurPort(options: {
   timeoutMs?: number;
   /** Replaces the global `fetch`; the stand passes its in-process fake here. */
   fetch?: typeof fetch;
+  /** How error texts name the session source; `Spur` when omitted. */
+  label?: string;
 }): { send(session: string, text: string): Promise<void> } {
+  const label = options.label ?? 'Spur';
   return {
     async send(session, text) {
       const { url, init } = spurSendRequest(options.baseUrl, session, text);
@@ -55,8 +58,8 @@ export function createSpurPort(options: {
         });
       } catch (cause) {
         if (cause instanceof Error && cause.name === 'TimeoutError')
-          throw new Error('Spur send timed out', { cause });
-        throw new Error('Spur API unreachable', { cause });
+          throw new Error(`${label} send timed out`, { cause });
+        throw new Error(`${label} API unreachable`, { cause });
       }
       if (response.ok) {
         await response.body?.cancel().catch(() => undefined);
@@ -64,7 +67,7 @@ export function createSpurPort(options: {
       }
       const error = await spurErrorText(response);
       const { status } = response;
-      const message = `Spur send failed with HTTP ${String(status)}${error === null ? '' : `: ${error}`}`;
+      const message = `${label} send failed with HTTP ${String(status)}${error === null ? '' : `: ${error}`}`;
       if (status >= 400 && status < 500 && !RETRYABLE_4XX.has(status)) {
         throw new SpurRejectedError(message);
       }
@@ -86,7 +89,11 @@ export function createSessionSendPort(
       const target = sessionSource(config, source);
       if (target === undefined)
         return Promise.reject(new Error(`Unknown session source ${source}`));
-      return createSpurPort({ ...options, baseUrl: target.baseUrl }).send(session, text);
+      return createSpurPort({
+        ...options,
+        baseUrl: target.baseUrl,
+        label: sessionSourceLabel(target.id),
+      }).send(session, text);
     },
   };
 }

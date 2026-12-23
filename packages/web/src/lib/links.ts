@@ -1,4 +1,4 @@
-import { JIRA_PROJECT_KEY, REF_NUMBER } from '@spur-board/contracts/browser';
+import { JIRA_PROJECT_KEY, REF_NUMBER, SPUR_SOURCE_ID } from '@spur-board/contracts/browser';
 
 /** External facts are untrusted, including their navigation URLs. */
 export function safeExternalUrl(value: string): string | null {
@@ -37,10 +37,11 @@ export function taskLinkHref(link: { kind: string; ref: string }): string | null
 
 /**
  * The Spur UI page of a session, `<origin>/sessions/<id>`, with the id as one path segment;
- * null when `web.spurUiOrigin` is null or the URL is not http(s).
+ * null when `web.spurUiOrigin` is null, the URL is not http(s), or `source` names a session source
+ * other than Spur. An absent `source` (an older daemon) counts as Spur.
  */
-export function sessionLinkHref(origin: string | null, id: string): string | null {
-  if (origin === null) return null;
+export function sessionLinkHref(origin: string | null, id: string, source?: string): string | null {
+  if (origin === null || (source !== undefined && source !== SPUR_SOURCE_ID)) return null;
   return safeExternalUrl(`${origin.replace(/\/+$/, '')}/sessions/${encodeURIComponent(id)}`);
 }
 

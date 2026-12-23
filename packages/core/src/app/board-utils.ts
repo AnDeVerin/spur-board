@@ -1,4 +1,5 @@
 import {
+  SPUR_SOURCE_ID,
   sessionSources,
   EVENT_VERSION,
   defaultBranchViewSchema,
@@ -604,7 +605,8 @@ export function taskView(task: Task) {
   };
 }
 
-export function linkView(link: Link) {
+/** A link as task.get shows it; `source` is the session source, set only for a session link. */
+export function linkView(link: Link, source?: string) {
   return {
     kind: link.entity,
     ref:
@@ -614,5 +616,9 @@ export function linkView(link: Link) {
           ? (link.session_id ?? '')
           : (link.ticket_key ?? ''),
     role: link.role,
+    // Absent for a Spur session, so a client of an older release still reads it.
+    ...(link.entity === 'session' && source !== undefined && source !== SPUR_SOURCE_ID
+      ? { source }
+      : {}),
   };
 }

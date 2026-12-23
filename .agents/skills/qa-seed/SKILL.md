@@ -16,8 +16,8 @@ verbs and scenario names; this card keeps the rules and traps.
 - The seeded task keys, block IDs and sessions are in the `scenario` field of the `up` line and of
   `pnpm stand status --json`. Take names from there, not from the scenario source.
 - Quote task keys in the shell: `'stand-org/board#1'`; an unquoted `#` starts a comment.
-- Read `references/scenarios.md` for the projects, columns, roles and session states each
-  scenario sets up, and how to get a shadow marker.
+- Read `references/scenarios.md` and `references/scenarios-reviews.md` for the projects,
+  columns, roles and session states each scenario sets up, and how to get a shadow marker.
 - `pnpm stand demo next|status|reset` steps a scenario that has demo steps (`walkthrough`);
   see `docs/contributing/demo-walkthrough.md`.
 
@@ -43,6 +43,9 @@ verbs and scenario names; this card keeps the rules and traps.
 
 - Drive the fakes with `pnpm stand fake slack ...`, `pnpm stand fake spur ...` and
   `pnpm stand fake github ...`.
+- `fake provider ...` takes the `fake spur` verbs on the fake session provider; a new session
+  gets project `stand-remote`. The board polls it only in a scenario that lists it, such as
+  `session-provider`, and only then do `poll` and `wait sources-polled` name `sessions:provider`.
 - `fake spur session` takes `--status` from `SESSION_STATUSES` (default `running`) and `--state`
   from `SESSION_HEALTH_STATES` (default `working`), both in `packages/contracts/src/facts.ts`.
   The fake stores any string; the board reports other values as unknown.

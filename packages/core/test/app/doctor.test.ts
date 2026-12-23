@@ -220,6 +220,10 @@ describe('live feed announcement', () => {
     await poll(observation, sources[2]);
     expect(observation.completeSince.has(sources[1])).toBe(false);
     expect(await done()).toBe(true);
+    // An extra session source with no complete poll never holds the first poll.
+    const extra = { name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' };
+    const provided = configSchema.parse({ ...config, adapters: { sessionSources: [extra] } });
+    expect(await firstPollDone(store.db, provided, observation.completeSince)).toBe(true);
   });
 
   it('Slack off writes neither the line nor the marker, so a later Slack-on poll posts it', async () => {

@@ -21,7 +21,7 @@ function typed(raw: Record<string, unknown>): BoardRow {
   return parsed;
 }
 const card = (extra: Record<string, unknown> = {}) => typed(row('ex/repo#7', 'dev', extra));
-const links = (prs: number[], sessions: { id: string }[] = []) => ({
+const links = (prs: number[], sessions: { id: string; source?: string }[] = []) => ({
   ticket: null,
   prs: prs.map(prLink),
   sessions,
@@ -406,6 +406,26 @@ describe('task card', () => {
     expect('crew-ada-0123456789…').toHaveLength(20);
     expect(sessionChip(card(), null)).toBeNull();
     expect(sessionChip(card(), SPUR)).toBeNull();
+  });
+
+  it('links a Spur session or one with no source; a session provider session gets a plain chip', () => {
+    const SPUR = 'https://spur.example.test';
+    const at = (source?: string) =>
+      card({ links: links([], [{ id: 'prov-1', ...(source === undefined ? {} : { source }) }]) });
+    for (const linked of [at(), at('spur')]) {
+      expect(quickLinks(linked, SPUR, null).map(({ href }) => href)).toEqual([
+        'https://spur.example.test/sessions/prov-1',
+      ]);
+      expect(sessionChip(linked, SPUR)).toBeNull();
+    }
+    const provider = at('sessions:provider');
+    expect(quickLinks(provider, SPUR, null)).toEqual([]);
+    expect(sessionChip(provider, SPUR)).toEqual({
+      tone: 'default',
+      icon: 'term',
+      text: 'session prov-1',
+      title: 'Session prov-1 from provider',
+    });
   });
 
   describe('QA marker', () => {

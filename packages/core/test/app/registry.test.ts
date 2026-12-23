@@ -1319,6 +1319,52 @@ it('rolls sources and the daemon into one health row per service', async () => {
   });
 });
 
+it('keeps the spur service row to Spur while an extra session source is blind', async () => {
+  const providerConfig = configSchema.parse({
+    adapters: {
+      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+    },
+    projects: [
+      {
+        id: 'alpha',
+        tracker: { type: 'github-issues', repo: 'o/a', label: 'board' },
+        repos: ['o/a'],
+        operatorGithubLogin: 'operator',
+        spurProjects: [{ name: 'remote', role: 'worker', sessionSource: 'provider' }],
+      },
+    ],
+    operator: { slack: 'operator' },
+    slack: SLACK_ON,
+    digest: { tz: 'UTC' },
+  });
+  const store = openTempStore('board-registry-').store;
+  stores.push(store);
+  const core = createObservationCore({ store, config: providerConfig, clock });
+  const registry = createOperationRegistry({
+    config: providerConfig,
+    clock,
+    completeSince: core.completeSince,
+  });
+  const query = createQuery({ store, config: providerConfig, clock });
+  const at = new Date(clock.now()).toISOString();
+  for (const source of ['spur', 'sessions:provider'])
+    await core.observe(source, {
+      batch: { source, observedAt: at, complete: true, items: [], entities: [] },
+      effectiveComplete: true,
+      state: { lastCompleteAt: at, gone: [] },
+      outcomes: [],
+    });
+  await core.reportSourceState('sessions:provider', {
+    lastCompleteAt: at,
+    blind: { reason: 'stale', message: 'No complete observation' },
+    gone: [],
+  });
+  const result = await query(registry['status.get'], {}, 'operator');
+  expect(result.sources.map((entry) => entry.source)).toContain('sessions:provider');
+  expect(result.services.find((entry) => entry.service === 'spur')?.state).toBe('healthy');
+  expect(result.spurUnavailable).toBeNull();
+});
+
 it('keeps the default status for 100 tasks under the budget and lists every item', async () => {
   const store = openTempStore('board-registry-').store;
   stores.push(store);

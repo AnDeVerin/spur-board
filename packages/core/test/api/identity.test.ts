@@ -424,6 +424,71 @@ describe('API identity', () => {
     ).toBe('allowed');
   });
 
+  it('accepts a live session of an extra source only with a project assigned to that source', async () => {
+    const provided = configSchema.parse({
+      ...config,
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: config.projects.map((project) => ({
+        ...project,
+        spurProjects: [
+          ...project.spurProjects,
+          { name: 'remote', role: 'worker', sessionSource: 'provider' },
+        ],
+      })),
+    });
+    const store = await storeWithSession();
+    const ports = (project: string) => ({
+      store,
+      config: provided,
+      lookupSession: vi.fn().mockResolvedValue({ project, status: 'running' }),
+      verifyToken: vi.fn(),
+    });
+    const remote = ports('remote');
+    await expect(identify(remote, { session: 'prov-9', authorization: undefined })).resolves.toBe(
+      'agent:remote/prov-9',
+    );
+    expect(remote.lookupSession).toHaveBeenCalledExactlyOnceWith('prov-9');
+    await expect(
+      identify(ports('worker'), { session: 'prov-9', authorization: undefined }),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      identify(ports('remote'), { session: 'worker-9', authorization: undefined }),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('refuses a stored session whose project moved to another session source', async () => {
+    const store = await storeWithSession('active');
+    const moved = configSchema.parse({
+      ...config,
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: config.projects.map((project) => ({
+        ...project,
+        spurProjects: [
+          { name: 'worker', role: 'worker', sessionSource: 'provider' },
+          { name: 'ops', role: 'operator' },
+        ],
+      })),
+    });
+    const lookupSession = vi.fn();
+    await expect(
+      identify(
+        { store, config: moved, lookupSession, verifyToken: vi.fn() },
+        { session: 'session-1', authorization: undefined },
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(lookupSession).not.toHaveBeenCalled();
+    await expect(
+      identify(
+        { store, config, lookupSession, verifyToken: vi.fn() },
+        { session: 'session-1', authorization: undefined },
+      ),
+    ).resolves.toBe('agent:worker/session-1');
+  });
+
   it.each([
     { name: 'unknown', response: null, code: 'forbidden' },
     { name: 'completed', response: { project: 'worker', status: 'completed' }, code: 'forbidden' },

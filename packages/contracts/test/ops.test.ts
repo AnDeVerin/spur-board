@@ -1486,9 +1486,15 @@ describe('snapshot', () => {
     // #1102 adds the integration grant to status.get, task.get and task.history, the
     // integration:<token name> actor ID and the optional kind, projects and validUntil of
     // token.list, and rewords the token.list and token.revoke texts for both token kinds.
+    // #1110 adds the optional session source of status.get sessions, unlinkedSessions and
+    // links.sessions, of task.get links and sessions, absent from an older daemon, and says that
+    // status.get sources[].project is null for every session source, and that the warmingUp,
+    // spurUnavailable and services texts of status.get cover the extra session sources. The
+    // source is absent for a Spur session. The optional source of the columns.describe session
+    // view is outside this pin.
     // #1104 adds the rate_limited error code of the integration listener.
     expect(await catalogVersion(baseline)).toBe(
-      'fa4db7fc0d5c2bac4b692e11f2b6cce089dbe1c906cbc774ae6b1eeeb71466c0',
+      '5a704a572e9cc3bc708504785c8b71b209bf06ff4108391f406ee8f6a487d0a7',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

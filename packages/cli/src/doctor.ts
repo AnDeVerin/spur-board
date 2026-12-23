@@ -14,6 +14,9 @@ import { parseEnv } from 'node:util';
 import {
   actorIdSchema,
   apiBaseUrl,
+  projectSessionSource,
+  sessionSourceForId,
+  SPUR_SOURCE_ID,
   configSchema,
   DEFAULT_STAND_PORT_RANGE,
   DOCTOR_FIX_MAX,
@@ -782,7 +785,10 @@ export async function runDoctor(
       : warning('path.current', 'Install board into the current PATH.'),
   );
 
-  const processes = ports.sessions();
+  // Only Spur sessions count: another source's session is neither asked about nor checked.
+  const processes = ports
+    .sessions()
+    .filter((session) => sessionSourceForId(config, session.id) === SPUR_SOURCE_ID);
   const ended = await endedSessions(
     processes.map((session) => session.id),
     config.adapters.spur.baseUrl,
@@ -800,8 +806,11 @@ export async function runDoctor(
         ? result('path.spur', true, '')
         : warning('path.spur', 'Install board into the live Spur session PATH.'),
   );
+  // Projects whose sessions come from another session source are not registered in Spur.
   const configured = new Set(
-    config.projects.flatMap((project) => project.spurProjects.map((spur) => spur.name)),
+    config.projects
+      .flatMap((project) => project.spurProjects.map((spur) => spur.name))
+      .filter((name) => projectSessionSource(config, name) === SPUR_SOURCE_ID),
   );
   const codexSessions = sessions.filter(
     (session) => session.codexHome && session.project && configured.has(session.project),

@@ -26,6 +26,7 @@ import {
   err,
   prSourceId,
   resolveWebOrigin,
+  sessionSources,
   trackerSourceId,
   userIdSchema,
   type Config,
@@ -35,7 +36,6 @@ import {
 import { migrationsDir, openStore, readMigrations } from '@spur-board/core';
 import {
   acquireLock,
-  createSessionSendPort,
   loadConfig,
   resolvePaths,
   startInProcessDaemon,
@@ -77,7 +77,7 @@ import {
   type Scenario,
   type ScenarioEntities,
 } from './scenarios/index.ts';
-import { STAND_SPUR_PROJECTS } from './scenarios/helpers.ts';
+import { PROVIDER_BASE_URL, PROVIDER_PROJECT, STAND_SPUR_PROJECTS } from './scenarios/helpers.ts';
 import { privateDir, restoreSnapshot, saveSnapshot, snapshotKey } from './snapshots.ts';
 import { standVersion } from './version.ts';
 
@@ -253,10 +253,12 @@ const scenarioHeader = (name: string, extra: NonNullable<Scenario['config']>): s
       : `# Scenario ${name} sets the stand-jira project's dispatcher here.\n`
   }`;
 
-/** Every source status.get requires: spur, each tracker and each repo's PR source. */
-export function requiredSources(config: Pick<Config, 'projects'>): string[] {
+/**
+ * Every source status.get requires: each session source, each tracker and each repo's PR source.
+ */
+export function requiredSources(config: Pick<Config, 'projects' | 'adapters'>): string[] {
   return [
-    'spur',
+    ...sessionSources(config).map(({ id }) => id),
     ...config.projects.flatMap((project) => [
       trackerSourceId(project),
       ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
@@ -440,6 +442,8 @@ interface SnapshotRecord {
   entities: ScenarioEntities;
   fakes: FakesState;
   spur: FakeSpurState;
+  /** The fake session provider at `PROVIDER_BASE_URL`. */
+  provider: FakeSpurState;
   slack: FakeSlackState;
   /** The clock shifts the seed made, in order; a restore makes them again on the new daemon. */
   shifts: number[];
@@ -604,7 +608,6 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   }
   const config = standConfig(options.port, spurBaseUrl, web);
   const parsedConfig = configSchema.parse(config);
-  const required = requiredSources(parsedConfig);
   let home: string;
   if (options.home === undefined) {
     home = mkdtempSync(join(root, STAND_PREFIX));
@@ -692,9 +695,9 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   // Only grows, also across reset and seed, so the stand clock never moves backward.
   let offsetMs = 0;
   const clock = { now: () => base.now() + offsetMs };
-  /** The archive settings of the daemon that runs scenario `name`. */
-  const archiveOf = (name: string) => {
-    const extra = findScenario(name)?.config;
+  /** The parsed config of the daemon that runs scenario `name`, or of a stand with none. */
+  const configOf = (name: string | undefined) => {
+    const extra = name === undefined ? undefined : findScenario(name)?.config;
     return extra === undefined ? parsedConfig : configSchema.parse(mergeConfig(config, extra));
   };
   // The GraphQL fake answers each issue's Project item from the GitHub Issues fake built with it.
@@ -741,7 +744,12 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   /** Outlives each daemon: it closes only after the daemon using it has stopped. */
   let fake: FakeSlackApi | undefined;
   let current:
-    | { daemon: InProcessDaemon; runner: ReturnType<typeof runnerController>; spur: FakeSpur }
+    | {
+        daemon: InProcessDaemon;
+        runner: ReturnType<typeof runnerController>;
+        spur: FakeSpur;
+        provider: FakeSpur;
+      }
     | undefined;
   let stopping: Promise<number> | undefined;
   /** A daemon a reset is stopping, until it stopped cleanly; stop() waits for its teardown. */
@@ -765,8 +773,14 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   const boundWebUrl = (): string | undefined => webUrl;
   /** Set by `reset --product-version`; this and every later daemon of the stand reports it. */
   let productVersionOverride: string | undefined;
-  /** Starts a daemon with a new fake Spur, holding `spurState` when a snapshot is restored. */
-  async function startDaemon(spurState?: FakeSpurState): Promise<NonNullable<typeof current>> {
+  /**
+   * Starts a daemon with a new fake Spur and fake session provider, holding `spurState` and
+   * `providerState` when a snapshot is restored.
+   */
+  async function startDaemon(
+    spurState?: FakeSpurState,
+    providerState?: FakeSpurState,
+  ): Promise<NonNullable<typeof current>> {
     const spur = createFakeSpur({
       baseUrl: SPUR_BASE_URL,
       now: () => clock.now(),
@@ -778,12 +792,25 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       })),
     });
     if (spurState !== undefined) spur.restore(spurState);
-    const spurOrigin = new URL(SPUR_BASE_URL).origin;
+    // A second Spur-shaped API with no sessions of its own; a scenario lists it as a session source.
+    const provider = createFakeSpur({
+      baseUrl: PROVIDER_BASE_URL,
+      now: () => clock.now(),
+      log,
+      project: PROVIDER_PROJECT,
+      name: 'provider',
+    });
+    if (providerState !== undefined) provider.restore(providerState);
+    const byOrigin = new Map([
+      [new URL(SPUR_BASE_URL).origin, spur],
+      [new URL(PROVIDER_BASE_URL).origin, provider],
+    ]);
     // Any other host goes to the real fetch, where the network guard refuses it.
     const standFetch: typeof fetch = (input, init) =>
-      requestUrl(input).origin === spurOrigin ? spur.fetch(input, init) : fetch(input, init);
+      (byOrigin.get(requestUrl(input).origin)?.fetch ?? fetch)(input, init);
     // Only the runner reaches the GitHub and Jira fakes. `sessionFetcher` also carries doctor, its
-    // link sample and Jira `/myself`, which no fake models.
+    // link sample and Jira `/myself`, which no fake models; the outbox builds its session send
+    // port from the loaded config with it, so a ring reaches whichever fake owns the session.
     const runner = runnerController(fakes.wrap(standFetch));
     webUrl = undefined;
     integrationsUrl = undefined;
@@ -804,7 +831,6 @@ export async function startStand(options: StandOptions): Promise<Stand> {
         startAdapters: runner.start,
         sessionFetcher: standFetch,
         hostProbe: host.probe,
-        spur: createSessionSendPort(parsedConfig, { fetch: standFetch }),
         ...(options.tick === undefined ? {} : { tick: options.tick }),
         webRoot: options.webRoot ?? WEB_DIST,
         onWebListening: (address) => {
@@ -828,7 +854,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
         `The stand web listener did not bind port ${String(webPort)}; see pnpm stand logs`,
       );
     }
-    const started = { daemon, runner, spur };
+    const started = { daemon, runner, spur, provider };
     // A daemon that exits outside reset and stop takes the stand down with it.
     void daemon.exited.then((code) => {
       if (current === started && stopping === undefined) void stop(code === 0 ? 1 : code);
@@ -853,6 +879,11 @@ export async function startStand(options: StandOptions): Promise<Stand> {
    * only then does `stand.json` carry it and `wait scenario` consult its `settled`.
    */
   let scenario: { name: string; entities?: ScenarioEntities } | undefined;
+  /**
+   * The sources `wait sources-polled` and `poll` know, read from the config of the scenario last
+   * recorded each time: a scenario may add a session source.
+   */
+  const requiredNow = (): string[] => requiredSources(configOf(scenario?.name));
   /**
    * Where `pnpm stand demo` stands in the seeded scenario's steps: set to step 0 once a scenario
    * with `demo` steps is seeded or restored, cleared by every restart. `failed` stops `next`.
@@ -953,7 +984,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     if (condition === 'sources-polled') {
       const rows = await daemon.store.db.selectFrom('source_state').select('source').execute();
       const seen = new Set(rows.map((row) => row.source));
-      const missing = required.filter((source) => !seen.has(source));
+      const missing = requiredNow().filter((source) => !seen.has(source));
       return runner.polled() && missing.length === 0
         ? { ok: true }
         : { ok: false, diagnostics: { firstAttemptsDone: runner.polled(), missing } };
@@ -991,6 +1022,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       }
     },
     async poll(body: { source?: string; timeoutMs?: number }): Promise<RouteResult> {
+      const required = requiredNow();
       if (body.source !== undefined && !required.includes(body.source))
         return { status: 400, body: { error: 'Unknown source.', sources: required } };
       const running = current;
@@ -1138,30 +1170,35 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       if (body.system === 'github' || body.system === 'jira')
         return Promise.resolve(fakes.control(body));
       if (body.system === 'host') return Promise.resolve(host.control(body.verb, body.args));
-      if (body.system !== 'spur')
+      if (body.system !== 'spur' && body.system !== 'provider')
         return Promise.resolve({
           status: 400,
-          body: { error: 'Unknown fake system.', systems: ['spur', 'github', 'jira', 'host'] },
+          body: {
+            error: 'Unknown fake system.',
+            systems: ['spur', 'provider', 'github', 'jira', 'host'],
+          },
         });
       return Promise.resolve(
         current === undefined
           ? { status: 503, body: { error: 'The daemon is not running.' } }
-          : current.spur.control(body.verb, body.args),
+          : current[body.system].control(body.verb, body.args),
       );
     },
     violations(): Promise<RouteResult> {
       if (current === undefined)
         return Promise.resolve({ status: 503, body: { error: 'The daemon is not running.' } });
       const spur = current.spur.violations();
+      const provider = current.provider.violations();
       const slack = fake?.violations() ?? [];
       const others = fakes.violations();
-      const total = spur.total + slack.length + others.total;
+      const total = spur.total + provider.total + slack.length + others.total;
       return Promise.resolve({
         status: total === 0 ? 200 : 409,
         body: {
           total,
           items: [
             ...spur.items.map((item) => ({ system: 'spur', ...item })),
+            ...provider.items.map((item) => ({ system: 'provider', ...item })),
             ...slack.map((item) => ({ system: 'slack', ...item })),
             ...others.items,
           ],
@@ -1268,9 +1305,10 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     demoState = undefined;
     // Shared with stop(): a stop that races this reset still waits for this daemon.
     retiring = running.daemon;
-    let violationsCleared = running.spur.violations().total;
+    let violationsCleared = running.spur.violations().total + running.provider.violations().total;
     // First, so a held send cannot outlast the daemon's shutdown timeout.
     running.spur.close();
+    running.provider.close();
     try {
       const code = await running.daemon.stop();
       if (code !== 0) {
@@ -1306,7 +1344,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       fakes.reset();
       host.reset();
       if (hit !== undefined) fakes.restore(hit.fakes);
-      current = await startDaemon(hit?.spur);
+      current = await startDaemon(hit?.spur, hit?.provider);
       if (name !== undefined && hit !== undefined) {
         scenario = { name, entities: hit.entities };
         demoState = demoStart(name);
@@ -1437,7 +1475,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       ...[token, integration, valid].flatMap((row) =>
         row?.first == null ? [] : [Date.parse(row.first)],
       ),
-      ...(done?.first == null ? [] : [slotFrom(Date.parse(done.first), archiveOf(name))]),
+      ...(done?.first == null ? [] : [slotFrom(Date.parse(done.first), configOf(name))]),
     ];
     return times.length === 0 ? undefined : Math.min(...times);
   }
@@ -1468,6 +1506,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
         entities: structuredClone(entities),
         fakes: fakes.state(),
         spur: running.spur.state(),
+        provider: running.provider.state(),
         slack: fake.state(),
         shifts,
         lapsesAt: lapses,
@@ -1535,10 +1574,12 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     stopping ??= (async () => {
       fakes.release();
       current?.spur.close();
+      current?.provider.close();
       await control?.close();
       const running = current;
       current = undefined;
       running?.spur.close();
+      running?.provider.close();
       const daemonCode = running === undefined ? 0 : await running.daemon.stop();
       await Promise.all([running?.daemon.teardown, retiring?.teardown]);
       try {

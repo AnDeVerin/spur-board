@@ -91,6 +91,9 @@ function boardWide(
 
 const br = { name: 'br', role: 'orchestrator', columns: ['review'] };
 
+/** An otherwise-valid extra session source, so array refines are not skipped. */
+const provider = { name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' };
+
 /** The error printed for an invalid config, or a failure if it parsed. */
 function errorFor(input: unknown): string {
   const result = configSchema.safeParse(input);
@@ -109,6 +112,7 @@ function pathLines(error: string): string[] {
 const adapterDefaults: Pick<Config, 'adapters' | 'sources' | 'github' | 'health'> = {
   adapters: {
     spur: { intervalMs: 15_000, baseUrl: 'http://127.0.0.1:4310' },
+    sessionSources: [],
     github: { intervalMs: 60_000 },
     githubIssues: { intervalMs: 120_000 },
     jira: { intervalMs: 120_000 },
@@ -149,6 +153,10 @@ describe('fixtures', () => {
     expect(config.projects.map((project) => project.flows)).toEqual(
       config.projects.map(() => undefined),
     );
+  });
+
+  it('defaults adapters.sessionSources to none', () => {
+    expect(configSchema.parse(validConfig()).adapters.sessionSources).toEqual([]);
   });
 
   it('leaves flows out of a project without the block', () => {
@@ -1057,6 +1065,26 @@ describe('board-wide spur projects', () => {
         { name: 'pm', role: 'curator', ...identity },
       ]);
       expect(config.spurProjects).toStrictEqual([{ name: 'pm', role: 'operator', ...identity }]);
+    });
+
+    it('fills a sessionSource into every entry of the name and into board-wide copies', () => {
+      const config = configSchema.parse(
+        boardWide(
+          [{ ...br, sessionSource: 'provider' }],
+          { spurProjects: [{ name: 'shared', role: 'worker', sessionSource: 'provider' }] },
+          { spurProjects: [{ name: 'shared', role: 'curator' }] },
+          { adapters: { sessionSources: [provider] } },
+        ),
+      );
+      expect(config.adapters.sessionSources).toStrictEqual([{ ...provider, intervalMs: 15_000 }]);
+      expect(config.projects[0]?.spurProjects).toStrictEqual([
+        { name: 'shared', role: 'worker', sessionSource: 'provider' },
+        { name: 'br', role: 'orchestrator', sessionSource: 'provider' },
+      ]);
+      expect(config.projects[1]?.spurProjects).toStrictEqual([
+        { name: 'shared', role: 'curator', sessionSource: 'provider' },
+        { name: 'br', role: 'orchestrator', sessionSource: 'provider' },
+      ]);
     });
 
     it('fills one-sided identity values from a project entry into the top-level entry', () => {
@@ -2045,6 +2073,122 @@ describe('invalid configs', () => {
       'spurProjects[0].icon',
     ],
     [
+      'a session source set two ways for one Spur project',
+      validConfig(
+        {},
+        {
+          adapters: { sessionSources: [provider, { ...provider, name: 'other', idPrefix: 'o-' }] },
+          projects: [
+            {
+              ...jiraProject(),
+              spurProjects: [{ name: 'shared', role: 'worker', sessionSource: 'provider' }],
+            },
+            {
+              ...jiraProject(),
+              id: 'api',
+              spurProjects: [{ name: 'shared', role: 'curator', sessionSource: 'other' }],
+            },
+          ],
+        },
+      ),
+      'Spur project "shared" sets sessionSource "provider" in projects[web].spurProjects[0] and "other" in projects[api].spurProjects[0]: set the same value or leave it out of one',
+      'projects[1].spurProjects[0].sessionSource',
+    ],
+    [
+      'a duplicate session source name',
+      validConfig(
+        {},
+        { adapters: { sessionSources: [provider, { ...provider, idPrefix: 'q-' }] } },
+      ),
+      'Duplicate session source name: "provider"',
+      'adapters.sessionSources[1].name',
+    ],
+    ...['spur', 'daemon', 'github', 'jira', 'slack', 'host'].map(
+      (name): [string, unknown, string, string] => [
+        `a session source named ${name}`,
+        validConfig({}, { adapters: { sessionSources: [{ ...provider, name }] } }),
+        `Session source name ${JSON.stringify(name)} is reserved`,
+        'adapters.sessionSources[0].name',
+      ],
+    ),
+    [
+      'a session source name with capitals',
+      validConfig({}, { adapters: { sessionSources: [{ ...provider, name: 'Prov' }] } }),
+      'Expected a name of lowercase letters, digits and -',
+      'adapters.sessionSources[0].name',
+    ],
+    [
+      'one idPrefix a prefix of another',
+      validConfig(
+        {},
+        {
+          adapters: {
+            sessionSources: [provider, { ...provider, name: 'other', idPrefix: 'prov-x' }],
+          },
+        },
+      ),
+      'Session source "other" idPrefix "prov-x" starts with idPrefix "prov-" of "provider": prefixes must not nest',
+      'adapters.sessionSources[1].idPrefix',
+    ],
+    ...['', 'prov/', 'a b'].map((idPrefix): [string, unknown, string, string] => [
+      `an idPrefix of ${JSON.stringify(idPrefix)}`,
+      validConfig({}, { adapters: { sessionSources: [{ ...provider, idPrefix }] } }),
+      'Expected a non-empty prefix of letters, digits, ., _ and -',
+      'adapters.sessionSources[0].idPrefix',
+    ]),
+    [
+      'an unknown sessionSource',
+      validConfig({ spurProjects: [{ name: 'w', role: 'worker', sessionSource: 'nope' }] }),
+      'Unknown session source "nope": add it to adapters.sessionSources or leave sessionSource out for Spur',
+      'projects[0].spurProjects[0].sessionSource',
+    ],
+    [
+      'an unknown top-level sessionSource',
+      boardWide([{ ...br, sessionSource: 'nope' }]),
+      'Unknown session source "nope"',
+      'spurProjects[0].sessionSource',
+    ],
+    [
+      'a project operator with a sessionSource',
+      validConfig(
+        { spurProjects: [{ name: 'op', role: 'operator', sessionSource: 'provider' }] },
+        { adapters: { sessionSources: [provider] } },
+      ),
+      'Operator "op" cannot take its sessions from session source "provider"',
+      'projects[0].spurProjects[0].sessionSource',
+    ],
+    [
+      'a board-wide operator with a sessionSource',
+      boardWide(
+        [{ name: 'op', role: 'operator', sessionSource: 'provider' }],
+        {},
+        {},
+        {
+          adapters: { sessionSources: [provider] },
+        },
+      ),
+      'Operator "op" cannot take its sessions from session source "provider"',
+      'spurProjects[0].sessionSource',
+    ],
+    [
+      'an operator whose Spur project takes another entry sessionSource',
+      validConfig(
+        {},
+        {
+          adapters: { sessionSources: [provider] },
+          projects: [
+            {
+              ...jiraProject(),
+              spurProjects: [{ name: 'shared', role: 'worker', sessionSource: 'provider' }],
+            },
+            { ...jiraProject(), id: 'api', spurProjects: [{ name: 'shared', role: 'operator' }] },
+          ],
+        },
+      ),
+      'Operator "shared" cannot take its sessions from session source "provider"',
+      'projects[1].spurProjects[0].role',
+    ],
+    [
       'a duplicate board-wide Spur project name',
       boardWide([br, { ...br, columns: ['qa'] }]),
       'Duplicate spur project name: "br"',
@@ -2483,6 +2627,7 @@ describe('JSON Schema', () => {
       '.adapters.github.intervalMs',
       '.adapters.githubIssues.intervalMs',
       '.adapters.jira.intervalMs',
+      '.adapters.sessionSources[].intervalMs',
       '.adapters.spur.intervalMs',
       '.doorbells.firstRetryMs',
       '.doorbells.secondRetryMs',

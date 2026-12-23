@@ -387,3 +387,71 @@ it('forwards pollPr and budgetWaits to the started runner', async () => {
     await store.close();
   }
 });
+
+it('retires the session sources the config no longer lists before the first tick', async () => {
+  const clock = { now: () => base };
+  const store = openStore(join(mkdtempSync(join(tmpdir(), 'board-daemon-')), 'board.db'));
+  const log = createLogger({ write: () => undefined }, {});
+  const ctxFor = (name: string): ModuleContext<Store> => ({
+    config,
+    secrets: {},
+    store,
+    log: log.child({ module: name }),
+    clock,
+    logCall: (call, fn) => logCall(log, clock, call, fn),
+    state: () => 'ready',
+  });
+  const at = new Date(base).toISOString();
+  const facts = {
+    id: 'gone-1',
+    spurProject: 'remote',
+    branch: null,
+    pr: null,
+    links: {},
+    lifecycle: 'running',
+    health: 'working',
+    healthSince: at,
+    lastActivityAt: null,
+    endedAt: null,
+    endReason: null,
+  };
+  await store.db
+    .insertInto('session_snapshot')
+    .values({
+      id: 'gone-1',
+      spur_project: 'remote',
+      branch: null,
+      pr: null,
+      raw_state: 'working',
+      state: 'running',
+      first_seen: at,
+      last_seen: at,
+      detail: JSON.stringify(facts),
+      source: 'sessions:gone',
+      observed_at: at,
+    })
+    .execute();
+  const seen: (string | null)[] = [];
+  const { entries } = createBoardModules(ctxFor, {
+    tick: async (deps) => {
+      const row = await deps.store.db
+        .selectFrom('session_snapshot')
+        .select('end_reason')
+        .where('id', '=', 'gone-1')
+        .executeTakeFirstOrThrow();
+      seen.push(row.end_reason);
+    },
+  });
+  const core = entries.find((entry) => entry.name === 'board-core');
+  if (core === undefined) throw new Error('No board-core entry');
+  try {
+    await core.module.start(new AbortController().signal);
+    await vi.waitFor(() => {
+      expect(seen.length).toBeGreaterThan(0);
+    });
+    expect(seen[0]).toBe('vanished');
+  } finally {
+    await core.module.stop();
+    await store.close();
+  }
+});

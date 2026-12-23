@@ -1,9 +1,9 @@
 # QA stand
 
 A stand is a disposable board for QA: one process that holds the daemon on a temporary home with
-dummy secrets, fake Slack, Spur and GitHub APIs, a network guard and a control endpoint. It never
-talks to a real service and is removed by `pnpm stand down`. `pnpm stand help` lists every
-command.
+dummy secrets, fake Slack, Spur and GitHub APIs, a fake session provider, a network guard and a
+control endpoint. It never talks to a real service and is removed by `pnpm stand down`.
+`pnpm stand help` lists every command.
 
 Successful startup and reset await the initial adapter attempts, including failed attempts,
 then an outbox pulse so the default stand's live announcement and its conversation are ready.
@@ -31,6 +31,13 @@ named scenarios only.
   drive one QA round per case: tested, skipped and carried submits, a return, a new head, three
   turns held at once, the operator's takeover, and the `no-session:` item while no live
   `stand-qa` session exists.
+- `session-provider` adds the fake session provider at `http://provider.stand.invalid` as
+  session source `sessions:provider` (id prefix `prov-`) and project `stand-remote` with
+  `sessionSource: provider`, on the dispatcher board. Provider session `prov-1` links issue 1
+  with `board-worker`: the task waits in Dev on an untaken turn, rung at the provider and never at
+  Spur. `pnpm stand fake provider <verb>` takes the `fake spur` verbs; a new provider session
+  gets project `stand-remote`. `poll` and `wait sources-polled` include `sessions:provider` only
+  while this scenario runs, and the board polls the provider only then.
 - `integration-scope` has two approved integration tokens limited to project `stand`: `stand-reader`,
   valid for two hours, and `stand-revoked`, revoked. Issue 1 of `stand` waits in Review with PR #1,
   and ticket STAND-1 of `stand-jira` is outside their scope. `integration-token-approval` stops at a

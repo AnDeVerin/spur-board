@@ -16,6 +16,7 @@ import { statusSessionFactsSchema } from './schemas.ts';
 const configProject = configViewSchema.shape.projects.element;
 const session = z.strictObject({
   id: statusSessionFactsSchema.shape.id,
+  source: statusSessionFactsSchema.shape.source,
   links: statusSessionFactsSchema.shape.links,
 });
 const destination = z.strictObject({

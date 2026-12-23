@@ -108,6 +108,8 @@ import {
   spurTransitionsKilledHolder,
   spurTurnStall,
 } from './spur-transitions.ts';
+import { sessionProvider } from './session-provider.ts';
+export { createScenarioFakes } from './fakes.ts';
 import { spurSourceSilent } from './spur-source-silent.ts';
 import { taskPrFacts } from './task-pr-facts.ts';
 import { tokenApproval } from './token-approval.ts';
@@ -177,6 +179,8 @@ export interface SlackMessage {
 /** The stand's fakes as a seed sees them; a non-2xx answer throws. */
 export interface ScenarioFakes {
   spur(verb: string, args?: Record<string, unknown>): Promise<unknown>;
+  /** The fake session provider; the same verbs as `spur`. */
+  provider(verb: string, args?: Record<string, unknown>): Promise<unknown>;
   github(verb: string, args?: Record<string, unknown>): Promise<unknown>;
   jira(verb: string, args?: Record<string, unknown>): Promise<unknown>;
   slack: {
@@ -357,6 +361,7 @@ export const SCENARIOS: readonly Scenario[] = [
   spurTransitionsCursorExpired,
   spurTransitionsKilledHolder,
   spurTurnStall,
+  sessionProvider,
   holdOutsideAnswer,
   holdWrongMode,
   holdTicketComment,
@@ -542,42 +547,4 @@ export function createBoardClient(options: {
     },
   };
   return { board, notes };
-}
-
-/** The fakes over the stand's own routes, never over HTTP: a seed runs inside the control queue. */
-export function createScenarioFakes(routes: {
-  fake(body: { system: string; verb: string; args: unknown }): Promise<RouteResult>;
-  slackOutbox(): Promise<RouteResult>;
-  slackClick(body: { message: number; button: string; text?: string }): Promise<RouteResult>;
-  slackCommand(body: { text: string }): Promise<RouteResult>;
-}): ScenarioFakes {
-  const ok = async (what: string, result: Promise<RouteResult>): Promise<unknown> => {
-    const { status, body } = await result;
-    if (status < 200 || status >= 300)
-      throw new Error(`${what} answered ${String(status)}: ${JSON.stringify(body)}`);
-    return body;
-  };
-  return {
-    spur: (verb, args = {}) => ok(`fake spur ${verb}`, routes.fake({ system: 'spur', verb, args })),
-    github: (verb, args = {}) =>
-      ok(`fake github ${verb}`, routes.fake({ system: 'github', verb, args })),
-    jira: (verb, args = {}) => ok(`fake jira ${verb}`, routes.fake({ system: 'jira', verb, args })),
-    slack: {
-      outbox: async () =>
-        (await ok('fake slack outbox', routes.slackOutbox())) as {
-          messages: SlackMessage[];
-          violations: unknown[];
-        },
-      click: (message, button, text) =>
-        ok(
-          'fake slack click',
-          routes.slackClick({ message, button, ...(text === undefined ? {} : { text }) }),
-        ),
-      command: async (text) =>
-        (await ok('fake slack command', routes.slackCommand({ text }))) as {
-          ok: true;
-          responses: unknown[];
-        },
-    },
-  };
 }

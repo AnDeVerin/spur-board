@@ -4,6 +4,15 @@ import type { Board, ScenarioFakes, Settled } from './index.ts';
 const STAND_REPO = 'stand-org/board';
 
 /**
+ * The fake session provider's API: a second Spur-shaped fake that answers only once a scenario
+ * lists it in `adapters.sessionSources`. The network guard refuses `.invalid` hosts, so only the
+ * fake answers it.
+ */
+export const PROVIDER_BASE_URL = 'http://provider.stand.invalid';
+/** The project a fake provider session gets when none is given. */
+export const PROVIDER_PROJECT = 'stand-remote';
+
+/**
  * The Spur projects of the stand project in the stand's base config. A scenario that sets
  * `stand.spurProjects` replaces the list, so it starts from this one.
  */

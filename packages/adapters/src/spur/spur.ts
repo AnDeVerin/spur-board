@@ -110,8 +110,14 @@ export interface SpurAdapterOptions {
   flipSmoothingMs: number;
   now: () => number;
   fetch?: typeof fetch;
-  /** Receives notes about slow successful requests and discarded session links. */
+  /** Receives notes about slow successful requests, discarded session links and dropped sessions. */
   warn?: ((message: string) => void) | undefined;
+  /**
+   * Whether this source owns a session it reports; every session when omitted. A refused session
+   * or feed entry is dropped with one warning per session id, and a requested refused session is
+   * `not_found`.
+   */
+  accepts?: ((session: { id: string; project: string }) => boolean) | undefined;
   onNotice?: ((notice: SpurNotice) => void | Promise<void>) | undefined;
 }
 
@@ -135,6 +141,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
   const unknownHealthValues = new Set<string>();
   const unknownStatusValues = new Set<string>();
   const warnedLinks = new Set<string>();
+  const warnedSessions = new Set<string>();
   const isKnownHealth = (value: string) => SESSION_HEALTH_STATES.some((state) => state === value);
   const isKnownStatus = (value: string) => SESSION_STATUSES.some((status) => status === value);
 
@@ -275,6 +282,18 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
     return Object.fromEntries(kept);
   }
 
+  /** Whether this source owns the session; warns once per session id when it does not. */
+  function owns(sessionId: string, project: string): boolean {
+    if (options.accepts === undefined || options.accepts({ id: sessionId, project })) return true;
+    if (!warnedSessions.has(sessionId)) {
+      warnedSessions.add(sessionId);
+      options.warn?.(
+        `Dropped session ${JSON.stringify(sessionId)} of project ${JSON.stringify(project)} at session source ${id}`,
+      );
+    }
+    return false;
+  }
+
   function facts(
     wire: SessionWire,
     observedAt: string,
@@ -362,6 +381,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
           if (positions.has(entry.cursor) || entry.cursor === cursor)
             throw new AdapterError('transient', 'Repeated Spur transition position');
           positions.add(entry.cursor);
+          if (!owns(entry.sessionId, entry.project)) continue;
           sessionTransitions.push(
             sessionTransitionSchema.parse({
               position: entry.cursor,
@@ -386,11 +406,16 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
       const list = await request('sessions', ctx.signal, REQUEST_TIMEOUT_MS);
       const { response: listResponse, body: listBody } = list;
       if (!listResponse.ok) throw httpFailure(list);
-      const listed = parseWire(z.array(sessionWire), listBody, 'Invalid Spur response');
+      const listed: SessionWire[] = [];
+      const refused = new Set<string>();
+      for (const wire of parseWire(z.array(sessionWire), listBody, 'Invalid Spur response')) {
+        if (owns(wire.id, wire.project)) listed.push(wire);
+        else refused.add(wire.id);
+      }
       const byId = new Map(listed.map((wire) => [wire.id, wire]));
       const detail = new Map<string, SessionWire | null>();
       for (const ref of ctx.observe.sessions) {
-        if (byId.has(ref.id)) continue;
+        if (byId.has(ref.id) || refused.has(ref.id)) continue;
         const read = await request(
           `sessions/${encodeURIComponent(ref.id)}`,
           ctx.signal,
@@ -406,7 +431,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
         if (wire.id !== ref.id) {
           throw new AdapterError('transient', 'Unresolved Spur session detail');
         }
-        detail.set(ref.id, wire);
+        detail.set(ref.id, owns(wire.id, wire.project) ? wire : null);
       }
       if (ctx.signal.aborted) throw new Error('Spur poll aborted');
       const newInstanceId = listResponse.headers.get('x-spur-lifecycle-instance-id') ?? undefined;
@@ -440,9 +465,10 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
           facts: facts(wire, observedAt, state, endReason),
         });
       }
+      // A requested session is ok only when an accepted list entry or detail answer carries it.
       const entities: Batch['entities'] = ctx.observe.sessions.map((ref) => ({
         ref,
-        status: byId.has(ref.id) || detail.get(ref.id) !== null ? 'ok' : 'not_found',
+        status: byId.has(ref.id) || (detail.get(ref.id) ?? null) !== null ? 'ok' : 'not_found',
       }));
       const batch: Batch = {
         source: id,

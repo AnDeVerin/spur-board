@@ -394,13 +394,7 @@ export async function reconcileItems(
     .where('membership', '!=', 'archived')
     .execute();
   const taskById = new Map(tasks.map((task) => [task.id, task]));
-  const endedHolders = await endedTurnItems(
-    trx,
-    taskById,
-    candidates,
-    new Date(now),
-    spurTimes.lastCompleteAt,
-  );
+  const endedHolders = await endedTurnItems(trx, taskById, candidates, new Date(now), sourceById);
   const confirmedIssueMisses = new Map<string, string>();
   const misses = await trx.selectFrom('source_miss').selectAll().execute();
   for (const miss of misses) {
@@ -1102,6 +1096,7 @@ export async function reconcileItems(
           author.actorRef.session === fact.id
         );
       });
+    const source = sessionSourceOf(config, flag.sessionId, fact);
     candidates.push({
       key: healthKey(task.id, flag),
       kind:
@@ -1120,12 +1115,13 @@ export async function reconcileItems(
       ...(endedLabel === undefined
         ? {}
         : { hashedSummary: `${task.key}: ${endedLabel}, no PR (${flag.sessionId})` }),
-      // An ended worker's "no PR" holds while Spur keeps completing polls.
+      // An ended worker's "no PR" holds while its own session source keeps completing polls;
+      // status checks this time against that source's interval.
       factAt:
         endedLabel === undefined
           ? (fact?.healthSince ?? null)
-          : (spurTimes.lastCompleteAt ?? fact?.endedAt ?? null),
-      source: sessionSourceOf(config, fact),
+          : (sourceById.get(source)?.last_complete_at ?? fact?.endedAt ?? null),
+      source,
       priority: 4,
       revision: endedLabel === undefined ? (fact?.healthSince ?? null) : (fact?.endedAt ?? null),
     });
@@ -1164,7 +1160,7 @@ export async function reconcileItems(
         taskId: task.id,
         summary: `${task.key}: turn T${String(turn.id)} taken by ${sessionId} has no submit or question`,
         factAt: quietSince,
-        source: sessionSourceOf(config, { source }),
+        source: sessionSourceOf(config, sessionId, { source }),
         priority: 4,
         revision: turn.acked_at,
       });
@@ -1515,8 +1511,11 @@ async function endedTurnItems(
   tasks: ReadonlyMap<number, Row<'task'>>,
   candidates: ItemCandidate[],
   at: Date,
-  /** Start of Spur's last complete poll; each one confirms the holder is still ended. */
-  spurConfirmedAt: string | null,
+  /**
+   * Each source's state: the start of the holder's own session source's last complete poll
+   * confirms it is still ended; status checks that time against that source's interval.
+   */
+  sources: ReadonlyMap<string, Pick<Row<'source_state'>, 'last_complete_at'>>,
 ): Promise<Set<string>> {
   const holders = new Set<string>();
   const turns = await trx
@@ -1573,7 +1572,7 @@ async function endedTurnItems(
       kind: 'worker_ended',
       taskId: task.id,
       summary: `${task.key}: turn T${String(turn.id)} holder ${sessionId} ended`,
-      factAt: spurConfirmedAt ?? session.ended_at,
+      factAt: sources.get(session.source)?.last_complete_at ?? session.ended_at,
       revision: session.ended_at,
       source: session.source,
       priority: 4,

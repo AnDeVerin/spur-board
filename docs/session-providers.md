@@ -1,0 +1,228 @@
+# Session providers
+
+A session provider is an orchestrator, other than Spur, whose sessions the Board can lead. The
+Board reads its sessions next to Spur's and rings them, through the same four routes of the Spur
+session API. It never starts, stops or completes a session.
+
+This page is the contract a provider must meet. The config fields are in the
+[configuration reference](configuration.md) under `adapters.sessionSources` and `sessionSource`.
+
+## Setup
+
+```yaml
+adapters:
+  sessionSources:
+    - name: remote
+      baseUrl: http://127.0.0.1:4410
+      idPrefix: rem-
+      intervalMs: 15000
+projects:
+  - id: app
+    spurProjects:
+      - name: app-remote
+        role: worker
+        sessionSource: remote
+```
+
+- The Board polls each entry as source `sessions:<name>`, with its own state row, cursor and
+  backoff, every `intervalMs` (15 s by default).
+- A session belongs to a provider when its id starts with that provider's `idPrefix` and its
+  project has `sessionSource: <name>`. Spur keeps every id no prefix matches, from projects that
+  are unlisted or have no `sessionSource`.
+- A session or feed entry that fails this rule is dropped, and the Board logs one
+  `adapter warning` per session id. A session of another source is never stored or journaled.
+- A project with `sessionSource` cannot have `role: operator`.
+- The Board sends no credentials to a provider. Keep `baseUrl` on loopback on the Board host
+  until the Board supports provider authentication.
+
+## Values
+
+- `id` and `project` use only letters, digits, `.`, `_` and `-`. A session with any other
+  character makes the poll fail.
+- `status` is one of `spawning`, `running`, `stopped`, `paused`, `errored`, `completed` or
+  `killed`.
+- `state` is one of `working`, `waiting`, `needs_input`, `stopped`, `error`, `killed`,
+  `rate_limited` or `stale`.
+- The Board keeps an unknown `status` or `state` as it is and logs one warning per value. An
+  unknown `status` fails the identity lookup.
+- Times are ISO 8601 in UTC, such as `2026-11-01T12:00:00.000Z`.
+
+## GET sessions
+
+Every poll lists the provider's live sessions. Ended sessions may be left out.
+
+```http
+GET /sessions
+
+200 OK
+x-spur-lifecycle-instance-id: remote-7
+[
+  {
+    "id": "rem-1",
+    "project": "app-remote",
+    "branch": "app-12-login",
+    "status": "running",
+    "state": "waiting",
+    "lastActivityAt": "2026-11-01T12:00:00.000Z",
+    "slots": { "links": [{ "label": "board-worker", "url": "https://github.com/org/app/issues/12" }] }
+  }
+]
+```
+
+Optional fields and what the Board does with each:
+
+| Field                                 | Use                                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `branch`                              | can link the session to a task (below)                                                                                    |
+| `slots.links`                         | the `board-worker`, `board-other` and `pr` links (below); every link with a valid web URL is kept with the session        |
+| `lastActivityAt`                      | shown as the session's last activity                                                                                      |
+| `stopReason`                          | kept while `status` is `stopped`; `stale_timeout` lets a ring reach the stopped session                                   |
+| `rateLimitResetAt`                    | kept while `state` is `rate_limited`                                                                                      |
+| `queuedMessages.messages`             | the Board finds its own earlier rings still queued, and holds the next ring of the same series until they leave the queue |
+| `x-spur-lifecycle-instance-id` header | a new value reads as a provider restart: health smoothing starts over and the Board logs a warning                        |
+
+## GET sessions/&lt;id&gt;
+
+The Board reads one session when it needs a linked session that the list left out, and for the
+identity lookup below. It asks only the session's own provider.
+
+```http
+GET /sessions/rem-1
+
+200 OK
+{ "id": "rem-1", "project": "app-remote", "status": "completed", "state": "stopped" }
+```
+
+- The answer's `id` must equal the requested id.
+- An unknown session answers `404` with `{"error": "Session not found: <id>"}`.
+
+## GET sessions/transitions
+
+The feed: the session's status and state changes since a cursor, oldest first.
+
+```http
+GET /sessions/transitions?limit=1000&kinds=status%2Cstate&since=feed-41
+
+200 OK
+{
+  "entries": [
+    {
+      "cursor": "feed-42",
+      "sessionId": "rem-1",
+      "project": "app-remote",
+      "at": "2026-11-01T12:00:05.000Z",
+      "links": [{ "label": "board-worker", "url": "https://github.com/org/app/issues/12" }],
+      "kind": "state",
+      "from": "working",
+      "to": "waiting"
+    }
+  ],
+  "nextCursor": "feed-42",
+  "hasMore": false
+}
+```
+
+- The first poll sends no `since`. Later polls send back the stored `nextCursor` as it is.
+- The cursor is an opaque, non-empty string. `nextCursor` is never empty, also with no entries.
+- `entries` holds at most `limit` entries, each with a cursor of its own. `rateLimitResetAt` is
+  optional on a `state` entry. With `hasMore: true` the Board reads the next page, up to four
+  pages per poll; such a page must hold entries and a new `nextCursor`, or the poll fails.
+- An expired cursor answers `410` with `{"latestCursor": "<cursor>"}`. The Board goes on from
+  that cursor, and the changes in between are not in task history.
+- A cursor of another feed answers `400` with exactly
+  `{"error": "Invalid or foreign transitions cursor"}`. The Board then reads the feed again
+  without `since`.
+- A provider with no history answers `{"entries": [], "nextCursor": "<cursor>", "hasMore": false}`.
+  Sessions still work from the list, but task history then has no `session_state_changed`
+  events for them, only `session_facts_changed` from the list.
+
+## POST sessions/&lt;id&gt;/send
+
+A ring: the Board sends one text to one session, to the provider stored with the session.
+
+```http
+POST /sessions/rem-1/send
+Content-Type: application/json
+
+{ "message": "Board: turn T3 is yours ..." }
+
+200 OK
+{ "id": "rem-1", "status": "running", "state": "working" }
+```
+
+How the Board reads the answer:
+
+- Any `2xx` is delivered. The body is not read.
+- `408`, `409`, `425`, `429`, any `5xx`, no answer within 8 s, or no connection: the ring is
+  retried.
+- Any other `4xx` is final: the ring is not sent again and counts as undelivered.
+- An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
+  as the delivery error.
+- An unknown session answers `404` with an `error` that starts with `Session not found`.
+
+The Board holds a ring while the session reads `state: working`, and sends it once the session
+shows another state. A session that reports `status: stopped` with `stopReason: stale_timeout`
+is still rung, unless its state is `error`, and the send is expected to resume it.
+
+The Board sends a provider session no skill-reload notices: the paths they name are on the Board
+host.
+
+## Linking a session to a task
+
+- A `board-worker` link to a ticket URL (`https://github.com/<owner>/<repo>/issues/<n>`, or a
+  Jira `/browse/<KEY>-<n>`) makes the session the task's worker. The task can then move to Dev
+  and its Dev turn rings that session.
+- A `board-other` link ties the session to the task without the worker role.
+- The next two rules apply only to a session whose project is listed in that board project's
+  `spurProjects` with `role: worker`.
+- Without either label, a `pr` link to a GitHub pull request of a task links the session to that
+  task. On the pull request's head branch it becomes the worker when the task has no worker,
+  otherwise other; off that branch it is always other.
+- Otherwise a `branch` that holds the task key, or is the head branch of the task's pull
+  request, links the session when exactly one task matches: as the worker when the task has no
+  worker, otherwise as other.
+- A session of an `orchestrator` project links as other, never as the worker.
+- The full rules, roles and order: [session links](configuration.md#session-links).
+
+## Identity
+
+A session's agent calls the Board with the header `x-board-session: <id>`. The `board` CLI and
+`board mcp` send it only from the `SPUR_SESSION` environment variable; without it they send
+`BOARD_TOKEN` or a token file instead. A provider therefore starts each session with
+`SPUR_SESSION=<id>`, as Spur does, so its agents act as that session. For an id the Board
+has not stored yet, it asks `GET sessions/<id>` at the provider whose prefix the id has, else at
+Spur. The command is accepted when that answer is live, not `completed` or `killed`, and its
+project is listed in the config and takes its sessions from that provider. The actor is `agent:<project>/<id>`.
+
+## What ends a session
+
+- A detail answer with `status: completed` or `killed`.
+- A `404` for a linked live session that the list left out: the Board ends it at once as
+  vanished. A provider that still owns a session but cannot read it answers `5xx`, never `404`.
+- A session that a complete list leaves out is marked absent; a linked one is then read by its
+  id on the next poll.
+- Moving a project to another source: at the next start its live sessions from the old source
+  end as vanished, and a command from one of them is refused.
+- Removing a provider from the config: at the next start its live sessions end as vanished and
+  its source row is removed, so no item names it.
+
+Only a session's own provider ends it. A failed or expired poll of one provider moves no other
+source's cursor.
+
+## Health
+
+Until the Board judges each source on its own, a blind or stale provider holds the board as a
+blind Spur does, and raises a `source:sessions:<name>` operator item naming the provider. Its
+stale window uses its own `intervalMs`. A provider never delays the first-poll readiness that
+`board update` waits for. `board status` lists it in `sources[]`; the `spur` service row and
+`spurUnavailable` stay about Spur. The web shows a status bar button for it while it is not ok
+([status bar](web-ui-status.md)), and never links its sessions to the Spur UI.
+
+## Rolling back
+
+An older release does not know these keys. Before `board rollback`:
+
+1. Remove `adapters.sessionSources` and every `sessionSource` from the config.
+2. Restart the Board on this release, so the removed providers are retired and their sessions
+   ended.
+3. Run `board rollback`.

@@ -1,6 +1,7 @@
 import {
   actorIdSchema,
   SKILL_RELOAD_NAMED_MAX,
+  SPUR_SOURCE_ID,
   sortSkillFiles,
   type Config,
 } from '@spur-board/contracts';
@@ -105,6 +106,8 @@ export async function requestSkillReload(
       .selectFrom('session_snapshot')
       .select(['id', 'first_seen'])
       .where('spur_project', 'in', projects)
+      // Skills are installed on the Spur host; a session of another source is not reloaded.
+      .where('source', '=', SPUR_SOURCE_ID)
       .where('ended_at', 'is', null)
       .where('absent_since', 'is', null)
       .where('state', 'not in', FINISHED_STATES)

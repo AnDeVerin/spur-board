@@ -1,4 +1,5 @@
 import {
+  SPUR_SOURCE_ID,
   configBindings,
   formatInstant,
   mirrorSourceId,
@@ -40,10 +41,11 @@ import {
   sessionView,
   linkedPrFacts,
   sourceInterval,
+  sourceField,
   sourceView,
   unlinkedSessionView,
 } from './status-views.ts';
-import { blindSessionSource, sessionSourceIds } from './session-sources.ts';
+import { blindSessionSource, sessionSourceIds, sessionSourceOf } from './session-sources.ts';
 
 /** End reasons in the words of the "worker ended" item (`ENDED_WORKER_LABELS`, fromYou.ts). */
 export const END_WORDS = {
@@ -184,6 +186,8 @@ export async function getStatus(
     const prs: PrFacts[] = [];
     const summaries = [];
     const sessions: SessionFacts[] = [];
+    const linkedSessions: { id: string; source?: string }[] = [];
+    const sessionViews: ReturnType<typeof sessionView>[] = [];
     const sessionStates: { fact: SessionFacts; absentSince: string | null }[] = [];
     for (const link of links) {
       if (link.entity === 'pr' && link.repo !== null && link.number !== null) {
@@ -205,12 +209,15 @@ export async function getStatus(
       } else if (link.entity === 'session' && link.session_id !== null) {
         const snapshot = await store.db
           .selectFrom('session_snapshot')
-          .select(['detail', 'absent_since'])
+          .select(['detail', 'absent_since', 'source'])
           .where('id', '=', link.session_id)
           .executeTakeFirst();
+        const source = sessionSourceOf(config, link.session_id, snapshot);
+        linkedSessions.push({ id: link.session_id, ...sourceField(source) });
         if (snapshot !== undefined) {
           const fact = parseJson(sessionFactsSchema, snapshot.detail);
           sessions.push(fact);
+          sessionViews.push(sessionView(fact, source));
           sessionStates.push({ fact, absentSince: snapshot.absent_since });
         }
       }
@@ -301,16 +308,14 @@ export async function getStatus(
               ]
             : [],
         ),
-        sessions: links.flatMap((link) =>
-          link.entity === 'session' && link.session_id !== null ? [{ id: link.session_id }] : [],
-        ),
+        sessions: linkedSessions,
       },
       ...(linkHints.length > 0 ? { linkHints } : {}),
       ...(detail
         ? {
             ticket: ticketFacts,
             prs,
-            sessions: sessions.map(sessionView),
+            sessions: sessionViews,
           }
         : {}),
     });
@@ -483,8 +488,8 @@ export async function getStatus(
     .select('value')
     .where('key', '=', 'host_load_episode')
     .executeTakeFirst();
-  // The first blind session source names the outage.
-  const spur = blindSessionSource(sourceById, sessionSourceIds(config));
+  // Spur's own outage only: another session source shows in sources[].
+  const spur = blindSessionSource(sourceById, [SPUR_SOURCE_ID]);
   const healthRows = await store.db
     .selectFrom('transport_health')
     .select(['gateway', 'space', 'reason', 'since'])

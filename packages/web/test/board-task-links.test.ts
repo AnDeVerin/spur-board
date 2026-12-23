@@ -242,3 +242,36 @@ it('keeps semantic kinds on plain ticket, PR and session cells', async () => {
     expect(cell.querySelector('svg')).not.toBeNull();
   }
 });
+it('links only Spur sessions to the Spur UI; a session provider session is a plain chip', async () => {
+  const d = daemon();
+  d.routes['config.get'] = () =>
+    Promise.resolve(
+      envelope({ ...config, web: { ...config.web, spurUiOrigin: 'https://spur.example' } }),
+    );
+  d.routes['task.get'] = () =>
+    Promise.resolve(
+      envelope(
+        taskGet({
+          links: [
+            { kind: 'session', ref: 'prov-1', role: 'worker', source: 'sessions:provider' },
+            { kind: 'session', ref: 's1', role: 'worker', source: 'spur' },
+          ],
+        }),
+      ),
+    );
+  mount(d);
+  await settle();
+  press(one('main a[title="ex/repo#7"]'), 'click');
+  await settle();
+  const cells = [
+    ...(document
+      .querySelector('[role="dialog"]')
+      ?.querySelectorAll(`.${taskStyles.link ?? ''}[data-kind="session"]`) ?? []),
+  ];
+  expect(cells.map((cell) => [cell.tagName, cell.textContent, cell.getAttribute('href')])).toEqual([
+    ['SPAN', 'session prov-1', null],
+    ['A', 'session s1', 'https://spur.example/sessions/s1'],
+  ]);
+  expect(cells[0]?.querySelector('svg')).not.toBeNull();
+  expect(cells[0]?.getAttribute('aria-label')).toBeNull();
+});

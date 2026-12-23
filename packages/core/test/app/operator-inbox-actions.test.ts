@@ -9,6 +9,7 @@ import {
   HOUR,
   item,
   mixed,
+  sourceState,
   task,
   turn,
 } from '../support/operator-inbox.ts';
@@ -29,6 +30,19 @@ function setup() {
 }
 
 describe('inbox.operator actions', () => {
+  it('points a session provider auth failure at its config entry, not a token', async () => {
+    const { store, inbox } = setup();
+    const id = await store.transaction(async (trx) => {
+      await sourceState(trx, 'sessions:provider', { reason: 'auth', message: 'HTTP 401' });
+      return item(trx, { key: 'source:sessions:provider', kind: 'board_observation' });
+    });
+    const entry = (await inbox()).items.find((listed) => listed.id === id);
+    expect(entry?.text).toBe(
+      'Session provider provider auth failed (HTTP 401): check the provider and the adapters.sessionSources entry provider',
+    );
+    expect(entry?.text).not.toContain('token');
+  });
+
   it.each([null, ago(HOUR)])(
     'projects meaningful stored URLs, handled at %s',
     async (clearedAt) => {
@@ -224,6 +238,16 @@ describe('inbox.operator actions', () => {
           `start a session in spur-x, or close B${String(conversation)} with a reason`,
         ],
         [await raise(`${health}:worker_idle`, 'board_observation'), 'check session s9 in Spur'],
+        [
+          await item(trx, {
+            key: `health:${String(first)}:prov-1:worker_idle`,
+            kind: 'board_observation',
+            taskId: first,
+            text: 'board_observation text',
+            source: 'sessions:provider',
+          }),
+          'check session prov-1 in session provider provider',
+        ],
         [
           await raise(`${health}:worker_vanished`, 'board_observation'),
           'start a new worker for the task, or archive the task',

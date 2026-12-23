@@ -180,11 +180,10 @@ export function createDaemonModules(
       : createInboundModule(ctxFor('inbound'), gateway, registry);
   if (settings !== null && inbound === undefined)
     ctx.log.info('Slack inbound disabled: SLACK_APP_TOKEN is absent');
-  const outbox = createOutboxModule(
-    ctxFor('outbox'),
-    gateway,
-    ports.spur === undefined ? {} : { spur: ports.spur },
-  );
+  const outbox = createOutboxModule(ctxFor('outbox'), gateway, {
+    ...(ports.spur === undefined ? {} : { spur: ports.spur }),
+    ...(ports.sessionFetcher === undefined ? {} : { fetch: ports.sessionFetcher }),
+  });
   if (gateway !== undefined)
     entries.push({
       name: 'gateway-slack',

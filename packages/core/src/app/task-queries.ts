@@ -41,7 +41,7 @@ import { submittedWithoutCommit } from './submit-without-commit.ts';
 import type { Query } from './queries.ts';
 import { blockSubject, rowSubject, taskSubject } from './subject.ts';
 import { taskTurns } from './task-turns.ts';
-import { taskSessions } from './task-sessions.ts';
+import { sessionLinkSources, taskSessions } from './task-sessions.ts';
 import { turnView } from './turn-view.ts';
 import { turnNotification } from './turns.ts';
 
@@ -364,6 +364,7 @@ export function createTaskQueries(deps: {
           prFacts.push({ repo, number, facts: pr?.facts ?? null, summary: pr?.summary ?? null });
         }
       }
+      const sources = await sessionLinkSources(trx, config, task.id);
       return {
         sessions: await taskSessions(trx, task.id),
         submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
@@ -373,7 +374,7 @@ export function createTaskQueries(deps: {
           const observed = PR_STATES.find((value) => value === state);
           const views = approvals.get(link.id);
           return {
-            ...linkView(link),
+            ...linkView(link, sources.get(link.id)),
             ...(observed === undefined ? {} : { state: observed }),
             ...(views === undefined ? {} : { approvals: views }),
           };

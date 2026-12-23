@@ -1,0 +1,70 @@
+import { join } from 'node:path';
+import { openStore, type Store } from '@spur-board/core';
+import pino from 'pino';
+import { describe, expect, it, vi } from 'vitest';
+import { loadConfig, resolvePaths } from '../src/config.ts';
+import type { ModuleContext } from '../src/lifecycle.ts';
+import { createOutboxModule } from '../src/outbox-module.ts';
+import { makeHome } from './home.ts';
+
+// Kept apart from outbox-module.test.ts, which is at its line limit.
+describe('outbox scheduler session send port', () => {
+  it('sends a doorbell through the given fetch to the source that owns the session id', async () => {
+    const home = makeHome();
+    const store = openStore(join(home, 'board.sqlite'));
+    const loaded = loadConfig(resolvePaths({ BOARD_HOME: home }, home));
+    const config = {
+      ...loaded.config,
+      adapters: {
+        ...loaded.config.adapters,
+        sessionSources: [
+          {
+            name: 'provider',
+            baseUrl: 'http://provider.test.invalid',
+            idPrefix: 'prov-',
+            intervalMs: 15_000,
+          },
+        ],
+      },
+    };
+    await store.db
+      .insertInto('outbox')
+      .values({
+        kind: 'doorbell',
+        dedupe_key: 'doorbell:prov',
+        payload: JSON.stringify({ session: 'prov-1', text: 'ring' }),
+        state: 'pending',
+        next_at: new Date().toISOString(),
+        last_error: null,
+        external_ref: null,
+        parent_outbox_id: null,
+        first_attempt_at: null,
+        first_delivery_at: null,
+      })
+      .execute();
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>((input) => {
+      sent.push(new URL(input instanceof Request ? input.url : input).href);
+      return Promise.resolve(Response.json({ id: 'prov-1' }));
+    });
+    const ctx: ModuleContext<Store> = {
+      ...loaded,
+      config,
+      store,
+      log: pino({ level: 'silent' }),
+      clock: { now: () => Date.now() },
+      logCall: (_call, fn) => fn(),
+      state: () => 'ready',
+    };
+    const module = createOutboxModule(ctx, undefined, { fetch: fetcher });
+    const controller = new AbortController();
+    try {
+      await module.start(controller.signal);
+      await expect.poll(() => sent).toEqual(['http://provider.test.invalid/sessions/prov-1/send']);
+    } finally {
+      controller.abort();
+      await module.stop();
+      await store.close();
+    }
+  });
+});

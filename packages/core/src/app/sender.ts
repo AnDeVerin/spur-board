@@ -4,6 +4,7 @@ import { SCAN_PENDING, scanTransaction } from './secrets.ts';
 // in flight. The daemon calls `recover()` once on start, then `tick()` on its schedule.
 import {
   formatInstant,
+  sessionSourceLabel,
   SPACE_IDS,
   reviewsSpaceConfigured,
   type ConnectionState,
@@ -811,6 +812,11 @@ export function createSender(options: SenderOptions): Sender {
       await row.set({ state: 'post_failed', ...patch }).execute();
       await setComment(trx, body, { delivery_state: 'post_failed' });
     };
+    /** How the texts name the doorbell's session source: Spur, or the session provider. */
+    const sourceLabel = async () =>
+      body.kind === 'doorbell'
+        ? sessionSourceLabel(await readSessionSource(trx, options.config, body.payload.session))
+        : 'Spur';
     /** Kills a ring Spur will not take and ends its notification. */
     const endRing = async (reason: string) => {
       await kill(trx, [c.id], reason);
@@ -946,7 +952,7 @@ export function createSender(options: SenderOptions): Sender {
         }
         // A doorbell has no space and no health row: Spur silent for the window ends the ring.
         if (space === null && at - firstAt >= RETRY_WINDOW_MS) {
-          return endRing(`no answer from Spur for 30 min: ${lastError}`);
+          return endRing(`no answer from ${await sourceLabel()} for 30 min: ${lastError}`);
         }
         await row
           .set({
@@ -962,7 +968,7 @@ export function createSender(options: SenderOptions): Sender {
         return;
       }
       case 'rejected':
-        return endRing(error ?? 'rejected by Spur');
+        return endRing(error ?? `rejected by ${await sourceLabel()}`);
       case 'failed': {
         if (outcome.scope === 'message' || space === null) {
           return postFailed({ last_error: outcome.reason });

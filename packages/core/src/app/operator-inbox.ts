@@ -1,5 +1,8 @@
 import {
+  SPUR_SOURCE_ID,
   isSessionSource,
+  sessionSourceLabel,
+  sessionSourceName,
   RESERVED_PROJECT,
   SPUR_REQUEST_TIMEOUT,
   type Config,
@@ -139,7 +142,7 @@ function observationAction(item: Item, { agentHeld }: ActionContext): string {
     if (session === '') return OBSERVATION_FALLBACK;
     return rest.slice(last + 1) === 'worker_vanished'
       ? WORKER_ENDED
-      : `check session ${session} in Spur`;
+      : `check session ${session} in ${sessionSourceLabel(item.source ?? SPUR_SOURCE_ID)}`;
   }
   return stalledReviewAction(key) ?? OBSERVATION_FALLBACK;
 }
@@ -189,7 +192,7 @@ function capitalized(text: string): string {
 }
 
 function serviceOf(source: string): string | undefined {
-  if (isSessionSource(source)) return 'Spur';
+  if (isSessionSource(source)) return sessionSourceLabel(source);
   if (
     source.startsWith('github:') ||
     source.startsWith('github-issues:') ||
@@ -272,20 +275,27 @@ function sourceText(
   const spurTimedOut =
     reason === 'stale' && isSessionSource(source) && state?.failure_code === SPUR_REQUEST_TIMEOUT;
   const problem = spurTimedOut ? 'answered slower than the timeout' : PROBLEMS[reason];
+  // This release has no provider token: an extra source's auth failure points at its entry.
+  const providerEntry = `the provider and the adapters.sessionSources entry ${sessionSourceName(source)}`;
+  const extra = isSessionSource(source) && source !== SPUR_SOURCE_ID;
   const thing =
     reason === 'auth'
-      ? `the ${service} token`
+      ? extra
+        ? providerEntry
+        : `the ${service} token`
       : reason === 'config'
         ? `the ${source} settings in the board config`
         : reason === 'stale' && isSessionSource(source)
           ? spurTimedOut
             ? 'tracked session count and host load'
-            : 'the Spur daemon'
+            : extra
+              ? providerEntry
+              : 'the Spur daemon'
           : undefined;
   if (problem === undefined || thing === undefined) return stored;
   const message = state?.blind_message ?? null;
   return {
-    condition: `${service} ${problem}${message === null ? '' : ` (${message})`}`,
+    condition: capitalized(`${service} ${problem}${message === null ? '' : ` (${message})`}`),
     action: `check ${thing}`,
   };
 }

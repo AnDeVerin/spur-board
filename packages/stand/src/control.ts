@@ -44,7 +44,7 @@ export interface ControlRoutes {
   slackClick(body: { message: number; button: string; text?: string }): Promise<RouteResult>;
   /** Posts a new operator message in the orchestrators channel; queued with `reset`. */
   slackPost(body: { text: string }): Promise<RouteResult>;
-  /** One verb on one fake system; only `spur` is queued with `poll` and `reset`. */
+  /** One verb on one fake system; only `spur` and `provider` are queued with `poll` and `reset`. */
   fake(body: { system: string; verb: string; args: unknown }): Promise<RouteResult>;
   /** 200 with an empty log, 409 otherwise; never queued. */
   violations(): Promise<RouteResult>;
@@ -228,10 +228,10 @@ export async function startControl(options: {
       if (typeof system !== 'string' || typeof verb !== 'string')
         throw new HttpError(400, 'Send { system, verb, args }.');
       const run = () => options.routes.fake({ system, verb, args });
-      // A reset replaces the fake Spur, so it waits its turn. The other fakes outlive a reset and
-      // must answer beside a poll they hold. `fail clear` affects later requests only: a request
-      // already held waits for its abort, the poll bound or shutdown.
-      result = await (system === 'spur' ? queued(run) : run());
+      // A reset replaces the fake Spur and the fake provider, so they wait their turn. The other
+      // fakes outlive a reset and must answer beside a poll they hold. `fail clear` affects later
+      // requests only: a request already held waits for its abort, the poll bound or shutdown.
+      result = await (system === 'spur' || system === 'provider' ? queued(run) : run());
     } else if (path === '/violations') {
       result = await options.routes.violations();
     } else if (path === '/fake/slack/outbox') {

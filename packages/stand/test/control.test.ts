@@ -532,6 +532,8 @@ describe('control endpoint', () => {
       expect(calls).toContain('reset');
     });
     const queued = call('/fake', '{"system":"spur","verb":"session","args":{"id":"s1"}}');
+    // A reset replaces the fake provider too, so its verbs wait in the same queue.
+    const provider = call('/fake', '{"system":"provider","verb":"inspect"}');
     // Violations runs outside the queue, so it answers while the reset still holds it.
     expect((await call('/violations', '{}')).status).toBe(409);
     expect(fake).not.toHaveBeenCalled();
@@ -539,10 +541,12 @@ describe('control endpoint', () => {
     first.resolve({ status: 200, body: {} });
     expect((await reset).status).toBe(200);
     expect((await queued).status).toBe(200);
+    expect((await provider).status).toBe(200);
     expect(calls).toEqual([
       'reset',
       'violations',
       'fake {"system":"spur","verb":"session","args":{"id":"s1"}}',
+      'fake {"system":"provider","verb":"inspect","args":{}}',
     ]);
   });
 

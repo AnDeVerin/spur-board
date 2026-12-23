@@ -34,8 +34,9 @@ is selected once configuration arrives. Back and Forward restore both layers.
   or task link; unsafe/missing destinations stay plain, outside Tab order.
   Long labels truncate with full accessible text and hover titles. Links use
   the focus ring; text brightens on hover, focus within and touch.
-  Pull requests written `<owner>/<repo>#<n>` open GitHub. Sessions open
-  `<web.spurUiOrigin>/sessions/<session id>`; without that origin they stay plain.
+  Pull requests written `<owner>/<repo>#<n>` open GitHub. Spur sessions open
+  `<web.spurUiOrigin>/sessions/<session id>`; without that origin they stay plain, as a session
+  provider's sessions always do.
   Extra tickets, and the current one without a matching held card, use these ref rules:
   `<owner>/<repo>#<n>` opens GitHub; a Jira key such as `PROJ-12` uses the project's
   `ticketBrowseBase` only when its prefix before `-<number>` matches the task's, ignoring case.

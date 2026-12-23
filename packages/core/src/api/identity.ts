@@ -1,4 +1,12 @@
-import { SESSION_STATUSES, actorIdSchema, type ActorId, type Config } from '@spur-board/contracts';
+import {
+  SESSION_STATUSES,
+  acceptsSession,
+  actorIdSchema,
+  projectSessionSource,
+  sessionSourceForId,
+  type ActorId,
+  type Config,
+} from '@spur-board/contracts';
 import type { Store } from '../store/store.ts';
 import { CommandError } from '../app/commands.ts';
 import { sessionEnded } from '../app/comment-readers.ts';
@@ -50,11 +58,19 @@ export async function identifyCaller(
     }
     const snapshot = await ports.store.db
       .selectFrom('session_snapshot')
-      .select(['spur_project', 'ended_at', 'raw_state', 'state'])
+      .select(['spur_project', 'ended_at', 'raw_state', 'state', 'source'])
       .where('id', '=', session)
       .executeTakeFirst();
     if (snapshot !== undefined) {
       if (sessionEnded(snapshot)) throw new CommandError('forbidden', 'The session has ended.');
+      // A session whose project moved to another source no longer belongs to its source.
+      const project = snapshot.spur_project;
+      if (!acceptsSession(ports.config, snapshot.source, { id: session, project })) {
+        throw new CommandError(
+          'forbidden',
+          `Session ${session} comes from session source ${snapshot.source}, which no longer takes the sessions of Spur project "${project}".`,
+        );
+      }
       return { actor: sessionActor(snapshot.spur_project, session, ports.config) };
     }
     let live: LiveSession | null;
@@ -74,6 +90,15 @@ export async function identifyCaller(
     }
     if (live.status === 'completed' || live.status === 'killed') {
       throw new CommandError('forbidden', 'The session has ended.');
+    }
+    // The source that owns the id answered; its project must take its sessions from that source.
+    const assigned = projectSessionSource(ports.config, live.project);
+    const owner = sessionSourceForId(ports.config, session);
+    if (assigned !== undefined && assigned !== owner) {
+      throw new CommandError(
+        'forbidden',
+        `Session ${session} comes from session source ${owner}, but Spur project "${live.project}" takes its sessions from ${assigned}.`,
+      );
     }
     return { actor: sessionActor(live.project, session, ports.config) };
   }

@@ -238,6 +238,27 @@ describe('stand fake spur', () => {
   });
 });
 
+describe('stand fake provider', () => {
+  it('sends a provider session to the stand', async () => {
+    const dir = await stubStand({ status: 200, body: { total: 0, items: [] } });
+    const result = await runCli(['fake', 'provider', 'session', 'prov-1', '--home', dir]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake).toHaveBeenCalledExactlyOnceWith({
+      system: 'provider',
+      verb: 'session',
+      args: { id: 'prov-1' },
+    });
+  });
+
+  it('exits 2 on a missing verb without calling the stand', async () => {
+    const dir = await stubStand({ status: 200, body: { total: 0, items: [] } });
+    const result = await runCli(['fake', 'provider', '--home', dir]);
+    expect(result.code).toBe(2);
+    expect(result.stderr.split('\n')[0]).toMatch(/fake provider needs a verb/);
+    expect(fake).not.toHaveBeenCalled();
+  });
+});
+
 describe('stand fake host', () => {
   it.each([
     ['a trailing --home', (dir: string) => ['fake', 'host', 'disk', '95', '/', '--home', dir]],

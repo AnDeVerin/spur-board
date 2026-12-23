@@ -7,7 +7,7 @@ Part of [Operator inbox items](how-board-works-inbox.md).
 <!-- prettier-ignore-start -->
 | Kind | Condition | Action | Severity | Clears when | URL |
 | --- | --- | --- | --- | --- | --- |
-| `board_observation` `source:` | a source is blind. Stale Spur shows path, elapsed time and limit if its latest poll timed out | for a Spur timeout, check tracked session count and host load. Otherwise follow the item's guidance | failure | reads resume. Dismissed timeouts stay closed across recovery | GitHub or Jira REST docs if applicable |
+| `board_observation` `source:` | a source is blind, a session provider `sessions:<name>` included, named as `Session provider <name>`. Stale Spur shows path, elapsed time and limit if its latest poll timed out | for a Spur timeout, check tracked session count and host load. Otherwise follow the item's guidance | failure | reads resume. Dismissed timeouts stay closed across recovery | GitHub or Jira REST docs if applicable |
 | `board_observation` `default-branch:` | the default branch is red; [how it is read](how-board-works-observation-rules.md#red-default-branch). Off: `watchDefaultBranch: false` | open the run, then fix or revert | failure | green, including after a rerun | run or status target, kept after handling |
 | `board_observation` `pr-outcome:` | a linked PR closed unmerged or vanished | check the PR, then close the item or archive the task | attention | the PR is seen again or you close the item; unlinking does not clear it | stored target |
 | `board_observation` `lookup:` | the ticket lookup failed | check the tracker ticket, then close the item or archive the task | attention | a lookup succeeds or you close the item | stored target |

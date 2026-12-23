@@ -36,6 +36,7 @@ import { runCli, type CliIo } from '../../cli/src/cli.ts';
 import type {} from '../../testkit/src/global-setup.ts';
 import { readManifest, standManifest, type StandManifest } from '../src/manifest.ts';
 import { roleEnv, type StandRole } from '../src/roles.ts';
+import { SCENARIOS, type Scenario } from '../src/scenarios/index.ts';
 import {
   pickWebPort,
   retryWebPort,
@@ -445,7 +446,7 @@ async function fake(
 
 interface Inspected {
   instanceId: string;
-  sessions: { id: string }[];
+  sessions: { id: string; project?: string }[];
   rules: Record<string, unknown>;
   requests: { method: string; path: string }[];
   sends: { session: string; message: string }[];
@@ -1499,6 +1500,91 @@ describe('stand', () => {
     const unknown = await control(manifest, '/poll', { source: 'nope' });
     expect(unknown.status).toBe(400);
     expect((unknown.body as { sources: string[] }).sources.sort()).toEqual(SOURCES);
+  }, 60_000);
+
+  it('poll, wait and a restore follow the session sources of the session-provider scenario', async () => {
+    stand = await startStand({ root, port: 0, env: {}, osHome, scenario: 'session-provider' });
+    const manifest = stand.manifest();
+    checked = manifest;
+    await waitFor(manifest, 'scenario');
+    const polled = await control(manifest, '/poll', { source: 'sessions:provider' });
+    expect(polled.status, JSON.stringify(polled.body)).toBe(200);
+    const { outcomes } = polled.body as { outcomes: { source: string; outcome: string }[] };
+    expect(outcomes).toContainEqual({ source: 'sessions:provider', outcome: 'delivered' });
+    const unknown = await control(manifest, '/poll', { source: 'nope' });
+    expect(unknown.status).toBe(400);
+    expect((unknown.body as { sources: string[] }).sources.sort()).toEqual(
+      [...SOURCES, 'sessions:provider'].sort(),
+    );
+    await waitFor(manifest, 'sources-polled');
+
+    // Without its row the provider is what sources-polled still misses.
+    const store = openStore(join(manifest.home, 'board.sqlite'));
+    try {
+      await store.db.deleteFrom('source_state').where('source', '=', 'sessions:provider').execute();
+    } finally {
+      await store.close();
+    }
+    const missing = await control(manifest, '/wait', {
+      condition: 'sources-polled',
+      timeoutMs: 0,
+    });
+    expect(missing.status).toBe(504);
+    expect(missing.body).toMatchObject({ diagnostics: { missing: ['sessions:provider'] } });
+    await waitFor(manifest, 'sources-polled');
+
+    const reset = await control(manifest, '/reset');
+    expect(reset.status, JSON.stringify(reset.body)).toBe(200);
+    expect(reset.body).toMatchObject({ snapshot: 'restored' });
+    const restored = await control(manifest, '/fake', {
+      system: 'provider',
+      verb: 'inspect',
+      args: {},
+    });
+    expect((restored.body as Inspected).sessions).toContainEqual(
+      expect.objectContaining({ id: 'prov-1', project: 'stand-remote' }),
+    );
+    expect((await inspect(manifest)).sessions.map(({ id }) => id)).not.toContain('prov-1');
+  }, 90_000);
+
+  it('lists a request the fake provider does not model under system provider', async () => {
+    const provider = SCENARIOS.find(({ name }) => name === 'session-provider');
+    if (provider?.config?.adapters === undefined) throw new Error('no session-provider config');
+    const drifted: Scenario = {
+      ...provider,
+      name: 'provider-drift',
+      config: {
+        ...provider.config,
+        adapters: {
+          sessionSources: [
+            { name: 'provider', baseUrl: 'http://provider.stand.invalid/drift', idPrefix: 'prov-' },
+          ],
+        },
+      },
+      seed: () => Promise.resolve({}),
+      settled: () => Promise.resolve({ ok: true }),
+    };
+    stand = await startStand({
+      root,
+      port: 0,
+      env: {},
+      osHome,
+      scenarios: [drifted],
+      scenario: 'provider-drift',
+    });
+    const manifest = stand.manifest();
+    expect((await poll(manifest))['sessions:provider']).toBe('failed');
+    const log = await control(manifest, '/violations');
+    expect(log.status).toBe(409);
+    expect(log.body).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          system: 'provider',
+          path: expect.stringMatching(/^\/drift\/sessions/) as unknown,
+          reason: 'route',
+        }),
+      ]) as unknown,
+    });
   }, 60_000);
 
   it('posts a question to the fake Slack and a click answers it', async () => {

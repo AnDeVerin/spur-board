@@ -85,7 +85,13 @@ export function slackSettings(
 export function createOutboxModule(
   ctx: ModuleContext<Store>,
   gateway?: Gateway,
-  options: { spur?: SpurPort; tickMs?: number; jitterMs?: number } = {},
+  options: {
+    spur?: SpurPort;
+    /** The fetch of the session send port built from the loaded config when `spur` is absent. */
+    fetch?: typeof fetch;
+    tickMs?: number;
+    jitterMs?: number;
+  } = {},
 ): Module & {
   /** Reconciles due doorbells, then runs one sender tick behind any active one. */
   pulse(): Promise<void>;
@@ -94,7 +100,9 @@ export function createOutboxModule(
   /** The gateway's connection state in this run, without waiting for a tick or a write. */
   liveConnections(): ReturnType<Sender['liveConnections']>;
 } {
-  const spur = options.spur ?? createSessionSendPort(ctx.config);
+  const spur =
+    options.spur ??
+    createSessionSendPort(ctx.config, options.fetch === undefined ? {} : { fetch: options.fetch });
   const sender = createSender({
     store: ctx.store,
     ...(gateway === undefined ? {} : { gateway }),

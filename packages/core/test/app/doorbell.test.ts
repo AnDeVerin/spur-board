@@ -1107,6 +1107,30 @@ describe('role addressed doorbells', () => {
     expect(ctx.sent).toEqual([]);
   });
 
+  it('names the session provider, not Spur, when its ring gets no answer for 30 min', async () => {
+    const ctx = await setup();
+    await workerBlock(ctx.store);
+    await ctx.store.db
+      .updateTable('session_snapshot')
+      .set({ source: 'sessions:provider' })
+      .where('id', '=', 'worker-1')
+      .execute();
+    ctx.failAlways(true);
+    for (let minute = 0; minute <= 30; minute++) {
+      await ctx.ring();
+      await ctx.sender.tick();
+      ctx.advance(60_000);
+    }
+    expect(await doorbells(ctx)).toEqual([
+      expect.objectContaining({
+        state: 'dead',
+        last_error: 'no answer from session provider provider for 30 min: spur send failed',
+      }),
+    ]);
+    const [event] = await undelivered(ctx);
+    expect(event?.reason).toMatch(/^no answer from session provider provider for 30 min/);
+  });
+
   it('keeps the notification ringing when a ring it no longer points at fails', async () => {
     const ctx = await setup();
     await workerBlock(ctx.store);

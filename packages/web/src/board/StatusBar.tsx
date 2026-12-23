@@ -11,7 +11,7 @@ import {
 import { footerVersion } from '../lib/version.ts';
 import type { BoardData } from './data.ts';
 import { formatDataTime, withParam } from './model.ts';
-import { hostAlert, indicators, type ServiceName } from './services.ts';
+import { hostAlert, indicators, type BarKey } from './services.ts';
 import { ServicesPanel, type ScrollRequest } from './ServicesPanel.tsx';
 import styles from './StatusBar.module.css';
 
@@ -63,7 +63,7 @@ export function StatusBar({
       trigger.current?.focus();
     wasOpen.current = open;
   }, [open]);
-  const show = (service?: ServiceName) => {
+  const show = (service?: BarKey) => {
     if (!open) {
       history.pushState(null, '', withParam(location.search, 'open', OPEN));
       setOpen(true);

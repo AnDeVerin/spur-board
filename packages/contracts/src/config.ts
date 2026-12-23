@@ -281,6 +281,12 @@ const spurProject = z.strictObject({
     .describe(
       'The emoji shortcode, such as :owl:, shown on those messages instead of the role icon. Every entry of the same Spur project sets the same value or leaves it out.',
     ),
+  sessionSource: z
+    .string()
+    .optional()
+    .describe(
+      'The adapters.sessionSources name the sessions of this project come from; left out, they come from Spur. Every entry of the same Spur project sets the same value or leaves it out. Not allowed for role operator. Changing it ends the live sessions of the project as vanished.',
+    ),
 });
 
 const DEFAULT_CYCLE_LIMIT = 10;
@@ -979,6 +985,54 @@ const spurAdapterSection = z
   })
   .prefault({});
 
+/** Session source names taken by the status bar buttons and panel boxes. */
+const RESERVED_SESSION_SOURCE_NAMES = ['spur', 'daemon', 'github', 'jira', 'slack', 'host'];
+
+/** One extra session source: another provider that answers the Spur session API. */
+const sessionSourceEntry = z.strictObject({
+  name: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, 'Expected a name of lowercase letters, digits and -')
+    .refine((name) => !RESERVED_SESSION_SOURCE_NAMES.includes(name), {
+      error: (issue) =>
+        `Session source name ${JSON.stringify(issue.input)} is reserved: ${RESERVED_SESSION_SOURCE_NAMES.join(', ')} name status bar services`,
+    })
+    .describe(
+      'The name of the session source. The board polls it as source sessions:<name>, and a projects[].spurProjects or spurProjects entry names it in sessionSource. spur, daemon, github, jira, slack and host are reserved.',
+    ),
+  baseUrl: z
+    .url({ protocol: /^https?$/ })
+    .describe(
+      'Base URL of the provider HTTP API. It answers the Spur session API: the session list, session detail, the feed and send.',
+    ),
+  idPrefix: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]+$/, 'Expected a non-empty prefix of letters, digits, ., _ and -')
+    .describe(
+      'The prefix every session id of this source starts with, such as prov-. A session id with this prefix belongs to this source and to no other, and Spur owns every id no prefix matches. No prefix may be a prefix of another.',
+    ),
+  intervalMs: pollIntervalMs(15_000),
+});
+
+const sessionSourcesSection = z
+  .array(sessionSourceEntry)
+  .superRefine((items, ctx) => {
+    rejectDuplicates(items, 'name', 'session source name', ctx);
+    items.forEach((item, i) => {
+      const other = items.find((it, j) => j !== i && item.idPrefix.startsWith(it.idPrefix));
+      if (other === undefined) return;
+      ctx.addIssue({
+        code: 'custom',
+        path: [i, 'idPrefix'],
+        message: `Session source ${JSON.stringify(item.name)} idPrefix ${JSON.stringify(item.idPrefix)} starts with idPrefix ${JSON.stringify(other.idPrefix)} of ${JSON.stringify(other.name)}: prefixes must not nest`,
+      });
+    });
+  })
+  .default([])
+  .describe(
+    'Session sources the board reads next to Spur, each polled as source sessions:<name>. A session project with sessionSource <name> takes its sessions from that source only; a session or feed entry with a foreign id prefix or project is dropped with one warning. Moving a project to another source ends its live sessions as vanished. Before board rollback to a release without session providers, remove these keys and every sessionSource and restart the board once, so the removed sources are retired and their sessions ended.',
+  );
+
 function isTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en', { timeZone: tz });
@@ -1016,6 +1070,9 @@ const boardWideEntry = z.strictObject({
   ),
   icon: spurProject.shape.icon.describe(
     'The emoji shortcode, such as :owl:, shown on those messages instead of the role icon. An entry of the same Spur project under projects[].spurProjects sets the same value or leaves it out.',
+  ),
+  sessionSource: spurProject.shape.sessionSource.describe(
+    'The adapters.sessionSources name the sessions of this project come from; left out, they come from Spur. An entry of the same Spur project under projects[].spurProjects sets the same value or leaves it out. Not allowed for role operator. Changing it ends the live sessions of the project as vanished.',
   ),
 });
 
@@ -1458,6 +1515,7 @@ const configObject = z.strictObject({
   adapters: z
     .strictObject({
       spur: spurAdapterSection,
+      sessionSources: sessionSourcesSection,
       github: adapterSection(60_000),
       githubIssues: adapterSection(120_000),
       jira: adapterSection(120_000),
@@ -1544,6 +1602,7 @@ function boardWideCopy(entry: BoardWideEntry): SpurProjectConfig {
     ...(entry.shortName === undefined ? {} : { shortName: entry.shortName }),
     ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
     ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+    ...(entry.sessionSource === undefined ? {} : { sessionSource: entry.sessionSource }),
   };
 }
 
@@ -1609,11 +1668,11 @@ function expandBoardWide(config: ConfigObject): ConfigObject {
 }
 
 /** The Slack identity fields every entry of one Spur project shares. */
-const IDENTITY_FIELDS = ['shortName', 'displayName', 'icon'] as const;
+const IDENTITY_FIELDS = ['shortName', 'displayName', 'icon', 'sessionSource'] as const;
 
 /**
  * Every entry of one Spur project, top-level and under each board project alike, sets the same
- * shortName, displayName and icon or leaves it out (`checkSpurProjectIdentities`); fill the
+ * shortName, displayName, icon and sessionSource or leaves it out (`checkSpurProjectIdentities`); fill the
  * values another entry of the name sets into each entry that leaves them out.
  */
 function fillSpurProjectIdentities(config: ConfigObject): ConfigObject {
@@ -1652,8 +1711,8 @@ function fillSpurProjectIdentities(config: ConfigObject): ConfigObject {
 
 /**
  * One Spur project has one Slack identity across the board: a shortName names one Spur project,
- * and entries of the same Spur project set the same shortName, displayName and icon or leave it
- * out. Walks board projects in config order, then top-level entries; each issue is on the later
+ * and entries of the same Spur project set the same shortName, displayName, icon and
+ * sessionSource or leave it out. Walks board projects in config order, then top-level entries; each issue is on the later
  * entry.
  */
 function checkSpurProjectIdentities(config: ConfigObject, ctx: z.RefinementCtx): void {
@@ -1700,6 +1759,42 @@ function checkSpurProjectIdentities(config: ConfigObject, ctx: z.RefinementCtx):
         code: 'custom',
         path: [...path, field],
         message: `Spur project ${JSON.stringify(spur.name)} sets ${field} ${JSON.stringify(earlier.value)} in ${earlier.label} and ${JSON.stringify(value)} in ${label}: set the same value or leave it out of one`,
+      });
+    }
+  }
+}
+
+/**
+ * Every `sessionSource` names an `adapters.sessionSources` entry, and no operator entry takes
+ * its sessions from one: set on itself or on another entry of the same Spur project.
+ */
+function checkSessionSources(config: ConfigObject, ctx: z.RefinementCtx): void {
+  const names = new Set(config.adapters.sessionSources.map((source) => source.name));
+  const entries = [
+    ...config.projects.flatMap((project, i) =>
+      project.spurProjects.map((spur, j) => ({ spur, path: ['projects', i, 'spurProjects', j] })),
+    ),
+    ...config.spurProjects.map((spur, i) => ({ spur, path: ['spurProjects', i] })),
+  ];
+  const effective = new Map<string, string>();
+  for (const { spur } of entries) {
+    if (spur.sessionSource !== undefined && !effective.has(spur.name))
+      effective.set(spur.name, spur.sessionSource);
+  }
+  for (const { spur, path } of entries) {
+    if (spur.sessionSource !== undefined && !names.has(spur.sessionSource)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, 'sessionSource'],
+        message: `Unknown session source ${JSON.stringify(spur.sessionSource)}: add it to adapters.sessionSources or leave sessionSource out for Spur`,
+      });
+    }
+    const source = effective.get(spur.name);
+    if (spur.role === 'operator' && source !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, spur.sessionSource === undefined ? 'role' : 'sessionSource'],
+        message: `Operator ${JSON.stringify(spur.name)} cannot take its sessions from session source ${JSON.stringify(source)}: an operator's sessions come from Spur`,
       });
     }
   }
@@ -1791,6 +1886,7 @@ function checkTurnTimings(config: ConfigObject, ctx: z.RefinementCtx): void {
  */
 export const configSchema = configObject
   .superRefine(checkSpurProjectIdentities)
+  .superRefine(checkSessionSources)
   .superRefine(checkBoardWideAgainstProjects)
   .superRefine(checkTurnTimings)
   .superRefine((config, ctx) => {
