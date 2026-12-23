@@ -314,7 +314,8 @@ secrets can still be served with the right one. The address limit caps refusals 
 secret, not this limit, is what keeps a secret from being guessed. An idle connection is closed
 after 5 seconds between requests, so idle clients do not hold the connections.
 
-A 429 answer has a `Retry-After` header in whole seconds. Wait at least that long, then send the
+A 429 answer has a `Retry-After` header in whole seconds, and the listener closes the connection
+after it, so a client held at a limit does not hold one of the `connections`. Wait at least that long, then send the
 same request again.
 
 ## Errors

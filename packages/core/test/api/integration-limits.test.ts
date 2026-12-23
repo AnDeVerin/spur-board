@@ -248,7 +248,59 @@ describe('connections', () => {
   });
 });
 
+/**
+ * One keep-alive request on its own raw connection: the answer's head, and whether the server
+ * closed the connection within `waitMs` after answering.
+ */
+async function keepAliveCall(target: Target, bearer: string, waitMs = 300) {
+  const { socket, read } = connect(
+    target,
+    `POST /v1/ops/status.get HTTP/1.1\r\nHost: ${hostOf(target)}\r\nAuthorization: Bearer ${bearer}\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{"input":{}}`,
+  );
+  let text = '';
+  socket.on('data', (chunk: string) => (text += chunk));
+  await vi.waitFor(
+    () => {
+      expect(text).toContain('\r\n\r\n');
+    },
+    { interval: 10 },
+  );
+  const closed = await Promise.race([
+    read.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), waitMs)),
+  ]);
+  socket.destroy();
+  const head = (text.split('\r\n\r\n')[0] ?? '').toLowerCase();
+  return { head, closed };
+}
+
 describe('requests', () => {
+  it('closes the connection after a token or source 429 and keeps it after a 200', async () => {
+    const store = await seededStore();
+    await approvedToken(store);
+    const { app } = integrationApp(store, {
+      config: withLimits({ integrationRequestsPerMinute: 1, sourceRequestsPerMinute: 1 }),
+    });
+    const target = await listening(app);
+    const served = await keepAliveCall(target, SECRET);
+    expect(served.head).toMatch(/^http\/1\.1 200 /);
+    expect(served.head).toContain('\r\nconnection: keep-alive');
+    expect(served.closed).toBe(false);
+    for (const bearer of [SECRET, 'wrong-1', 'wrong-2']) {
+      const answer = await keepAliveCall(target, bearer);
+      if (bearer === 'wrong-1') {
+        // The source's first refused bearer is a plain 403 and keeps the connection.
+        expect(answer.head).toMatch(/^http\/1\.1 403 /);
+        expect(answer.closed).toBe(false);
+        continue;
+      }
+      expect(answer.head, bearer).toMatch(/^http\/1\.1 429 /);
+      expect(answer.head).toContain('\r\nretry-after: ');
+      expect(answer.head).toContain('\r\nconnection: close');
+      expect(answer.closed, bearer).toBe(true);
+    }
+  });
+
   it('answers 500 unexpected past requestTimeoutMs and frees the slot', async () => {
     const gate = await gatedBoard();
     const { app, logError } = integrationApp(gate.store, {

@@ -59,8 +59,10 @@ interface RequestState {
 /** One answer for a mutation, an unlisted or unknown operation and an unknown route. */
 const notServed = () => new CommandError('not_found', 'This route is not available.');
 
+/** A 429 that also ends the connection, so a client held at a limit frees its connection slot. */
 function overLimit(reply: FastifyReply, seconds: number, hint: string): never {
   reply.header('retry-after', String(seconds));
+  reply.header('connection', 'close');
   throw new CommandError('rate_limited', hint);
 }
 
