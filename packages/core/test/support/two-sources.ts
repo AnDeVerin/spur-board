@@ -92,7 +92,7 @@ export function boardConfig(options: BoardOptions = {}): Config {
 const projectOf = (key: string): ProjectId => (key.startsWith('o/x#') ? 'remote' : 'demo');
 const issueUrl = (key: string) => `https://github.com/${key.replace('#', '/issues/')}`;
 
-export function ticketFacts(key: string, status = 'open', inFilter = true): TicketFacts {
+function ticketFacts(key: string, status = 'open', inFilter = true): TicketFacts {
   return {
     trackerId: `github-issues:${projectOf(key)}:${REPOS[projectOf(key)]}`,
     id: `node-${key}`,
@@ -131,7 +131,7 @@ export function session(
   };
 }
 
-export const stores: Store[] = [];
+const stores: Store[] = [];
 afterEach(async () => {
   for (const store of stores.splice(0)) await store.close();
 });
