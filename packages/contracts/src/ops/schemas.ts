@@ -25,6 +25,7 @@ import {
 import { gateConditionSchema } from './gate-condition-schema.ts';
 import { holdField } from './hold-view-schema.ts';
 import { moveViewSchema } from './move-view-schema.ts';
+import { sessionSourceField } from './source-view-schema.ts';
 import * as turns from './turn-schemas.ts';
 
 // Shapes several operations return. Every object is strict and every field is described, so the
@@ -274,6 +275,7 @@ export const itemViewSchema = z
 export const statusSessionFactsSchema = z
   .strictObject({
     ...sessionFactsSchema.shape,
+    source: sessionSourceField,
     links: z
       .array(
         z.strictObject({
@@ -293,6 +295,9 @@ export const linkViewSchema = z
       .enum(['worker', 'other', 'orchestrator'])
       .nullable()
       .describe('Session role; null for a pull request or ticket.'),
+    source: sessionSourceField.describe(
+      'Session source id, such as spur or sessions:<name>; present only for a session, and absent from an older daemon.',
+    ),
     state: z
       .enum(PR_STATES)
       .optional()
@@ -428,7 +433,12 @@ export const statusTaskSchema = taskViewSchema
           )
           .describe('Effective PR navigation, including links not yet observed.'),
         sessions: z
-          .array(z.strictObject({ id: z.string().min(1).describe('Stored session ID.') }))
+          .array(
+            z.strictObject({
+              id: z.string().min(1).describe('Stored session ID.'),
+              source: sessionSourceField,
+            }),
+          )
           .describe('Effective linked session IDs; clients build session URLs.'),
       })
       .describe('Navigation links, always present in compact and detailed rows.'),

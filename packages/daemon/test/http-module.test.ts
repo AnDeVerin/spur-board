@@ -2153,6 +2153,7 @@ describe('live session lookup', () => {
     const config = {
       adapters: {
         spur: { baseUrl: 'http://127.0.0.1:4310/spur/', intervalMs: 15_000 },
+        sessionSources: [],
         github: { intervalMs: 60_000 },
         githubIssues: { intervalMs: 120_000 },
         jira: { intervalMs: 120_000 },

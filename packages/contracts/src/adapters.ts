@@ -485,7 +485,9 @@ export const MIRROR_FAILURES: Record<MirrorFailureCode, { meaning: string; fix: 
  *   tracker and id, a session by id); a `not_found` or `no_access` entity has none, so a missed
  *   fetch never reads as absence. A per-entity outcome does not clear `complete`. A requested
  *   session that answers 404 is reported as `not_found` with no item; it counts as resolved,
- *   and core records it as `vanished` at once, outside the gone-after-polls count. An `ok` item
+ *   and core records it as `vanished` at once, outside the gone-after-polls count. A requested
+ *   session whose answer the source does not own (a foreign id prefix or project) is
+ *   `not_found` with no item too, whether the listing or a detail read returned it. An `ok` item
  *   may carry the facts of the adapter's own earlier read when a lighter read in this poll shows
  *   the entity unchanged. A ref whose read failed or was deferred is `no_access` in an
  *   incomplete batch.

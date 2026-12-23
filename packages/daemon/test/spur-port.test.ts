@@ -166,6 +166,7 @@ describe('session send port', () => {
   const adapters = (baseUrl: string) => ({
     adapters: {
       spur: { baseUrl, intervalMs: 15_000 },
+      sessionSources: [],
       github: { intervalMs: 60_000 },
       githubIssues: { intervalMs: 120_000 },
       jira: { intervalMs: 120_000 },

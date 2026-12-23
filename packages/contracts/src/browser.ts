@@ -39,7 +39,7 @@ import { latestSubmissionSchema } from './ops/turn-schemas.ts';
 import { errorDetailSchema } from './error-envelopes.ts';
 export { successEnvelopeSchema } from './error-envelopes.ts';
 export { prSourceId } from './adapters.ts';
-export { isSessionSource } from './session-sources.ts';
+export { SPUR_SOURCE_ID, isSessionSource, sessionSourceName } from './session-sources.ts';
 export { JIRA_PROJECT_KEY, REF_NUMBER } from './ids.ts';
 export { HOST_USAGE_LEVELS, hostUsageLevel, type HostUsageLevel } from './host-usage.ts';
 export const problemSchema = errorDetailSchema.extend({

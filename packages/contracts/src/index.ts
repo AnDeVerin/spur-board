@@ -251,9 +251,14 @@ export {
 export { apiBaseUrl } from './urls.ts';
 export { formatDuration, formatDurationExact, formatInstant } from './time-text.ts';
 export {
+  SESSION_SOURCE_PREFIX,
   SPUR_SOURCE_ID,
+  acceptsSession,
   isSessionSource,
+  projectSessionSource,
   sessionSource,
+  sessionSourceForId,
+  sessionSourceName,
   sessionSources,
   type SessionSource,
 } from './session-sources.ts';
