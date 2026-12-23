@@ -1,4 +1,4 @@
-import { apiBaseUrl } from '@spur-board/contracts';
+import { apiBaseUrl, sessionSource, type Config } from '@spur-board/contracts';
 import { SpurRejectedError, type SpurPort } from '@spur-board/core';
 import { z } from 'zod';
 
@@ -34,13 +34,16 @@ export async function spurErrorText(response: Response): Promise<string | null> 
   }
 }
 
-/** Send a doorbell through the Spur HTTP API; runs no executable, so PATH does not matter. */
+/**
+ * Send a doorbell through the Spur HTTP API at `baseUrl`; runs no executable, so PATH does not
+ * matter. `createSessionSendPort` picks the address per session source.
+ */
 export function createSpurPort(options: {
   baseUrl: string;
   timeoutMs?: number;
   /** Replaces the global `fetch`; the stand passes its in-process fake here. */
   fetch?: typeof fetch;
-}): SpurPort {
+}): { send(session: string, text: string): Promise<void> } {
   return {
     async send(session, text) {
       const { url, init } = spurSendRequest(options.baseUrl, session, text);
@@ -66,6 +69,24 @@ export function createSpurPort(options: {
         throw new SpurRejectedError(message);
       }
       throw new Error(message);
+    },
+  };
+}
+
+/**
+ * Send a doorbell to the API of the session's own session source (`createSpurPort`); a source
+ * the config does not name fails the send with a plain error, so the sender retries it.
+ */
+export function createSessionSendPort(
+  config: Pick<Config, 'adapters'>,
+  options: { timeoutMs?: number; fetch?: typeof fetch } = {},
+): SpurPort {
+  return {
+    send(session, text, source) {
+      const target = sessionSource(config, source);
+      if (target === undefined)
+        return Promise.reject(new Error(`Unknown session source ${source}`));
+      return createSpurPort({ ...options, baseUrl: target.baseUrl }).send(session, text);
     },
   };
 }

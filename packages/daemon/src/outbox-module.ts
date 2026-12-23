@@ -11,7 +11,7 @@ import {
 import { ConfigError } from './config.ts';
 import type { Module, ModuleContext } from './lifecycle.ts';
 import { createJob } from './scheduler.ts';
-import { createSpurPort } from './spur-port.ts';
+import { createSessionSendPort } from './spur-port.ts';
 
 const TICK_MS = 1000;
 const TICK_JITTER_MS = 100;
@@ -94,12 +94,15 @@ export function createOutboxModule(
   /** The gateway's connection state in this run, without waiting for a tick or a write. */
   liveConnections(): ReturnType<Sender['liveConnections']>;
 } {
-  const spur = options.spur ?? createSpurPort({ baseUrl: ctx.config.adapters.spur.baseUrl });
+  const spur = options.spur ?? createSessionSendPort(ctx.config);
   const sender = createSender({
     store: ctx.store,
     ...(gateway === undefined ? {} : { gateway }),
     config: ctx.config,
-    spur: { send: (session, text) => ctx.logCall('spur.send', () => spur.send(session, text)) },
+    spur: {
+      send: (session, text, source) =>
+        ctx.logCall('spur.send', () => spur.send(session, text, source)),
+    },
     now: () => new Date(ctx.clock.now()),
   });
   const every = {

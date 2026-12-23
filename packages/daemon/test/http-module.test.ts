@@ -33,6 +33,7 @@ import {
   createWebModule,
   listenerPort,
   lookupLiveSession,
+  lookupSessionInSources,
 } from '../src/http-module.ts';
 import { runDaemonDoctor } from '../src/doctor.ts';
 import type { DaemonState, ModuleContext } from '../src/lifecycle.ts';
@@ -2143,6 +2144,25 @@ describe('daemon doctor link rules', () => {
 });
 
 describe('live session lookup', () => {
+  it('looks a session up through the configured session sources', async () => {
+    const requested: URL[] = [];
+    const fetcher = vi.fn((url: RequestInfo | URL) => {
+      requested.push(url instanceof URL ? url : new URL(url instanceof Request ? url.url : url));
+      return Promise.resolve(Response.json({ ...wire, id: 'worker-1' }));
+    });
+    const config = {
+      adapters: {
+        spur: { baseUrl: 'http://127.0.0.1:4310/spur/', intervalMs: 15_000 },
+        github: { intervalMs: 60_000 },
+        githubIssues: { intervalMs: 120_000 },
+        jira: { intervalMs: 120_000 },
+      },
+    };
+    const result = await lookupSessionInSources(config, 'worker-1', fetcher);
+    expect(result).toEqual({ project: 'worker', status: 'running' });
+    expect(requested.map((url) => url.pathname)).toEqual(['/spur/sessions/worker-1']);
+  });
+
   it('reads a recorded session detail and encodes the requested ID', async () => {
     const requested: URL[] = [];
     const fetcher = vi.fn((url: RequestInfo | URL) => {
