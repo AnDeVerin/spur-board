@@ -159,6 +159,11 @@ const rows: [string, WaitsForFacts, WaitsFor][] = [
     { kind: 'spur', text: 'Spur to be readable', actor: null },
   ],
   [
+    'names the session provider in the spur wait',
+    facts({ holds: ['spur_blind'], work: work({ spurBlindSource: 'sessions:provider' }) }),
+    { kind: 'spur', text: 'session provider provider to be readable', actor: null },
+  ],
+  [
     'work_not_started',
     facts({ column: 'todo', holds: ['work_not_started'], pr: null }),
     { kind: 'work', text: 'work to start: an open PR or a live worker', actor: null },

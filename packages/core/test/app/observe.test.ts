@@ -1590,11 +1590,13 @@ describe('accepted observation', () => {
       await pollGithub(core);
       const item = await store.db
         .selectFrom('operator_item')
-        .select(['item_key', 'fact_at'])
+        .select(['item_key', 'fact_at', 'source'])
         .where('item_key', 'like', key)
         .where('cleared_at', 'is', null)
         .executeTakeFirstOrThrow();
       expect(item.fact_at).toBe(new Date(now).toISOString());
+      // A Spur session's item keeps the source spur.
+      expect(item.source).toBe('spur');
       const status = await getStatus({
         store,
         config: slow,
