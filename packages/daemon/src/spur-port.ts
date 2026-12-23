@@ -1,6 +1,6 @@
 import {
   apiBaseUrl,
-  fetchSameOrigin,
+  fetchWithinBase,
   sessionSource,
   sessionSourceHeaders,
   sessionSourceLabel,
@@ -18,7 +18,7 @@ const spurErrorWire = z.object({ error: z.string() });
 /**
  * The request Spur's own `spur send` makes; the doctor probe sends the same one. `headers` are a
  * session provider's (`Authorization`, `Idempotency-Key`); its requests go through
- * `fetchSameOrigin`, so they never reach another host.
+ * `fetchWithinBase`, so they never reach another host or another provider's path.
  */
 export function spurSendRequest(
   baseUrl: string,
@@ -79,7 +79,7 @@ export function createSpurPort(options: {
   idempotency?: boolean;
   /** A 401 or 403 throws `SessionSourceAuthError`, retried with no time limit; never Spur's. */
   retryAuth?: boolean;
-  /** Follow redirects only within the origin (`fetchSameOrigin`); a session provider's. */
+  /** Follow redirects only inside the API base (`fetchWithinBase`); a session provider's. */
   sameOrigin?: boolean;
 }): { send(session: string, text: string, key?: string): Promise<void> } {
   const label = options.label ?? 'Spur';
@@ -96,7 +96,7 @@ export function createSpurPort(options: {
       const timed = { ...init, signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS) };
       try {
         response = await (options.sameOrigin === true
-          ? fetchSameOrigin(fetcher, url, timed)
+          ? fetchWithinBase(fetcher, apiBaseUrl(options.baseUrl), url, timed)
           : fetcher(url, timed));
       } catch (cause) {
         if (cause instanceof Error && cause.name === 'TimeoutError')

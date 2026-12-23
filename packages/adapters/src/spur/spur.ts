@@ -8,7 +8,7 @@ import {
   SESSION_SOURCE_PREFIX,
   SESSION_STATUSES,
   SPUR_REQUEST_TIMEOUT,
-  fetchSameOrigin,
+  fetchWithinBase,
   parseRingMarker,
   prRefSchema,
   sessionFactsSchema,
@@ -114,7 +114,7 @@ export interface SpurAdapterOptions {
   fetch?: typeof fetch;
   /**
    * Headers sent on every request, such as a provider's `Authorization`. An extra session source
-   * (`sessions:<name>`) follows redirects only within its origin (`fetchSameOrigin`), so a
+   * (`sessions:<name>`) follows redirects only inside its API base (`fetchWithinBase`), so a
    * header never reaches another host; Spur's requests are unchanged.
    */
   headers?: Readonly<Record<string, string>> | undefined;
@@ -149,7 +149,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
     Object.keys(headers).length === 0 ? {} : { headers: { ...headers } };
   const provider = id.startsWith(SESSION_SOURCE_PREFIX);
   const send = (url: URL, init: RequestInit) =>
-    provider ? fetchSameOrigin(fetchImpl, url, init) : fetchImpl(url, init);
+    provider ? fetchWithinBase(fetchImpl, base, url, init) : fetchImpl(url, init);
   let health = new Map<string, HealthObservation>();
   let instanceId: string | undefined;
   const unknownHealthValues = new Set<string>();

@@ -302,6 +302,25 @@ describe('session send port', () => {
       },
     );
 
+    it('counts a 303 to a receipt that answers 200 as sent, with one POST', async () => {
+      const methods: string[] = [];
+      const fetcher: typeof fetch = (_input, init) => {
+        methods.push(init?.method ?? 'GET');
+        return Promise.resolve(
+          methods.length === 1
+            ? new Response(null, { status: 303, headers: { Location: '/receipts/1' } })
+            : Response.json({ id: 'prov-1' }),
+        );
+      };
+      await createSessionSendPort(config, secrets, { fetch: fetcher }).send(
+        'prov-1',
+        'ping',
+        'sessions:provider',
+        'k',
+      );
+      expect(methods).toEqual(['POST', 'GET']);
+    });
+
     it('keeps a 403 from a provider with auth none final', async () => {
       const { fetcher } = recording(403, { error: 'Delivery forbidden' });
       const open = {

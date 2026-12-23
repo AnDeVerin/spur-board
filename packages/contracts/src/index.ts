@@ -257,7 +257,7 @@ export {
   SESSION_SOURCE_TOKEN_MIN,
   SPUR_SOURCE_ID,
   acceptsSession,
-  fetchSameOrigin,
+  fetchWithinBase,
   isSessionSource,
   projectSessionSource,
   sessionSource,

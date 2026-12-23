@@ -46,11 +46,14 @@ probes. Calls to Spur carry no such header.
   least 32 characters with no whitespace; a key with any space, tab or newline counts as missing.
   No token goes in `config.yaml`.
 - Each provider gets only its own token. Every request to a provider, with or without a token,
-  follows redirects only within the origin of its `baseUrl`, at most 5, and sends the same
-  headers on each hop. A `GET` follows `301`, `302`, `303`, `307` and `308`; a `POST` follows
-  only `307` and `308` with the same body. A redirect to another origin, one without `Location`,
-  a `301` to `303` on a `POST` or a sixth redirect fails the request, so the token and the
-  `Idempotency-Key` never reach another origin. Spur requests are unchanged.
+  follows a redirect only to a URL on the origin of its `baseUrl` and inside its path, taken as
+  a directory (`baseUrl` `http://h/a` allows `/a/...`, not `/b/...` or `/`), at most 5 hops.
+  The method rules are fetch's: a `303`, or a `301` or `302` on a `POST`, becomes a `GET` without
+  the body and `Content-Type`; a `307` or `308` keeps the method and body. `Authorization` and
+  `Idempotency-Key` go on every hop, and the last answer counts, so a send answered `303` to a
+  receipt that answers `2xx` is delivered. A redirect outside the base, one without `Location` or
+  a sixth one fails the request, so the token never reaches another provider. Spur requests are
+  unchanged.
 - Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
   daemon still starts, the provider is blind with reason `config`, and its
   `source:sessions:<name>` item names the key. Other sources go on.
@@ -372,6 +375,12 @@ entry before the restored release restarts; until then it does not start. A prov
 The older release sends no token, so first also turn off token enforcement at the provider for
 this Board, or keep an endpoint there that accepts its calls without one; otherwise the provider
 still refuses its polls and rings.
+
+Removing `allowPlainHttp` from such a source also makes the config invalid for the CLI of this
+release, which `board rollback` runs, and that CLI reads `config.yaml` to find the daemon
+address. After the edit, give the address explicitly:
+`BOARD_DAEMON_URL=http://127.0.0.1:<http.port> board rollback`. The restored release reads the
+edited config without the key.
 
 The provider's turn-stall and host-load rows (keys ending in `:sessions:<name>`) stay in the
 database; an older release never reads them. Spur's rows keep their keys and shape.

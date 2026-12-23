@@ -1,7 +1,7 @@
 import {
   SESSION_STATUSES,
   apiBaseUrl,
-  fetchSameOrigin,
+  fetchWithinBase,
   sessionSource,
   sessionSourceForId,
   sessionSourceHeaders,
@@ -52,7 +52,10 @@ export async function lookupLiveSession(
   const response =
     provider === undefined
       ? await fetcher(url, { signal })
-      : await fetchSameOrigin(fetcher, url, { signal, headers: { ...provider.headers } });
+      : await fetchWithinBase(fetcher, apiBaseUrl(baseUrl), url, {
+          signal,
+          headers: { ...provider.headers },
+        });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Session lookup failed with HTTP ${String(response.status)}`);
   const detail = sessionDetailWire.safeParse(await response.json());

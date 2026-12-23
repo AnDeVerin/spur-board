@@ -101,29 +101,37 @@ export function sessionSourceHeaders(
 export const SESSION_SOURCE_MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+/** Whether `target` is on the origin of `base` and inside its path, taken as a directory. */
+function insideBase(base: URL, target: URL): boolean {
+  if (target.origin !== base.origin) return false;
+  const prefix = base.pathname.endsWith('/') ? base.pathname : `${base.pathname}/`;
+  return target.pathname.startsWith(prefix) || target.pathname === prefix.slice(0, -1);
+}
+
 /**
- * One request to a session provider that follows redirects only within the origin of `url`, at
- * most `SESSION_SOURCE_MAX_REDIRECTS` hops, re-sending the same init (method, body, headers) on
- * each. A GET follows 301, 302, 303, 307 and 308; any other method only 307 and 308. Another
- * origin, a missing `Location`, a 301-303 on a POST or one hop too many throws, so a token or an
- * `Idempotency-Key` never reaches another origin. The error names no URL.
+ * One request to a session provider at API base `base` that follows a redirect only to a URL on
+ * the same origin and inside the base path, at most `SESSION_SOURCE_MAX_REDIRECTS` hops, with
+ * fetch's method rules: a 303, or a 301 or 302 on a POST, becomes a GET without the body and
+ * `Content-Type`; a 307 or 308 keeps the method and body. The other headers, `Authorization` and
+ * `Idempotency-Key` included, go on every hop, and the final response is the answer. A target
+ * outside the base, a missing `Location` or one hop too many throws, so a token never reaches
+ * another provider. The error names no URL.
  */
-export async function fetchSameOrigin(
+export async function fetchWithinBase(
   fetcher: typeof fetch,
+  base: URL,
   url: URL,
   init: RequestInit = {},
 ): Promise<Response> {
-  const method = (init.method ?? 'GET').toUpperCase();
   let current = url;
+  let hopInit: RequestInit = init;
   for (let hop = 0; ; hop++) {
-    const response = await fetcher(current, { ...init, redirect: 'manual' });
+    const response = await fetcher(current, { ...hopInit, redirect: 'manual' });
     const { status } = response;
     if (!REDIRECT_STATUSES.has(status)) return response;
     await response.body?.cancel().catch(() => undefined);
     const why = (reason: string) =>
       new Error(`Session provider redirect not followed (HTTP ${String(status)}): ${reason}`);
-    if (method !== 'GET' && status !== 307 && status !== 308)
-      throw why(`a ${method} follows only 307 and 308`);
     if (hop >= SESSION_SOURCE_MAX_REDIRECTS)
       throw why(`more than ${String(SESSION_SOURCE_MAX_REDIRECTS)} redirects`);
     const location = response.headers.get('location');
@@ -134,7 +142,16 @@ export async function fetchSameOrigin(
     } catch {
       throw why('an invalid Location');
     }
-    if (next.origin !== url.origin) throw why('another origin');
+    if (!insideBase(base, next)) throw why('a target outside the provider API');
+    const method = (hopInit.method ?? 'GET').toUpperCase();
+    if (
+      (status === 303 && method !== 'GET' && method !== 'HEAD') ||
+      ((status === 301 || status === 302) && method === 'POST')
+    ) {
+      const headers = new Headers(hopInit.headers);
+      headers.delete('content-type');
+      hopInit = { ...hopInit, method: 'GET', headers, body: null };
+    }
     current = next;
   }
 }
