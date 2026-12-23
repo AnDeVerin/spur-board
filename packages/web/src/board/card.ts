@@ -1,4 +1,5 @@
 // The task card as data: what a `status.get` row shows on the board, before any markup.
+import { SPUR_SOURCE_ID, sessionSourceName } from '@spur-board/contracts/browser';
 import type { ChipTone, IconName, StatusDotTone } from '../ds/index.ts';
 import { safeExternalUrl, sessionLinkHref, ticketBrowseHref } from '../lib/links.ts';
 import { approvalChip, approvalSuffix, approvalSummary } from './approvals.ts';
@@ -293,10 +294,13 @@ const SESSION_CHARS = 20;
 
 const sessionUrl = (row: BoardRow, spurUiOrigin: string | null) => {
   const session = row.links.sessions[0];
-  return session === undefined ? null : sessionLinkHref(spurUiOrigin, session.id);
+  return session === undefined ? null : sessionLinkHref(spurUiOrigin, session.id, session.source);
 };
 
-/** The session as a plain chip when it has no link: no Spur UI origin, or an unsafe URL. */
+/**
+ * The session as a plain chip when it has no link: no Spur UI origin, an unsafe URL, or a session
+ * of another session source, which the title names.
+ */
 export function sessionChip(row: BoardRow, spurUiOrigin: string | null): Marker | null {
   const session = row.links.sessions[0];
   if (session === undefined || sessionUrl(row, spurUiOrigin) !== null) return null;
@@ -306,7 +310,10 @@ export function sessionChip(row: BoardRow, spurUiOrigin: string | null): Marker 
     tone: 'default',
     icon: 'term',
     text: `session ${id}`,
-    title: `Spur session ${session.id}`,
+    title:
+      session.source === undefined || session.source === SPUR_SOURCE_ID
+        ? `Spur session ${session.id}`
+        : `Session ${session.id} from ${sessionSourceName(session.source)}`,
   };
 }
 
@@ -519,7 +526,10 @@ export function quickLinks(
       icon: 'term',
       href: spur,
       label: `Spur session ${session.id}, opens in a new tab`,
-      title: `Spur session ${session.id}`,
+      title:
+        session.source === undefined || session.source === SPUR_SOURCE_ID
+          ? `Spur session ${session.id}`
+          : `Session ${session.id} from ${sessionSourceName(session.source)}`,
     });
   return list;
 }

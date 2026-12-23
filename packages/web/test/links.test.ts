@@ -44,6 +44,14 @@ it.each([null, 'javascript:alert(1)', '//spur.example', 'spur.example'])(
     expect(sessionLinkHref(origin, 'sb-1234')).toBeNull();
   },
 );
+it.each([undefined, 'spur'])('builds the Spur session URL for source %s', (source) => {
+  expect(sessionLinkHref('https://spur.example', 's-1', source)).toBe(
+    'https://spur.example/sessions/s-1',
+  );
+});
+it('builds no Spur session URL for a session of another session source', () => {
+  expect(sessionLinkHref('https://spur.example', 's-1', 'sessions:provider')).toBeNull();
+});
 it.each([
   ['https://j.test/browse/', 'ABC-3', 'https://j.test/browse/ABC-3'],
   ['https://j.test/jira/browse/', 'abc_x-12', 'https://j.test/jira/browse/abc_x-12'],

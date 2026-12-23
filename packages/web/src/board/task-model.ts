@@ -386,7 +386,7 @@ function linkChip(
 ): LinkChip {
   if (link.kind === 'session') {
     const text = `session ${link.ref}`;
-    const href = sessionLinkHref(spurUiOrigin, link.ref);
+    const href = sessionLinkHref(spurUiOrigin, link.ref, link.source);
     return {
       kind: link.kind,
       icon: 'term',

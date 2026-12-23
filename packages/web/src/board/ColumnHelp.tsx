@@ -101,9 +101,12 @@ function Part({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-/** A session id linking to its Spur page, plain text when there is no Spur UI origin. */
+/**
+ * A session id linking to its Spur page, plain text when there is no Spur UI origin or the session
+ * comes from another session source.
+ */
 function SessionLink({ session, spurUiOrigin }: { session: Session; spurUiOrigin: string | null }) {
-  const href = sessionLinkHref(spurUiOrigin, session.id);
+  const href = sessionLinkHref(spurUiOrigin, session.id, session.source);
   const content = (
     <>
       <Icon name="term" />
