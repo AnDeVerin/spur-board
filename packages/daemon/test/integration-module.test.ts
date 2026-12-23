@@ -254,8 +254,11 @@ describe('bind address and retry', () => {
           headers: { 'content-type': 'application/json', ...bearer },
           body: JSON.stringify({ input: { task: 'example/repo#404' } }),
         });
-        // The operation ran: an unknown task is its own not_found, not a refused connection.
-        expect(await answer.json(), id).toMatchObject({ code: 'not_found' });
+        // The operation ran: its own not_found for an unknown task, not the route refusal.
+        expect(await answer.json(), id).toMatchObject({
+          code: 'not_found',
+          hint: 'Check the target ID.',
+        });
       }
       const integrationsPort = Number(new URL(address).port);
       const httpPort = Number(new URL(daemon.address).port);
