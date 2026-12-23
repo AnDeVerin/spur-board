@@ -51,8 +51,9 @@ without the key. `notCounted` replaces them with `history_rewritten`, `rate_limi
 same `approvals` on its PR links.
 
 Status `links` is always `{ticket, prs, sessions}`: the observed ticket URL or null, effective PR
-URLs (also before observation), and effective sessions, each `{id, source}` with `source`
-`spur` or `sessions:<name>`; other session views carry `source` too. Banned links are excluded. Clients own
+URLs (also before observation), and effective sessions, each `{id}`, plus `source`
+`sessions:<name>` for a session of an extra session source; other session views carry `source` the
+same way, and a Spur session has none. Banned links are excluded. Clients own
 session navigation. This replaces the former detail-only association array; use `board task PROJ-123`
 for the detailed association list. `board status --detail` adds full ticket, PR and session facts
 and, on a reviews task, [`review`](how-board-works-reviews-done.md).
