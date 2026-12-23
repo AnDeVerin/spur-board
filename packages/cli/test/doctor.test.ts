@@ -1962,6 +1962,50 @@ describe('board doctor Codex skill install', () => {
       return target;
     };
 
+  it('asks Spur only about its own sessions and projects, never a session provider', async () => {
+    const provided = yaml
+      .replace(
+        'operator:\n',
+        '      - name: remote\n        role: worker\n        sessionSource: provider\noperator:\n',
+      )
+      .concat(
+        'adapters:\n  sessionSources:\n    - name: provider\n      baseUrl: http://127.0.0.1:4410\n      idPrefix: prov-\n',
+      );
+    const spurPaths: string[] = [];
+    const value = await run(
+      ['doctor', '--json'],
+      ports({
+        readText: (path) => (path.endsWith('config.yaml') ? provided : ports().readText(path)),
+        sessions: () => [
+          ...ports().sessions(),
+          {
+            id: 'prov-1',
+            project: 'remote',
+            path: '/usr/bin',
+            codexHome: '/codex',
+            startAt: Date.parse('2026-11-04T10:00:00.000Z'),
+          },
+        ],
+        fetcher: (input) => {
+          if (!isSpur(input) || !(input instanceof URL)) return Promise.resolve(daemonResponse());
+          spurPaths.push(input.pathname);
+          // An empty list makes doctor read the detail of each session it asks about.
+          return Promise.resolve(
+            input.pathname === '/sessions' ? Response.json([]) : spurResponse(input),
+          );
+        },
+      }),
+    );
+    expect(spurPaths).toContain('/sessions/worker-1');
+    expect(spurPaths).not.toContain('/sessions/prov-1');
+    expect(find(value.checks, 'skills.codex_visibility')).toEqual({
+      id: 'skills.codex_visibility',
+      status: 'pass',
+      blocking: false,
+      fix: null,
+    });
+  });
+
   it('passes the install check without sessions', async () => {
     const value = await run(['doctor', '--json'], ports({ sessions: () => [] }));
     expect(find(value.checks, 'skills.codex_visibility')).toEqual({
