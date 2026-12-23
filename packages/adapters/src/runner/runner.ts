@@ -5,6 +5,7 @@ import {
   SPUR_REQUEST_TIMEOUT,
   batchSchema,
   err,
+  isSessionSource,
   ok,
   ticketCommentValueSchema,
   type Adapter,
@@ -271,7 +272,7 @@ function runSource(
   /** The diagnostic a failed poll can report: a Spur timeout or a mirror failure. */
   function failureOf(error: unknown, step: PollFailure['step']): SourceState['failure'] {
     const adapterError = error instanceof AdapterError ? error : undefined;
-    if (source === 'spur' && step === 'poll' && adapterError?.sourceFailure !== undefined)
+    if (isSessionSource(source) && step === 'poll' && adapterError?.sourceFailure !== undefined)
       return adapterError.sourceFailure;
     const code = adapterError?.code ?? entry.defaultFailureCode;
     if (code === undefined) return undefined;

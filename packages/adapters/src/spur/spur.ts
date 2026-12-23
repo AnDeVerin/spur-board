@@ -1,5 +1,6 @@
 // Reads Spur's live session list and resolves linked sessions that leave it.
 import {
+  SPUR_SOURCE_ID,
   AdapterError,
   apiBaseUrl,
   formatDurationExact,
@@ -102,6 +103,8 @@ export type SpurNotice =
   | { kind: 'restart'; previousInstanceId: string; instanceId: string };
 
 export interface SpurAdapterOptions {
+  /** The session source id, in `adapter.id` and every batch's `source`; `SPUR_SOURCE_ID` when omitted. */
+  id?: string;
   baseUrl: string;
   intervalMs: number;
   flipSmoothingMs: number;
@@ -124,6 +127,7 @@ function queuedBoardRings(wire: SessionWire): { notification: number; ring: numb
 
 /** A single Spur source. State is scoped to this adapter instance, never shared across daemons. */
 export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
+  const id = options.id ?? SPUR_SOURCE_ID;
   const base = apiBaseUrl(options.baseUrl);
   const fetchImpl = options.fetch ?? fetch;
   let health = new Map<string, HealthObservation>();
@@ -315,7 +319,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
   }
 
   return {
-    id: 'spur',
+    id,
     intervalMs: options.intervalMs,
     async poll(ctx: PollContext): Promise<Batch> {
       const observedAt = new Date(options.now()).toISOString();
@@ -441,7 +445,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
         status: byId.has(ref.id) || detail.get(ref.id) !== null ? 'ok' : 'not_found',
       }));
       const batch: Batch = {
-        source: 'spur',
+        source: id,
         observedAt,
         complete: true,
         items,
