@@ -1,4 +1,5 @@
 import {
+  isSessionSource,
   RESERVED_PROJECT,
   SPUR_REQUEST_TIMEOUT,
   type Config,
@@ -188,7 +189,7 @@ function capitalized(text: string): string {
 }
 
 function serviceOf(source: string): string | undefined {
-  if (source === 'spur') return 'Spur';
+  if (isSessionSource(source)) return 'Spur';
   if (
     source.startsWith('github:') ||
     source.startsWith('github-issues:') ||
@@ -269,14 +270,14 @@ function sourceText(
   const service = serviceOf(source);
   if (item.cleared_at !== null || reason === null || service === undefined) return stored;
   const spurTimedOut =
-    reason === 'stale' && source === 'spur' && state?.failure_code === SPUR_REQUEST_TIMEOUT;
+    reason === 'stale' && isSessionSource(source) && state?.failure_code === SPUR_REQUEST_TIMEOUT;
   const problem = spurTimedOut ? 'answered slower than the timeout' : PROBLEMS[reason];
   const thing =
     reason === 'auth'
       ? `the ${service} token`
       : reason === 'config'
         ? `the ${source} settings in the board config`
-        : reason === 'stale' && source === 'spur'
+        : reason === 'stale' && isSessionSource(source)
           ? spurTimedOut
             ? 'tracked session count and host load'
             : 'the Spur daemon'

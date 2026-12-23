@@ -16,6 +16,7 @@ import {
   defaultBranchViewSchema,
   entityRefSchema,
   approvalRuleOf,
+  isSessionSource,
   prFactsSchema,
   prSourceId,
   sessionFactsSchema,
@@ -65,6 +66,7 @@ import { enqueueLiveAfterFirstPoll } from './doctor.ts';
 import { earliestTime, FINISHED_STATES } from './doorbells.ts';
 import { reconcileMembership } from './membership-rules.ts';
 import { reconcileItems } from './fromYou.ts';
+import { sessionComplete, sessionExpired, sessionSourceIds } from './session-sources.ts';
 import {
   applyMirror,
   dispatchDoneTickets,
@@ -1448,30 +1450,31 @@ export function createObservationCore(deps: {
       const reviewOnlyPrs = forReview.filter(
         (ref) => !terminal.has(refKey(ref)) && !devLinked.has(refKey(ref)),
       );
-      const sessions =
-        source === 'spur'
-          ? (
-              await store.db
-                .selectFrom('link')
-                .innerJoin('session_snapshot', 'session_snapshot.id', 'link.session_id')
-                .select('link.session_id')
-                .where('link.entity', '=', 'session')
-                .where('session_snapshot.ended_at', 'is', null)
-                .execute()
-            ).flatMap((link) =>
-              link.session_id === null ? [] : [{ kind: 'session' as const, id: link.session_id }],
-            )
-          : [];
+      const sessions = isSessionSource(source)
+        ? (
+            await store.db
+              .selectFrom('link')
+              .innerJoin('session_snapshot', 'session_snapshot.id', 'link.session_id')
+              .select('link.session_id')
+              .where('link.entity', '=', 'session')
+              .where('session_snapshot.source', '=', source)
+              .where('session_snapshot.ended_at', 'is', null)
+              .execute()
+          ).flatMap((link) =>
+            link.session_id === null ? [] : [{ kind: 'session' as const, id: link.session_id }],
+          )
+        : [];
       // A curator or orchestrator session may have no link, yet a ring needs to know at once when it is gone.
       const curators = config.projects.flatMap((project) =>
         project.spurProjects
           .filter((spur) => spur.role === 'curator' || spur.role === 'orchestrator')
           .map((spur) => spur.name),
       );
-      if (source === 'spur' && curators.length > 0) {
+      if (isSessionSource(source) && curators.length > 0) {
         const rows = await store.db
           .selectFrom('session_snapshot')
           .select('id')
+          .where('source', '=', source)
           .where('spur_project', 'in', curators)
           .where('ended_at', 'is', null)
           .execute();
@@ -1524,19 +1527,20 @@ export function createObservationCore(deps: {
         const wasBlind = await blindReason(trx, source);
         // Capture the prior deadline before this batch replaces source_state. A fresh poll
         // may be the first event after a gap, before any tick or stale-state report.
-        const previousSpur =
-          source === 'spur'
-            ? await trx
-                .selectFrom('source_state')
-                .select('last_complete_at')
-                .where('source', '=', source)
-                .executeTakeFirst()
-            : undefined;
-        const spurGap =
-          previousSpur?.last_complete_at != null &&
-          Date.parse(batch.observedAt) >
-            Date.parse(previousSpur.last_complete_at) +
-              config.adapters.spur.intervalMs * config.thresholds.staleMultiplier;
+        const previousSpur = isSessionSource(source)
+          ? await trx
+              .selectFrom('source_state')
+              .select('last_complete_at')
+              .where('source', '=', source)
+              .executeTakeFirst()
+          : undefined;
+        // This source's own previous complete poll, not the other session sources'.
+        const spurGap = sessionExpired(
+          config,
+          new Map(previousSpur === undefined ? [] : [[source, previousSpur]]),
+          Date.parse(batch.observedAt),
+          [source],
+        );
         await sourceState(
           trx,
           source,
@@ -1857,11 +1861,11 @@ export function createObservationCore(deps: {
           trx,
           config,
           now,
-          currentComplete.has('spur'),
+          sessionComplete(currentComplete, sessionSourceIds(config)),
           warnSkipped,
-          source === 'spur' &&
+          isSessionSource(source) &&
             observation.effectiveComplete &&
-            (!completeSince.has('spur') || spurGap)
+            (!completeSince.has(source) || spurGap)
             ? Date.parse(batch.observedAt)
             : undefined,
           healthySince,
@@ -1891,7 +1895,7 @@ export function createObservationCore(deps: {
           trx,
           config,
           now,
-          completeSince.has('spur'),
+          sessionComplete(completeSince, sessionSourceIds(config)),
           warnSkipped,
           undefined,
           healthySince,

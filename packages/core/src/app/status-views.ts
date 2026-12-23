@@ -27,6 +27,7 @@ import { approvalViews, type ApprovalView } from './approval-watch.ts';
 import { eventActor, parseDefaultBranch, projectForSource, type Trx } from './board-utils.ts';
 import { earliestTime } from './doorbells.ts';
 import { turnWaitView } from './turn-waits.ts';
+import { sessionInterval } from './session-sources.ts';
 
 /** The column groups with their built-in columns in canonical order, the same for every project. */
 export function columnGroupViews() {
@@ -352,7 +353,8 @@ export async function readStatusColumnEntries(
 }
 
 export function sourceInterval(config: Config, source: string): number {
-  if (source === 'spur') return config.adapters.spur.intervalMs;
+  const session = sessionInterval(config, source);
+  if (session !== undefined) return session;
   if (source.startsWith('jira:')) return config.adapters.jira.intervalMs;
   if (source.startsWith('github-issues:') || source.startsWith('github-project:'))
     return config.adapters.githubIssues.intervalMs;

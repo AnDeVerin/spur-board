@@ -23,6 +23,7 @@ import { recordRingDelivery, ringStillCurrent, ringTask, ringUndelivered } from 
 import { expireTokenOfItem } from './tokens.ts';
 import { writeConnection, type ConnectionRecord } from './transport-connection.ts';
 import { ringDue } from './quiet-turns.ts';
+import { readSessionSource } from './session-sources.ts';
 import { clearItem, feedLineBody, raiseItem, resolvedFeedBody, tokenCardBody } from './feed.ts';
 import {
   deliveredRefSchema,
@@ -41,7 +42,11 @@ import {
 
 /** Spur's side of a doorbell: deliver `text` to the session's agent. */
 export interface SpurPort {
-  send(session: string, text: string): Promise<void>;
+  /**
+   * `source` is the session source of `session` (`session_snapshot.source`, else the first
+   * configured one), which picks the API the doorbell goes to.
+   */
+  send(session: string, text: string, source: string): Promise<void>;
 }
 
 /**
@@ -732,7 +737,8 @@ export function createSender(options: SenderOptions): Sender {
   ): Promise<{ outcome: Outcome; error: string | null }> {
     try {
       if (c.body.kind === 'doorbell') {
-        await spur.send(c.body.payload.session, c.body.payload.text);
+        const { session, text } = c.body.payload;
+        await spur.send(session, text, await readSessionSource(store.db, options.config, session));
         return { outcome: { status: 'sent' }, error: null };
       }
       if (gateway === undefined) throw new Error('gateway is not configured');

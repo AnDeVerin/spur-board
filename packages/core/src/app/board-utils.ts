@@ -1,4 +1,5 @@
 import {
+  sessionSources,
   EVENT_VERSION,
   defaultBranchViewSchema,
   encodeActorId,
@@ -47,7 +48,8 @@ export function taskChangeAt(at: string) {
           sql`(task.project = ${project.id} AND source IN (${sql.join(repoSlugs(project).map((repo) => prSourceId(project.id, repo)))}))`,
         ],
   );
-  const sources = sql.join([sql`source = 'spur'`, ...scopes], sql` OR `);
+  const sessions = sql`source IN (${sql.join(sessionSources(config).map((source) => source.id))})`;
+  const sources = sql.join([sessions, ...scopes], sql` OR `);
   return sql<string>`max(coalesce(last_change_at, created_at), ${at}, ${acceptedAt},
     coalesce((SELECT max(last_complete_at) FROM source_state WHERE ${sources}), ${at}))`;
 }

@@ -391,6 +391,32 @@ describe('role addressed doorbells', () => {
     expect(ctx.sent[0]?.text).toContain('(N1-1)');
   });
 
+  it("passes the recipient's stored session source to the send port", async () => {
+    const ctx = await setup();
+    await observeHealth(ctx, 'worker-1', 'waiting');
+    await ctx.store.db
+      .updateTable('session_snapshot')
+      .set({ source: 'other' })
+      .where('id', '=', 'worker-1')
+      .execute();
+    await workerBlock(ctx.store);
+    await ctx.ring();
+    const sends: [session: string, source: string][] = [];
+    const sender = createSender({
+      store: ctx.store,
+      config: ctx.config,
+      spur: {
+        send(session, _text, source) {
+          sends.push([session, source]);
+          return Promise.resolve();
+        },
+      },
+      now: ctx.now,
+    });
+    await sender.tick();
+    expect(sends).toEqual([['worker-1', 'other']]);
+  });
+
   it.each(['waiting', 'needs_input', 'rate_limited', 'stale', 'error', 'thinking'])(
     'rings a recipient observed %s at once',
     async (value) => {

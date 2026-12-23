@@ -9,6 +9,7 @@ import { reconcileItems } from './fromYou.ts';
 import { remindStuckTurns } from './quiet-turns.ts';
 import { wakeWaitingTurns } from './turn-waits.ts';
 import { lastLocalSlot } from '../domain/slot.ts';
+import { sessionComplete, sessionSourceIds } from './session-sources.ts';
 
 /** One board tick, including an archive slot missed during downtime. */
 export async function tickBoard(deps: {
@@ -82,7 +83,7 @@ export async function tickBoard(deps: {
         trx,
         config,
         now,
-        completeSince.has('spur'),
+        sessionComplete(completeSince, sessionSourceIds(config)),
         deps.warnSkipped,
         undefined,
         deps.healthySince,

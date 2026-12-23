@@ -12,13 +12,14 @@ import { curatorProject } from './authorize.ts';
 import type { Trx } from './board-utils.ts';
 import { bestProjectSession, curatorSession } from './doorbells.ts';
 import { enqueueLiveFeedLine } from './outbox.ts';
+import { sessionSourceIds } from './session-sources.ts';
 
 const LIVE_VERSION_KEY = 'doctor_live_version';
 
 /** Configured adapter IDs, including repos used by more than one project. */
 function doctorSources(config: Config): ReadonlySet<string> {
   return new Set([
-    'spur',
+    ...sessionSourceIds(config),
     ...config.projects.flatMap((project) => [
       trackerSourceId(project),
       ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),

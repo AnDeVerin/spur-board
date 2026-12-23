@@ -693,6 +693,41 @@ describe('accepted observation', () => {
     },
   );
 
+  it("leaves another source's linked and curator sessions out of the Spur poll context", async () => {
+    const curated = configSchema.parse({
+      ...config,
+      projects: config.projects.map((project) => ({
+        ...project,
+        spurProjects: [...project.spurProjects, { name: 'cur', role: 'curator' }],
+      })),
+    });
+    const { store, core, apply, mutations } = setup(curated);
+    await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+    const worker = sessionFact('worker-1', { 'board-worker': 'https://github.com/o/r/issues/9' });
+    const curatorFact = { ...sessionFact('cur-1'), spurProject: 'cur', branch: null };
+    await core.observe('spur', {
+      batch: {
+        source: 'spur',
+        observedAt: at,
+        complete: true,
+        items: [
+          { kind: 'session', facts: worker },
+          { kind: 'session', facts: curatorFact },
+        ],
+        entities: [],
+      },
+      effectiveComplete: true,
+      state: { lastCompleteAt: at, gone: [] },
+      outcomes: [],
+    });
+    expect((await core.context('spur')).observe.sessions.map((ref) => ref.id).sort()).toEqual([
+      'cur-1',
+      'worker-1',
+    ]);
+    await store.db.updateTable('session_snapshot').set({ source: 'other' }).execute();
+    expect((await core.context('spur')).observe.sessions).toEqual([]);
+  });
+
   it('hides an unlinked session gone from complete Spur lists for over 7 days until it is listed again', async () => {
     const { store, core } = setup();
     const poll = async (sessions: readonly string[]) => {
