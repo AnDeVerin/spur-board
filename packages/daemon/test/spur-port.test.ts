@@ -260,9 +260,12 @@ describe('session send port', () => {
       return { calls, fetcher };
     };
 
-    it('sends a provider its own Bearer and the outbox key, and Spur neither', async () => {
+    it('sends a provider its own Bearer and the Board-scoped key, and Spur neither', async () => {
       const { calls, fetcher } = recording();
-      const port = createSessionSendPort(config, secrets, { fetch: fetcher });
+      const port = createSessionSendPort(config, secrets, {
+        fetch: fetcher,
+        boardId: () => Promise.resolve('b0a2d1'),
+      });
       await port.send('prov-1', 'ping', 'sessions:provider', 'doorbell:1:prov-1:1');
       await port.send('far-1', 'ping', 'sessions:far-away', 'doorbell:2:far-1:1');
       await port.send('worker-1', 'ping', 'spur', 'doorbell:3:worker-1:1');
@@ -274,8 +277,8 @@ describe('session send port', () => {
           redirect,
         ]),
       ).toEqual([
-        ['4410', `Bearer ${tokenA}`, 'doorbell:1:prov-1:1', 'error'],
-        ['4411', `Bearer ${tokenB}`, 'doorbell:2:far-1:1', 'error'],
+        ['4410', `Bearer ${tokenA}`, 'b0a2d1:doorbell:1:prov-1:1', 'error'],
+        ['4411', `Bearer ${tokenB}`, 'b0a2d1:doorbell:2:far-1:1', 'error'],
         ['4310', null, null, undefined],
       ]);
     });

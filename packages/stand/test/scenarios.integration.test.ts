@@ -252,6 +252,21 @@ interface ProviderInspected extends Inspected {
 const inspectProvider = async (manifest: StandManifest) =>
   (await inspect(manifest, 'provider')) as ProviderInspected;
 
+/** The `Idempotency-Key` a provider gets for outbox key `key`: `<board id>:<key>`. */
+async function providerKey(manifest: StandManifest, key: string): Promise<string> {
+  const store = openStore(join(manifest.home, 'board.sqlite'));
+  try {
+    const row = await store.db
+      .selectFrom('meta')
+      .select('value')
+      .where('key', '=', 'board_id')
+      .executeTakeFirstOrThrow();
+    return `${JSON.parse(row.value) as string}:${key}`;
+  } finally {
+    await store.close();
+  }
+}
+
 /** The doorbell rows to `session`, oldest first. */
 async function doorbellRows(manifest: StandManifest, session: string) {
   const store = openStore(join(manifest.home, 'board.sqlite'));
@@ -2317,8 +2332,10 @@ describe('dispatcher scenarios', () => {
       const clock = (shiftMs: number) => ok(current(), '/clock', { shiftMs });
       const fakeProvider = (verb: string, args: object = {}) =>
         ok(current(), '/fake', { system: 'provider', verb, args });
-      const delivered = async (key: string) =>
-        (await inspectProvider(current())).deliveries.find((entry) => entry.key === key);
+      const delivered = async (key: string) => {
+        const sent = await providerKey(current(), key);
+        return (await inspectProvider(current())).deliveries.find((entry) => entry.key === sent);
+      };
       /** Waits for the `index`th ring to prov-1 to be done and delivered; returns its key. */
       async function ringDone(index: number): Promise<string> {
         let key = '';
@@ -2666,7 +2683,7 @@ describe('dispatcher scenarios', () => {
           expect(await sends('provider', 'prov-1', ring)).toHaveLength(1);
           expect((await answerRow())?.state).toBe('done');
         }, WAIT);
-        const key = (await answerRow())?.dedupe_key;
+        const key = await providerKey(current(), (await answerRow())?.dedupe_key ?? '');
         expect(
           (await inspectProvider(current())).deliveries.filter((entry) => entry.key === key),
         ).toHaveLength(1);

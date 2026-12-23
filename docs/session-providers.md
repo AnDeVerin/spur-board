@@ -188,7 +188,7 @@ A ring: the Board sends one text to one session, to the provider stored with the
 POST /sessions/rem-1/send
 Content-Type: application/json
 Authorization: Bearer <token>
-Idempotency-Key: doorbell:17:rem-1:1
+Idempotency-Key: <board id>:doorbell:17:rem-1:1
 
 { "message": "Board: turn T3 is yours ..." }
 
@@ -219,9 +219,10 @@ host.
 
 ### Idempotency key
 
-Every send carries `Idempotency-Key`: the Board's key for that message. It is the same on every
-retry of the message, also after a Board crash or restart, and differs for every new message,
-a restarted ring series included. A provider enqueues a message once per session and key and
+Every send carries `Idempotency-Key`: an opaque key, unique per Board and message. Treat it as a
+string: its shape may change. It is the same on every retry of the message, also after a Board
+crash or restart, and differs for every new message, a restarted ring series included, and for
+every Board, so two Boards ringing one provider never share a key. A provider enqueues a message once per session and key and
 answers a repeated key with the same `2xx` without enqueueing it again. Spur sends carry no key.
 
 The ring marker `(N<notification>-<ring>)` in the text is not such a key: a restarted series

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { openStore, type Store } from '@spur-board/core';
+import { openStore, readBoardId, type Store } from '@spur-board/core';
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig, resolvePaths } from '../src/config.ts';
@@ -67,8 +67,10 @@ describe('outbox scheduler session send port', () => {
     try {
       await module.start(controller.signal);
       await expect.poll(() => sent).toEqual(['http://provider.test.invalid/sessions/prov-1/send']);
+      const boardId = await readBoardId(store);
+      expect(boardId).toMatch(/^[0-9a-f]{32}$/);
       expect(headers.map((h) => [h.get('authorization'), h.get('idempotency-key')])).toEqual([
-        [`Bearer ${token}`, 'doorbell:prov'],
+        [`Bearer ${token}`, `${boardId}:doorbell:prov`],
       ]);
     } finally {
       controller.abort();

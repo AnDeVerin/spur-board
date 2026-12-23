@@ -122,14 +122,21 @@ export function createSpurPort(options: {
 /**
  * Send a doorbell to the API of the session's own session source (`createSpurPort`); a source
  * the config does not name fails the send with a plain error, so the sender retries it. A
- * session provider gets its own token from `secrets` and the outbox key as `Idempotency-Key`;
- * without a usable token nothing is sent and the send throws `SessionSourceAuthError`.
+ * session provider gets its own token from `secrets` and `Idempotency-Key: <board id>:<outbox
+ * key>`, unique per Board and message; without a usable token nothing is sent and the send
+ * throws `SessionSourceAuthError`.
  */
 export function createSessionSendPort(
   config: Pick<Config, 'adapters'>,
   secrets: Readonly<Record<string, string>> = {},
-  options: { timeoutMs?: number; fetch?: typeof fetch } = {},
+  options: {
+    timeoutMs?: number;
+    fetch?: typeof fetch;
+    /** This Board's id (`readBoardId`); it prefixes a provider's key, and Spur sends never ask. */
+    boardId?: () => Promise<string>;
+  } = {},
 ): SpurPort {
+  const { boardId, ...portOptions } = options;
   return {
     send(session, text, source, key) {
       const target = sessionSource(config, source);
@@ -146,14 +153,17 @@ export function createSessionSendPort(
       const tokened =
         provider &&
         config.adapters.sessionSources.find((entry) => entry.name === target.name)?.auth !== 'none';
-      return createSpurPort({
-        ...options,
-        baseUrl: target.baseUrl,
-        label,
-        headers: headers.value,
-        idempotency: provider,
-        retryAuth: tokened,
-      }).send(session, text, key);
+      const send = (sent: string) =>
+        createSpurPort({
+          ...portOptions,
+          baseUrl: target.baseUrl,
+          label,
+          headers: headers.value,
+          idempotency: provider,
+          retryAuth: tokened,
+        }).send(session, text, sent);
+      if (!provider || boardId === undefined) return send(key);
+      return boardId().then((id) => send(`${id}:${key}`));
     },
   };
 }

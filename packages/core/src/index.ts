@@ -67,6 +67,7 @@ export {
   OUTBOX_KINDS,
   type OutboxKind,
 } from './app/outbox.ts';
+export { readBoardId } from './app/board-id.ts';
 export { reconcileDueDoorbells } from './app/doorbells.ts';
 export {
   createSender,

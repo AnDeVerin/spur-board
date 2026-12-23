@@ -3,6 +3,7 @@ import { plainHttpAllowed } from '@spur-board/contracts';
 import {
   createSender,
   expirePendingTokens,
+  readBoardId,
   reconcileDueDoorbells,
   type Sender,
   type SpurPort,
@@ -100,13 +101,19 @@ export function createOutboxModule(
   /** The gateway's connection state in this run, without waiting for a tick or a write. */
   liveConnections(): ReturnType<Sender['liveConnections']>;
 } {
+  // Read on the first provider send, so a board without session providers never writes it.
+  let boardId: Promise<string> | undefined;
   const spur =
     options.spur ??
-    createSessionSendPort(
-      ctx.config,
-      ctx.secrets,
-      options.fetch === undefined ? {} : { fetch: options.fetch },
-    );
+    createSessionSendPort(ctx.config, ctx.secrets, {
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      // A failed read is not kept: the next send reads again.
+      boardId: () =>
+        (boardId ??= readBoardId(ctx.store).catch((err: unknown) => {
+          boardId = undefined;
+          throw err;
+        })),
+    });
   const sender = createSender({
     store: ctx.store,
     ...(gateway === undefined ? {} : { gateway }),
