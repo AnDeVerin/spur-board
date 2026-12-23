@@ -343,6 +343,9 @@ either, and refuses a config that sets them. If `board update` rolls back, autom
 a failed update or by `board rollback`, remove both keys from every `adapters.sessionSources`
 entry before the restored release restarts; until then it does not start. A provider reached over
 `http:` on a host that is not loopback then works on the older release again, without a token.
+The older release sends no token, so first also turn off token enforcement at the provider for
+this Board, or keep an endpoint there that accepts its calls without one; otherwise the provider
+still refuses its polls and rings.
 
 The provider's turn-stall and host-load rows (keys ending in `:sessions:<name>`) stay in the
 database; an older release never reads them. Spur's rows keep their keys and shape.
