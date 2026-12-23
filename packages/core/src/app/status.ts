@@ -43,7 +43,7 @@ import {
   sourceView,
   unlinkedSessionView,
 } from './status-views.ts';
-import { sessionSourceIds } from './session-sources.ts';
+import { blindSessionSource, sessionSourceIds } from './session-sources.ts';
 
 /** End reasons in the words of the "worker ended" item (`ENDED_WORKER_LABELS`, fromYou.ts). */
 export const END_WORDS = {
@@ -484,9 +484,7 @@ export async function getStatus(
     .where('key', '=', 'host_load_episode')
     .executeTakeFirst();
   // The first blind session source names the outage.
-  const spur = sessionSourceIds(config)
-    .map((id) => sourceById.get(id))
-    .find((state) => state?.blind_reason != null);
+  const spur = blindSessionSource(sourceById, sessionSourceIds(config));
   const healthRows = await store.db
     .selectFrom('transport_health')
     .select(['gateway', 'space', 'reason', 'since'])

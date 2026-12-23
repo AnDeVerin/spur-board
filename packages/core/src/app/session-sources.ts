@@ -18,15 +18,19 @@ export function sessionInterval(config: Pick<Config, 'adapters'>, source: string
   return sessionSource(config, source)?.intervalMs;
 }
 
-/** Meaning 1: a session source reports a blind reason, so its stored session facts may not hold. */
-export function blindSessionSource(
-  states: ReadonlyMap<string, Pick<Row<'source_state'>, 'blind_reason'>>,
+/**
+ * Meaning 1: the state of the first session source that reports a blind reason, so its stored
+ * session facts may not hold; `undefined` while none does.
+ */
+export function blindSessionSource<State extends Pick<Row<'source_state'>, 'blind_reason'>>(
+  states: ReadonlyMap<string, State>,
   sources: readonly string[],
-): boolean {
-  return sources.some((source) => {
+): State | undefined {
+  for (const source of sources) {
     const state = states.get(source);
-    return state !== undefined && state.blind_reason !== null;
-  });
+    if (state !== undefined && state.blind_reason !== null) return state;
+  }
+  return undefined;
 }
 
 /** Meaning 1, read from `source_state`. */
@@ -37,7 +41,7 @@ export async function readSessionBlind(trx: Trx, sources: readonly string[]): Pr
     .select(['source', 'blind_reason'])
     .where('source', 'in', sources)
     .execute();
-  return blindSessionSource(new Map(rows.map((row) => [row.source, row])), sources);
+  return blindSessionSource(new Map(rows.map((row) => [row.source, row])), sources) !== undefined;
 }
 
 /** Meaning 2: a session source is blind or has had no complete poll since start (`blindSources`). */
@@ -86,7 +90,9 @@ export function sessionUnobserved(
   sources: readonly string[],
 ): boolean {
   return (
-    blindSessionSource(states, sources) || !complete || sessionExpired(config, states, now, sources)
+    blindSessionSource(states, sources) !== undefined ||
+    !complete ||
+    sessionExpired(config, states, now, sources)
   );
 }
 

@@ -342,7 +342,7 @@ export async function reconcileItems(
   const sources = await trx.selectFrom('source_state').selectAll().execute();
   const sourceById = new Map(sources.map((state) => [state.source, state]));
   const sessionIds = sessionSourceIds(config);
-  const spurBlind = blindSessionSource(sourceById, sessionIds);
+  const spurBlind = blindSessionSource(sourceById, sessionIds) !== undefined;
   const spurUnobserved = sessionUnobserved(config, sourceById, spurComplete, now, sessionIds);
   const spurTimes = sessionTimes(sourceById, sessionIds);
   await closeEndedDoneTurns(trx, new Date(now));

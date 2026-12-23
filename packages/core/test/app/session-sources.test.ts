@@ -36,10 +36,22 @@ describe('session sources', () => {
 
   it('meaning 1: blind only with a blind reason', () => {
     const sources = ['spur'];
-    expect(blindSessionSource(new Map([['spur', state('stale')]]), sources)).toBe(true);
-    expect(blindSessionSource(new Map([['spur', state(null)]]), sources)).toBe(false);
-    expect(blindSessionSource(new Map(), sources)).toBe(false);
-    expect(blindSessionSource(new Map([['other', state('auth')]]), sources)).toBe(false);
+    expect(blindSessionSource(new Map([['spur', state('stale')]]), sources)).toBeDefined();
+    expect(blindSessionSource(new Map([['spur', state(null)]]), sources)).toBeUndefined();
+    expect(blindSessionSource(new Map(), sources)).toBeUndefined();
+    expect(blindSessionSource(new Map([['other', state('auth')]]), sources)).toBeUndefined();
+  });
+
+  it('meaning 1: returns the state of the first blind session source', () => {
+    const auth = { ...state('auth'), blind_message: 'Access rejected' as string | null };
+    const stale = { ...state('stale'), blind_message: null };
+    const states = new Map<string, typeof auth>([
+      ['spur', { ...state(null), blind_message: null }],
+      ['other', auth],
+      ['third', stale],
+    ]);
+    expect(blindSessionSource(states, ['spur', 'other', 'third'])).toBe(auth);
+    expect(blindSessionSource(states, ['third', 'other'])).toBe(stale);
   });
 
   it('meaning 2: also unseen for a source with no complete poll since start', () => {
