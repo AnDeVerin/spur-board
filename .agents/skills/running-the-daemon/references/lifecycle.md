@@ -7,6 +7,8 @@
   under `jitterMs` (default 0) after the run settles. Runs never overlap; `trigger` queues behind
   the active run; a failed run goes to `onError`; `stop` clears the timer and awaits the active
   run (`packages/daemon/test/scheduler.test.ts`, `describe('createJob')`).
+- Exception: the integration listener's bind retry is its own timer chain; see
+  references/integration-listener.md.
 - The outbox module runs three jobs every `tickMs` (1 s) plus under `jitterMs` (100 ms): the
   sender tick, token expiry and doorbell reconcile. Each logs its own failure, so a failing token
   or doorbell job never blocks delivery. `pulse` reconciles, then ticks. Token expiry clears the

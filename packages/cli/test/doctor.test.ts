@@ -425,6 +425,7 @@ describe('board doctor', () => {
       'config',
       'web',
       'stand.port_range',
+      'integrations.bind',
       'projects.checksGate',
       'service.installed',
       'service.node',
@@ -684,6 +685,7 @@ describe('board doctor', () => {
         { id: 'config', status: 'pass', blocking: false, fix: null },
         { id: 'web', status: 'pass', blocking: false, fix: null, present: ['off'] },
         { id: 'stand.port_range', status: 'pass', blocking: false, fix: null },
+        { id: 'integrations.bind', status: 'pass', blocking: false, fix: null },
         {
           id: 'projects.checksGate',
           status: 'pass',
@@ -746,6 +748,49 @@ describe('board doctor', () => {
       for (const overlap of overlaps) expect(check?.fix).toContain(overlap);
     },
   );
+
+  const publicWeb = 'web:\n  port: 7777\n  publicOrigin: https://board.example.test\n';
+  const loopbackWeb = 'web:\n  port: 7777\n  publicOrigin: http://127.0.0.1:{port}\n';
+  const bind = (address: string) => `integrations:\n  port: 7788\n  bind: '${address}'\n`;
+  it.each([
+    [bind('0.0.0.0'), 'serves every network'],
+    [bind('::'), 'serves every network'],
+    [bind('8.8.8.8'), 'is a public address'],
+    [bind('2001:4860::1'), 'is a public address'],
+    [bind('100.101.102.103') + publicWeb, 'https://board.example.test'],
+  ])(
+    'warns offline without blocking about a risky integrations bind (%j)',
+    async (settings, fix) => {
+      const value = await run(
+        ['doctor', '--offline', '--json'],
+        ports({ readText: () => yaml + settings }),
+      );
+      expect(value.exitCode).toBe(0);
+      const check = value.checks.find(({ id }) => id === 'integrations.bind');
+      expect(check).toMatchObject({ status: 'warning', blocking: false });
+      expect(check?.fix).toContain(fix);
+    },
+  );
+
+  it.each([
+    bind('127.0.0.1'),
+    bind('127.0.0.2') + publicWeb,
+    bind('100.101.102.103'),
+    bind('192.168.1.5') + loopbackWeb,
+    bind('fd7a:115c:a1e0::1'),
+    publicWeb,
+  ])('passes a loopback, private or unused integrations bind (%j)', async (settings) => {
+    const value = await run(
+      ['doctor', '--offline', '--json'],
+      ports({ readText: () => yaml + settings }),
+    );
+    expect(value.checks.find(({ id }) => id === 'integrations.bind')).toEqual({
+      id: 'integrations.bind',
+      status: 'pass',
+      blocking: false,
+      fix: null,
+    });
+  });
 
   it.each([
     [

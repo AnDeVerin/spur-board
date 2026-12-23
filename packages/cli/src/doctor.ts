@@ -7,6 +7,7 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
+import { BlockList, isIPv6 } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -164,6 +165,65 @@ function result(id: string, ok: boolean, fix: string): DoctorCheck {
 
 function warning(id: string, fix: string): DoctorCheck {
   return { id, status: 'warning', blocking: false, fix };
+}
+
+function subnets(entries: readonly (readonly [string, number])[]): BlockList {
+  const list = new BlockList();
+  for (const [network, prefix] of entries)
+    list.addSubnet(network, prefix, isIPv6(network) ? 'ipv6' : 'ipv4');
+  return list;
+}
+
+const LOOPBACK = subnets([
+  ['127.0.0.0', 8],
+  ['::1', 128],
+]);
+const UNSPECIFIED = subnets([
+  ['0.0.0.0', 32],
+  ['::', 128],
+]);
+/** Loopback, private, tailnet (100.64/10, CGNAT) and link-local ranges. */
+const NOT_PUBLIC = subnets([
+  ['127.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['100.64.0.0', 10],
+  ['169.254.0.0', 16],
+  ['::1', 128],
+  ['fc00::', 7],
+  ['fe80::', 10],
+]);
+
+function loopbackOrigin(origin: string): boolean {
+  const host = new URL(origin).hostname.replace(/^\[(.*)\]$/, '$1');
+  if (host === 'localhost') return true;
+  if (!/^[\d.]+$/.test(host) && !host.includes(':')) return false;
+  return LOOPBACK.check(host, host.includes(':') ? 'ipv6' : 'ipv4');
+}
+
+/** Warns about an integration listener reachable beyond one trusted network, from config alone. */
+function integrationsBindCheck(config: Config, webOrigin: string | undefined): DoctorCheck {
+  const id = 'integrations.bind';
+  const { bind } = config.integrations;
+  if (config.integrations.port === undefined) return result(id, true, '');
+  const family = isIPv6(bind) ? 'ipv6' : 'ipv4';
+  if (UNSPECIFIED.check(bind, family))
+    return warning(
+      id,
+      `integrations.bind ${bind} serves every network of this host over plain HTTP. Bind the address of one trusted network, such as the host's tailnet address.`,
+    );
+  if (!NOT_PUBLIC.check(bind, family))
+    return warning(
+      id,
+      `integrations.bind ${bind} is a public address, and the listener serves plain HTTP. Bind a loopback, private or tailnet address.`,
+    );
+  if (!LOOPBACK.check(bind, family) && webOrigin !== undefined && !loopbackOrigin(webOrigin))
+    return warning(
+      id,
+      `integrations.bind ${bind} is a network address while the web console, which has no login, is published at ${webOrigin}. Keep the console off the integrations network or turn web off.`,
+    );
+  return result(id, true, '');
 }
 
 function unitFile(env: NodeJS.ProcessEnv, home: string): string {
@@ -677,6 +737,7 @@ export async function runDoctor(
           `Implicit stand port range ${String(range.min)}..${String(range.max)} overlaps ${overlaps.join(', ')}. Set a nonoverlapping stand.portRange. The stand refuses the overlapping ports.`,
         ),
   );
+  checks.push(integrationsBindCheck(config, webOrigin));
   // From config.yaml: the running daemon reads the key at start (`board config get` shows its value).
   checks.push({
     ...result('projects.checksGate', true, ''),

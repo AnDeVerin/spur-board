@@ -2495,6 +2495,8 @@ describe('JSON Schema', () => {
       '.health.needsInputAfterMs',
       '.health.turnStallAfterMs',
       '.health.turnWait.maxTotalMs',
+      '.integrations.limits.headersTimeoutMs',
+      '.integrations.limits.requestTimeoutMs',
       '.projects[].columns[].noRecipientAfterMs',
       '.projects[].columns[].quietAfterMs',
       '.projects[].columns[].quietTurnAfterMs',
@@ -2577,6 +2579,21 @@ describe('web and stand configuration', () => {
     [{ http: { port: 4900 }, integrations: { port: 4900 } }, 'integrations.port'],
     [{ web, integrations: { port: 7777 } }, 'integrations.port'],
     [{ integrations: { port: 4785 }, stand: { portRange: {} } }, 'stand.portRange'],
+    ...['localhost', '127.1', '[::1]', 'board.example.test'].map<[Record<string, unknown>, string]>(
+      (bind) => [{ integrations: { bind } }, 'integrations.bind'],
+    ),
+    ...['a:1', 'http://a', 'x@y', '127.2', '0x7f.0.0.2'].map<[Record<string, unknown>, string]>(
+      (host) => [
+        { integrations: { hosts: ['board.example.test', host] } },
+        'integrations.hosts[1]',
+      ],
+    ),
+    [
+      { integrations: { limits: { headersTimeoutMs: 20_000, requestTimeoutMs: 10_000 } } },
+      'integrations.limits.headersTimeoutMs',
+    ],
+    [{ integrations: { limits: { connections: 0 } } }, 'integrations.limits.connections'],
+    [{ integrations: { limits: { extra: 1 } } }, 'integrations.limits'],
     [{ stand: { extra: true } }, 'stand'],
     [{ stand: { portRange: { extra: true } } }, 'stand.portRange'],
     ...[{ min: 1023 }, { max: 65536 }, { min: 4780.5 }, { min: 4800, max: 4799 }].map<
@@ -2586,14 +2603,47 @@ describe('web and stand configuration', () => {
     expect(errorFor(validConfig({}, root))).toContain(`→ at ${path}`);
   });
 
+  const limits = {
+    connections: 16,
+    headersTimeoutMs: 10_000,
+    requestTimeoutMs: 30_000,
+    bodyBytes: 16_384,
+    integrationRequestsPerMinute: 60,
+    integrationConcurrent: 2,
+    sourceRequestsPerMinute: 60,
+  };
+  const defaults = { bind: '127.0.0.1', limits };
   it.each<[Record<string, unknown>, Record<string, unknown>]>([
-    [{}, {}],
-    [{ integrations: {} }, {}],
-    [{ integrations: { port: 4779 }, web }, { port: 4779 }],
+    [{}, defaults],
+    [{ integrations: {} }, defaults],
+    [
+      { integrations: { port: 4779 }, web },
+      { ...defaults, port: 4779 },
+    ],
     // Port 0 assigns a free port, so it never clashes.
-    [{ integrations: { port: 0 }, http: { port: 0 } }, { port: 0 }],
-    [{ integrations: { port: 0 }, web: { ...web, port: 0 } }, { port: 0 }],
-    [{ integrations: { port: 0 }, stand: { portRange: {} } }, { port: 0 }],
+    [
+      { integrations: { port: 0 }, http: { port: 0 } },
+      { ...defaults, port: 0 },
+    ],
+    [
+      { integrations: { port: 0 }, web: { ...web, port: 0 } },
+      { ...defaults, port: 0 },
+    ],
+    [
+      { integrations: { port: 0 }, stand: { portRange: {} } },
+      { ...defaults, port: 0 },
+    ],
+    ...['0.0.0.0', '::', '100.101.102.103', 'fd7a:115c:a1e0::1', 'FD7A::1'].map<
+      [Record<string, unknown>, Record<string, unknown>]
+    >((bind) => [{ integrations: { bind } }, { ...defaults, bind }]),
+    [
+      { integrations: { hosts: ['board.example.test', 'BOARD.tail.ts.net', '127.0.0.2'] } },
+      { ...defaults, hosts: ['board.example.test', 'BOARD.tail.ts.net', '127.0.0.2'] },
+    ],
+    [
+      { integrations: { limits: { headersTimeoutMs: 300, requestTimeoutMs: 300 } } },
+      { ...defaults, limits: { ...limits, headersTimeoutMs: 300, requestTimeoutMs: 300 } },
+    ],
   ])('accepts the integrations section of %j', (root, expected) => {
     expect(configSchema.parse(validConfig({}, root)).integrations).toEqual(expected);
   });

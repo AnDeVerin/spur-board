@@ -368,6 +368,13 @@ export const ERRORS = {
       'After the daemon is running again; wait briefly between retries.',
     ),
   }),
+  rate_limited: spec('rate_limited', {
+    status: 429,
+    exit: EXIT_CODES.notApplied,
+    message: 'The listener is over one of its limits; nothing was applied.',
+    hint: 'Wait at least the Retry-After seconds, then retry the same request.',
+    recovery: retry('Retry after the Retry-After seconds.', 'After the Retry-After seconds.'),
+  }),
   github_unavailable: spec('github_unavailable', {
     status: 503,
     exit: EXIT_CODES.notApplied,

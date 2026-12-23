@@ -99,6 +99,19 @@ function validOrigin(value: string, port?: number, allowHttp = false): boolean {
   }
 }
 
+// Checked through refine so the generated docs carry no long patterns.
+const ipAddress = z.union([z.ipv4(), z.ipv6()]);
+const hostName = z.hostname();
+
+/** The host as a URL prints it (`127.2` becomes `127.0.0.2`), or undefined when it is not one. */
+function canonicalHost(host: string): string | undefined {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
 const originError =
   'Expected a bare HTTP/HTTPS origin; HTTP requires loopback, with no path, trailing slash, query, fragment, credentials or invalid placeholders';
 const concreteOrigin = z.string().refine((value) => validOrigin(value, undefined, true), {
@@ -1332,8 +1345,91 @@ const configObject = z.strictObject({
         .max(65_535)
         .optional()
         .describe(
-          'Optional port of the read-only listener for integration tokens, on 127.0.0.1 only (0 assigns a free port); omitted means off. A port other than 0 must differ from http.port and web.port.',
+          'Optional port of the read-only listener for integration tokens (0 assigns a free port); omitted means off. A port other than 0 must differ from http.port and web.port.',
         ),
+      bind: z
+        .string()
+        .refine((value) => ipAddress.safeParse(value).success, {
+          error: 'Expected an IPv4 or IPv6 address, such as 127.0.0.1 or ::1, without brackets',
+        })
+        .default('127.0.0.1')
+        .describe(
+          'IP address the integration listener binds, such as a private or tailnet address; never a hostname. It serves plain HTTP there. A failed bind is retried every 10 s, never on another address. The agent API and the web listener stay on 127.0.0.1.',
+        ),
+      hosts: z
+        .array(
+          z
+            .string()
+            .refine((value) => hostName.safeParse(value).success, {
+              error: 'Expected a host name without a scheme, port or path',
+            })
+            .describe(
+              'A host name integrations call the listener by, in canonical lower-case form without a port.',
+            ),
+        )
+        .optional()
+        .describe(
+          'Optional extra Host names the integration listener accepts, each with its bound port; the bind address itself is always accepted.',
+        ),
+      limits: z
+        .strictObject({
+          connections: z
+            .int()
+            .min(1)
+            .max(1024)
+            .default(16)
+            .describe(
+              'Open connections the integration listener holds; the next gets 429 rate_limited with Retry-After: 1.',
+            ),
+          headersTimeoutMs: z
+            .int()
+            .min(100)
+            .max(600_000)
+            .default(10_000)
+            .describe(
+              'Time in milliseconds a connection may take to send its request headers before it gets 408; at most requestTimeoutMs.',
+            ),
+          requestTimeoutMs: z
+            .int()
+            .min(100)
+            .max(600_000)
+            .default(30_000)
+            .describe(
+              'Time in milliseconds a request may take to arrive (else 408) and its operation to answer (else 500 unexpected); a connection idle that long is closed.',
+            ),
+          bodyBytes: z
+            .int()
+            .min(1024)
+            .max(1_048_576)
+            .default(16_384)
+            .describe('Largest request body in bytes; a larger one gets 400 usage.'),
+          integrationRequestsPerMinute: z
+            .int()
+            .min(1)
+            .max(100_000)
+            .default(60)
+            .describe(
+              'Requests one integration token may make per minute; the next gets 429 rate_limited with Retry-After.',
+            ),
+          integrationConcurrent: z
+            .int()
+            .min(1)
+            .max(64)
+            .default(2)
+            .describe(
+              'Requests of one integration token answered at once; the next gets 429 rate_limited with Retry-After: 1.',
+            ),
+          sourceRequestsPerMinute: z
+            .int()
+            .min(1)
+            .max(100_000)
+            .default(60)
+            .describe(
+              'Refused bearers one source address may send per minute before it gets 429 rate_limited; requests with an accepted token do not count.',
+            ),
+        })
+        .prefault({})
+        .describe('Limits of the integration listener.'),
     })
     .prefault({}),
   stand: z
@@ -1730,6 +1826,22 @@ export const configSchema = configObject
           message: `Integrations port must differ from ${field}.port`,
         });
       }
+    }
+    config.integrations.hosts?.forEach((host, index) => {
+      if (canonicalHost(host) === host.toLowerCase()) return;
+      ctx.addIssue({
+        code: 'custom',
+        path: ['integrations', 'hosts', index],
+        message: 'Write the host in canonical form, e.g. 127.0.0.2 for an IPv4 address',
+      });
+    });
+    const limits = config.integrations.limits;
+    if (limits.headersTimeoutMs > limits.requestTimeoutMs) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['integrations', 'limits', 'headersTimeoutMs'],
+        message: 'headersTimeoutMs must be at most requestTimeoutMs',
+      });
     }
     const range = config.stand.portRange;
     if (range !== undefined) {
