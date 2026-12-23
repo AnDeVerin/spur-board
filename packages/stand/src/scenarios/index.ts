@@ -107,6 +107,7 @@ import {
   spurTransitionsKilledHolder,
   spurTurnStall,
 } from './spur-transitions.ts';
+import { sessionProvider } from './session-provider.ts';
 import { spurSourceSilent } from './spur-source-silent.ts';
 import { taskPrFacts } from './task-pr-facts.ts';
 import { tokenApproval } from './token-approval.ts';
@@ -174,6 +175,8 @@ export interface SlackMessage {
 /** The stand's fakes as a seed sees them; a non-2xx answer throws. */
 export interface ScenarioFakes {
   spur(verb: string, args?: Record<string, unknown>): Promise<unknown>;
+  /** The fake session provider; the same verbs as `spur`. */
+  provider(verb: string, args?: Record<string, unknown>): Promise<unknown>;
   github(verb: string, args?: Record<string, unknown>): Promise<unknown>;
   jira(verb: string, args?: Record<string, unknown>): Promise<unknown>;
   slack: {
@@ -347,6 +350,7 @@ export const SCENARIOS: readonly Scenario[] = [
   spurTransitionsCursorExpired,
   spurTransitionsKilledHolder,
   spurTurnStall,
+  sessionProvider,
   holdOutsideAnswer,
   holdWrongMode,
   holdTicketComment,
@@ -545,6 +549,8 @@ export function createScenarioFakes(routes: {
   };
   return {
     spur: (verb, args = {}) => ok(`fake spur ${verb}`, routes.fake({ system: 'spur', verb, args })),
+    provider: (verb, args = {}) =>
+      ok(`fake provider ${verb}`, routes.fake({ system: 'provider', verb, args })),
     github: (verb, args = {}) =>
       ok(`fake github ${verb}`, routes.fake({ system: 'github', verb, args })),
     jira: (verb, args = {}) => ok(`fake jira ${verb}`, routes.fake({ system: 'jira', verb, args })),

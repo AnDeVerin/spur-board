@@ -168,7 +168,12 @@ export function createFakeSpur(options: {
   log: (line: string) => void;
   /** Sessions present from the start, `running` and `working`. */
   sessions?: readonly Pick<SessionArgs, 'id' | 'project' | 'branch'>[];
+  /** The project of a new session given none; `stand-worker` by default. */
+  project?: string;
+  /** The fake's name in its violation log lines; `spur` by default. */
+  name?: string;
 }): FakeSpur {
+  const fakeName = options.name ?? 'spur';
   const base = apiBaseUrl(options.baseUrl);
   const sessions = new Map<string, FakeSession>();
   const rules = new Map<RouteName, FailureRule>();
@@ -194,7 +199,7 @@ export function createFakeSpur(options: {
     const queued = args.queue === 'deliver' ? undefined : previous?.queuedMessages;
     const session: FakeSession = {
       id: args.id,
-      project: args.project ?? previous?.project ?? 'stand-worker',
+      project: args.project ?? previous?.project ?? options.project ?? 'stand-worker',
       branch: args.branch ?? previous?.branch ?? null,
       ...(args.links === undefined && previous?.slots?.links === undefined
         ? {}
@@ -249,7 +254,7 @@ export function createFakeSpur(options: {
     violationTotal += 1;
     if (violations.length < MAX_VIOLATIONS) violations.push(violation);
     options.log(
-      `${JSON.stringify({ level: 40, module: 'fake-spur', msg: 'spur contract violation', ...violation })}\n`,
+      `${JSON.stringify({ level: 40, module: `fake-${fakeName}`, msg: `${fakeName} contract violation`, ...violation })}\n`,
     );
   }
 
@@ -490,12 +495,15 @@ function integer(value: string): number | string {
 }
 
 /**
- * Parses the arguments of `stand fake`, with the checks `control` applies to the same command.
- * `home` is the stand's own `--home`, kept out of `args`.
+ * Parses the arguments of `stand fake spur` and `stand fake provider`, with the checks `control`
+ * applies to the same command. `home` is the stand's own `--home`, kept out of `args`.
  */
 export function parseFakeArgs(
   rest: readonly string[],
-): Result<{ system: 'spur'; verb: string; args: Record<string, unknown>; home?: string }, string> {
+): Result<
+  { system: 'spur' | 'provider'; verb: string; args: Record<string, unknown>; home?: string },
+  string
+> {
   let parsed;
   try {
     parsed = parseArgs({ args: [...rest], allowPositionals: true, options: FAKE_OPTIONS });
@@ -503,13 +511,15 @@ export function parseFakeArgs(
     return err(cause instanceof Error ? cause.message : String(cause));
   }
   const [system, verb, ...operands] = parsed.positionals;
-  if (system !== 'spur')
-    return err(`Unknown fake system ${system ?? '(none)'}; use spur, github, jira, slack or host.`);
-  if (verb === undefined) return err('fake spur needs a verb.');
+  if (system !== 'spur' && system !== 'provider')
+    return err(
+      `Unknown fake system ${system ?? '(none)'}; use spur, provider, github, jira, slack or host.`,
+    );
+  if (verb === undefined) return err(`fake ${system} needs a verb.`);
   const operand = verb === 'session' ? 'id' : verb === 'fail' ? 'mode' : undefined;
   if (operands.length !== (operand === undefined ? 0 : 1))
     return err(
-      `fake spur ${verb} takes ${operand === undefined ? 'no operand' : `one ${operand}`}.`,
+      `fake ${system} ${verb} takes ${operand === undefined ? 'no operand' : `one ${operand}`}.`,
     );
   const { home, ...values } = parsed.values;
   const args: Record<string, unknown> = { ...values };

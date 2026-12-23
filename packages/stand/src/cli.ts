@@ -125,6 +125,11 @@ const USAGE = `Usage: pnpm stand <command>
                                   fail a route until clear; delay needs --ms (1-60000)
   fake spur clear                 drop every failure rule
   fake spur inspect               print sessions, rules, requests, sends and violations
+  fake provider session|restart|fail|clear|inspect|expire-transitions ...
+                                  the same verbs on the fake session provider at
+                                  provider.stand.invalid, whose new sessions get project
+                                  stand-remote; the board polls it only in a scenario that lists
+                                  it in adapters.sessionSources, such as session-provider
   fake host cpu|ram|disk <percent> [<mount>]
                                   set what the daemon samples: CPU or RAM percent used, or a disk
                                   volume's (mount / by default, a new mount adds a volume); lasts

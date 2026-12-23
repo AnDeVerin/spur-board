@@ -228,8 +228,11 @@ interface Inspected {
   sends: { session: string; message: string }[];
 }
 
-async function inspect(manifest: StandManifest): Promise<Inspected> {
-  return (await ok(manifest, '/fake', { system: 'spur', verb: 'inspect', args: {} })) as Inspected;
+async function inspect(
+  manifest: StandManifest,
+  system: 'spur' | 'provider' = 'spur',
+): Promise<Inspected> {
+  return (await ok(manifest, '/fake', { system, verb: 'inspect', args: {} })) as Inspected;
 }
 
 /** The stand CLI in a child. Async: `spawnSync` would block the control endpoint in this process. */
@@ -373,6 +376,7 @@ describe('scenarios', () => {
       'spur-transitions-cursor-expired',
       'spur-transitions-killed-holder',
       'spur-turn-stall',
+      'session-provider',
       'hold-outside-answer',
       'hold-wrong-mode',
       'hold-ticket-comment',
@@ -2223,6 +2227,36 @@ describe('dispatcher scenarios', () => {
     withStore((store) =>
       store.db.selectFrom('turn').selectAll().where('column', '=', column).orderBy('id').execute(),
     );
+
+  it(
+    'session-provider: the provider session takes the Dev turn and is rung at the provider only',
+    async () => {
+      await up();
+      const { scenario } = await seed('session-provider');
+      expect(scenario.sessions).toEqual({ remote: 'prov-1' });
+      expect(await column()).toBe('dev');
+      const turn = await mustTurn('prov-1');
+      expect(turn).toMatchObject({ column: 'dev', addressee: 'worker' });
+      await ack('prov-1', turn.id);
+      const { turn: held } = await op<{ turn: TurnView | null }>(current(), 'task.get', {
+        task: ISSUE,
+      });
+      expect(held?.taken?.by).toBe('agent:stand-remote/prov-1');
+
+      const provider = await inspect(current(), 'provider');
+      expect(provider.sends.filter(({ session }) => session === 'prov-1')).not.toEqual([]);
+      expect(provider.requests).toContainEqual(
+        expect.objectContaining({ method: 'POST', path: '/sessions/prov-1/send' }),
+      );
+      const spur = await inspect(current());
+      expect(spur.sends.filter(({ session }) => session === 'prov-1')).toEqual([]);
+      expect(spur.requests.filter(({ path }) => path.includes('prov-1'))).toEqual([]);
+      const { sources } = await status(current());
+      expect(sources.map(({ source }) => source)).toContain('sessions:provider');
+      expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
+    },
+    TIMEOUT,
+  );
 
   it(
     'dispatch-happy-path: merge and the ticket close move the task to Done with a wrap-up turn',
