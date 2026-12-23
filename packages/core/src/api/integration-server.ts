@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isIPv6 } from 'node:net';
+import { isIPv6, type Socket } from 'node:net';
 import {
   INTEGRATION_OPERATIONS,
   errorCodeOf,
@@ -52,6 +52,8 @@ export interface IntegrationOptions {
 interface RequestState {
   closed: boolean;
   slot: string | undefined;
+  /** The connection the request came on, once it holds a slot. */
+  socket?: Socket;
 }
 
 /** One answer for a mutation, an unlisted or unknown operation and an unknown route. */
@@ -123,12 +125,33 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
   });
   const callers = new WeakMap<object, string>();
   const states = new WeakMap<object, RequestState>();
+  /**
+   * The admitted requests of each connection. A pipelined answer still queued behind another one
+   * emits neither `finish` nor `close` when the connection goes away, so the socket's own `close`
+   * releases them; one listener per socket, however many requests it carries.
+   */
+  const open = new WeakMap<Socket, Set<RequestState>>();
+
+  function hold(socket: Socket, state: RequestState): void {
+    let held = open.get(socket);
+    if (held === undefined) {
+      const created = new Set<RequestState>();
+      held = created;
+      open.set(socket, created);
+      socket.once('close', () => {
+        for (const entry of created) release(entry);
+      });
+    }
+    held.add(state);
+    state.socket = socket;
+  }
 
   /** Frees the request's slot once, whether it was answered or its client went away first. */
   function release(state: RequestState | undefined): void {
     if (state?.slot === undefined) return;
     limiter.release(state.slot);
     state.slot = undefined;
+    if (state.socket !== undefined) open.get(state.socket)?.delete(state);
   }
 
   app.addHook('preClose', (done) => {
@@ -153,7 +176,8 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
       throw notServed();
     if (!options.ready()) throw notReady(options);
     const name = await identify(request, reply);
-    if (state.closed) return;
+    // A queued pipelined answer may never see its own close: the socket tells.
+    if (state.closed || request.raw.socket.destroyed) return;
     const wait = limiter.admit(name);
     if (wait !== null)
       overLimit(
@@ -162,6 +186,7 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
         'Wait at least the Retry-After seconds: this token is over its request limits.',
       );
     state.slot = name;
+    hold(request.raw.socket, state);
     callers.set(request, name);
   });
 

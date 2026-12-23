@@ -399,4 +399,39 @@ describe('requests', () => {
       for (const { answer } of pending) expect((await answer).status).toBe(200);
     },
   );
+
+  it('frees the slots of pipelined requests whose connection goes away', async () => {
+    const gate = await gatedBoard();
+    const { app } = integrationApp(gate.store, {
+      verifyToken: () => Promise.resolve({ name: 'watcher' }),
+    });
+    const target = await listening(app);
+    const seen = watchSockets(app);
+    // Two admitted requests on one connection: the second answer queues behind the first.
+    const call = `POST /v1/ops/status.get HTTP/1.1\r\nHost: ${hostOf(target)}\r\nAuthorization: Bearer ${SECRET}\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{"input":{}}`;
+    const gone = connect(target, call + call);
+    await vi.waitFor(
+      () => {
+        expect(gate.calls.count).toBe(2);
+      },
+      { interval: 10 },
+    );
+    gone.socket.destroy();
+    await vi.waitFor(
+      () => {
+        expect(seen.closed()).toBe(1);
+      },
+      { interval: 10 },
+    );
+
+    const pending = [send(target, { headers: BEARER }), send(target, { headers: BEARER })];
+    await vi.waitFor(
+      () => {
+        expect(gate.calls.count).toBe(4);
+      },
+      { interval: 10 },
+    );
+    gate.open();
+    for (const { answer } of pending) expect((await answer).status).toBe(200);
+  });
 });
