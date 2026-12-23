@@ -102,14 +102,18 @@ export function createOutboxModule(
 } {
   const spur =
     options.spur ??
-    createSessionSendPort(ctx.config, options.fetch === undefined ? {} : { fetch: options.fetch });
+    createSessionSendPort(
+      ctx.config,
+      ctx.secrets,
+      options.fetch === undefined ? {} : { fetch: options.fetch },
+    );
   const sender = createSender({
     store: ctx.store,
     ...(gateway === undefined ? {} : { gateway }),
     config: ctx.config,
     spur: {
-      send: (session, text, source) =>
-        ctx.logCall('spur.send', () => spur.send(session, text, source)),
+      send: (session, text, source, key) =>
+        ctx.logCall('spur.send', () => spur.send(session, text, source, key)),
     },
     now: () => new Date(ctx.clock.now()),
   });

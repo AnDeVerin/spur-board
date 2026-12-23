@@ -32,8 +32,51 @@ projects:
 - A session or feed entry that fails this rule is dropped, and the Board logs one
   `adapter warning` per session id. A session of another source is never stored or journaled.
 - A project with `sessionSource` cannot have `role: operator`.
-- The Board sends no credentials to a provider. Keep `baseUrl` on loopback on the Board host
-  until the Board supports provider authentication.
+- `auth` is `token` by default: every call to the provider carries its own token (below).
+  `auth: none` sends no credential; use it only for a provider on loopback on the Board host.
+
+## Token
+
+With `auth: token` every call the Board makes to the provider carries
+`Authorization: Bearer <token>`: polls, the identity lookup, sends and the `board doctor`
+probes. Calls to Spur carry no such header.
+
+- The token is the `secrets.env` key `SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper
+  case with `-` as `_`, so source `my-remote` reads `SESSION_SOURCE_TOKEN_MY_REMOTE`. It is at
+  least 32 characters. No token goes in `config.yaml`.
+- Each provider gets only its own token, and never after a redirect: a request with a token
+  fails on a redirect instead of following it.
+- Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
+  daemon still starts, the provider is blind with reason `config`, and its
+  `source:sessions:<name>` item names the key. Other sources go on.
+- A `401` or `403` on a poll makes the provider blind with reason `auth`; the Board reads it
+  again after `sources.authRetryMs`. On a send the ring is retried (below).
+- The Board reads the token at start. A new token needs a restart.
+- The token never appears in the log, a delivery error, an operator item or a `board doctor` fix,
+  also when the provider echoes it in an error.
+
+## Plain HTTP in a trusted network
+
+`baseUrl` takes `https:` to any host, and `http:` only to a loopback host (`localhost`,
+`127.0.0.0/8` or `[::1]`). Any other `http:` address is a config error.
+
+`allowPlainHttp: true` lets one provider use `http:` to another host. It states that the network
+between the two machines is trusted, as the integration listener's trusted bind does. It needs
+`auth: token`; with `auth: none` it is a config error. `board doctor` warns about it in
+`provider.plain_http`.
+
+```yaml
+adapters:
+  sessionSources:
+    - name: remote
+      baseUrl: http://10.0.0.5:4410
+      idPrefix: rem-
+      allowPlainHttp: true
+```
+
+The Board has no proxy support. Do not start the daemon with the Node environment proxy on
+(`NODE_USE_ENV_PROXY` or `--use-env-proxy`): Node then sends every request, also one to a
+provider, through `HTTP_PROXY`, and the token with it.
 
 ## Values
 
@@ -143,6 +186,8 @@ A ring: the Board sends one text to one session, to the provider stored with the
 ```http
 POST /sessions/rem-1/send
 Content-Type: application/json
+Authorization: Bearer <token>
+Idempotency-Key: doorbell:17:rem-1:1
 
 { "message": "Board: turn T3 is yours ..." }
 
@@ -154,7 +199,10 @@ How the Board reads the answer:
 
 - Any `2xx` is delivered. The body is not read.
 - `408`, `409`, `425`, `429`, any `5xx`, no answer within 8 s, or no connection: the ring is
-  retried.
+  retried. Without an answer for 30 minutes the ring ends and counts as undelivered.
+- `401` or `403`, or no usable token on the Board: the ring is retried with no time limit while
+  the token is refused, and the next ring of its series waits. Once the token works it is
+  delivered. A move or archive of the task still ends it.
 - Any other `4xx` is final: the ring is not sent again and counts as undelivered.
 - An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
   as the delivery error.
@@ -166,6 +214,16 @@ is still rung, unless its state is `error`, and the send is expected to resume i
 
 The Board sends a provider session no skill-reload notices: the paths they name are on the Board
 host.
+
+### Idempotency key
+
+Every send carries `Idempotency-Key`: the Board's key for that message. It is the same on every
+retry of the message, also after a Board crash or restart, and differs for every new message,
+a restarted ring series included. A provider enqueues a message once per session and key and
+answers a repeated key with the same `2xx` without enqueueing it again. Spur sends carry no key.
+
+The ring marker `(N<notification>-<ring>)` in the text is not such a key: a restarted series
+counts its rings from 1 again.
 
 ## Linking a session to a task
 
@@ -239,6 +297,14 @@ A provider never delays the first-poll readiness that `board update` waits for. 
 lists it in `sources[]`; the `spur` service row and `spurUnavailable` stay about Spur. The web
 shows a status bar button for it while it is not ok ([status bar](web-ui-status.md)), and never
 links its sessions to the Spur UI.
+
+## Renaming a source
+
+Rename a source only while it has no live session. Links to a session keep the old source name
+until the renamed source lists the session again. At the next start the Board ends the live
+sessions of the old name as vanished, and a command from one of them is refused; when the
+renamed source lists them, they are live again under the new name. Until then the Done gate and
+the out-of-filter archive of a task linked to such a session do not wait for it.
 
 ## Rolling back
 

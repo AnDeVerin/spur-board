@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { SpurRejectedError } from '@spur-board/core';
+import { SessionSourceAuthError, SpurRejectedError } from '@spur-board/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSpurPort } from '../src/spur-port.ts';
 import { createSessionSendPort } from '../src/spur-port.ts';
@@ -175,14 +175,14 @@ describe('session send port', () => {
 
   it("posts to the session source's own address with the encoded session path", async () => {
     const spur = await fakeSpur(json(200, { id: 'sess/1' }));
-    await createSessionSendPort(adapters(spur.baseUrl)).send('sess/1', 'ping', 'spur');
+    await createSessionSendPort(adapters(spur.baseUrl)).send('sess/1', 'ping', 'spur', 'k');
     expect(spur.requests.map((request) => request.url)).toEqual(['/sessions/sess%2F1/send']);
   });
 
   it('rejects a session source the config does not name, with no request', async () => {
     const spur = await fakeSpur(json(200, {}));
     await expect(
-      createSessionSendPort(adapters(spur.baseUrl)).send('sess-1', 'ping', 'other'),
+      createSessionSendPort(adapters(spur.baseUrl)).send('sess-1', 'ping', 'other', 'k'),
     ).rejects.toThrow('Unknown session source other');
     expect(spur.requests).toEqual([]);
   });
@@ -196,12 +196,139 @@ describe('session send port', () => {
       adapters: {
         ...config.adapters,
         sessionSources: [
-          { name: 'provider', baseUrl: provider.baseUrl, idPrefix: 'prov-', intervalMs: 15_000 },
+          {
+            name: 'provider',
+            baseUrl: provider.baseUrl,
+            idPrefix: 'prov-',
+            intervalMs: 15_000,
+            auth: 'token' as const,
+            allowPlainHttp: false,
+          },
         ],
       },
     };
     await expect(
-      createSessionSendPort(withProvider).send('prov-1', 'ping', 'sessions:provider'),
+      createSessionSendPort(withProvider, { SESSION_SOURCE_TOKEN_PROVIDER: 'p'.repeat(32) }).send(
+        'prov-1',
+        'ping',
+        'sessions:provider',
+        'doorbell:1:prov-1:1',
+      ),
     ).rejects.toThrow(/^session provider provider API unreachable$/);
+  });
+
+  describe('session provider token and key', () => {
+    const tokenA = 'a'.repeat(32);
+    const tokenB = 'b'.repeat(32);
+    const config = {
+      adapters: {
+        ...adapters('http://127.0.0.1:4310').adapters,
+        sessionSources: [
+          {
+            name: 'provider',
+            baseUrl: 'http://127.0.0.1:4410',
+            idPrefix: 'prov-',
+            intervalMs: 15_000,
+            auth: 'token' as const,
+            allowPlainHttp: false,
+          },
+          {
+            name: 'far-away',
+            baseUrl: 'http://127.0.0.1:4411',
+            idPrefix: 'far-',
+            intervalMs: 15_000,
+            auth: 'token' as const,
+            allowPlainHttp: false,
+          },
+        ],
+      },
+    };
+    const secrets = {
+      SESSION_SOURCE_TOKEN_PROVIDER: tokenA,
+      SESSION_SOURCE_TOKEN_FAR_AWAY: tokenB,
+    };
+    const recording = (status = 200, body: unknown = { id: 'x' }) => {
+      const calls: { url: string; headers: Headers; redirect: RequestRedirect | undefined }[] = [];
+      const fetcher: typeof fetch = (input, init) => {
+        calls.push({
+          url: input instanceof Request ? input.url : String(input),
+          headers: new Headers(init?.headers),
+          redirect: init?.redirect,
+        });
+        return Promise.resolve(Response.json(body, { status }));
+      };
+      return { calls, fetcher };
+    };
+
+    it('sends a provider its own Bearer and the outbox key, and Spur neither', async () => {
+      const { calls, fetcher } = recording();
+      const port = createSessionSendPort(config, secrets, { fetch: fetcher });
+      await port.send('prov-1', 'ping', 'sessions:provider', 'doorbell:1:prov-1:1');
+      await port.send('far-1', 'ping', 'sessions:far-away', 'doorbell:2:far-1:1');
+      await port.send('worker-1', 'ping', 'spur', 'doorbell:3:worker-1:1');
+      expect(
+        calls.map(({ url, headers, redirect }) => [
+          new URL(url).port,
+          headers.get('authorization'),
+          headers.get('idempotency-key'),
+          redirect,
+        ]),
+      ).toEqual([
+        ['4410', `Bearer ${tokenA}`, 'doorbell:1:prov-1:1', 'error'],
+        ['4411', `Bearer ${tokenB}`, 'doorbell:2:far-1:1', 'error'],
+        ['4310', null, null, undefined],
+      ]);
+    });
+
+    it.each([401, 403])(
+      'retries a provider %i as a token refusal and keeps a Spur 401 final',
+      async (status) => {
+        const { fetcher } = recording(status, { error: 'Unauthorized' });
+        const port = createSessionSendPort(config, secrets, { fetch: fetcher });
+        const error: unknown = await port
+          .send('prov-1', 'ping', 'sessions:provider', 'k')
+          .catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(SessionSourceAuthError);
+        expect(error).not.toBeInstanceOf(SpurRejectedError);
+        expect((error as Error).message).toBe(
+          `session provider provider send failed with HTTP ${String(status)}: Unauthorized`,
+        );
+        await expect(port.send('worker-1', 'ping', 'spur', 'k')).rejects.toBeInstanceOf(
+          SpurRejectedError,
+        );
+      },
+    );
+
+    it('keeps an echoed token out of the error text', async () => {
+      const { fetcher } = recording(500, { error: `bad token ${tokenA}` });
+      const port = createSessionSendPort(config, secrets, { fetch: fetcher });
+      const error: unknown = await port
+        .send('prov-1', 'ping', 'sessions:provider', 'k')
+        .catch((caught: unknown) => caught);
+      if (!(error instanceof Error)) throw new Error('expected a rejection');
+      expect(error.message).toBe(
+        'session provider provider send failed with HTTP 500: bad token [Redacted]',
+      );
+      expect(error.message).not.toContain(tokenA);
+    });
+
+    it('sends nothing to a provider without its token', async () => {
+      const { calls, fetcher } = recording();
+      const port = createSessionSendPort(
+        config,
+        { SESSION_SOURCE_TOKEN_PROVIDER: tokenA },
+        {
+          fetch: fetcher,
+        },
+      );
+      const error: unknown = await port
+        .send('far-1', 'ping', 'sessions:far-away', 'k')
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SessionSourceAuthError);
+      expect((error as Error).message).toBe(
+        'session provider far-away send not made: SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env',
+      );
+      expect(calls).toEqual([]);
+    });
   });
 });

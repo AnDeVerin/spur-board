@@ -1,5 +1,11 @@
-import { apiBaseUrl, sessionSource, sessionSourceLabel, type Config } from '@spur-board/contracts';
-import { SpurRejectedError, type SpurPort } from '@spur-board/core';
+import {
+  apiBaseUrl,
+  sessionSource,
+  sessionSourceHeaders,
+  sessionSourceLabel,
+  type Config,
+} from '@spur-board/contracts';
+import { SessionSourceAuthError, SpurRejectedError, type SpurPort } from '@spur-board/core';
 import { z } from 'zod';
 
 const SEND_TIMEOUT_MS = 8_000;
@@ -8,20 +14,37 @@ const ERROR_TEXT_LIMIT = 200;
 const RETRYABLE_4XX = new Set([408, 409, 425, 429]);
 const spurErrorWire = z.object({ error: z.string() });
 
-/** The request Spur's own `spur send` makes; the doctor probe sends the same one. */
+/**
+ * The request Spur's own `spur send` makes; the doctor probe sends the same one. `headers` are a
+ * session provider's (`Authorization`, `Idempotency-Key`); with any, a redirect fails the
+ * request, so they never reach another host.
+ */
 export function spurSendRequest(
   baseUrl: string,
   session: string,
   text: string,
+  headers: Readonly<Record<string, string>> = {},
 ): { url: URL; init: RequestInit } {
+  const extra = Object.keys(headers).length > 0;
   return {
     url: new URL(`sessions/${encodeURIComponent(session)}/send`, apiBaseUrl(baseUrl)),
     init: {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({ message: text }),
+      ...(extra ? { redirect: 'error' as const } : {}),
     },
   };
+}
+
+/** `text` with every secret header value of `headers` replaced, so an echoed token stays out. */
+function scrub(text: string, headers: Readonly<Record<string, string>>): string {
+  let out = text;
+  for (const value of Object.values(headers)) {
+    const secret = value.replace(/^Bearer /, '');
+    if (secret.length > 0) out = out.replaceAll(secret, '[Redacted]');
+  }
+  return out;
 }
 
 /** The `error` string of a Spur error body, cut to a bounded length; null when unreadable. */
@@ -45,11 +68,22 @@ export function createSpurPort(options: {
   fetch?: typeof fetch;
   /** How error texts name the session source; `Spur` when omitted. */
   label?: string;
-}): { send(session: string, text: string): Promise<void> } {
+  /** A session provider's `Authorization`, sent on every send; none for Spur. */
+  headers?: Readonly<Record<string, string>>;
+  /** Send `Idempotency-Key` with the outbox key; a session provider's, never Spur's. */
+  idempotency?: boolean;
+  /** A 401 or 403 throws `SessionSourceAuthError`, retried with no time limit; never Spur's. */
+  retryAuth?: boolean;
+}): { send(session: string, text: string, key?: string): Promise<void> } {
   const label = options.label ?? 'Spur';
+  const auth = options.headers ?? {};
   return {
-    async send(session, text) {
-      const { url, init } = spurSendRequest(options.baseUrl, session, text);
+    async send(session, text, key) {
+      const headers =
+        options.idempotency === true && key !== undefined
+          ? { ...auth, 'Idempotency-Key': key }
+          : auth;
+      const { url, init } = spurSendRequest(options.baseUrl, session, text, headers);
       let response: Response;
       try {
         response = await (options.fetch ?? fetch)(url, {
@@ -65,9 +99,13 @@ export function createSpurPort(options: {
         await response.body?.cancel().catch(() => undefined);
         return;
       }
-      const error = await spurErrorText(response);
+      const read = await spurErrorText(response);
+      const error = read === null ? null : scrub(read, auth);
       const { status } = response;
       const message = `${label} send failed with HTTP ${String(status)}${error === null ? '' : `: ${error}`}`;
+      if (options.retryAuth === true && (status === 401 || status === 403)) {
+        throw new SessionSourceAuthError(message);
+      }
       if (status >= 400 && status < 500 && !RETRYABLE_4XX.has(status)) {
         throw new SpurRejectedError(message);
       }
@@ -78,22 +116,35 @@ export function createSpurPort(options: {
 
 /**
  * Send a doorbell to the API of the session's own session source (`createSpurPort`); a source
- * the config does not name fails the send with a plain error, so the sender retries it.
+ * the config does not name fails the send with a plain error, so the sender retries it. A
+ * session provider gets its own token from `secrets` and the outbox key as `Idempotency-Key`;
+ * without a usable token nothing is sent and the send throws `SessionSourceAuthError`.
  */
 export function createSessionSendPort(
   config: Pick<Config, 'adapters'>,
+  secrets: Readonly<Record<string, string>> = {},
   options: { timeoutMs?: number; fetch?: typeof fetch } = {},
 ): SpurPort {
   return {
-    send(session, text, source) {
+    send(session, text, source, key) {
       const target = sessionSource(config, source);
       if (target === undefined)
         return Promise.reject(new Error(`Unknown session source ${source}`));
+      const label = sessionSourceLabel(target.id);
+      const headers = sessionSourceHeaders(config, target.id, secrets);
+      if (!headers.ok)
+        return Promise.reject(
+          new SessionSourceAuthError(`${label} send not made: ${headers.error}`),
+        );
+      const provider = target.name !== undefined;
       return createSpurPort({
         ...options,
         baseUrl: target.baseUrl,
-        label: sessionSourceLabel(target.id),
-      }).send(session, text);
+        label,
+        headers: headers.value,
+        idempotency: provider,
+        retryAuth: provider,
+      }).send(session, text, key);
     },
   };
 }
