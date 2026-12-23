@@ -5,7 +5,8 @@ import { createSpurPort } from '@spur-board/daemon/in-process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startRunner, type PollFailure } from '../../adapters/src/runner/runner.ts';
 import { createSpurAdapter, type SpurNotice } from '../../adapters/src/spur/spur.ts';
-import { createFakeSpur, parseFakeArgs, type FakeSpur } from '../src/fake-spur.ts';
+import { parseFakeArgs } from '../src/fake-provider.ts';
+import { createFakeSpur, type FakeSpur } from '../src/fake-spur.ts';
 
 const BASE = 'http://spur.stand.invalid';
 const sessionsUrl = `${BASE}/sessions`;

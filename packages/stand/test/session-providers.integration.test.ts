@@ -44,7 +44,9 @@ const config = configSchema.parse({
   thresholds: { staleMultiplier: 1000 },
   adapters: {
     spur: { baseUrl: SPUR_URL },
-    sessionSources: [{ name: 'provider', baseUrl: PROVIDER_URL, idPrefix: 'prov-' }],
+    sessionSources: [
+      { name: 'provider', baseUrl: PROVIDER_URL, idPrefix: 'prov-', allowPlainHttp: true },
+    ],
   },
 });
 

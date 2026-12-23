@@ -26,7 +26,13 @@ export const sessionProvider: Scenario = {
   config: {
     adapters: {
       sessionSources: [
-        { name: 'provider', baseUrl: PROVIDER_BASE_URL, idPrefix: 'prov-', intervalMs: 2_000 },
+        {
+          name: 'provider',
+          baseUrl: PROVIDER_BASE_URL,
+          idPrefix: 'prov-',
+          intervalMs: 2_000,
+          allowPlainHttp: true,
+        },
       ],
     },
     stand: {

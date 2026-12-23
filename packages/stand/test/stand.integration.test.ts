@@ -1557,7 +1557,12 @@ describe('stand', () => {
         ...provider.config,
         adapters: {
           sessionSources: [
-            { name: 'provider', baseUrl: 'http://provider.stand.invalid/drift', idPrefix: 'prov-' },
+            {
+              name: 'provider',
+              baseUrl: 'http://provider.stand.invalid/drift',
+              idPrefix: 'prov-',
+              allowPlainHttp: true,
+            },
           ],
         },
       },

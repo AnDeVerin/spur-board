@@ -26,6 +26,7 @@ import {
   err,
   prSourceId,
   resolveWebOrigin,
+  SESSION_PROVIDER_CONTRACT,
   sessionSources,
   trackerSourceId,
   userIdSchema,
@@ -53,6 +54,7 @@ import YAML from 'yaml';
 import { slotFrom } from './archive-slot.ts';
 import type { RouteResult } from './control.ts';
 import { isShift, SHIFT_REFUSAL, startControl, type Control, type DemoVerb } from './control.ts';
+import { createFakeProvider } from './fake-provider.ts';
 import { createFakeSpur, requestUrl, type FakeSpur, type FakeSpurState } from './fake-spur.ts';
 import { createFakes, type FakesState } from './fakes/fetch.ts';
 import { createGithubIssuesFake } from './fakes/github-issues.ts';
@@ -77,7 +79,12 @@ import {
   type Scenario,
   type ScenarioEntities,
 } from './scenarios/index.ts';
-import { PROVIDER_BASE_URL, PROVIDER_PROJECT, STAND_SPUR_PROJECTS } from './scenarios/helpers.ts';
+import {
+  PROVIDER_BASE_URL,
+  PROVIDER_PROJECT,
+  PROVIDER_TOKEN,
+  STAND_SPUR_PROJECTS,
+} from './scenarios/helpers.ts';
 import { privateDir, restoreSnapshot, saveSnapshot, snapshotKey } from './snapshots.ts';
 import { standVersion } from './version.ts';
 
@@ -115,6 +122,7 @@ const SECRETS = {
   JIRA_API_TOKEN: 'stand-dummy-jira',
   SLACK_BOT_TOKEN: 'stand-dummy-slack-bot',
   SLACK_APP_TOKEN: 'stand-dummy-slack-app',
+  SESSION_SOURCE_TOKEN_PROVIDER: PROVIDER_TOKEN,
 };
 const OPERATOR_SLACK = 'U0STANDOP';
 /** The Spur UI origin of the stand's config; no request goes to it. */
@@ -792,13 +800,16 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       })),
     });
     if (spurState !== undefined) spur.restore(spurState);
-    // A second Spur-shaped API with no sessions of its own; a scenario lists it as a session source.
-    const provider = createFakeSpur({
+    // A second Spur-shaped API with no sessions of its own, behind the token check; a scenario
+    // lists it as a session source.
+    const provider = createFakeProvider({
       baseUrl: PROVIDER_BASE_URL,
       now: () => clock.now(),
       log,
       project: PROVIDER_PROJECT,
       name: 'provider',
+      token: PROVIDER_TOKEN,
+      contract: SESSION_PROVIDER_CONTRACT,
     });
     if (providerState !== undefined) provider.restore(providerState);
     const byOrigin = new Map([

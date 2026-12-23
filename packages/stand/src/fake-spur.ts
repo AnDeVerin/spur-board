@@ -1,7 +1,6 @@
 // An in-memory Spur behind an injected `fetch`: the routes the board and its doctor call, the
 // failures a scenario can inject, and a log of every request the board should not have made.
-import { parseArgs } from 'node:util';
-import { SPUR_MIN_VERSION, apiBaseUrl, err, ok, type Result } from '@spur-board/contracts';
+import { SPUR_MIN_VERSION, apiBaseUrl } from '@spur-board/contracts';
 import { z } from 'zod';
 import type { RouteResult } from './control.ts';
 
@@ -12,15 +11,15 @@ const MAX_BODY_TEXT = 200;
 const MAX_HOLD_MS = 60_000;
 const DEFAULT_5XX = 503;
 
-const ROUTE_NAMES = ['list', 'detail', 'send', 'transitions', 'info'] as const;
-type RouteName = (typeof ROUTE_NAMES)[number];
+export const ROUTE_NAMES = ['list', 'detail', 'send', 'transitions', 'info'] as const;
+export type RouteName = (typeof ROUTE_NAMES)[number];
 
 /** Spur's `assertSendableStatus`, plus `spawning`, which it queues before that gate. */
 const SENDABLE = new Set(['running', 'stopped', 'budget_limited', 'paused', 'spawning']);
 const ENDED = new Set(['errored', 'completed', 'killed']);
 
 const text = z.string().min(1);
-const route = z.enum([...ROUTE_NAMES, 'all']).default('all');
+export const route = z.enum([...ROUTE_NAMES, 'all']).default('all');
 const noArgs = z.strictObject({});
 const sessionArgs = z.strictObject({
   id: text,
@@ -50,7 +49,7 @@ const failArgs = z.discriminatedUnion('mode', [
     status: z.int().min(500).max(599).default(DEFAULT_5XX),
   }),
 ]);
-const fakeCommand = z.discriminatedUnion('verb', [
+export const fakeCommand = z.discriminatedUnion('verb', [
   z.strictObject({ verb: z.literal('session'), args: sessionArgs }),
   z.strictObject({ verb: z.literal('restart'), args: noArgs }),
   z.strictObject({ verb: z.literal('expire-transitions'), args: noArgs }),
@@ -82,7 +81,7 @@ interface Violation {
   at: string;
   method: string;
   path: string;
-  reason: 'route' | 'query' | 'body';
+  reason: 'route' | 'query' | 'body' | 'header';
   detail: string;
   body?: string;
 }
@@ -161,6 +160,24 @@ function pushBounded<T>(list: T[], item: T): void {
   if (list.length > MAX_RECORDS) list.shift();
 }
 
+/** The route of a request, matched as Spur does: on the raw path, without decoding the id. */
+export function matchRoute(
+  base: URL,
+  url: URL,
+  method: string,
+): { name: RouteName; id: string } | undefined {
+  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return undefined;
+  const path = url.pathname.slice(base.pathname.length);
+  if (method === 'GET' && path === 'sessions/transitions') return { name: 'transitions', id: '' };
+  if (method === 'GET' && path === 'sessions') return { name: 'list', id: '' };
+  if (method === 'GET' && path === 'info') return { name: 'info', id: '' };
+  const detail = /^sessions\/([^/]+)$/.exec(path)?.[1];
+  if (method === 'GET' && detail !== undefined) return { name: 'detail', id: detail };
+  const send = /^sessions\/([^/]+)\/send$/.exec(path)?.[1];
+  if (method === 'POST' && send !== undefined) return { name: 'send', id: send };
+  return undefined;
+}
+
 export function createFakeSpur(options: {
   baseUrl: string;
   now: () => number;
@@ -172,6 +189,8 @@ export function createFakeSpur(options: {
   project?: string;
   /** The fake's name in its violation log lines; `spur` by default. */
   name?: string;
+  /** A token-checked provider: sends need `Idempotency-Key`; Spur requests carry neither header. */
+  provider?: boolean;
 }): FakeSpur {
   const fakeName = options.name ?? 'spur';
   const base = apiBaseUrl(options.baseUrl);
@@ -256,20 +275,6 @@ export function createFakeSpur(options: {
     options.log(
       `${JSON.stringify({ level: 40, module: `fake-${fakeName}`, msg: `${fakeName} contract violation`, ...violation })}\n`,
     );
-  }
-
-  /** The route of a request, matched as Spur does: on the raw path, without decoding the id. */
-  function match(url: URL, method: string): { name: RouteName; id: string } | undefined {
-    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return undefined;
-    const path = url.pathname.slice(base.pathname.length);
-    if (method === 'GET' && path === 'sessions/transitions') return { name: 'transitions', id: '' };
-    if (method === 'GET' && path === 'sessions') return { name: 'list', id: '' };
-    if (method === 'GET' && path === 'info') return { name: 'info', id: '' };
-    const detail = /^sessions\/([^/]+)$/.exec(path)?.[1];
-    if (method === 'GET' && detail !== undefined) return { name: 'detail', id: detail };
-    const send = /^sessions\/([^/]+)\/send$/.exec(path)?.[1];
-    if (method === 'POST' && send !== undefined) return { name: 'send', id: send };
-    return undefined;
   }
 
   /** Waits until `ms` passes, or forever without it; abort and `close` reject. */
@@ -375,7 +380,7 @@ export function createFakeSpur(options: {
     if (closed) throw fetchFailed();
     signal?.throwIfAborted();
     const path = `${url.pathname}${url.search}`;
-    const matched = match(url, method);
+    const matched = matchRoute(base, url, method);
     if (matched === undefined) {
       violate({ method, path, reason: 'route', detail: 'The fake models no such route.' }, body);
       return errorResponse(404, `Route not found: ${method} ${url.pathname}`);
@@ -394,6 +399,22 @@ export function createFakeSpur(options: {
       violate({ method, path, reason: 'body', detail: 'A GET carries no body.' }, body);
     if (matched.name === 'send' && !readSend(body).exact)
       violate({ method, path, reason: 'body', detail: 'Expected exactly { message }.' }, body);
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
+    const keyed = headers.has('idempotency-key');
+    if (
+      options.provider === true
+        ? matched.name === 'send' && !keyed
+        : keyed || headers.has('authorization')
+    )
+      violate(
+        {
+          method,
+          path,
+          reason: 'header',
+          detail: 'Only a provider gets the token; its sends carry Idempotency-Key.',
+        },
+        '',
+      );
     pushBounded(requests, { at: iso(), method, path, route: matched.name });
     const rule = rules.get(matched.name);
     if (rule?.mode === 'refuse') throw fetchFailed();
@@ -473,68 +494,4 @@ export function createFakeSpur(options: {
       for (const release of [...held]) release();
     },
   };
-}
-
-const FAKE_OPTIONS = {
-  home: { type: 'string' },
-  state: { type: 'string' },
-  rateLimitResetAt: { type: 'string' },
-  status: { type: 'string' },
-  stopReason: { type: 'string' },
-  project: { type: 'string' },
-  branch: { type: 'string' },
-  retain: { type: 'boolean' },
-  queue: { type: 'string' },
-  route: { type: 'string' },
-  ms: { type: 'string' },
-} as const;
-
-/** A digit string as a number; anything else stays a string, which the schema then refuses. */
-function integer(value: string): number | string {
-  return /^\d+$/.test(value) ? Number(value) : value;
-}
-
-/**
- * Parses the arguments of `stand fake spur` and `stand fake provider`, with the checks `control`
- * applies to the same command. `home` is the stand's own `--home`, kept out of `args`.
- */
-export function parseFakeArgs(
-  rest: readonly string[],
-): Result<
-  { system: 'spur' | 'provider'; verb: string; args: Record<string, unknown>; home?: string },
-  string
-> {
-  let parsed;
-  try {
-    parsed = parseArgs({ args: [...rest], allowPositionals: true, options: FAKE_OPTIONS });
-  } catch (cause) {
-    return err(cause instanceof Error ? cause.message : String(cause));
-  }
-  const [system, verb, ...operands] = parsed.positionals;
-  if (system !== 'spur' && system !== 'provider')
-    return err(
-      `Unknown fake system ${system ?? '(none)'}; use spur, provider, github, jira, slack or host.`,
-    );
-  if (verb === undefined) return err(`fake ${system} needs a verb.`);
-  const operand = verb === 'session' ? 'id' : verb === 'fail' ? 'mode' : undefined;
-  if (operands.length !== (operand === undefined ? 0 : 1))
-    return err(
-      `fake ${system} ${verb} takes ${operand === undefined ? 'no operand' : `one ${operand}`}.`,
-    );
-  const { home, ...values } = parsed.values;
-  const args: Record<string, unknown> = { ...values };
-  if (operand !== undefined) args[operand] = operands[0];
-  if (verb === 'fail') {
-    const { ms, status } = parsed.values;
-    if (ms !== undefined) args['ms'] = integer(ms);
-    if (status !== undefined) args['status'] = integer(status);
-  }
-  const command = fakeCommand.safeParse({ verb, args });
-  if (!command.success) return err(z.prettifyError(command.error));
-  return ok({
-    system,
-    verb: command.data.verb,
-    args: command.data.args,
-    ...(home === undefined ? {} : { home }),
-  });
 }

@@ -17,7 +17,7 @@ import { resolvePaths } from '@spur-board/daemon/in-process';
 import { scrubEnv } from '@spur-board/testkit';
 import { z } from 'zod';
 import { callLocal, DEMO_VERBS, MAX_SHIFT_MS } from './control.ts';
-import { parseFakeArgs } from './fake-spur.ts';
+import { parseFakeArgs } from './fake-provider.ts';
 import { parseFakeHostArgs } from './fakes/host.ts';
 import {
   credentialRefusal,
