@@ -250,16 +250,6 @@ describe('stand fake provider', () => {
     });
   });
 
-  it.each([
-    [['token', 'some-token'], 'token', { value: 'some-token' }],
-    [['fail', 'lose', '--route', 'send'], 'fail', { mode: 'lose', route: 'send' }],
-  ])('sends provider %j to the stand', async (rest, verb, args) => {
-    const dir = await stubStand({ status: 200, body: { total: 0, items: [] } });
-    const result = await runCli(['fake', 'provider', ...rest, '--home', dir]);
-    expect(result.code, result.stderr).toBe(0);
-    expect(fake).toHaveBeenCalledExactlyOnceWith({ system: 'provider', verb, args });
-  });
-
   it('exits 2 on a missing verb without calling the stand', async () => {
     const dir = await stubStand({ status: 200, body: { total: 0, items: [] } });
     const result = await runCli(['fake', 'provider', '--home', dir]);

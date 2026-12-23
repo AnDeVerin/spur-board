@@ -2489,6 +2489,23 @@ describe('fake Spur in a running stand', () => {
     expect(byId.get('spur.version')).toBe('pass');
   }, 60_000);
 
+  it('passes the provider doctor checks twice and warns about its plain HTTP', async () => {
+    const manifest = await up();
+    expect((await control(manifest, '/seed', { scenario: 'session-provider' })).status).toBe(200);
+    const seeded = stand?.manifest() ?? manifest;
+    for (let run = 0; run < 2; run++) {
+      const response = await fetch(`${seeded.daemonUrl}/v1/doctor`);
+      expect(response.status).toBe(200);
+      const { checks } = (await response.json()) as { checks: { id: string; status: string }[] };
+      const byId = new Map(checks.map((check) => [check.id, check.status]));
+      for (const id of ['provider.api', 'provider.token', 'provider.contract', 'provider.send'])
+        expect(byId.get(id), id).toBe('pass');
+      expect(byId.get('provider.plain_http')).toBe('warning');
+      expect(byId.get('spur.version')).toBe('pass');
+    }
+    expect((await control(seeded, '/violations')).body).toMatchObject({ total: 0 });
+  }, 120_000);
+
   it('reset replaces the fake and reports an empty log', async () => {
     const manifest = await up();
     await fake(manifest, 'session', { id: 'old-1' });
