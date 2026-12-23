@@ -201,7 +201,8 @@ project is listed in the config and takes its sessions from that provider. The a
   vanished. A provider that still owns a session but cannot read it answers `5xx`, never `404`.
 - A session that a complete list leaves out is marked absent; a linked one is then read by its
   id on the next poll.
-- Moving a project to another source ends its live sessions as vanished.
+- Moving a project to another source: at the next start its live sessions from the old source
+  end as vanished, and a command from one of them is refused.
 - Removing a provider from the config: at the next start its live sessions end as vanished and
   its source row is removed, so no item names it.
 

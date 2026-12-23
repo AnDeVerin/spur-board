@@ -2,6 +2,7 @@
 // session belongs to. Every check takes the sources it asks about; callers pass
 // `sessionSourceIds(config)`.
 import {
+  acceptsSession,
   sessionFactsSchema,
   sessionSource,
   isSessionSource,
@@ -192,8 +193,10 @@ export async function vanishSession(
 }
 
 /**
- * Retire the session sources the config no longer lists: end their unended sessions as
- * `vanished` and delete their `source_state` rows. Runs at start, before the first tick and poll.
+ * Retire the session sources the config no longer lists, and the sessions their source no longer
+ * owns: end each unended session whose stored source is unconfigured, or no longer owns its id
+ * and project (`acceptsSession`, such as a project moved to another source), as `vanished`, and
+ * delete the retired sources' `source_state` rows. Runs at start, before the first tick and poll.
  */
 export async function retireSessionSources(
   store: Store,
@@ -209,10 +212,14 @@ export async function retireSessionSources(
       const sessions = await trx
         .selectFrom('session_snapshot')
         .selectAll()
-        .where('source', 'not in', known)
         .where('ended_at', 'is', null)
         .execute();
-      for (const old of sessions) await vanishSession(trx, old, at);
+      for (const old of sessions) {
+        const owned =
+          known.includes(old.source) &&
+          acceptsSession(config, old.source, { id: old.id, project: old.spur_project });
+        if (!owned) await vanishSession(trx, old, at);
+      }
       const states = await trx.selectFrom('source_state').select('source').execute();
       const retired = states.map((row) => row.source).filter(isRetired);
       if (retired.length > 0)

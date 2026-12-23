@@ -225,4 +225,51 @@ describe('session sources', () => {
     await tickBoard({ store, config: testConfig, clock, completeSince: new Map() });
     expect(await openItems()).toEqual([]);
   });
+
+  it('ends at start the sessions of a project moved to another source, and no other', async () => {
+    const { store } = openTempStore('board-session-sources-');
+    stores.push(store);
+    const unended = { ended_at: null, end_reason: null, absent_since: null };
+    const row = (id: string, spurProject: string) => ({
+      ...sampleRows.session_snapshot,
+      ...unended,
+      id,
+      spur_project: spurProject,
+      detail: JSON.stringify({
+        id,
+        spurProject,
+        branch: null,
+        pr: null,
+        links: {},
+        lifecycle: 'running',
+        health: 'working',
+        healthSince: last,
+        lastActivityAt: null,
+        endedAt: null,
+        endReason: null,
+      }),
+    });
+    // `web` moves to the provider: its old Spur session is no longer Spur's; `other` stays.
+    await store.db
+      .insertInto('session_snapshot')
+      .values([row('web-1', 'web'), row('other-1', 'other')])
+      .execute();
+    const moved = configSchema.parse({
+      ...provided,
+      projects: provided.projects.map((project) => ({
+        ...project,
+        spurProjects: [{ name: 'web', role: 'worker', sessionSource: 'provider' }],
+      })),
+    });
+    await retireSessionSources(store, moved, { now: () => Date.parse(last) });
+    const rows = await store.db
+      .selectFrom('session_snapshot')
+      .select(['id', 'end_reason'])
+      .orderBy('id')
+      .execute();
+    expect(rows).toEqual([
+      { id: 'other-1', end_reason: null },
+      { id: 'web-1', end_reason: 'vanished' },
+    ]);
+  });
 });

@@ -458,6 +458,37 @@ describe('API identity', () => {
     ).rejects.toMatchObject({ code: 'forbidden' });
   });
 
+  it('refuses a stored session whose project moved to another session source', async () => {
+    const store = await storeWithSession('active');
+    const moved = configSchema.parse({
+      ...config,
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: config.projects.map((project) => ({
+        ...project,
+        spurProjects: [
+          { name: 'worker', role: 'worker', sessionSource: 'provider' },
+          { name: 'ops', role: 'operator' },
+        ],
+      })),
+    });
+    const lookupSession = vi.fn();
+    await expect(
+      identify(
+        { store, config: moved, lookupSession, verifyToken: vi.fn() },
+        { session: 'session-1', authorization: undefined },
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(lookupSession).not.toHaveBeenCalled();
+    await expect(
+      identify(
+        { store, config, lookupSession, verifyToken: vi.fn() },
+        { session: 'session-1', authorization: undefined },
+      ),
+    ).resolves.toBe('agent:worker/session-1');
+  });
+
   it.each([
     { name: 'unknown', response: null, code: 'forbidden' },
     { name: 'completed', response: { project: 'worker', status: 'completed' }, code: 'forbidden' },
