@@ -267,7 +267,11 @@ async function keepAliveCall(target: Target, bearer: string, waitMs = 300) {
   );
   const closed = await Promise.race([
     read.then(() => true),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), waitMs)),
+    new Promise<boolean>((resolve) =>
+      setTimeout(() => {
+        resolve(false);
+      }, waitMs),
+    ),
   ]);
   socket.destroy();
   const head = (text.split('\r\n\r\n')[0] ?? '').toLowerCase();
