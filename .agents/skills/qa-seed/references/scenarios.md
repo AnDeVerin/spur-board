@@ -57,6 +57,14 @@
   Provider session `prov-1` (`--state waiting`) links issue 1 by `board-worker`: Dev with an
   untaken turn rung at the provider. Drive it with `fake provider`; no `--as` role is a
   provider session.
+- The fake provider checks `Authorization: Bearer` against the stand's
+  `SESSION_SOURCE_TOKEN_PROVIDER` and answers 401 otherwise, listed in `inspect` `rejected`.
+  `fake provider token <value>` changes the token it accepts (`clear` keeps it): a wrong one
+  makes `sessions:provider` blind with reason `auth`. `fake provider fail lose --route send`
+  delivers a send, then drops its answer as a network failure. `inspect` `deliveries` lists one
+  entry per `Idempotency-Key` that got a 2xx, with its attempts; a repeated key answers 200
+  without a second entry in `sends`. The ledger is not part of a snapshot, so after a restore the
+  provider may deliver an old key again.
 - `two-session-sources`: Spur serves the `stand` project (issue 1 in Review with the conductor's
   turn, issues 2 and 3 in To Do, free Spur worker `spur-2`); the fake provider (`intervalMs`
   1,000) serves `stand-jira`'s worker project `stand-remote` (`prov-1` in Dev on STAND-1, free
