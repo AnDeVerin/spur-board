@@ -10,6 +10,7 @@ import { archiveTask } from './archive.ts';
 import { emit, type Trx } from './board-utils.ts';
 import type { WarnSkipped } from '../store/json.ts';
 import { projectSources } from './session-sets.ts';
+import { readTaskSessionSources } from './session-sources.ts';
 
 /** Run-local completeness is the only evidence allowed to authorize filter absence. */
 export async function reconcileMembership(
@@ -85,11 +86,12 @@ export async function reconcileMembership(
       }
     } else {
       // Archiving needs all three kinds of source complete since the task's last change: the
-      // tracker proves the task left the filter, and the project's session sources and the repos
-      // prove no live session or open PR retains it. Any of them blind or behind leaves the task
-      // for a later pass.
+      // tracker proves the task left the filter, and the session sources of the project and of
+      // the task's linked sessions, and the repos, prove no live session or open PR retains it.
+      // Any of them blind or behind leaves the task for a later pass.
       const required = [
         ...projectSources(config, project.id),
+        ...(await readTaskSessionSources(trx, config, task.id)),
         trackerSourceId(project),
         ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
       ];

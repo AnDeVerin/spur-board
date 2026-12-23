@@ -54,14 +54,19 @@ export function workerSources(
   return configured(config, [...workers, ...linkedSources]);
 }
 
-/** Fourth row, a project as a whole: the sources of every session project the project lists. */
+/**
+ * Fourth row, a project as a whole: the sources of every session project the project lists,
+ * plus every source a read of its tasks can fall back to: Spur for a worker set with no worker
+ * project and for a reviews flow with no orchestrator.
+ */
 export function projectSources(config: SetConfig, boardProject: string): readonly string[] {
-  const entries =
-    config.projects.find((project) => project.id === boardProject)?.spurProjects ?? [];
-  return configured(
-    config,
-    entries.map((entry) => spurProjectSource(config, entry.name)),
-  );
+  const project = config.projects.find((entry) => entry.id === boardProject);
+  const reviews = project?.flows?.reviews;
+  return configured(config, [
+    ...(project?.spurProjects ?? []).map((entry) => spurProjectSource(config, entry.name)),
+    ...workerSources(config, boardProject, []),
+    ...(reviews === undefined ? [] : recipientSources(config, reviews.orchestrator ?? 'none')),
+  ]);
 }
 
 /** The ids of the board projects whose fourth-row set holds `source`. */

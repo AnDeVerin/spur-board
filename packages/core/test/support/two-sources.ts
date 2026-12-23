@@ -37,6 +37,8 @@ export interface BoardOptions {
   sources?: readonly { name: string; intervalMs?: number }[];
   /** The session source of `remote`'s worker project `far`; Spur when unset. */
   remote?: string;
+  /** `far` is `remote`'s curator, not a worker: `remote` lists no worker project. */
+  remoteCurator?: boolean;
   /** Gives `demo` the reviews flow in mode on, with no orchestrator. */
   reviews?: boolean;
   /** `health.hostLoad.sessions`. */
@@ -73,7 +75,7 @@ export function boardConfig(options: BoardOptions = {}): Config {
         spurProjects: [
           {
             name: 'far',
-            role: 'worker',
+            role: options.remoteCurator === true ? 'curator' : 'worker',
             ...(options.remote === undefined ? {} : { sessionSource: options.remote }),
           },
         ],
@@ -105,6 +107,38 @@ function ticketFacts(key: string, status = 'open', inFilter = true): TicketFacts
     inFilter,
     url: issueUrl(key),
     updatedAt: new Date(BASE).toISOString(),
+  };
+}
+
+/** PR `number` of `repo` at head A, open, linked to `ticket` by its key. */
+export function prFacts(
+  repo: string,
+  number: number,
+  ticket: string,
+  patch: Partial<PrFacts> = {},
+): PrFacts {
+  return {
+    repo,
+    number,
+    url: `https://github.com/${repo}/pull/${String(number)}`,
+    title: `${ticket} work`,
+    author: 'agent-bot',
+    headSha: 'a'.repeat(40),
+    headBranch: `work-${String(number)}`,
+    state: 'open',
+    draft: false,
+    mergeable: 'mergeable',
+    mergeState: 'clean',
+    requiredChecks: [],
+    checks: [],
+    reviews: [],
+    reviewThreads: [],
+    reviewRequests: [],
+    ticketKeys: [ticket],
+    updatedAt: new Date(BASE).toISOString(),
+    feedback: [],
+    feedbackComplete: true,
+    ...patch,
   };
 }
 

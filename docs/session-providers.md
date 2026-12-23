@@ -215,14 +215,15 @@ A blind or stale provider raises one `source:sessions:<name>` operator item nami
 window uses its own `intervalMs`. Each check asks only the sources that matter for what it
 checks:
 
-| The check is about                                                                                               | Sources it asks                                                                      |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| One session: its health, a stuck turn, a turn stall, a ring held for a busy or queued recipient, a turn reminder | That session's source                                                                |
-| A recipient by role: the curator, a column orchestrator, the `no-session:` item, the reviews wait                | The source of that Spur project                                                      |
-| A task's worker: work started, a worker turn, done by absence, the wrap-up close with no recipient               | The sources of the project's worker projects and of every session linked to the task |
-| A project as a whole: the out-of-filter archive, the task change time, the pass after a source recovers          | The sources of every Spur project the board project lists                            |
+| The check is about                                                                                               | Sources it asks                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One session: its health, a stuck turn, a turn stall, a ring held for a busy or queued recipient, a turn reminder | That session's source                                                                                                                                                                     |
+| A recipient by role: the curator, a column orchestrator, the `no-session:` item, the reviews wait                | The source of that Spur project                                                                                                                                                           |
+| A task's worker: work started, a worker turn, done by absence, the wrap-up close with no recipient               | The sources of the project's worker projects and of every session linked to the task                                                                                                      |
+| A project as a whole: the out-of-filter archive, the task change time, the pass after a source recovers          | The sources of every Spur project the board project lists, and Spur when its workers or its reviews flow fall back to it; the archive also asks the sources of the task's linked sessions |
 
-A Spur project no entry lists, and the operator, take their sessions from Spur. A check is held
+A Spur project no entry lists, and the operator, take their sessions from Spur. The alert for a
+cancelled review turn asks the source of the session that held it. A check is held
 while any source it asks is blind; a provider no Spur project uses holds nothing. So a blind
 provider holds only the projects, sessions and tasks that use it, and a blind Spur leaves a
 provider's project going. A task held by its workers' provider shows the `spur_blind` hold and
