@@ -89,13 +89,13 @@ function fixture(
     invalidUtf8SecretInSpurLink?: string;
   } = {},
 ) {
-  const calls: { url: URL; method: string }[] = [];
+  const calls: { url: URL; method: string; authorization: string | null }[] = [];
   const graphQueries: { repo: string; query: string }[] = [];
   let jiraPage = 0;
   const fetcher: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
-    calls.push({ url, method });
+    calls.push({ url, method, authorization: new Headers(init?.headers).get('authorization') });
     if (url.pathname === '/graphql') {
       if (typeof init?.body !== 'string') throw new Error('Missing GraphQL request body');
       const body = JSON.parse(init.body) as { query: string; variables: { repo: string } };
@@ -376,6 +376,7 @@ afterEach(() => {
 
 describe('adapter smoke', () => {
   it('sends each session probe only to the session source that owns its id', async () => {
+    const providerToken = 'p'.repeat(32);
     const result = await run(fixture(), {
       config: config({
         sessionSources: [
@@ -390,13 +391,14 @@ describe('adapter smoke', () => {
           { kind: 'session', id: 'demo-worker-9' },
         ],
       },
+      secrets: { ...secrets, SESSION_SOURCE_TOKEN_PROVIDER: providerToken },
     });
     const details = result.calls
       .filter(({ url }) => /^\/sessions\/(?!transitions)/.test(url.pathname))
-      .map(({ url }) => `${url.host}${url.pathname}`);
+      .map(({ url, authorization }) => `${url.host}${url.pathname} ${String(authorization)}`);
     expect(details.sort()).toEqual([
-      '127.0.0.1:4310/sessions/demo-worker-9',
-      'provider.example.test/sessions/prov-1',
+      '127.0.0.1:4310/sessions/demo-worker-9 null',
+      `provider.example.test/sessions/prov-1 Bearer ${providerToken}`,
     ]);
   });
 

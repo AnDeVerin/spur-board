@@ -89,6 +89,37 @@ describe('Spur adapter', () => {
     expect(createSpurAdapter(adapterOptions).id).toBe('spur');
   });
 
+  it('sends the given headers on every request', async () => {
+    const calls: { path: string; init: RequestInit | undefined }[] = [];
+    const fetcher = (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestUrl(input).pathname;
+      calls.push({ path, init });
+      if (path === '/sessions/transitions')
+        return Promise.resolve(response({ entries: [], nextCursor: 'c', hasMore: false }));
+      if (path === '/sessions') return Promise.resolve(response([]));
+      return Promise.resolve(response({ error: 'Session not found' }, 404));
+    };
+    const headers = { Authorization: `Bearer ${'t'.repeat(32)}` };
+    const withHeaders = createRealSpurAdapter({ ...adapterOptions, fetch: fetcher, headers });
+    await withHeaders.poll(context(['gone-1']));
+    expect(calls.map(({ path }) => path)).toEqual([
+      '/sessions/transitions',
+      '/sessions',
+      '/sessions/gone-1',
+    ]);
+    for (const { init } of calls) {
+      expect(init?.headers).toEqual(headers);
+      expect(init?.redirect).toBe('error');
+    }
+    calls.length = 0;
+    await createRealSpurAdapter({ ...adapterOptions, fetch: fetcher }).poll(context(['gone-1']));
+    expect(calls).toHaveLength(3);
+    for (const { init } of calls) {
+      expect(init?.headers).toBeUndefined();
+      expect(init?.redirect).toBeUndefined();
+    }
+  });
+
   it('normalizes live sessions and strips unrelated wire fields', async () => {
     const requested: URL[] = [];
     const fetcher = vi.fn((input: RequestInfo | URL) => {
