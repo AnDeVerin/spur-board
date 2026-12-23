@@ -173,16 +173,23 @@ host.
   Jira `/browse/<KEY>-<n>`) makes the session the task's worker. The task can then move to Dev
   and its Dev turn rings that session.
 - A `board-other` link ties the session to the task without the worker role.
+- The next two rules apply only to a session whose project is listed in that board project's
+  `spurProjects` with `role: worker`.
 - Without either label, a `pr` link to a GitHub pull request of a task links the session to that
-  task: as its worker when the session's `branch` is the pull request's head branch, else as
-  other.
+  task. On the pull request's head branch it becomes the worker when the task has no worker,
+  otherwise other; off that branch it is always other.
 - Otherwise a `branch` that holds the task key, or is the head branch of the task's pull
-  request, links the session as the worker, when one task matches.
+  request, links the session when exactly one task matches: as the worker when the task has no
+  worker, otherwise as other.
 - A session of an `orchestrator` project links as other, never as the worker.
+- The full rules, roles and order: [session links](configuration.md#session-links).
 
 ## Identity
 
-A session's agent calls the Board with the header `x-board-session: <id>`. For an id the Board
+A session's agent calls the Board with the header `x-board-session: <id>`. The `board` CLI and
+`board mcp` send it only from the `SPUR_SESSION` environment variable; without it they send
+`BOARD_TOKEN` or a token file instead. A provider therefore starts each session with
+`SPUR_SESSION=<id>`, as Spur does, so its agents act as that session. For an id the Board
 has not stored yet, it asks `GET sessions/<id>` at the provider whose prefix the id has, else at
 Spur. The command is accepted when that answer is live, not `completed` or `killed`, and its
 project is listed in the config and takes its sessions from that provider. The actor is `agent:<project>/<id>`.
