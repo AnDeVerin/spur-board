@@ -1671,8 +1671,7 @@ export async function dispatchPendingSubmits(trx: Trx, ctx: DispatchContext): Pr
 
 /**
  * Evaluates every non-archived task of the source's project, or of every project for a session
- * source: on
- * the source's first complete poll since start and when it recovers from blindness.
+ * source: on the source's first complete poll since start and when it recovers from blindness.
  */
 export async function dispatchSource(
   trx: Trx,
