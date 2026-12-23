@@ -1,4 +1,4 @@
-import { SESSION_STATUSES, apiBaseUrl } from '@spur-board/contracts';
+import { SESSION_STATUSES, apiBaseUrl, sessionSources, type Config } from '@spur-board/contracts';
 import type { ServerResponse } from 'node:http';
 import {
   createApiServer,
@@ -44,6 +44,19 @@ export async function lookupLiveSession(
   return { project: detail.data.project, status: detail.data.status };
 }
 
+/** Look a session up in each session source in order: the first one that knows it answers. */
+export async function lookupSessionInSources(
+  config: Pick<Config, 'adapters'>,
+  id: string,
+  fetcher?: typeof fetch,
+): Promise<LiveSession | null> {
+  for (const source of sessionSources(config)) {
+    const session = await lookupLiveSession(source.baseUrl, id, fetcher);
+    if (session !== null) return session;
+  }
+  return null;
+}
+
 /** Start and close the API as a daemon module, with runtime ports from its context. */
 export function createHttpModule(
   ctx: ModuleContext<Store>,
@@ -75,7 +88,7 @@ export function createHttpModule(
         clock: ctx.clock,
         lookupSession: (id) =>
           ctx.logCall('spur.session.lookup', () =>
-            lookupLiveSession(ctx.config.adapters.spur.baseUrl, id, options.fetcher),
+            lookupSessionInSources(ctx.config, id, options.fetcher),
           ),
         verifyToken: (token) =>
           verifyOperatorToken(ctx.store, token, new Date(ctx.clock.now()), (err) => {

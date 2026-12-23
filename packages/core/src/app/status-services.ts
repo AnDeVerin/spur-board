@@ -1,4 +1,4 @@
-import { BOARD_TICK_MS } from '@spur-board/contracts';
+import { isSessionSource, BOARD_TICK_MS } from '@spur-board/contracts';
 import type { statusOutputSchema } from '@spur-board/contracts/browser';
 import type { Kysely } from 'kysely';
 import type { z } from 'zod';
@@ -17,9 +17,13 @@ const SOURCE_SERVICES: Readonly<Record<string, string>> = {
   github: 'github',
   'github-issues': 'github',
   'github-project': 'github-project',
-  spur: 'spur',
   jira: 'jira',
 };
+
+/** The service row a source counts toward: the Spur service for a session source, else by id prefix. */
+function serviceOf(source: string): string | undefined {
+  return isSessionSource(source) ? 'spur' : SOURCE_SERVICES[source.split(':')[0] ?? ''];
+}
 
 const STATE_RANK = { healthy: 0, degraded: 1, failing: 2 } as const;
 
@@ -139,9 +143,7 @@ export function services(input: {
     );
   }
   for (const service of ['github', 'github-project', 'spur', 'jira']) {
-    const members = input.sources.filter(
-      (source) => SOURCE_SERVICES[source.source.split(':')[0] ?? ''] === service,
-    );
+    const members = input.sources.filter((source) => serviceOf(source.source) === service);
     if (members.length === 0) continue;
     const health = members.map(sourceHealth);
     const worst = health.reduce((a, b) => (STATE_RANK[b.state] > STATE_RANK[a.state] ? b : a));

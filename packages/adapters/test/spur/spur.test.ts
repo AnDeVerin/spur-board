@@ -79,6 +79,16 @@ afterEach(async () => {
 });
 
 describe('Spur adapter', () => {
+  it('carries its session source id in the adapter id and every batch', async () => {
+    const fetcher = vi.fn(() => Promise.resolve(response([wire])));
+    const adapter = createSpurAdapter({ ...adapterOptions, id: 'spur-b', fetch: fetcher });
+    const batch = await adapter.poll(context());
+
+    expect(adapter.id).toBe('spur-b');
+    expect(batch.source).toBe('spur-b');
+    expect(createSpurAdapter(adapterOptions).id).toBe('spur');
+  });
+
   it('normalizes live sessions and strips unrelated wire fields', async () => {
     const requested: URL[] = [];
     const fetcher = vi.fn((input: RequestInfo | URL) => {

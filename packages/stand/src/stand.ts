@@ -35,7 +35,7 @@ import {
 import { migrationsDir, openStore, readMigrations } from '@spur-board/core';
 import {
   acquireLock,
-  createSpurPort,
+  createSessionSendPort,
   loadConfig,
   resolvePaths,
   startInProcessDaemon,
@@ -804,7 +804,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
         startAdapters: runner.start,
         sessionFetcher: standFetch,
         hostProbe: host.probe,
-        spur: createSpurPort({ baseUrl: spurBaseUrl, fetch: standFetch }),
+        spur: createSessionSendPort(parsedConfig, { fetch: standFetch }),
         ...(options.tick === undefined ? {} : { tick: options.tick }),
         webRoot: options.webRoot ?? WEB_DIST,
         onWebListening: (address) => {

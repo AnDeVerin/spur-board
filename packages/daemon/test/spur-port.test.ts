@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { SpurRejectedError } from '@spur-board/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSpurPort } from '../src/spur-port.ts';
+import { createSessionSendPort } from '../src/spur-port.ts';
 
 interface Recorded {
   method: string | undefined;
@@ -158,5 +159,30 @@ describe('spur send port', () => {
     const sent = createSpurPort({ baseUrl: spur.baseUrl, timeoutMs: 200 }).send('x', 'held');
     await expect(sent).rejects.toThrow('Spur send timed out');
     expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe('session send port', () => {
+  const adapters = (baseUrl: string) => ({
+    adapters: {
+      spur: { baseUrl, intervalMs: 15_000 },
+      github: { intervalMs: 60_000 },
+      githubIssues: { intervalMs: 120_000 },
+      jira: { intervalMs: 120_000 },
+    },
+  });
+
+  it("posts to the session source's own address with the encoded session path", async () => {
+    const spur = await fakeSpur(json(200, { id: 'sess/1' }));
+    await createSessionSendPort(adapters(spur.baseUrl)).send('sess/1', 'ping', 'spur');
+    expect(spur.requests.map((request) => request.url)).toEqual(['/sessions/sess%2F1/send']);
+  });
+
+  it('rejects a session source the config does not name, with no request', async () => {
+    const spur = await fakeSpur(json(200, {}));
+    await expect(
+      createSessionSendPort(adapters(spur.baseUrl)).send('sess-1', 'ping', 'other'),
+    ).rejects.toThrow('Unknown session source other');
+    expect(spur.requests).toEqual([]);
   });
 });

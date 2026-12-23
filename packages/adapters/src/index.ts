@@ -1,5 +1,6 @@
 // The adapters package: starts the runner that polls every source and reports to core.
 import {
+  sessionSources,
   AdapterError,
   mirrorSourceId,
   prSourceId,
@@ -162,10 +163,11 @@ export function startAdapters(
   const runner = startRunner({
     entries: [
       ...entries,
-      {
+      ...sessionSources(config).map((source) => ({
         adapter: createSpurAdapter({
-          baseUrl: config.adapters.spur.baseUrl,
-          intervalMs: config.adapters.spur.intervalMs,
+          id: source.id,
+          baseUrl: source.baseUrl,
+          intervalMs: source.intervalMs,
           flipSmoothingMs: config.health.flipSmoothingMs,
           now: options.now,
           ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
@@ -181,7 +183,7 @@ export function startAdapters(
           },
         }),
         maxBackoffMs: SPUR_MAX_BACKOFF_MS,
-      },
+      })),
     ],
     core,
     config,

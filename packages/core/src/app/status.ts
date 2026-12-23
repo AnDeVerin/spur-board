@@ -43,6 +43,7 @@ import {
   sourceView,
   unlinkedSessionView,
 } from './status-views.ts';
+import { blindSessionSource, sessionSourceIds } from './session-sources.ts';
 
 /** End reasons in the words of the "worker ended" item (`ENDED_WORKER_LABELS`, fromYou.ts). */
 export const END_WORDS = {
@@ -389,7 +390,7 @@ export async function getStatus(
     );
   const sourceIds = (scope: readonly Config['projects'][number][], mirrors: boolean) =>
     new Set([
-      'spur',
+      ...sessionSourceIds(config),
       ...scope.flatMap((project) => {
         const mirror = mirrors ? mirrorSourceId(project) : undefined;
         return [
@@ -482,7 +483,8 @@ export async function getStatus(
     .select('value')
     .where('key', '=', 'host_load_episode')
     .executeTakeFirst();
-  const spur = sourceById.get('spur');
+  // The first blind session source names the outage.
+  const spur = blindSessionSource(sourceById, sessionSourceIds(config));
   const healthRows = await store.db
     .selectFrom('transport_health')
     .select(['gateway', 'space', 'reason', 'since'])

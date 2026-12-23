@@ -4,6 +4,7 @@ import {
   entityRefSchema,
   formatDuration,
   formatInstant,
+  isSessionSource,
   parseActorId,
   prFactsSchema,
   prSourceId,
@@ -46,6 +47,13 @@ import {
 import { parseJson, toJson, type WarnSkipped } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
 import { closeBlockIfOpen, openSystemBlock } from './blocks.ts';
+import {
+  blindSessionSource,
+  sessionSourceIds,
+  sessionSourceOf,
+  sessionTimes,
+  sessionUnobserved,
+} from './session-sources.ts';
 import {
   eligibleMerges,
   latest,
@@ -333,27 +341,23 @@ export async function reconcileItems(
 ): Promise<void> {
   const sources = await trx.selectFrom('source_state').selectAll().execute();
   const sourceById = new Map(sources.map((state) => [state.source, state]));
-  const spur = sourceById.get('spur');
-  const spurBlind = spur !== undefined && spur.blind_reason !== null;
-  const spurExpired =
-    spur?.last_complete_at != null &&
-    now >
-      Date.parse(spur.last_complete_at) +
-        config.adapters.spur.intervalMs * config.thresholds.staleMultiplier;
+  const sessionIds = sessionSourceIds(config);
+  const spurBlind = blindSessionSource(sourceById, sessionIds) !== undefined;
+  const spurUnobserved = sessionUnobserved(config, sourceById, spurComplete, now, sessionIds);
+  const spurTimes = sessionTimes(sourceById, sessionIds);
   await closeEndedDoneTurns(trx, new Date(now));
-  if (!(spurBlind || !spurComplete || spurExpired))
-    await closeUnaddressedDoneTurns(trx, config, new Date(now));
+  if (!spurUnobserved) await closeUnaddressedDoneTurns(trx, config, new Date(now));
   const candidates: ItemCandidate[] = [];
   for (const source of sources) {
     if (source.blind_reason === null) continue;
     // A stale tracker shows as a status flag only; stale Spur also blinds worker health.
-    if (source.blind_reason === 'stale' && source.source !== 'spur') continue;
+    if (source.blind_reason === 'stale' && !isSessionSource(source.source)) continue;
     candidates.push({
       key: `${SOURCE_KEY}${source.source}`,
       kind: 'board_observation',
       taskId: null,
       summary: `${source.source}: ${source.blind_message ?? source.blind_reason}`,
-      ...(source.source === 'spur' &&
+      ...(isSessionSource(source.source) &&
         source.blind_reason === 'stale' &&
         source.failure_code === SPUR_REQUEST_TIMEOUT && { hashedSummary: SPUR_REQUEST_TIMEOUT }),
       factAt: source.observed_at,
@@ -395,7 +399,7 @@ export async function reconcileItems(
     taskById,
     candidates,
     new Date(now),
-    sourceById.get('spur')?.last_complete_at ?? null,
+    spurTimes.lastCompleteAt,
   );
   const confirmedIssueMisses = new Map<string, string>();
   const misses = await trx.selectFrom('source_miss').selectAll().execute();
@@ -527,14 +531,14 @@ export async function reconcileItems(
   const sessionLinks = await trx
     .selectFrom('link')
     .innerJoin('session_snapshot', 'session_snapshot.id', 'link.session_id')
-    .select(['link.task_id', 'link.role', 'session_snapshot.detail'])
+    .select(['link.task_id', 'link.role', 'session_snapshot.detail', 'session_snapshot.source'])
     .where('link.entity', '=', 'session')
     .where('link.banned', '=', 0)
     .execute();
   const subjects = sessionLinks.flatMap((link) => {
     if (link.role === null || !taskById.has(link.task_id)) return [];
     const fact = parseJson(sessionFactsSchema, link.detail);
-    return [{ ...fact, taskId: String(link.task_id), role: link.role }];
+    return [{ ...fact, taskId: String(link.task_id), role: link.role, source: link.source }];
   });
   const liveSessionTasks = new Set(
     subjects.filter((subject) => subject.endedAt === null).map((subject) => subject.taskId),
@@ -800,20 +804,23 @@ export async function reconcileItems(
     observationRow === undefined
       ? { blind: false, observedAt: null, resumedAt: null }
       : parseJson(stallObservationSchema, observationRow.value);
-  const observation =
-    spurBlind || !spurComplete || spurExpired
-      ? {
-          ...previousObservation,
-          blind: true,
-          observedAt: spurComplete ? (spur?.observed_at ?? null) : null,
-        }
-      : spurContinuityStartAt !== undefined
-        ? { blind: false, observedAt: spur?.observed_at ?? null, resumedAt: spurContinuityStartAt }
-        : previousObservation.blind &&
-            spur?.observed_at != null &&
-            spur.observed_at !== previousObservation.observedAt
-          ? { blind: false, observedAt: spur.observed_at, resumedAt: Date.parse(spur.observed_at) }
-          : previousObservation;
+  const observation = spurUnobserved
+    ? {
+        ...previousObservation,
+        blind: true,
+        observedAt: spurComplete ? spurTimes.observedAt : null,
+      }
+    : spurContinuityStartAt !== undefined
+      ? { blind: false, observedAt: spurTimes.observedAt, resumedAt: spurContinuityStartAt }
+      : previousObservation.blind &&
+          spurTimes.observedAt !== null &&
+          spurTimes.observedAt !== previousObservation.observedAt
+        ? {
+            blind: false,
+            observedAt: spurTimes.observedAt,
+            resumedAt: Date.parse(spurTimes.observedAt),
+          }
+        : previousObservation;
   if (JSON.stringify(observation) !== JSON.stringify(previousObservation))
     await trx
       .insertInto('meta')
@@ -938,7 +945,7 @@ export async function reconcileItems(
         previous?.text ??
         `${task.key}: turn T${String(turn.id)} executor ${fact.id} remains ${fact.health} since ${formatInstant(episodeSince, config.digest.tz)}; turn-relative elapsed ${formatDuration(now - since)}${since > healthStart ? `; continuous observation since ${formatInstant(since, config.digest.tz)}` : ''}${quota}${questions.length === 0 ? '' : `; open executor questions: ${questions.join(', ')}`}`,
       factAt: episodeSince,
-      source: 'spur',
+      source: executor.source,
       priority: 4,
     });
   }
@@ -1117,8 +1124,8 @@ export async function reconcileItems(
       factAt:
         endedLabel === undefined
           ? (fact?.healthSince ?? null)
-          : (spur?.last_complete_at ?? fact?.endedAt ?? null),
-      source: 'spur',
+          : (spurTimes.lastCompleteAt ?? fact?.endedAt ?? null),
+      source: sessionSourceOf(config, fact),
       priority: 4,
       revision: endedLabel === undefined ? (fact?.healthSince ?? null) : (fact?.endedAt ?? null),
     });
@@ -1129,9 +1136,15 @@ export async function reconcileItems(
         .filter((flag) => ANOMALY_FLAGS.has(flag.kind))
         .map((flag) => flag.sessionId),
     );
-    for (const { turn, sessionId, ended, quietSince, reminder, delivered } of await quietTurns(
-      trx,
-    )) {
+    for (const {
+      turn,
+      sessionId,
+      source,
+      ended,
+      quietSince,
+      reminder,
+      delivered,
+    } of await quietTurns(trx)) {
       const task = taskById.get(turn.task_id);
       if (ended || task === undefined || quietSince === null || flagged.has(sessionId)) continue;
       const threshold = stuckTurnAfterMs(config, task.project, turn);
@@ -1151,14 +1164,14 @@ export async function reconcileItems(
         taskId: task.id,
         summary: `${task.key}: turn T${String(turn.id)} taken by ${sessionId} has no submit or question`,
         factAt: quietSince,
-        source: 'spur',
+        source: sessionSourceOf(config, { source }),
         priority: 4,
         revision: turn.acked_at,
       });
     }
   }
   // Stale or unobserved Spur holds the no-session items it shows and raises none.
-  if (spurBlind || !spurComplete || spurExpired) {
+  if (spurUnobserved) {
     const held = await trx
       .selectFrom('operator_item')
       .select('item_key')
@@ -1237,7 +1250,10 @@ export async function reconcileItems(
   for (const item of existing) {
     if (item.kind !== ('anomaly' satisfies ItemKind)) continue;
     // Spur-derived blocks wait out a blind Spur, and error blocks a host-load episode.
-    if ((item.source === 'spur' && spurHeld.has(item.item_key)) || stillInError.has(item.item_key))
+    if (
+      (item.source !== null && isSessionSource(item.source) && spurHeld.has(item.item_key)) ||
+      stillInError.has(item.item_key)
+    )
       seen.add(item.item_key);
   }
   for (const item of existing) {
@@ -1559,7 +1575,7 @@ async function endedTurnItems(
       summary: `${task.key}: turn T${String(turn.id)} holder ${sessionId} ended`,
       factAt: spurConfirmedAt ?? session.ended_at,
       revision: session.ended_at,
-      source: 'spur',
+      source: session.source,
       priority: 4,
     });
   }

@@ -1,4 +1,5 @@
 import {
+  isSessionSource,
   COLUMNS,
   COLUMN_IDS,
   TODO_GROUP_COLUMN_IDS,
@@ -83,6 +84,7 @@ import {
   sameHanded,
   turnFeedbackCursors,
 } from './turns.ts';
+import { sessionSourceIds, sessionUnseen } from './session-sources.ts';
 
 // The dispatcher applies the pure cascade of `domain/dispatch.ts` inside its caller's
 // transaction. Event times and the complete-poll map come from the caller; task-change
@@ -1293,10 +1295,10 @@ export async function readInput(
       ticketDone: done,
       hasOpenLinkedPr,
       allGithubReposReady,
-      spurReady: sourceReady('spur'),
+      spurReady: sessionSourceIds(config).every(sourceReady),
       openPr: link?.open === true,
       githubBlind,
-      spurBlind: blind('spur'),
+      spurBlind: sessionUnseen(blind, sessionSourceIds(config)),
       liveWorker: (await linkedSession(trx, task.id, 'worker')) !== undefined,
       cycleHeld: held,
       submitPending: pending?.state === 'pending',
@@ -1668,18 +1670,17 @@ export async function dispatchPendingSubmits(trx: Trx, ctx: DispatchContext): Pr
 }
 
 /**
- * Evaluates every non-archived task of the source's project, or of every project for `spur`: on
- * the source's first complete poll since start and when it recovers from blindness.
+ * Evaluates every non-archived task of the source's project, or of every project for a session
+ * source: on the source's first complete poll since start and when it recovers from blindness.
  */
 export async function dispatchSource(
   trx: Trx,
   source: string,
   ctx: DispatchContext,
 ): Promise<void> {
-  const projects =
-    source === 'spur'
-      ? ctx.config.projects.map((project) => project.id)
-      : [projectForSource(ctx.config, source)?.id].flatMap((id) => (id === undefined ? [] : [id]));
+  const projects = isSessionSource(source)
+    ? ctx.config.projects.map((project) => project.id)
+    : [projectForSource(ctx.config, source)?.id].flatMap((id) => (id === undefined ? [] : [id]));
   if (projects.length === 0) return;
   const tasks = await trx
     .selectFrom('task')
@@ -1702,7 +1703,8 @@ export async function dispatchDoneTickets(
 ): Promise<void> {
   const projects = ctx.config.projects.filter(
     (entry) =>
-      source === 'spur' || repoSlugs(entry).some((repo) => prSourceId(entry.id, repo) === source),
+      isSessionSource(source) ||
+      repoSlugs(entry).some((repo) => prSourceId(entry.id, repo) === source),
   );
   for (const project of projects) {
     const tasks = await trx

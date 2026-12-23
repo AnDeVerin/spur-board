@@ -250,3 +250,10 @@ export {
 } from './doctor.ts';
 export { apiBaseUrl } from './urls.ts';
 export { formatDuration, formatDurationExact, formatInstant } from './time-text.ts';
+export {
+  SPUR_SOURCE_ID,
+  isSessionSource,
+  sessionSource,
+  sessionSources,
+  type SessionSource,
+} from './session-sources.ts';

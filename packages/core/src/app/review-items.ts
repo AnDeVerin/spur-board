@@ -15,6 +15,7 @@ import { REVIEW_COLUMN, reviewGaps } from './review-reports.ts';
 import { readReviewsPr, turnRef, visitTurn } from './review-rounds.ts';
 import { reviewsRoundDue } from './review-tasks.ts';
 import { readStatusColumnEntries, sourceInterval } from './status-views.ts';
+import { sessionSourceIds } from './session-sources.ts';
 
 // The operator items of stalled reviews tasks: a due round nobody started, a review of ours without
 // a report, a report without a review and an unconfirmed cancellation. A condition that ended gives
@@ -151,7 +152,7 @@ export async function reviewItems(
     const factAt = source === null ? null : clock.completeAt(source);
     // A ring goes through Spur, so a round nobody took and a stop nobody confirmed need both.
     const waited = (start: string, threshold: number) =>
-      source !== null && clock.waited([source, 'spur'], start, threshold);
+      source !== null && clock.waited([source, ...sessionSourceIds(config)], start, threshold);
     const turn = await visitTurn(trx, task);
     const unclosed = turn?.closed_at === null ? turn : undefined;
     const running = unclosed !== undefined && unclosed.acked_at !== null ? unclosed : undefined;
