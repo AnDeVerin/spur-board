@@ -4279,7 +4279,12 @@ describe('snapshots', () => {
     await ok(current(), '/wait', SEED_WAIT);
   }, 60_000);
 
-  it.each(scenarioNames())(
+  // integration-network binds 127.0.0.2, which only Linux has without an alias.
+  it.each(
+    scenarioNames().filter(
+      (name) => process.platform === 'linux' || name !== 'integration-network',
+    ),
+  )(
     '%s reaches wait scenario after a restore-reset',
     async (name) => {
       const { scenario, shiftedAfterDone } = shiftsAfterDone(
