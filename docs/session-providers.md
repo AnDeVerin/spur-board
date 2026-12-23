@@ -334,6 +334,27 @@ sessions of the old name as vanished, and a command from one of them is refused;
 renamed source lists them, they are live again under the new name. Until then the Done gate and
 the out-of-filter archive of a task linked to such a session do not wait for it.
 
+## Updating to this release
+
+A release before this one sends no token and refuses `auth` and `allowPlainHttp` in
+`config.yaml`. With `adapters.sessionSources`, update in this order:
+
+1. Add `SESSION_SOURCE_TOKEN_<NAME>` to `secrets.env` for each source that keeps `auth: token`,
+   the default. Do it at any time: the older release keeps unknown `secrets.env` keys and never
+   uses them.
+2. Run `board doctor` and fix every blocking failure. Once step 3 is done, the older CLI's
+   doctor before the update reports only the `config` error, so a check that already blocks
+   would count as newly blocking after the update and roll it back.
+3. Only if a source needs `auth: none`, or `allowPlainHttp: true` for an `http:` address on a
+   host that is not loopback: add those keys to `config.yaml` just before the update. Do not
+   restart the Board between this step and the next: the running older daemon would refuse the
+   config and stay down.
+4. Run the update with the daemon address given, so the older CLI does not read `config.yaml`
+   to find it: `BOARD_DAEMON_URL=http://127.0.0.1:<http.port> board update`. Without it the
+   older CLI refuses the config before the update starts.
+
+A source on `https:` or loopback `http:` that keeps the token needs only step 1.
+
 ## Rolling back
 
 An older release does not know these keys. Before `board rollback`:
