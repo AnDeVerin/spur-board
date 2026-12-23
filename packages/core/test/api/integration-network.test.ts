@@ -94,4 +94,14 @@ describe('Host rule', () => {
     // Fastify fills it in initialConfig, but its type leaves it out.
     expect((app.initialConfig as { handlerTimeout?: number }).handlerTimeout).toBe(0);
   });
+
+  it('starts with timeouts above Node default requestTimeout of 300 s', async () => {
+    const { limits } = integrationConfig.integrations;
+    const { app } = await boundOn({
+      limits: { ...limits, headersTimeoutMs: 360_000, requestTimeoutMs: 360_000 },
+    });
+    await listenIntegrationServer(app, 0);
+    const answer = await send(targetOf(app), { headers: BEARER }).answer;
+    expect(answer.status, answer.body).toBe(200);
+  });
 });

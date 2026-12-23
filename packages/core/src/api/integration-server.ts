@@ -112,6 +112,8 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
     forceCloseConnections: true,
     http: {
       headersTimeout: limits.headersTimeoutMs,
+      // Here too: Node checks headersTimeout against it at construction, before Fastify sets it.
+      requestTimeout: limits.requestTimeoutMs,
       connectionsCheckingInterval: checkMs,
     },
   });
