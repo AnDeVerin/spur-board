@@ -47,11 +47,17 @@ function scrub(text: string, headers: Readonly<Record<string, string>>): string 
   return out;
 }
 
-/** The `error` string of a Spur error body, cut to a bounded length; null when unreadable. */
-export async function spurErrorText(response: Response): Promise<string | null> {
+/**
+ * The `error` string of a Spur error body, passed through `clean` and then cut to a bounded
+ * length, so a secret that straddles the cut is still removed; null when unreadable.
+ */
+export async function spurErrorText(
+  response: Response,
+  clean: (text: string) => string = (text) => text,
+): Promise<string | null> {
   try {
     const parsed = spurErrorWire.safeParse(await response.json());
-    return parsed.success ? parsed.data.error.slice(0, ERROR_TEXT_LIMIT) : null;
+    return parsed.success ? clean(parsed.data.error).slice(0, ERROR_TEXT_LIMIT) : null;
   } catch {
     return null;
   }
@@ -99,8 +105,7 @@ export function createSpurPort(options: {
         await response.body?.cancel().catch(() => undefined);
         return;
       }
-      const read = await spurErrorText(response);
-      const error = read === null ? null : scrub(read, auth);
+      const error = await spurErrorText(response, (text) => scrub(text, auth));
       const { status } = response;
       const message = `${label} send failed with HTTP ${String(status)}${error === null ? '' : `: ${error}`}`;
       if (options.retryAuth === true && (status === 401 || status === 403)) {

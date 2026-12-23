@@ -312,6 +312,23 @@ describe('session send port', () => {
       expect(error.message).not.toContain(tokenA);
     });
 
+    it('keeps an echoed token that straddles the error text limit out of it', async () => {
+      const token = 'echo-test-token-one-two-three-four';
+      const { fetcher } = recording(500, { error: `${'e'.repeat(190)}${token} tail` });
+      const port = createSessionSendPort(
+        config,
+        { ...secrets, SESSION_SOURCE_TOKEN_PROVIDER: token },
+        { fetch: fetcher },
+      );
+      const error: unknown = await port
+        .send('prov-1', 'ping', 'sessions:provider', 'k')
+        .catch((caught: unknown) => caught);
+      if (!(error instanceof Error)) throw new Error('expected a rejection');
+      expect(error.message).toContain('[Redacted]');
+      for (let at = 0; at + 8 <= token.length; at++)
+        expect(error.message).not.toContain(token.slice(at, at + 8));
+    });
+
     it('sends nothing to a provider without its token', async () => {
       const { calls, fetcher } = recording();
       const port = createSessionSendPort(
