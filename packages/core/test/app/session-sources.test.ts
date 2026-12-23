@@ -382,10 +382,12 @@ describe('session source sets', () => {
         { ...link, id: 3, session_id: 'prov-9', banned: 1 },
       ])
       .execute();
+    // Configured sources only, in poll order.
     expect(await readTaskSessionSources(store.db, provided, 1)).toEqual([
-      'sessions:provider',
       'spur',
+      'sessions:provider',
     ]);
+    expect(await readTaskSessionSources(store.db, testConfig, 1)).toEqual(['spur']);
     expect(await readHostLoad(store.db, provided)).toBe(false);
     await store.db
       .insertInto('meta')
