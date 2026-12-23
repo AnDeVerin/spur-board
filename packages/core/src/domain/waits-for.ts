@@ -98,7 +98,10 @@ const wait = (kind: WaitsForKind, text: string, actor: WaitsFor['actor'] = null)
 /** A wait before its actor joins the text: a gate shows the bare text. */
 type Wait = [kind: WaitsForKind, text: string, actor: WaitsFor['actor']];
 
-/** How `waitsFor` words a wait. `plain`: without block IDs and the reasons people and agents gave. */
+/**
+ * How `waitsFor` words a wait. `plain`: without block IDs, the reasons people and agents gave,
+ * and the names of configured session providers.
+ */
 interface Wording {
   plain?: boolean;
 }
@@ -281,11 +284,16 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
           'human',
         )
       : turnWait(facts.turn, tz, wording);
-  if (holds.includes('spur_blind'))
-    return wait(
-      'spur',
-      `${sessionSourceLabel(facts.work.spurBlindSource ?? SPUR_SOURCE_ID)} to be readable`,
-    );
+  if (holds.includes('spur_blind')) {
+    const source = facts.work.spurBlindSource ?? SPUR_SOURCE_ID;
+    const label =
+      source === SPUR_SOURCE_ID
+        ? sessionSourceLabel(source)
+        : wording.plain === true
+          ? 'a session provider'
+          : sessionSourceLabel(source);
+    return wait('spur', `${label} to be readable`);
+  }
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;
   const fact = waiting === undefined ? undefined : WAITING[waiting.reason]?.(waiting, pr);

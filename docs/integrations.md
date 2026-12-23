@@ -287,7 +287,8 @@ lists those.
 
 Answers have no session ids, no ticket link, no comments, blocks or block ids, no host, service or
 Spur data and no unlinked pull requests. The reasons people and agents give for a turn, wait, hold,
-move or submission are left out too.
+move or submission are left out too, and `why.waitsFor` names no session provider: a task waiting
+for one reads `a session provider to be readable`.
 
 Some free text can still appear, and it can name anything its author wrote:
 
