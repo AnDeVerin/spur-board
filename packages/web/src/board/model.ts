@@ -1,4 +1,9 @@
-import { COLUMNS, isSessionSource } from '@spur-board/contracts/browser';
+import {
+  COLUMNS,
+  isSessionSource,
+  sessionSourceName,
+  SPUR_SOURCE_ID,
+} from '@spur-board/contracts/browser';
 import type { BannerVariant, IconName, StatusDotTone } from '../ds/index.ts';
 import type { Output } from '../lib/api.ts';
 import type { BoardConfig, BoardSnapshot } from './data.ts';
@@ -277,12 +282,15 @@ export interface BoardBanner {
   action?: 'reload';
 }
 
+/** A source as the banner names it: `Spur`, `Session provider <name>`, a Project, else its id. */
 const sourceName = ({ source }: BoardSource) =>
-  isSessionSource(source)
+  source === SPUR_SOURCE_ID
     ? 'Spur'
-    : source.startsWith('github-project:')
-      ? `GitHub Project ${source.split(':').at(-1) ?? ''}`
-      : source;
+    : isSessionSource(source)
+      ? `Session provider ${sessionSourceName(source)}`
+      : source.startsWith('github-project:')
+        ? `GitHub Project ${source.split(':').at(-1) ?? ''}`
+        : source;
 /** What a frozen mirrored part means, as the top warning and the mirror's service box say it. */
 export const frozenNote = (part: string) =>
   `${part} is frozen: tasks stay where they were until the mirror reads again.`;

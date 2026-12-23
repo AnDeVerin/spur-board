@@ -10,18 +10,15 @@ import {
 } from '../ds/index.ts';
 import type { BoardSnapshot } from './data.ts';
 import { formatDataTime } from './model.ts';
-import {
-  panelBoxes,
-  scrollTarget,
-  type PanelBox,
-  type PanelRow,
-  type ServiceName,
-} from './services.ts';
+import { panelBoxes, scrollTarget, type BarKey, type PanelBox, type PanelRow } from './services.ts';
 import styles from './ServicesPanel.module.css';
 
-/** A request to bring the box of a service into view; `seq` repeats a request for the same one. */
+/**
+ * A request to bring the box of a status bar button into view; `seq` repeats a request for the
+ * same one.
+ */
 export interface ScrollRequest {
-  service: ServiceName;
+  service: BarKey;
   seq: number;
 }
 

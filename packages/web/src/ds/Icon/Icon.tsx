@@ -158,10 +158,11 @@ const glyphs: Record<IconName, () => ReactNode> = {
  * A 16 px grid line glyph drawn in the current text colour, so a quiet container brightens it
  * with its text. Decorative (`aria-hidden`) unless `label` names it.
  *
- * Roles on the board: services - daemon `pulse`, Slack `hash`, GitHub `pr`, Spur `mark`, Jira
- * `diamond`; quick links - ticket `ticket`, PR `pr`, Spur session `term`; chevron `caret`; close
- * `x`; filter field `search`; theme - `sun`, `moon`, `auto`; column actor - `person`, agent
- * session `agent`, dispatcher `dispatcher`, tracker mirror `mirror`; drag grip in Manual `grip`.
+ * Roles on the board: services - daemon `pulse`, Slack `hash`, GitHub `pr`, Spur `mark`, session
+ * provider `term`, Jira `diamond`; quick links - ticket `ticket`, PR `pr`, Spur session `term`;
+ * chevron `caret`; close `x`; filter field `search`; theme - `sun`, `moon`, `auto`; column actor -
+ * `person`, agent session `agent`, dispatcher `dispatcher`, tracker mirror `mirror`; drag grip in
+ * Manual `grip`.
  */
 export function Icon({ name, label }: { name: IconName; label?: string }) {
   const a11y = label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };

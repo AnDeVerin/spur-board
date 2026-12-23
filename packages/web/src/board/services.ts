@@ -1,4 +1,10 @@
-import { HOST_USAGE_LEVELS, hostUsageLevel, isSessionSource } from '@spur-board/contracts/browser';
+import {
+  HOST_USAGE_LEVELS,
+  hostUsageLevel,
+  isSessionSource,
+  sessionSourceName,
+  SPUR_SOURCE_ID,
+} from '@spur-board/contracts/browser';
 import type { IconName, MeterThresholds, StatusDotTone } from '../ds/index.ts';
 import type { Output } from '../lib/api.ts';
 import type { BoardSnapshot } from './data.ts';
@@ -17,8 +23,11 @@ interface Health {
 /** The status bar services in bar order; slack only when a Slack services row exists. */
 export type ServiceName = 'daemon' | 'slack' | 'github' | 'spur' | 'jira';
 
+/** A status bar button: a service, or an extra session source by its source id. */
+export type BarKey = ServiceName | `sessions:${string}`;
+
 export interface Indicator extends Health {
-  service: ServiceName;
+  service: BarKey;
   icon: IconName;
   /** `<service>: <word>`, the accessible name. */
   label: string;
@@ -42,9 +51,12 @@ const TONES: Record<ServiceRow['state'], StatusDotTone> = {
   failing: 'error',
 };
 
-/** Service of a source id as core rolls it up: a session source, else by prefix; null otherwise. */
+/**
+ * Service of a source id as core rolls it up: Spur, else by prefix; null otherwise, an extra
+ * session source included.
+ */
 function serviceOf(source: string): 'github' | 'spur' | 'jira' | null {
-  if (isSessionSource(source)) return 'spur';
+  if (source === SPUR_SOURCE_ID) return 'spur';
   const prefix = source.split(':')[0];
   if (prefix === 'github' || prefix === 'github-issues') return 'github';
   if (prefix === 'jira') return prefix;
@@ -94,11 +106,34 @@ function hasSlack(status: BoardStatus | undefined): boolean {
   return status?.services.some((row) => row.service === 'slack') === true;
 }
 
+/** The session sources other than Spur in `status.get` order, which is config order. */
+const extraSessionSources = (status: BoardStatus | undefined) =>
+  (status?.sources ?? []).filter(
+    (source): source is BoardSourceView & { source: `sessions:${string}` } =>
+      source.source !== SPUR_SOURCE_ID && isSessionSource(source.source),
+  );
+
+/**
+ * The button of each extra session source that is not ok, `term` icon, label `<name>: <word>`.
+ * While the daemon does not answer, one that was not ok in the last good status reads `unknown`
+ * and one that was ok stays hidden.
+ */
+function sessionSourceIndicators(status: BoardStatus | undefined, readFailed: boolean) {
+  return extraSessionSources(status).flatMap((source): Indicator[] => {
+    const own = sourceState(source);
+    if (own.tone === 'ok') return [];
+    const health = readFailed ? UNKNOWN : own;
+    const label = `${sessionSourceName(source.source)}: ${health.word}`;
+    return [{ service: source.source, icon: 'term', ...health, label, title: label }];
+  });
+}
+
 /**
  * The status bar buttons in the order daemon, slack when a Slack services row exists, github,
- * spur, then jira when status.get has a jira row or a jira source. Each takes its tone from its
- * `services[]` row and reads `unknown` without one; all read `unknown` before the first status,
- * and all but the daemon while the daemon does not answer.
+ * spur, one per extra session source that is not ok, then jira when status.get has a jira row or
+ * a jira source. Each service takes its tone from its `services[]` row and reads `unknown`
+ * without one; all read `unknown` before the first status, and all but the daemon while the
+ * daemon does not answer.
  */
 export function indicators(
   snapshot: HealthSnapshot,
@@ -115,7 +150,7 @@ export function indicators(
     status?.services.some((row) => row.service === 'jira') === true ||
     status?.sources.some((source) => serviceOf(source.source) === 'jira') === true;
   if (hasJira) names.push('jira');
-  return names.map((service) => {
+  const services = names.map((service): Indicator => {
     let health = UNKNOWN;
     let reason: string | null = null;
     if (readFailed) {
@@ -147,6 +182,12 @@ export function indicators(
       title: reason === null ? label : `${label} · ${reason}`,
     };
   });
+  const afterSpur = names.indexOf('spur') + 1;
+  return [
+    ...services.slice(0, afterSpur),
+    ...sessionSourceIndicators(status, readFailed),
+    ...services.slice(afterSpur),
+  ];
 }
 
 /** One panel row: text, a Meter with optional text after it, or a message row with a status. */
@@ -325,7 +366,7 @@ export interface PanelBox {
   /** Unique within the panel. */
   id: string;
   /** The status bar button that scrolls to it; null for the host. */
-  service: ServiceName | null;
+  service: BarKey | null;
   /** The board project whose group holds it; null for the shared boxes at the top. */
   project: string | null;
   icon: IconName;
@@ -342,11 +383,12 @@ const FROZEN = frozenNote('ready-for-dev');
 const tail = (source: string) => source.split(':').at(-1) ?? '';
 
 /**
- * The panel boxes: the shared daemon, host, slack when a Slack services row exists, and spur,
- * then one run per project in the order its sources come, each with one box per GitHub pull
- * request source, GitHub issue source, Jira source and GitHub Project mirror source. A source box
- * takes its word from its own fields. While the daemon does not answer every box but the daemon
- * reads unknown; before the first status there are none.
+ * The panel boxes: the shared daemon, host, slack when a Slack services row exists, spur and one
+ * per extra session source that has a status bar button, then one run per project in the order
+ * its sources come, each with one box per GitHub pull request source, GitHub issue source, Jira
+ * source and GitHub Project mirror source. A source box takes its word from its own fields. While
+ * the daemon does not answer every box but the daemon reads unknown; before the first status
+ * there are none.
  */
 export function panelBoxes(
   snapshot: HealthSnapshot,
@@ -371,7 +413,7 @@ export function panelBoxes(
   };
   const sourceBox = (
     source: BoardSourceView,
-    service: ServiceName | null,
+    service: BarKey | null,
     name: string,
     icon: IconName,
   ): PanelBox => ({
@@ -429,12 +471,18 @@ export function panelBoxes(
     ],
   );
   const hasGithub = sources.some((source) => serviceOf(source.source) === 'github');
-  const spurSource = status?.sources.find((source) => isSessionSource(source.source));
+  const spurSource = status?.sources.find((source) => source.source === SPUR_SOURCE_ID);
   const spur = spurSource
     ? sourceBox(spurSource, 'spur', 'spur', ICONS.spur)
     : serviceBox('spur', live ? [] : GONE);
   if (live?.spurUnavailable != null)
     spur.rows = [...spur.rows, { key: live.spurUnavailable, status: 'fail' }];
+  const extras = extraSessionSources(status)
+    .filter((source) => bar.has(source.source))
+    .map((source) => ({
+      ...sourceBox(source, source.source, sessionSourceName(source.source), 'term'),
+      project: null,
+    }));
   const slack = status?.services.find((row) => row.service === 'slack');
   return [
     serviceBox('daemon', live ? daemonRows(live.daemon, formatTime) : []),
@@ -462,6 +510,7 @@ export function panelBoxes(
         ]
       : []),
     spur,
+    ...extras,
     ...(hasGithub ? [] : [serviceBox('github', live ? [] : GONE)]),
     ...grouped,
   ];
@@ -475,7 +524,7 @@ export function panelBoxes(
  */
 export function scrollTarget(
   boxes: readonly PanelBox[],
-  service: ServiceName,
+  service: BarKey,
   order: readonly string[] = [],
 ): string | undefined {
   const own = boxes.filter((box) => box.service === service);
