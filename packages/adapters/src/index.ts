@@ -1,5 +1,7 @@
 // The adapters package: starts the runner that polls every source and reports to core.
 import {
+  SPUR_SOURCE_ID,
+  acceptsSession,
   sessionSources,
   AdapterError,
   mirrorSourceId,
@@ -172,7 +174,17 @@ export function startAdapters(
           now: options.now,
           ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
           warn: options.warn,
+          accepts: (session) => acceptsSession(config, source.id, session),
           onNotice: (notice) => {
+            // Only Spur's own notices reach core; another session source's are warnings.
+            if (source.id !== SPUR_SOURCE_ID) {
+              options.warn?.(
+                notice.kind === 'restart'
+                  ? `Session source ${source.id} restarted`
+                  : `Session source ${source.id} reported unknown ${notice.kind === 'unknown_state' ? 'state' : 'status'} ${JSON.stringify(notice.value)}`,
+              );
+              return;
+            }
             const pending = Promise.resolve().then(() => options.onSpurNotice?.(notice));
             notices.add(pending);
             void pending.then(

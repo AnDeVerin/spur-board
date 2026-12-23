@@ -289,6 +289,55 @@ describe('startAdapters', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("polls an extra session source and turns its notices into warnings, not Spur's", async () => {
+    const config = configSchema.parse({
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: [
+        {
+          id: 'web',
+          tracker: { type: 'github-issues', repo: 'example-org/web' },
+          repos: ['example-org/web'],
+          operatorGithubLogin: 'octocat',
+          spurProjects: [{ name: 'remote', role: 'worker', sessionSource: 'provider' }],
+        },
+      ],
+      operator: { slack: 'U0000000000' },
+      digest: { tz: 'Europe/Berlin' },
+    });
+    const session = {
+      id: 'prov-1',
+      project: 'remote',
+      status: 'running',
+      state: 'mystery',
+      lastActivityAt: '2025-12-31T23:59:00.000Z',
+    };
+    const fetchSessions = vi.fn<typeof fetch>((input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname.endsWith('/sessions/transitions'))
+        return Promise.resolve(Response.json({ entries: [], nextCursor: 'c', hasMore: false }));
+      return Promise.resolve(Response.json(url.port === '4410' ? [session] : []));
+    });
+    const core = createFakeCore();
+    const warn = vi.fn<(message: string) => void>();
+    const onSpurNotice = vi.fn();
+    const runner = entry.startAdapters(config, core, {
+      now: () => Date.now(),
+      fetch: fetchSessions,
+      warn,
+      onSpurNotice,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await runner.stop();
+    const provider = core.observed.find((seen) => seen.batch.source === 'sessions:provider');
+    expect(provider?.batch.items).toHaveLength(1);
+    expect(onSpurNotice).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      'Session source sessions:provider reported unknown state "mystery"',
+    );
+  });
+
   describe('Spur backoff cap', () => {
     const jiraProjectConfig = () =>
       configSchema.parse({

@@ -1,5 +1,5 @@
 import {
-  isSessionSource,
+  sessionSourceForId,
   type AcceptedObservation,
   type Config,
   type PrEntityRef,
@@ -148,7 +148,9 @@ export async function runSmoke(
           observe: {
             prs: source.startsWith('github:') ? probes.prs : [],
             tickets: probes.tickets.filter((ref) => ref.trackerId === source),
-            sessions: isSessionSource(source) ? probes.sessions : [],
+            sessions: probes.sessions.filter(
+              (ref) => sessionSourceForId(config, ref.id) === source,
+            ),
           },
         });
       },

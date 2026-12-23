@@ -9,8 +9,9 @@ const connection = (nodes: unknown[]) => ({
   pageInfo: { hasNextPage: false, endCursor: null },
 });
 
-function config(): Config {
+function config(adapters: Record<string, unknown> = {}): Config {
   return configSchema.parse({
+    adapters,
     projects: [
       {
         id: 'demo',
@@ -343,11 +344,15 @@ const secrets = {
 
 async function run(
   fake = fixture(),
-  options: { probes?: SmokeProbes; secrets?: Readonly<Record<string, string>> } = {},
+  options: {
+    probes?: SmokeProbes;
+    secrets?: Readonly<Record<string, string>>;
+    config?: Config;
+  } = {},
 ) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runSmoke(config(), options.secrets ?? secrets, {
+  const code = await runSmoke(options.config ?? config(), options.secrets ?? secrets, {
     fetch: fake.fetcher,
     now: () => Date.now(),
     writeOut: (line) => out.push(line),
@@ -370,6 +375,31 @@ afterEach(() => {
 });
 
 describe('adapter smoke', () => {
+  it('sends each session probe only to the session source that owns its id', async () => {
+    const result = await run(fixture(), {
+      config: config({
+        sessionSources: [
+          { name: 'provider', baseUrl: 'https://provider.example.test', idPrefix: 'prov-' },
+        ],
+      }),
+      probes: {
+        prs: [],
+        tickets: [],
+        sessions: [
+          { kind: 'session', id: 'prov-1' },
+          { kind: 'session', id: 'demo-worker-9' },
+        ],
+      },
+    });
+    const details = result.calls
+      .filter(({ url }) => /^\/sessions\/(?!transitions)/.test(url.pathname))
+      .map(({ url }) => `${url.host}${url.pathname}`);
+    expect(details.sort()).toEqual([
+      '127.0.0.1:4310/sessions/demo-worker-9',
+      'provider.example.test/sessions/prov-1',
+    ]);
+  });
+
   it('polls all four configured source kinds once through the runner and prints normalized facts', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(at);

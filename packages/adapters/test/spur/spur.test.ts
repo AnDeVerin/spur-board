@@ -1028,6 +1028,106 @@ describe('Spur adapter', () => {
       expect(core.states.at(-1)?.state.blind).toBeUndefined();
     },
   );
+
+  describe('sessions the source does not own', () => {
+    const foreign = { ...wire, id: 'prov-1', project: 'remote' };
+    const refuse = (session: { id: string }) => session.id !== foreign.id;
+
+    it('drops a refused listed session and feed entry and warns once per id over polls', async () => {
+      const transition = {
+        cursor: 'c-1',
+        sessionId: foreign.id,
+        project: foreign.project,
+        kind: 'state',
+        from: 'working',
+        to: 'waiting',
+        at: at(0),
+        links: [],
+      };
+      const warn = vi.fn<(message: string) => void>();
+      let feed = [transition];
+      const adapter = createRealSpurAdapter({
+        ...adapterOptions,
+        id: 'sessions:provider',
+        warn,
+        accepts: refuse,
+        fetch: (input) =>
+          Promise.resolve(
+            requestUrl(input).pathname === '/sessions/transitions'
+              ? response({ entries: feed, nextCursor: feed[0]?.cursor ?? 'c-1', hasMore: false })
+              : response([wire, { ...foreign, state: 'mystery' }]),
+          ),
+      });
+      const notices: SpurNotice[] = [];
+      const first = await createRealSpurAdapter({
+        ...adapterOptions,
+        accepts: refuse,
+        onNotice: (notice) => {
+          notices.push(notice);
+        },
+        fetch: (input) =>
+          Promise.resolve(
+            requestUrl(input).pathname === '/sessions/transitions'
+              ? response({ entries: [], nextCursor: 'c-0', hasMore: false })
+              : response([{ ...foreign, state: 'mystery' }]),
+          ),
+      }).poll(context());
+      expect(first.items).toEqual([]);
+      expect(notices).toEqual([]);
+
+      const one = await adapter.poll(context());
+      feed = [{ ...transition, cursor: 'c-2' }];
+      const two = await adapter.poll(context());
+      for (const batch of [one, two]) {
+        expect(batch.items.map((item) => item.kind === 'session' && item.facts.id)).toEqual([
+          wire.id,
+        ]);
+        expect(batch.sessionTransitions).toEqual([]);
+      }
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toBe(
+        'Dropped session "prov-1" of project "remote" at session source sessions:provider',
+      );
+    });
+
+    it('reports a requested refused listed session not_found with no detail request', async () => {
+      const requested: string[] = [];
+      const adapter = createSpurAdapter({
+        ...adapterOptions,
+        accepts: refuse,
+        fetch: (input) => {
+          requested.push(requestUrl(input).pathname);
+          return Promise.resolve(response([foreign]));
+        },
+      });
+      const batch = await adapter.poll(context([foreign.id]));
+      expect(batchSchema.parse(batch)).toEqual(batch);
+      expect(batch.items).toEqual([]);
+      expect(batch.entities).toEqual([
+        { ref: { kind: 'session', id: foreign.id }, status: 'not_found' },
+      ]);
+      expect(requested).not.toContain(`/sessions/${foreign.id}`);
+    });
+
+    it('reports a requested session whose refused detail answers not_found', async () => {
+      const requested: string[] = [];
+      const adapter = createSpurAdapter({
+        ...adapterOptions,
+        accepts: refuse,
+        fetch: (input) => {
+          const path = requestUrl(input).pathname;
+          requested.push(path);
+          return Promise.resolve(response(path === '/sessions' ? [] : foreign));
+        },
+      });
+      const batch = await adapter.poll(context([foreign.id]));
+      expect(requested).toContain(`/sessions/${foreign.id}`);
+      expect(batch.items).toEqual([]);
+      expect(batch.entities).toEqual([
+        { ref: { kind: 'session', id: foreign.id }, status: 'not_found' },
+      ]);
+    });
+  });
 });
 
 describe('Spur data from a live board', () => {
