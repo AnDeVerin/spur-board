@@ -526,10 +526,7 @@ export function quickLinks(
       icon: 'term',
       href: spur,
       label: `Spur session ${session.id}, opens in a new tab`,
-      title:
-        session.source === undefined || session.source === SPUR_SOURCE_ID
-          ? `Spur session ${session.id}`
-          : `Session ${session.id} from ${sessionSourceName(session.source)}`,
+      title: `Spur session ${session.id}`,
     });
   return list;
 }

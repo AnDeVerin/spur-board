@@ -8,7 +8,7 @@ const roles: Partial<Record<IconName, string>> = {
   search: 'filter field',
   ticket: 'ticket link',
   pr: 'GitHub service, PR link',
-  term: 'Spur session link',
+  term: 'Spur session link, session provider service',
   x: 'close',
   pulse: 'daemon service',
   hash: 'Slack service',
