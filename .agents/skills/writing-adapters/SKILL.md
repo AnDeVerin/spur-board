@@ -42,6 +42,12 @@ rule names another. A PR changing a practice named here updates this skill.
 - Lint: `wireWalkerBans` in `eslint.config.js`.
 - Parse normalized output with the contracts schema: `prFactsSchema.safeParse` in `normalizePr`.
   The runner re-validates each batch with `batchSchema`.
+- A session source passes each list entry, detail answer and feed entry through its `accepts`
+  check (`acceptsSession` in `packages/contracts/src/session-sources.ts`) and drops a refused
+  one with one warning per session id; never store or journal a session another source owns.
+- A requested entity is `ok` only when an accepted answer carries its item; a refused session is
+  `not_found`, whichever request returned it, and gets no detail request when listed
+  (`packages/adapters/test/spur/spur.test.ts`).
 - A missing or denied requested entity gets `not_found` or `no_access`; any other partial error
   clears `complete` (`pollRepository` in `packages/adapters/src/github/index.ts`), except a failed
   A11 comment read, which omits `comments`.
