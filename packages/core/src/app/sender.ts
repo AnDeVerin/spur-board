@@ -45,9 +45,10 @@ import {
 export interface SpurPort {
   /**
    * `source` is the session source of `session` (`session_snapshot.source`, else the first
-   * configured one), which picks the API the doorbell goes to.
+   * configured one), which picks the API the doorbell goes to. `key` is the outbox key; the same
+   * on every retry of this row.
    */
-  send(session: string, text: string, source: string): Promise<void>;
+  send(session: string, text: string, source: string, key: string): Promise<void>;
 }
 
 /**
@@ -56,6 +57,15 @@ export interface SpurPort {
  */
 export class SpurRejectedError extends Error {
   override name = 'SpurRejectedError';
+}
+
+/**
+ * A session provider refused the board's token (401 or 403), or the token is missing or short:
+ * the sender retries the ring with no time limit until the token works, and the 30-minute
+ * window does not run.
+ */
+export class SessionSourceAuthError extends Error {
+  override name = 'SessionSourceAuthError';
 }
 
 export interface SenderOptions {
@@ -115,8 +125,15 @@ interface Claim {
   parent: DeliveredRef | null;
 }
 
-/** `sent` and `rejected` are a doorbell's: Spur took the ring, or refused it for good. */
-type Outcome = DeliveryResult | { status: 'sent' } | { status: 'rejected' };
+/**
+ * `sent`, `rejected` and a `retry` with `refused` are a doorbell's: Spur took the ring, refused
+ * it for good, or a session provider refused the token.
+ */
+type Outcome =
+  | DeliveryResult
+  | { status: 'sent' }
+  | { status: 'rejected' }
+  | { status: 'retry'; uncertain: false; refused: true; afterMs?: undefined };
 
 function parseBody(row: Pick<OutboxRow, 'kind' | 'payload'>): OutboxBody | string {
   try {
@@ -751,7 +768,7 @@ export function createSender(options: SenderOptions): Sender {
     try {
       if (c.body.kind === 'doorbell') {
         if (source === null) throw new Error('a doorbell without its session source');
-        await spur.send(c.body.payload.session, c.body.payload.text, source);
+        await spur.send(c.body.payload.session, c.body.payload.text, source, c.key);
         return { outcome: { status: 'sent' }, error: null };
       }
       if (gateway === undefined) throw new Error('gateway is not configured');
@@ -791,6 +808,9 @@ export function createSender(options: SenderOptions): Sender {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof SpurRejectedError) {
         return { outcome: { status: 'rejected' }, error: message };
+      }
+      if (error instanceof SessionSourceAuthError) {
+        return { outcome: { status: 'retry', uncertain: false, refused: true }, error: message };
       }
       return { outcome: { status: 'retry', uncertain: true }, error: message };
     }
@@ -947,11 +967,13 @@ export function createSender(options: SenderOptions): Sender {
           error ?? (outcome.uncertain ? 'retry: outcome unknown' : 'retry: rate limited');
         const firstAt =
           current.first_attempt_at === null ? at : Date.parse(current.first_attempt_at);
-        if (space !== null && health === undefined && at - firstAt >= RETRY_WINDOW_MS) {
+        // A refused provider token suspends the window, like a health row: a wrong token loses no ring.
+        const suspended = health !== undefined || 'refused' in outcome;
+        if (space !== null && !suspended && at - firstAt >= RETRY_WINDOW_MS) {
           return postFailed({ uncertain, last_error: lastError });
         }
         // A doorbell has no space and no health row: Spur silent for the window ends the ring.
-        if (space === null && at - firstAt >= RETRY_WINDOW_MS) {
+        if (space === null && !suspended && at - firstAt >= RETRY_WINDOW_MS) {
           return endRing(`no answer from ${await sourceLabel()} for 30 min: ${lastError}`);
         }
         await row
@@ -961,7 +983,7 @@ export function createSender(options: SenderOptions): Sender {
             last_error: lastError,
             next_at: new Date(at + (outcome.afterMs ?? backoff(c.attempts))).toISOString(),
             // Under a health row the 30-min window is suspended until the space recovers.
-            ...(health === undefined ? {} : { first_attempt_at: null }),
+            ...(suspended ? { first_attempt_at: null } : {}),
           })
           .execute();
         await setComment(trx, body, { delivery_state: 'pending' });

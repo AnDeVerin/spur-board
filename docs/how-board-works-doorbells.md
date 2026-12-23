@@ -37,7 +37,9 @@ health is no longer `waiting`, the reminder waits until the holder is back. A
 session stopped any other way, completed or killed is not rung. Spur refusing the send
 (a missing workspace too) is retried for 30 minutes, then the ring ends and the operator is
 alerted; a quiet-turn reminder or wait-wake ring ends with only a `doorbell_undelivered` event.
-A 4xx other than 408, 409, 425 or 429 ends the ring at once.
+A 4xx other than 408, 409, 425 or 429 ends the ring at once. A session provider's 401 or 403
+(a refused or missing token) is retried without the 30-minute limit until the token works; the
+ring and the next ring of its series wait.
 
 A taken turn is reminded, then flagged stuck, after `health.idleInDevAfterMs` of quiet;
 a named column orchestrator's turn uses the column's

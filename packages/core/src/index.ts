@@ -68,7 +68,13 @@ export {
   type OutboxKind,
 } from './app/outbox.ts';
 export { reconcileDueDoorbells } from './app/doorbells.ts';
-export { createSender, SpurRejectedError, type Sender, type SpurPort } from './app/sender.ts';
+export {
+  createSender,
+  SessionSourceAuthError,
+  SpurRejectedError,
+  type Sender,
+  type SpurPort,
+} from './app/sender.ts';
 export {
   evaluateSessionHealth,
   type HostLoadEpisode,
