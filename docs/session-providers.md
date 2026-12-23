@@ -201,9 +201,10 @@ How the Board reads the answer:
 - Any `2xx` is delivered. The body is not read.
 - `408`, `409`, `425`, `429`, any `5xx`, no answer within 8 s, or no connection: the ring is
   retried. Without an answer for 30 minutes the ring ends and counts as undelivered.
-- `401` or `403`, or no usable token on the Board: the ring is retried with no time limit while
-  the token is refused, and the next ring of its series waits. Once the token works it is
-  delivered. A move or archive of the task still ends it.
+- `401` or `403` from a provider with `auth: token`, or no usable token on the Board: the ring
+  is retried with no time limit while the token is refused, and the next ring of its series
+  waits. Once the token works it is delivered. A move or archive of the task still ends it. With
+  `auth: none`, a `401` or `403` is final like any other `4xx`.
 - Any other `4xx` is final: the ring is not sent again and counts as undelivered.
 - An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
   as the delivery error.

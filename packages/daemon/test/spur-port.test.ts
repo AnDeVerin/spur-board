@@ -299,6 +299,24 @@ describe('session send port', () => {
       },
     );
 
+    it('keeps a 403 from a provider with auth none final', async () => {
+      const { fetcher } = recording(403, { error: 'Delivery forbidden' });
+      const open = {
+        adapters: {
+          ...config.adapters,
+          sessionSources: config.adapters.sessionSources.map((entry) => ({
+            ...entry,
+            auth: 'none' as const,
+          })),
+        },
+      };
+      const error: unknown = await createSessionSendPort(open, {}, { fetch: fetcher })
+        .send('prov-1', 'ping', 'sessions:provider', 'k')
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SpurRejectedError);
+      expect(error).not.toBeInstanceOf(SessionSourceAuthError);
+    });
+
     it('keeps an echoed token out of the error text', async () => {
       const { fetcher } = recording(500, { error: `bad token ${tokenA}` });
       const port = createSessionSendPort(config, secrets, { fetch: fetcher });

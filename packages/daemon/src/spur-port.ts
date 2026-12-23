@@ -142,13 +142,17 @@ export function createSessionSendPort(
           new SessionSourceAuthError(`${label} send not made: ${headers.error}`),
         );
       const provider = target.name !== undefined;
+      // Only a token can be fixed: with auth none a 401 or 403 is the provider's final refusal.
+      const tokened =
+        provider &&
+        config.adapters.sessionSources.find((entry) => entry.name === target.name)?.auth !== 'none';
       return createSpurPort({
         ...options,
         baseUrl: target.baseUrl,
         label,
         headers: headers.value,
         idempotency: provider,
-        retryAuth: provider,
+        retryAuth: tokened,
       }).send(session, text, key);
     },
   };

@@ -699,8 +699,8 @@ from `journalctl --user -u spur-board` for lines with `"call":"spur.send"` and
 are logged under `"call":"spur.send"` too, with errors such as
 `session provider <name> send failed with HTTP 401` or
 `session provider <name> send not made: SESSION_SOURCE_TOKEN_<NAME> is not set in secrets.env`.
-A ring a provider refuses for its token is held with no time limit and raises no
-`doorbell_undelivered`: fix the token in `secrets.env` and restart the board. Earlier versions ran the
+A ring a provider with `auth: token` refuses for its token is held with no time limit and raises
+no `doorbell_undelivered`: fix the token in `secrets.env` and restart the board. Earlier versions ran the
 `spur` command and failed with `spur send failed to start` because the service `PATH` lacks the
 directory Spur installs into: upgrade the package and restart the service. If the doorbell was
 delivered but the agent never acted on the answer, follow
