@@ -355,6 +355,41 @@ reports a version that is not a release, such as `0.0.0-dev` or a source checkou
 restarted after an upgrade still reports its old version here, so restart the Spur daemon after
 upgrading Spur.
 
+### provider.api
+
+Shown only with `adapters.sessionSources`. The check asks `GET <baseUrl>/sessions` of every
+session provider, with its token. It warns, without blocking, and names each provider that gave
+no answer or answered with an error: start the provider or correct its `baseUrl`. A provider
+without a usable token is not asked and is named as not checked.
+
+### provider.token
+
+Each provider with `auth: token`, the default, needs the `secrets.env` key
+`SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper case with `-` as `_`, at least 32
+characters. The check warns and names each provider whose key is missing or short, or that
+answered `401` or `403`: set the key to the token the provider accepts and restart the board.
+While the token is refused the provider is blind and its rings wait.
+
+### provider.contract
+
+The check reads `contract` from `GET <baseUrl>/info` of every provider. It passes on
+`session-provider/0` and warns naming each provider that answers another value, quoted, or none:
+update the provider to the session provider contract in
+[session providers](docs/session-providers.md).
+
+### provider.send
+
+Like `spur.send`, the check posts to `<baseUrl>/sessions/<idPrefix>spur-board-doctor-probe/send`,
+a session that never exists, with the token and `Idempotency-Key: spur-board-doctor-probe`. It
+passes when the provider answers `404` with an `error` that starts with `Session not found`, and
+warns naming each provider that answers anything else.
+
+### provider.plain_http
+
+Shown only while a provider uses `allowPlainHttp: true` for an `http:` address on another host.
+It always warns and names those providers: the token crosses the network in clear text. Keep it
+only in a trusted network, or move the provider to an `https:` address.
+
 ### slack.auth
 
 Check `SLACK_BOT_TOKEN`, its bot scopes, and app installation. Add missing scopes to the app

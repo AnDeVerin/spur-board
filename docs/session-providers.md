@@ -225,6 +225,27 @@ answers a repeated key with the same `2xx` without enqueueing it again. Spur sen
 The ring marker `(N<notification>-<ring>)` in the text is not such a key: a restarted series
 counts its rings from 1 again.
 
+## GET info
+
+`board doctor` reads the provider's version and the contract it implements. The daemon never
+reads it at run time.
+
+```http
+GET /info
+Authorization: Bearer <token>
+
+200 OK
+{ "version": "2.4.0", "contract": "session-provider/0" }
+```
+
+- `contract` is `session-provider/0`, the contract on this page. `provider.contract` warns and
+  names a provider that answers another value, quoting it, or none.
+- `board doctor` also checks that each provider answers (`provider.api`), takes its token
+  (`provider.token`), and answers a send to `<idPrefix>spur-board-doctor-probe`, a session that
+  never exists, with `404` and an `error` that starts with `Session not found`
+  (`provider.send`). Each check warns, without blocking, and names the failing providers; see
+  [troubleshooting](../TROUBLESHOOTING.md#doctor-checks).
+
 ## Linking a session to a task
 
 - A `board-worker` link to a ticket URL (`https://github.com/<owner>/<repo>/issues/<n>`, or a

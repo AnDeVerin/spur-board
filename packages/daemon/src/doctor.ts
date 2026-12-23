@@ -41,6 +41,7 @@ import { lstat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { providerChecks } from './doctor-providers.ts';
 import type { ModuleContext } from './lifecycle.ts';
 import { spurErrorText, spurSendRequest } from './spur-port.ts';
 
@@ -966,6 +967,7 @@ export async function runDaemonDoctor(
   const spurUi = spurUiCheck(ctx, fetcher, deadlineMs);
   // Started first and awaited last, so a slow /info overlaps every other probe.
   const spurVersion = readSpurVersion(ctx, fetcher, deadlineMs, config.adapters.spur.baseUrl);
+  const providers = providerChecks(ctx, fetcher, deadlineMs);
   if (config.web.port !== undefined)
     checks.push(
       webListening?.() === true
@@ -1062,7 +1064,8 @@ export async function runDaemonDoctor(
   checks.push(
     check('spur.send', spurSend.ok, spurSend.reachable ? SPUR_SEND_FIX : SPUR_SEND_UNREACHABLE_FIX),
   );
-  // Awaited last, so a slow /info delays no other check; it keeps its place after spur.send.
+  // Awaited last, so a slow /info delays no other check; it keeps its place after spur.send,
+  // and the provider.* checks follow it.
   const spurVersionAt = checks.length;
 
   if (!slackConfigured(config)) {
@@ -1200,6 +1203,6 @@ export async function runDaemonDoctor(
   checks.push(curatorSessionsCheck(await curatorSessions(ctx.store.db, config)));
   checks.push(orchestratorSessionsCheck(await orchestratorSessions(ctx.store.db, config)));
   checks.push(await spurUi);
-  checks.splice(spurVersionAt, 0, spurVersionCheck(await spurVersion));
+  checks.splice(spurVersionAt, 0, spurVersionCheck(await spurVersion), ...(await providers));
   return { version: productVersion, checks };
 }
