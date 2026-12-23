@@ -21,7 +21,7 @@ interface Health {
 }
 
 /** The status bar services in bar order; slack only when a Slack services row exists. */
-export type ServiceName = 'daemon' | 'slack' | 'github' | 'spur' | 'jira';
+type ServiceName = 'daemon' | 'slack' | 'github' | 'spur' | 'jira';
 
 /** A status bar button: a service, or an extra session source by its source id. */
 export type BarKey = ServiceName | `sessions:${string}`;
