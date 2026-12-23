@@ -1527,55 +1527,83 @@ describe('accepted observation', () => {
     });
   };
 
-  it("dates a Spur worker's end by Spur's own last complete poll, not a slower provider's", async () => {
-    const slow = configSchema.parse({
-      ...config,
-      adapters: {
-        sessionSources: [
-          {
-            name: 'provider',
-            baseUrl: 'http://127.0.0.1:4410',
-            idPrefix: 'prov-',
-            intervalMs: 3_600_000,
-          },
-        ],
-      },
-    });
-    const { store, core, apply, mutations } = setup(slow);
-    const providerAt = new Date(now).toISOString();
-    await core.observe('sessions:provider', {
-      batch: {
-        source: 'sessions:provider',
-        observedAt: providerAt,
-        complete: true,
-        items: [],
-        entities: [],
-      },
-      effectiveComplete: true,
-      state: { lastCompleteAt: providerAt, gone: [] },
-      outcomes: [],
-    });
-    // Ten minutes on the provider is healthy; for Spur it would be past its stale bound.
-    now += 600_000;
-    await apply(mutations.add, { task: 'o/r#9' }, 'operator');
-    await observeSpur(core, [sessionFact('worker-1', workerLink)]);
-    now += 1_000;
-    await observeEnded(core, 'complete');
-    await pollGithub(core);
-    const item = await store.db
-      .selectFrom('operator_item')
-      .select(['item_key', 'fact_at'])
-      .where('item_key', 'like', 'health:%:worker_completed')
-      .executeTakeFirstOrThrow();
-    expect(item.fact_at).toBe(new Date(now).toISOString());
-    const status = await getStatus({
-      store,
-      config: slow,
-      clock,
-      completeSince: core.completeSince,
-    });
-    expect(status.items.find((entry) => entry.key === item.item_key)?.unconfirmed).toBe(false);
-  });
+  it.each([
+    { site: 'a worker ended without a PR', holdsTurn: false, key: 'health:%:worker_completed' },
+    { site: 'the ended holder of a taken turn', holdsTurn: true, key: 'ended-turn:%' },
+  ])(
+    "dates $site by its own source's last complete poll, not a slower provider's",
+    async ({ holdsTurn, key }) => {
+      const slow = configSchema.parse({
+        ...config,
+        adapters: {
+          sessionSources: [
+            {
+              name: 'provider',
+              baseUrl: 'http://127.0.0.1:4410',
+              idPrefix: 'prov-',
+              intervalMs: 3_600_000,
+            },
+          ],
+        },
+      });
+      const { store, core, apply, mutations } = setup(slow);
+      const providerAt = new Date(now).toISOString();
+      await core.observe('sessions:provider', {
+        batch: {
+          source: 'sessions:provider',
+          observedAt: providerAt,
+          complete: true,
+          items: [],
+          entities: [],
+        },
+        effectiveComplete: true,
+        state: { lastCompleteAt: providerAt, gone: [] },
+        outcomes: [],
+      });
+      // Ten minutes on the provider is healthy; for Spur it would be past its stale bound.
+      now += 600_000;
+      await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+      await observeSpur(core, [sessionFact('worker-1', workerLink)]);
+      if (holdsTurn) {
+        const task = await store.db.selectFrom('task').selectAll().executeTakeFirstOrThrow();
+        const at = new Date(now).toISOString();
+        await store.db
+          .insertInto('turn')
+          .values({
+            task_id: task.id,
+            column: task.column,
+            epoch: task.column_epoch,
+            seq: 1,
+            role: 'worker',
+            reason: 'Pick it up',
+            handed: '[]',
+            acked_by: 'agent:worker/worker-1',
+            acked_at: at,
+            closed_at: null,
+            closed_reason: null,
+            created_at: at,
+          })
+          .execute();
+      }
+      now += 1_000;
+      await observeEnded(core, 'complete');
+      await pollGithub(core);
+      const item = await store.db
+        .selectFrom('operator_item')
+        .select(['item_key', 'fact_at'])
+        .where('item_key', 'like', key)
+        .where('cleared_at', 'is', null)
+        .executeTakeFirstOrThrow();
+      expect(item.fact_at).toBe(new Date(now).toISOString());
+      const status = await getStatus({
+        store,
+        config: slow,
+        clock,
+        completeSince: core.completeSince,
+      });
+      expect(status.items.find((entry) => entry.key === item.item_key)?.unconfirmed).toBe(false);
+    },
+  );
 
   it.each([
     {
