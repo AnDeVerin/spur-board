@@ -22,7 +22,7 @@ import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
 import { enqueueDoorbell, promoteWorkerDoorbells } from './outbox.ts';
 import { scanTransaction } from './secrets.ts';
-import { readSessionBlind, sessionSourceIds } from './session-sources.ts';
+import { readSessionBlind, sessionSourceOf } from './session-sources.ts';
 import { blockSubject, rowSubject, taskSubject, type BlockSubject } from './subject.ts';
 import type { Store } from '../store/store.ts';
 
@@ -1346,9 +1346,12 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       }
       continue;
     }
-    // A recipient observed mid-turn is not rung until it stops. A blind Spur leaves its last
-    // health in the snapshot, so a stored `working` holds nothing then.
-    if (recipientBusy(session) && !(await readSessionBlind(trx, sessionSourceIds(config))))
+    // A recipient observed mid-turn is not rung until it stops. A blind source leaves its last
+    // health in the snapshot, so a stored `working` holds nothing while its own source is blind.
+    if (
+      recipientBusy(session) &&
+      !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
+    )
       continue;
     let rings = n.rings;
     let lastOutbox = n.last_outbox_id;
@@ -1390,11 +1393,11 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
     }
     // A ring still in the recipient's Spur queue was never read: hold the next one until the
     // queue lets it go, and end the series when the window it would have rung in closes. A blind
-    // Spur leaves the last queue in the snapshot, so it holds nothing and rings as before.
+    // source leaves the last queue in the snapshot, so it holds nothing and rings as before.
     if (
       rings > 0 &&
       earlierRingQueued(session, n.id, rings) &&
-      !(await readSessionBlind(trx, sessionSourceIds(config)))
+      !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
     ) {
       const pauses = ringPauses(config);
       const deadline =
@@ -1582,7 +1585,8 @@ export async function ringStillCurrent(
     .where(courseHold)
     .executeTakeFirst();
   if (held !== undefined) return 'defer';
-  return recipientBusy(session) && !(await readSessionBlind(trx, sessionSourceIds(config)))
+  return recipientBusy(session) &&
+    !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
     ? 'defer'
     : 'send';
 }

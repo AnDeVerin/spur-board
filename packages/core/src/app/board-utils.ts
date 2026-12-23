@@ -1,6 +1,5 @@
 import {
   SPUR_SOURCE_ID,
-  sessionSources,
   EVENT_VERSION,
   defaultBranchViewSchema,
   encodeActorId,
@@ -33,6 +32,7 @@ import { z } from 'zod';
 import { parseJson, toJson } from '../store/json.ts';
 import type { EventTable, LinkTable, Tables, TaskTable, TurnTable } from '../store/schema.ts';
 import { taskChangeContext } from './secrets.ts';
+import { projectSources } from './session-sets.ts';
 
 export type Trx = Kysely<Tables>;
 type Task = Selectable<TaskTable>;
@@ -42,15 +42,15 @@ type Link = Selectable<LinkTable>;
 export function taskChangeAt(at: string) {
   const { config, clock } = taskChangeContext();
   const acceptedAt = new Date(clock.now()).toISOString();
-  const scopes = config.projects.flatMap((project) =>
-    repoSlugs(project).length === 0
-      ? []
-      : [
-          sql`(task.project = ${project.id} AND source IN (${sql.join(repoSlugs(project).map((repo) => prSourceId(project.id, repo)))}))`,
-        ],
-  );
-  const sessions = sql`source IN (${sql.join(sessionSources(config).map((source) => source.id))})`;
-  const sources = sql.join([sessions, ...scopes], sql` OR `);
+  // Each project's repos and its session projects' sources; Spur for a project the config lost.
+  const scopes = config.projects.map((project) => {
+    const repos = repoSlugs(project).map((repo) => prSourceId(project.id, repo));
+    const ids = [...repos, ...projectSources(config, project.id)];
+    return sql`(task.project = ${project.id} AND source IN (${sql.join(ids)}))`;
+  });
+  const known = sql.join(config.projects.map((project) => project.id));
+  const gone = sql`(task.project NOT IN (${known}) AND source = ${SPUR_SOURCE_ID})`;
+  const sources = sql.join([...scopes, gone], sql` OR `);
   return sql<string>`max(coalesce(last_change_at, created_at), ${at}, ${acceptedAt},
     coalesce((SELECT max(last_complete_at) FROM source_state WHERE ${sources}), ${at}))`;
 }

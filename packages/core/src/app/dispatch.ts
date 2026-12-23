@@ -84,7 +84,8 @@ import {
   sameHanded,
   turnFeedbackCursors,
 } from './turns.ts';
-import { sessionSourceIds, sessionUnseen } from './session-sources.ts';
+import { readTaskSessionSources, sessionSourceOf, sessionUnseen } from './session-sources.ts';
+import { projectsUsingSource, workerSources } from './session-sets.ts';
 
 // The dispatcher applies the pure cascade of `domain/dispatch.ts` inside its caller's
 // transaction. Event times and the complete-poll map come from the caller; task-change
@@ -1177,6 +1178,13 @@ export async function readInput(
   const allGithubReposReady = repoSlugs(project).every((repo) =>
     sourceReady(prSourceId(project.id, repo)),
   );
+  // Third row: the worker projects' sources plus those of the task's linked sessions.
+  const workers = workerSources(
+    config,
+    project.id,
+    await readTaskSessionSources(trx, config, task.id),
+  );
+  const waitedSource = workers.find(blind) ?? workers.find((source) => !sourceReady(source));
   const ticket = await readTicket();
   const done = ticket !== undefined && ticketDone(project, ticket.status);
   const hasOpenLinkedPr =
@@ -1295,10 +1303,11 @@ export async function readInput(
       ticketDone: done,
       hasOpenLinkedPr,
       allGithubReposReady,
-      spurReady: sessionSourceIds(config).every(sourceReady),
+      spurReady: workers.every(sourceReady),
       openPr: link?.open === true,
       githubBlind,
-      spurBlind: sessionUnseen(blind, sessionSourceIds(config)),
+      spurBlind: sessionUnseen(blind, workers),
+      ...(waitedSource === undefined ? {} : { spurBlindSource: waitedSource }),
       liveWorker: (await linkedSession(trx, task.id, 'worker')) !== undefined,
       cycleHeld: held,
       submitPending: pending?.state === 'pending',
@@ -1670,28 +1679,53 @@ export async function dispatchPendingSubmits(trx: Trx, ctx: DispatchContext): Pr
 }
 
 /**
- * Evaluates every non-archived task of the source's project, or of every project for a session
- * source: on the source's first complete poll since start and when it recovers from blindness.
+ * Evaluates every non-archived task of the source's project, or for a session source of every
+ * project using it (`projectsUsingSource`) plus every task linked to one of its sessions: on the
+ * source's first complete poll since start and when it recovers from blindness.
  */
 export async function dispatchSource(
   trx: Trx,
   source: string,
   ctx: DispatchContext,
 ): Promise<void> {
-  const projects = isSessionSource(source)
-    ? ctx.config.projects.map((project) => project.id)
+  const session = isSessionSource(source);
+  const projects = session
+    ? projectsUsingSource(ctx.config, source)
     : [projectForSource(ctx.config, source)?.id].flatMap((id) => (id === undefined ? [] : [id]));
-  if (projects.length === 0) return;
-  const tasks = await trx
-    .selectFrom('task')
-    .select('id')
-    .where('project', 'in', projects)
-    .where('membership', '!=', 'archived')
-    .execute();
+  const tasks =
+    projects.length === 0
+      ? []
+      : await trx
+          .selectFrom('task')
+          .select('id')
+          .where('project', 'in', projects)
+          .where('membership', '!=', 'archived')
+          .execute();
+  const ids = new Set(tasks.map((task) => task.id));
+  if (session) for (const id of await sourceLinkedTasks(trx, ctx.config, source)) ids.add(id);
+  if (ids.size === 0) return;
   await dispatchTasks(
     trx,
-    tasks.map((task) => task.id),
+    [...ids].sort((a, b) => a - b),
     ctx,
+  );
+}
+
+/** The non-archived tasks with an unbanned link to a session of this session source. */
+async function sourceLinkedTasks(trx: Trx, config: Config, source: string): Promise<number[]> {
+  const rows = await trx
+    .selectFrom('link')
+    .innerJoin('task', 'task.id', 'link.task_id')
+    .leftJoin('session_snapshot', 'session_snapshot.id', 'link.session_id')
+    .select(['link.task_id', 'link.session_id', 'session_snapshot.source'])
+    .where('link.entity', '=', 'session')
+    .where('link.banned', '=', 0)
+    .where('task.membership', '!=', 'archived')
+    .execute();
+  return rows.flatMap((row) =>
+    row.session_id !== null && sessionSourceOf(config, row.session_id, row) === source
+      ? [row.task_id]
+      : [],
   );
 }
 

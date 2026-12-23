@@ -1881,7 +1881,7 @@ describe('curator doorbells', () => {
       await scanTransaction(ctx.store, ctx.config, async (trx) => {
         await trx.deleteFrom('link').execute();
         await trx.deleteFrom('session_snapshot').execute();
-        await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+        await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
       });
       expect(await itemKinds(ctx)).toEqual([
         {
@@ -5051,7 +5051,7 @@ describe('turns', () => {
     await health(ctx, 'worker-1', 'web', 'working', ctx.now());
     await health(ctx, 'qa-2', 'qa', 'working', ctx.now());
     await scanTransaction(ctx.store, ctx.config, async (trx) => {
-      await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+      await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
     });
     expect(await itemKinds(ctx)).toContainEqual({ kind: 'anomaly', item_key: 'stuck-turn:1' });
   });
@@ -5176,7 +5176,7 @@ describe('turns', () => {
       }),
     ]);
     await scanTransaction(ctx.store, ctx.config, async (trx) => {
-      await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+      await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
     });
     expect(await itemKinds(ctx)).toContainEqual({ kind: 'anomaly', item_key: 'stuck-turn:1' });
   });
@@ -5247,7 +5247,7 @@ describe('turns', () => {
     const link = { mode: 'session', task: KEY, session: 'worker-1', reason: 'Relink.' } as const;
     const reconcile = () =>
       scanTransaction(ctx.store, ctx.config, async (trx) => {
-        await reconcileItems(trx, ctx.config, ctx.now().getTime(), true);
+        await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => true });
       });
     const stuck = async () =>
       (await itemKinds(ctx)).filter((item) => item.item_key === 'stuck-turn:1');
@@ -5304,7 +5304,7 @@ describe('turns', () => {
 
     function reconcile(ctx: Board, spurComplete = true) {
       return scanTransaction(ctx.store, ctx.config, async (trx) => {
-        await reconcileItems(trx, ctx.config, ctx.now().getTime(), spurComplete);
+        await reconcileItems(trx, ctx.config, ctx.now().getTime(), { has: () => spurComplete });
       });
     }
 

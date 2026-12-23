@@ -2,6 +2,8 @@ import {
   COLUMNS,
   formatInstant,
   isTodoGroupColumn,
+  sessionSourceLabel,
+  SPUR_SOURCE_ID,
   type AddresseeRole,
   type AnyColumnId,
   type ColumnId,
@@ -279,7 +281,11 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
           'human',
         )
       : turnWait(facts.turn, tz, wording);
-  if (holds.includes('spur_blind')) return wait('spur', 'Spur to be readable');
+  if (holds.includes('spur_blind'))
+    return wait(
+      'spur',
+      `${sessionSourceLabel(facts.work.spurBlindSource ?? SPUR_SOURCE_ID)} to be readable`,
+    );
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;
   const fact = waiting === undefined ? undefined : WAITING[waiting.reason]?.(waiting, pr);

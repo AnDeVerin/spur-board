@@ -211,12 +211,33 @@ source's cursor.
 
 ## Health
 
-Until the Board judges each source on its own, a blind or stale provider holds the board as a
-blind Spur does, and raises a `source:sessions:<name>` operator item naming the provider. Its
-stale window uses its own `intervalMs`. A provider never delays the first-poll readiness that
-`board update` waits for. `board status` lists it in `sources[]`; the `spur` service row and
-`spurUnavailable` stay about Spur. The web shows a status bar button for it while it is not ok
-([status bar](web-ui-status.md)), and never links its sessions to the Spur UI.
+A blind or stale provider raises one `source:sessions:<name>` operator item naming it. Its stale
+window uses its own `intervalMs`. Each check asks only the sources that matter for what it
+checks:
+
+| The check is about                                                                                               | Sources it asks                                                                      |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| One session: its health, a stuck turn, a turn stall, a ring held for a busy or queued recipient, a turn reminder | That session's source                                                                |
+| A recipient by role: the curator, a column orchestrator, the `no-session:` item, the reviews wait                | The source of that Spur project                                                      |
+| A task's worker: work started, a worker turn, done by absence, the wrap-up close with no recipient               | The sources of the project's worker projects and of every session linked to the task |
+| A project as a whole: the out-of-filter archive, the task change time, the pass after a source recovers          | The sources of every Spur project the board project lists                            |
+
+A Spur project no entry lists, and the operator, take their sessions from Spur. A check is held
+while any source it asks is blind; a provider no Spur project uses holds nothing. So a blind
+provider holds only the projects, sessions and tasks that use it, and a blind Spur leaves a
+provider's project going. A task held by its workers' provider shows the `spur_blind` hold and
+waits for `session provider <name> to be readable`; one held by Spur waits for
+`Spur to be readable`. Health, stuck-turn, turn-stall and ended-worker items keep the source of
+their session. A blind source never ends a session or closes a turn.
+
+The turn-stall observation and the host-load episode are kept per source: Spur's under the keys
+`turn_stall_observation` and `host_load_episode` as before, a provider's under the same key with
+`:sessions:<name>` appended. A host-load episode counts the error sessions of one source.
+
+A provider never delays the first-poll readiness that `board update` waits for. `board status`
+lists it in `sources[]`; the `spur` service row and `spurUnavailable` stay about Spur. The web
+shows a status bar button for it while it is not ok ([status bar](web-ui-status.md)), and never
+links its sessions to the Spur UI.
 
 ## Rolling back
 
@@ -226,3 +247,6 @@ An older release does not know these keys. Before `board rollback`:
 2. Restart the Board on this release, so the removed providers are retired and their sessions
    ended.
 3. Run `board rollback`.
+
+The provider's turn-stall and host-load rows (keys ending in `:sessions:<name>`) stay in the
+database; an older release never reads them. Spur's rows keep their keys and shape.

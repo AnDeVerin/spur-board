@@ -45,7 +45,8 @@ import {
   sourceView,
   unlinkedSessionView,
 } from './status-views.ts';
-import { blindSessionSource, sessionSourceIds, sessionSourceOf } from './session-sources.ts';
+import { blindSessionSource, readHostLoad, sessionSourceOf } from './session-sources.ts';
+import { scopeSessionSources } from './session-sets.ts';
 
 /** End reasons in the words of the "worker ended" item (`ENDED_WORKER_LABELS`, fromYou.ts). */
 export const END_WORDS = {
@@ -395,7 +396,7 @@ export async function getStatus(
     );
   const sourceIds = (scope: readonly Config['projects'][number][], mirrors: boolean) =>
     new Set([
-      ...sessionSourceIds(config),
+      ...scopeSessionSources(config, mirrors ? undefined : scope),
       ...scope.flatMap((project) => {
         const mirror = mirrors ? mirrorSourceId(project) : undefined;
         return [
@@ -483,11 +484,7 @@ export async function getStatus(
         itemRows.find((item) => item.item_key === key)?.priority ?? 4;
       return priority(a.key) - priority(b.key) || a.at.localeCompare(b.at);
     });
-  const host = await store.db
-    .selectFrom('meta')
-    .select('value')
-    .where('key', '=', 'host_load_episode')
-    .executeTakeFirst();
+  const host = await readHostLoad(store.db, config);
   // Spur's own outage only: another session source shows in sources[].
   const spur = blindSessionSource(sourceById, [SPUR_SOURCE_ID]);
   const healthRows = await store.db
@@ -517,7 +514,7 @@ export async function getStatus(
       spur?.blind_reason === null || spur === undefined
         ? null
         : `Spur unavailable: ${spur.blind_message ?? spur.blind_reason}`,
-    hostLoad: host?.value !== undefined && host.value !== 'null' ? 'Host under load' : null,
+    hostLoad: host ? 'Host under load' : null,
     host: deps.host ?? null,
     services: services({
       now: clock.now(),

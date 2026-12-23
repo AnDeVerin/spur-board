@@ -1,6 +1,6 @@
 // The session-source questions core asks: blind, complete, expired, interval and which source a
-// session belongs to. Every check takes the sources it asks about; callers pass
-// `sessionSourceIds(config)`.
+// session belongs to. Every check takes the sources it asks about; callers pass the set of what
+// they check (`session-sets.ts`).
 import {
   acceptsSession,
   sessionFactsSchema,
@@ -15,6 +15,7 @@ import type { Row } from '../store/schema.ts';
 import type { Store } from '../store/store.ts';
 import { emit, markTaskChanged, type Trx } from './board-utils.ts';
 import { scanTransaction } from './secrets.ts';
+import { sessionMetaKey } from './session-sets.ts';
 
 type SourceState = Pick<Row<'source_state'>, 'blind_reason' | 'last_complete_at' | 'observed_at'>;
 type SourceStates = ReadonlyMap<string, SourceState>;
@@ -152,6 +153,38 @@ export async function readSessionSource(
     .where('id', '=', sessionId)
     .executeTakeFirst();
   return sessionSourceOf(config, sessionId, row);
+}
+
+/** The session source of each unbanned session link of a task (`sessionSourceOf`), deduplicated. */
+export async function readTaskSessionSources(
+  trx: Trx,
+  config: Pick<Config, 'adapters'>,
+  taskId: number,
+): Promise<string[]> {
+  const rows = await trx
+    .selectFrom('link')
+    .leftJoin('session_snapshot', 'session_snapshot.id', 'link.session_id')
+    .select(['link.session_id', 'session_snapshot.source'])
+    .where('link.task_id', '=', taskId)
+    .where('link.entity', '=', 'session')
+    .where('link.banned', '=', 0)
+    .execute();
+  return [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.session_id === null ? [] : [sessionSourceOf(config, row.session_id, row)],
+      ),
+    ),
+  ];
+}
+
+/** Whether any configured session source has a running host-load episode in `meta`. */
+export async function readHostLoad(db: Trx, config: Pick<Config, 'adapters'>): Promise<boolean> {
+  const keys = sessionSourceIds(config).map((source) =>
+    sessionMetaKey('host_load_episode', source),
+  );
+  const rows = await db.selectFrom('meta').select('value').where('key', 'in', keys).execute();
+  return rows.some((row) => row.value !== 'null');
 }
 
 /**

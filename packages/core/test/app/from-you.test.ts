@@ -834,7 +834,7 @@ it('lists an operator conversation waiting for a live session in status items, w
   await liveSession(store, 'qa-1', 'qa');
   const opened = Date.parse(CONVERSATION_AT);
   const reconcile = () =>
-    scanTransaction(store, board, (trx) => reconcileItems(trx, board, opened, true));
+    scanTransaction(store, board, (trx) => reconcileItems(trx, board, opened, { has: () => true }));
   await reconcile();
   const status = await getStatus({
     store,

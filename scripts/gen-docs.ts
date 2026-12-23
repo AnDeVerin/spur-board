@@ -138,7 +138,7 @@ const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
     'The ticket closes: `ticket to close` after a merge, or `ticket to close, with no open PR and no live worker`.',
   checks: 'CI on the head: `CI on <sha8>` or `green checks on <sha8>`.',
   github: 'GitHub to be readable, or to compute mergeability, the merge state or the review rule.',
-  spur: 'Spur to be readable.',
+  spur: "Spur, or the session provider of the task's workers, to be readable.",
   board:
     'The board: the first poll of the PR, a submit confirmation, the full comment history, fresh polls of Spur and every GitHub repository before a done ticket completes the task, or the next dispatcher pass.',
   answer:

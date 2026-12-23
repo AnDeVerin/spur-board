@@ -9,7 +9,7 @@ import { sql } from 'kysely';
 import { archiveTask } from './archive.ts';
 import { emit, type Trx } from './board-utils.ts';
 import type { WarnSkipped } from '../store/json.ts';
-import { sessionSourceIds } from './session-sources.ts';
+import { projectSources } from './session-sets.ts';
 
 /** Run-local completeness is the only evidence allowed to authorize filter absence. */
 export async function reconcileMembership(
@@ -85,10 +85,11 @@ export async function reconcileMembership(
       }
     } else {
       // Archiving needs all three kinds of source complete since the task's last change: the
-      // tracker proves the task left the filter, and Spur and the repos prove no live session
-      // or open PR retains it. Any of them blind or behind leaves the task for a later pass.
+      // tracker proves the task left the filter, and the project's session sources and the repos
+      // prove no live session or open PR retains it. Any of them blind or behind leaves the task
+      // for a later pass.
       const required = [
-        ...sessionSourceIds(config),
+        ...projectSources(config, project.id),
         trackerSourceId(project),
         ...repoSlugs(project).map((repo) => prSourceId(project.id, repo)),
       ];

@@ -140,7 +140,7 @@ describe('operator block feed line', () => {
           at: AT,
         });
       }
-      await reconcileItems(trx, testConfig, AT.getTime(), true);
+      await reconcileItems(trx, testConfig, AT.getTime(), { has: () => true });
       if (old === true) {
         await trx
           .updateTable('outbox')
@@ -232,7 +232,9 @@ describe('operator block feed line with the mirror off', () => {
   const setThread = (store: Store, state: 'post_failed' | 'dead') =>
     store.db.updateTable('outbox').set({ state }).where('kind', '=', 'conversation.open').execute();
   const reconcile = (store: Store) =>
-    scanTransaction(store, mirrorOff, (trx) => reconcileItems(trx, mirrorOff, AT.getTime(), true));
+    scanTransaction(store, mirrorOff, (trx) =>
+      reconcileItems(trx, mirrorOff, AT.getTime(), { has: () => true }),
+    );
 
   it.each([
     { case: 'a live thread holds the line back', thread: true, line: false },
