@@ -643,7 +643,13 @@ export function createSender(options: SenderOptions): Sender {
     trx: Trx,
     c: Claim,
     expiredAt: Date,
-  ): Promise<{ at: number; firstDeliveryAt: string | null; skip: boolean }> {
+  ): Promise<{
+    at: number;
+    firstDeliveryAt: string | null;
+    skip: boolean;
+    /** A doorbell's session source, read with its eligibility check; null for other rows. */
+    source: string | null;
+  }> {
     const at = now().getTime();
     const sentAtIso = new Date(at).toISOString();
     // An expired token request clears its item here, so its approval line is not posted.
@@ -664,7 +670,7 @@ export function createSender(options: SenderOptions): Sender {
           .where('kind', '=', 'feed.line.edit')
           .execute();
         await kill(trx, [c.id, ...edits.map((edit) => edit.id)], 'superseded');
-        return { at, firstDeliveryAt: null, skip: true };
+        return { at, firstDeliveryAt: null, skip: true, source: null };
       }
     }
     // A ring of an archived task is dropped, uncertain or not: Spur gets no maybeSent hint.
@@ -673,7 +679,7 @@ export function createSender(options: SenderOptions): Sender {
       (await ringTask(trx, c.body.payload.notificationId, c.key))?.membership === 'archived'
     ) {
       await kill(trx, [c.id], 'superseded');
-      return { at, firstDeliveryAt: null, skip: true };
+      return { at, firstDeliveryAt: null, skip: true, source: null };
     }
     if (c.body.kind === 'doorbell' && c.body.payload.notificationId !== undefined) {
       let status = await ringStillCurrent(
@@ -689,7 +695,7 @@ export function createSender(options: SenderOptions): Sender {
         status = 'defer';
       if (status === 'dead') {
         await kill(trx, [c.id], 'notification no longer current');
-        return { at, firstDeliveryAt: null, skip: true };
+        return { at, firstDeliveryAt: null, skip: true, source: null };
       }
       if (status === 'defer') {
         await trx
@@ -701,9 +707,14 @@ export function createSender(options: SenderOptions): Sender {
           }))
           .where('id', '=', c.id)
           .execute();
-        return { at, firstDeliveryAt: null, skip: true };
+        return { at, firstDeliveryAt: null, skip: true, source: null };
       }
     }
+    // Read in this transaction, so the send needs no store read after the ring was checked.
+    const source =
+      c.body.kind === 'doorbell'
+        ? await readSessionSource(trx, options.config, c.body.payload.session)
+        : null;
     const firstDeliveryAt =
       c.firstDeliveryAt ?? (c.space !== null && !c.maybeSent ? sentAtIso : null);
     await trx
@@ -716,7 +727,7 @@ export function createSender(options: SenderOptions): Sender {
       .where('id', '=', c.id)
       .execute();
     const { space } = c;
-    if (space === null) return { at, firstDeliveryAt, skip: false };
+    if (space === null) return { at, firstDeliveryAt, skip: false, source };
     await trx
       .insertInto('space_slot')
       .values({ gateway: gatewayKind, space, sent_at: sentAtIso })
@@ -728,17 +739,18 @@ export function createSender(options: SenderOptions): Sender {
       .where('gateway', '=', gatewayKind)
       .where('space', '=', space)
       .execute();
-    return { at, firstDeliveryAt, skip: false };
+    return { at, firstDeliveryAt, skip: false, source };
   }
 
   async function attempt(
     c: Claim,
     firstDeliveryAt: string | null,
+    source: string | null,
   ): Promise<{ outcome: Outcome; error: string | null }> {
     try {
       if (c.body.kind === 'doorbell') {
-        const { session, text } = c.body.payload;
-        await spur.send(session, text, await readSessionSource(store.db, options.config, session));
+        if (source === null) throw new Error('a doorbell without its session source');
+        await spur.send(c.body.payload.session, c.body.payload.text, source);
         return { outcome: { status: 'sent' }, error: null };
       }
       if (gateway === undefined) throw new Error('gateway is not configured');
@@ -1017,7 +1029,7 @@ export function createSender(options: SenderOptions): Sender {
       );
       if (started.skip) continue;
       // After start() commits, finish and record this attempt even if shutdown begins.
-      const { outcome, error } = await attempt(c, started.firstDeliveryAt);
+      const { outcome, error } = await attempt(c, started.firstDeliveryAt, started.source);
       const at = now().getTime();
       await scanTransaction(store, options.config, (trx) =>
         record(trx, c, outcome, error, at, started.at),
