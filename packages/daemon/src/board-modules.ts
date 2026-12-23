@@ -1,6 +1,11 @@
 import { startAdapters, type AdapterRunner, type StartAdaptersOptions } from '@spur-board/adapters';
 import { BOARD_TICK_MS, err, type PrPoller, type TicketCommentReader } from '@spur-board/contracts';
-import { createObservationCore, tickBoard, type Store } from '@spur-board/core';
+import {
+  createObservationCore,
+  retireSessionSources,
+  tickBoard,
+  type Store,
+} from '@spur-board/core';
 import type { ModuleContext, ModuleEntry } from './lifecycle.ts';
 import { createJob } from './scheduler.ts';
 
@@ -70,7 +75,14 @@ export function createBoardModules(
     {
       name: 'board-core',
       stopStage: 'final',
-      module: boardCore,
+      module: {
+        // Retire the session sources the config no longer lists before the first tick and poll.
+        async start(signal) {
+          await retireSessionSources(coreCtx.store, coreCtx.config, coreCtx.clock);
+          await boardCore.start(signal);
+        },
+        stop: () => boardCore.stop(),
+      },
     },
     {
       name: 'board-adapters',

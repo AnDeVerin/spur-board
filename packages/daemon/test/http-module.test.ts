@@ -2164,6 +2164,42 @@ describe('live session lookup', () => {
     expect(requested.map((url) => url.pathname)).toEqual(['/spur/sessions/worker-1']);
   });
 
+  it('asks only the session source that owns the id', async () => {
+    const requested: string[] = [];
+    const fetcher = vi.fn((url: RequestInfo | URL) => {
+      const parsed = url instanceof URL ? url : new URL(url instanceof Request ? url.url : url);
+      requested.push(parsed.href);
+      return Promise.resolve(
+        parsed.pathname.endsWith('/prov-9')
+          ? Response.json({ ...wire, id: 'prov-9', project: 'remote' })
+          : new Response(null, { status: 404 }),
+      );
+    });
+    const config = configSchema.parse({
+      adapters: {
+        spur: { baseUrl: 'http://127.0.0.1:4310' },
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: [
+        {
+          id: 'board',
+          tracker: { type: 'github-issues', repo: 'o/r', label: 'board' },
+          repos: ['o/r'],
+          operatorGithubLogin: 'operator',
+        },
+      ],
+      digest: { tz: 'UTC' },
+    });
+    await expect(lookupSessionInSources(config, 'prov-9', fetcher)).resolves.toEqual({
+      project: 'remote',
+      status: 'running',
+    });
+    expect(requested).toEqual(['http://127.0.0.1:4410/sessions/prov-9']);
+    requested.length = 0;
+    await expect(lookupSessionInSources(config, 'worker-1', fetcher)).resolves.toBeNull();
+    expect(requested).toEqual(['http://127.0.0.1:4310/sessions/worker-1']);
+  });
+
   it('reads a recorded session detail and encodes the requested ID', async () => {
     const requested: URL[] = [];
     const fetcher = vi.fn((url: RequestInfo | URL) => {

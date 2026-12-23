@@ -1,4 +1,10 @@
-import { SESSION_STATUSES, apiBaseUrl, sessionSources, type Config } from '@spur-board/contracts';
+import {
+  SESSION_STATUSES,
+  apiBaseUrl,
+  sessionSource,
+  sessionSourceForId,
+  type Config,
+} from '@spur-board/contracts';
 import type { ServerResponse } from 'node:http';
 import {
   createApiServer,
@@ -44,17 +50,14 @@ export async function lookupLiveSession(
   return { project: detail.data.project, status: detail.data.status };
 }
 
-/** Look a session up in each session source in order: the first one that knows it answers. */
+/** Look a session up at the one session source that owns its id (`sessionSourceForId`). */
 export async function lookupSessionInSources(
   config: Pick<Config, 'adapters'>,
   id: string,
   fetcher?: typeof fetch,
 ): Promise<LiveSession | null> {
-  for (const source of sessionSources(config)) {
-    const session = await lookupLiveSession(source.baseUrl, id, fetcher);
-    if (session !== null) return session;
-  }
-  return null;
+  const source = sessionSource(config, sessionSourceForId(config, id));
+  return source === undefined ? null : lookupLiveSession(source.baseUrl, id, fetcher);
 }
 
 /** Start and close the API as a daemon module, with runtime ports from its context. */
