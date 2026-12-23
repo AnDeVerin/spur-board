@@ -1,6 +1,7 @@
 import {
   SESSION_STATUSES,
   apiBaseUrl,
+  fetchSameOrigin,
   sessionSource,
   sessionSourceForId,
   sessionSourceHeaders,
@@ -37,20 +38,21 @@ export function listenerPort(address: string): number {
 }
 
 /**
- * Fetch one session after a snapshot miss; 404 is a confirmed unknown session. `headers` are a
- * session provider's `Authorization`; with any, a redirect fails the request.
+ * Fetch one session after a snapshot miss; 404 is a confirmed unknown session. A session
+ * provider (`provider`) sends its `headers` and follows redirects only within its origin.
  */
 export async function lookupLiveSession(
   baseUrl: string,
   id: string,
   fetcher: typeof fetch = fetch,
-  headers: Readonly<Record<string, string>> = {},
+  provider?: { headers: Readonly<Record<string, string>> },
 ): Promise<LiveSession | null> {
   const url = new URL(`sessions/${encodeURIComponent(id)}`, apiBaseUrl(baseUrl));
-  const response = await fetcher(url, {
-    signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
-    ...(Object.keys(headers).length === 0 ? {} : { headers: { ...headers }, redirect: 'error' }),
-  });
+  const signal = AbortSignal.timeout(SESSION_TIMEOUT_MS);
+  const response =
+    provider === undefined
+      ? await fetcher(url, { signal })
+      : await fetchSameOrigin(fetcher, url, { signal, headers: { ...provider.headers } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Session lookup failed with HTTP ${String(response.status)}`);
   const detail = sessionDetailWire.safeParse(await response.json());
@@ -72,7 +74,12 @@ export async function lookupSessionInSources(
   if (source === undefined) return null;
   const headers = sessionSourceHeaders(config, source.id, secrets);
   if (!headers.ok) throw new Error(`Session lookup not made: ${headers.error}`);
-  return lookupLiveSession(source.baseUrl, id, fetcher, headers.value);
+  return lookupLiveSession(
+    source.baseUrl,
+    id,
+    fetcher,
+    source.name === undefined ? undefined : { headers: headers.value },
+  );
 }
 
 /** Start and close the API as a daemon module, with runtime ports from its context. */

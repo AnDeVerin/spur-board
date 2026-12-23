@@ -346,7 +346,7 @@ describe('startAdapters', () => {
     for (const { port, init } of calls) {
       if (port === '4410') {
         expect(init?.headers).toEqual({ Authorization: `Bearer ${token}` });
-        expect(init?.redirect).toBe('error');
+        expect(init?.redirect).toBe('manual');
       } else {
         expect(init?.headers).toBeUndefined();
       }

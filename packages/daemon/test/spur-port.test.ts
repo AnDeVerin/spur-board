@@ -277,8 +277,8 @@ describe('session send port', () => {
           redirect,
         ]),
       ).toEqual([
-        ['4410', `Bearer ${tokenA}`, 'b0a2d1:doorbell:1:prov-1:1', 'error'],
-        ['4411', `Bearer ${tokenB}`, 'b0a2d1:doorbell:2:far-1:1', 'error'],
+        ['4410', `Bearer ${tokenA}`, 'b0a2d1:doorbell:1:prov-1:1', 'manual'],
+        ['4411', `Bearer ${tokenB}`, 'b0a2d1:doorbell:2:far-1:1', 'manual'],
         ['4310', null, null, undefined],
       ]);
     });

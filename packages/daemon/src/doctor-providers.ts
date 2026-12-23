@@ -2,6 +2,7 @@ import {
   DOCTOR_FIX_MAX,
   SESSION_PROVIDER_CONTRACT,
   apiBaseUrl,
+  fetchSameOrigin,
   plainHttpAllowed,
   sessionSourceHeaders,
   sessionSources,
@@ -96,8 +97,8 @@ async function probeProvider(
   const auth = headers.value;
   const secret = auth['Authorization']?.replace(/^Bearer /, '');
   const base = apiBaseUrl(source.baseUrl);
-  const guarded: RequestInit =
-    Object.keys(auth).length === 0 ? {} : { headers: auth, redirect: 'error' };
+  // Every probe follows redirects only within the provider's origin.
+  const guarded: RequestInit = { headers: auth };
   const probe = spurSendRequest(
     source.baseUrl,
     `${source.idPrefix ?? ''}${PROBE_SESSION}`,
@@ -106,12 +107,18 @@ async function probeProvider(
   );
   const [list, contract, sendOk] = await Promise.all([
     call(ctx, deadlineMs, 'doctor.provider.api', async (signal) => {
-      const response = await fetcher(new URL('sessions', base), { ...guarded, signal });
+      const response = await fetchSameOrigin(fetcher, new URL('sessions', base), {
+        ...guarded,
+        signal,
+      });
       await response.body?.cancel().catch(() => undefined);
       return response.status;
     }),
     call(ctx, deadlineMs, 'doctor.provider.contract', async (signal) => {
-      const response = await fetcher(new URL('info', base), { ...guarded, signal });
+      const response = await fetchSameOrigin(fetcher, new URL('info', base), {
+        ...guarded,
+        signal,
+      });
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
         return 'did not answer GET info';
@@ -129,7 +136,7 @@ async function probeProvider(
         : 'answers an unreadable contract value';
     }),
     call(ctx, deadlineMs, 'doctor.provider.send', async (signal) => {
-      const response = await fetcher(probe.url, { ...probe.init, signal });
+      const response = await fetchSameOrigin(fetcher, probe.url, { ...probe.init, signal });
       if (response.status !== 404) {
         await response.body?.cancel().catch(() => undefined);
         return false;

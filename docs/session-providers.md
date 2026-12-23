@@ -45,8 +45,12 @@ probes. Calls to Spur carry no such header.
   case with `-` as `_`, so source `my-remote` reads `SESSION_SOURCE_TOKEN_MY_REMOTE`. It is at
   least 32 characters with no whitespace; a key with any space, tab or newline counts as missing.
   No token goes in `config.yaml`.
-- Each provider gets only its own token, and never after a redirect: a request with a token
-  fails on a redirect instead of following it.
+- Each provider gets only its own token. Every request to a provider, with or without a token,
+  follows redirects only within the origin of its `baseUrl`, at most 5, and sends the same
+  headers on each hop. A `GET` follows `301`, `302`, `303`, `307` and `308`; a `POST` follows
+  only `307` and `308` with the same body. A redirect to another origin, one without `Location`,
+  a `301` to `303` on a `POST` or a sixth redirect fails the request, so the token and the
+  `Idempotency-Key` never reach another origin. Spur requests are unchanged.
 - Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
   daemon still starts, the provider is blind with reason `config`, and its
   `source:sessions:<name>` item names the key. Other sources go on.

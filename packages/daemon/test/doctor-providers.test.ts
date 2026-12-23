@@ -131,7 +131,7 @@ describe('provider doctor checks', () => {
     for (const request of seen) {
       const token = request.url.host === '127.0.0.1:4410' ? TOKEN_A : TOKEN_B;
       expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
-      expect(request.redirect).toBe('error');
+      expect(request.redirect).toBe('manual');
     }
     expect(seen.map(({ method, url }) => `${method} ${url.href}`).sort()).toEqual([
       'GET http://127.0.0.1:4410/info',

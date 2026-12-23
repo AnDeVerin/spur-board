@@ -97,6 +97,48 @@ export function sessionSourceHeaders(
   return ok({ Authorization: `Bearer ${token}` });
 }
 
+/** The most redirects one session provider request follows. */
+export const SESSION_SOURCE_MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * One request to a session provider that follows redirects only within the origin of `url`, at
+ * most `SESSION_SOURCE_MAX_REDIRECTS` hops, re-sending the same init (method, body, headers) on
+ * each. A GET follows 301, 302, 303, 307 and 308; any other method only 307 and 308. Another
+ * origin, a missing `Location`, a 301-303 on a POST or one hop too many throws, so a token or an
+ * `Idempotency-Key` never reaches another origin. The error names no URL.
+ */
+export async function fetchSameOrigin(
+  fetcher: typeof fetch,
+  url: URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    const response = await fetcher(current, { ...init, redirect: 'manual' });
+    const { status } = response;
+    if (!REDIRECT_STATUSES.has(status)) return response;
+    await response.body?.cancel().catch(() => undefined);
+    const why = (reason: string) =>
+      new Error(`Session provider redirect not followed (HTTP ${String(status)}): ${reason}`);
+    if (method !== 'GET' && status !== 307 && status !== 308)
+      throw why(`a ${method} follows only 307 and 308`);
+    if (hop >= SESSION_SOURCE_MAX_REDIRECTS)
+      throw why(`more than ${String(SESSION_SOURCE_MAX_REDIRECTS)} redirects`);
+    const location = response.headers.get('location');
+    if (location === null) throw why('no Location');
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      throw why('an invalid Location');
+    }
+    if (next.origin !== url.origin) throw why('another origin');
+    current = next;
+  }
+}
+
 /**
  * The source id the sessions of a Spur project come from, read from `projects[].spurProjects`
  * and top-level `spurProjects`; `undefined` for a project no entry lists.

@@ -5,8 +5,10 @@ import {
   apiBaseUrl,
   formatDurationExact,
   SESSION_HEALTH_STATES,
+  SESSION_SOURCE_PREFIX,
   SESSION_STATUSES,
   SPUR_REQUEST_TIMEOUT,
+  fetchSameOrigin,
   parseRingMarker,
   prRefSchema,
   sessionFactsSchema,
@@ -111,8 +113,9 @@ export interface SpurAdapterOptions {
   now: () => number;
   fetch?: typeof fetch;
   /**
-   * Headers sent on every request, such as a provider's `Authorization`. Requests that carry
-   * any use `redirect: 'error'`, so a header never reaches another host.
+   * Headers sent on every request, such as a provider's `Authorization`. An extra session source
+   * (`sessions:<name>`) follows redirects only within its origin (`fetchSameOrigin`), so a
+   * header never reaches another host; Spur's requests are unchanged.
    */
   headers?: Readonly<Record<string, string>> | undefined;
   /** Receives notes about slow successful requests, discarded session links and dropped sessions. */
@@ -143,7 +146,10 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
   const fetchImpl = options.fetch ?? fetch;
   const headers = options.headers ?? {};
   const headerInit: RequestInit =
-    Object.keys(headers).length === 0 ? {} : { headers: { ...headers }, redirect: 'error' };
+    Object.keys(headers).length === 0 ? {} : { headers: { ...headers } };
+  const provider = id.startsWith(SESSION_SOURCE_PREFIX);
+  const send = (url: URL, init: RequestInit) =>
+    provider ? fetchSameOrigin(fetchImpl, url, init) : fetchImpl(url, init);
   let health = new Map<string, HealthObservation>();
   let instanceId: string | undefined;
   const unknownHealthValues = new Set<string>();
@@ -198,7 +204,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
       controller.abort();
     }, timeoutMs);
     try {
-      const response = await fetchImpl(new URL(path, base), {
+      const response = await send(new URL(path, base), {
         ...headerInit,
         signal: controller.signal,
       });

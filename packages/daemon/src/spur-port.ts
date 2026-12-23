@@ -1,5 +1,6 @@
 import {
   apiBaseUrl,
+  fetchSameOrigin,
   sessionSource,
   sessionSourceHeaders,
   sessionSourceLabel,
@@ -16,8 +17,8 @@ const spurErrorWire = z.object({ error: z.string() });
 
 /**
  * The request Spur's own `spur send` makes; the doctor probe sends the same one. `headers` are a
- * session provider's (`Authorization`, `Idempotency-Key`); with any, a redirect fails the
- * request, so they never reach another host.
+ * session provider's (`Authorization`, `Idempotency-Key`); its requests go through
+ * `fetchSameOrigin`, so they never reach another host.
  */
 export function spurSendRequest(
   baseUrl: string,
@@ -25,14 +26,12 @@ export function spurSendRequest(
   text: string,
   headers: Readonly<Record<string, string>> = {},
 ): { url: URL; init: RequestInit } {
-  const extra = Object.keys(headers).length > 0;
   return {
     url: new URL(`sessions/${encodeURIComponent(session)}/send`, apiBaseUrl(baseUrl)),
     init: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({ message: text }),
-      ...(extra ? { redirect: 'error' as const } : {}),
     },
   };
 }
@@ -80,6 +79,8 @@ export function createSpurPort(options: {
   idempotency?: boolean;
   /** A 401 or 403 throws `SessionSourceAuthError`, retried with no time limit; never Spur's. */
   retryAuth?: boolean;
+  /** Follow redirects only within the origin (`fetchSameOrigin`); a session provider's. */
+  sameOrigin?: boolean;
 }): { send(session: string, text: string, key?: string): Promise<void> } {
   const label = options.label ?? 'Spur';
   const auth = options.headers ?? {};
@@ -91,14 +92,17 @@ export function createSpurPort(options: {
           : auth;
       const { url, init } = spurSendRequest(options.baseUrl, session, text, headers);
       let response: Response;
+      const fetcher = options.fetch ?? fetch;
+      const timed = { ...init, signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS) };
       try {
-        response = await (options.fetch ?? fetch)(url, {
-          ...init,
-          signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS),
-        });
+        response = await (options.sameOrigin === true
+          ? fetchSameOrigin(fetcher, url, timed)
+          : fetcher(url, timed));
       } catch (cause) {
         if (cause instanceof Error && cause.name === 'TimeoutError')
           throw new Error(`${label} send timed out`, { cause });
+        if (cause instanceof Error && cause.message.startsWith('Session provider redirect'))
+          throw new Error(`${label} send failed: ${cause.message}`, { cause });
         throw new Error(`${label} API unreachable`, { cause });
       }
       if (response.ok) {
@@ -161,6 +165,7 @@ export function createSessionSendPort(
           headers: headers.value,
           idempotency: provider,
           retryAuth: tokened,
+          sameOrigin: provider,
         }).send(session, text, sent);
       if (!provider || boardId === undefined) return send(key);
       return boardId().then((id) => send(`${id}:${key}`));

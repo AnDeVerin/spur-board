@@ -100,7 +100,12 @@ describe('Spur adapter', () => {
       return Promise.resolve(response({ error: 'Session not found' }, 404));
     };
     const headers = { Authorization: `Bearer ${'t'.repeat(32)}` };
-    const withHeaders = createRealSpurAdapter({ ...adapterOptions, fetch: fetcher, headers });
+    const withHeaders = createRealSpurAdapter({
+      ...adapterOptions,
+      id: 'sessions:provider',
+      fetch: fetcher,
+      headers,
+    });
     await withHeaders.poll(context(['gone-1']));
     expect(calls.map(({ path }) => path)).toEqual([
       '/sessions/transitions',
@@ -109,7 +114,7 @@ describe('Spur adapter', () => {
     ]);
     for (const { init } of calls) {
       expect(init?.headers).toEqual(headers);
-      expect(init?.redirect).toBe('error');
+      expect(init?.redirect).toBe('manual');
     }
     calls.length = 0;
     await createRealSpurAdapter({ ...adapterOptions, fetch: fetcher }).poll(context(['gone-1']));

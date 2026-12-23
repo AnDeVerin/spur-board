@@ -2205,7 +2205,7 @@ describe('live session lookup', () => {
     expect(
       inits.map((init) => [new Headers(init?.headers).get('authorization'), init?.redirect]),
     ).toEqual([
-      [`Bearer ${token}`, 'error'],
+      [`Bearer ${token}`, 'manual'],
       [null, undefined],
     ]);
     requested.length = 0;
