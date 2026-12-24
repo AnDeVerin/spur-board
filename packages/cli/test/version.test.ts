@@ -256,39 +256,79 @@ describe('catalog version check', () => {
       case: 'one instance reads the release once',
       restart: false,
       unwritable: false,
-      slow: false,
+      hold: 'none',
+      overlap: false,
+      reservedAgoMs: undefined,
       reads: 1,
-      side: 'client',
+      sides: ['client', 'client'],
     },
     {
       case: 'a new instance reads the release again',
       restart: true,
       unwritable: false,
-      slow: false,
+      hold: 'none',
+      overlap: false,
+      reservedAgoMs: undefined,
       reads: 2,
-      side: 'client',
+      sides: ['client', 'client'],
     },
     {
       case: 'an unwritable cache reads no release',
       restart: false,
       unwritable: true,
-      slow: false,
+      hold: 'none',
+      overlap: false,
+      reservedAgoMs: undefined,
       reads: 0,
-      side: 'both',
+      sides: ['both', 'both'],
     },
     {
       case: 'a slow release read gives up at its deadline',
       restart: false,
       unwritable: false,
-      slow: true,
+      hold: 'deadline',
+      overlap: false,
+      reservedAgoMs: undefined,
       reads: 1,
-      side: 'both',
+      sides: ['both', 'both'],
+    },
+    {
+      case: 'overlapping commands on a cold cache read the release once',
+      restart: false,
+      unwritable: false,
+      hold: 'first-done',
+      overlap: true,
+      reservedAgoMs: undefined,
+      reads: 1,
+      // In finish order: the command without the read finishes while the read is held.
+      sides: ['both', 'client'],
+    },
+    {
+      case: 'a stale reservation is taken over',
+      restart: false,
+      unwritable: false,
+      hold: 'none',
+      overlap: false,
+      reservedAgoMs: 60_000,
+      reads: 1,
+      sides: ['client', 'client'],
+    },
+    {
+      case: 'a live reservation from another process reads nothing',
+      restart: false,
+      unwritable: false,
+      hold: 'none',
+      overlap: false,
+      reservedAgoMs: 0,
+      reads: 0,
+      sides: ['both', 'both'],
     },
   ] as const)(
     'the mismatch warning: $case',
-    async ({ restart, unwritable, slow, reads, side }) => {
-      const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
-      const release = slow ? daemon.holdOperation('status.get') : () => {};
+    async ({ restart, unwritable, hold, overlap, reservedAgoMs, reads, sides }) => {
+      const instance = randomUUID();
+      const daemon = await fakeDaemon({ version: otherVersion, instance });
+      const release = hold === 'none' ? () => {} : daemon.holdOperation('status.get');
       let home = boardHome();
       if (unwritable) {
         // BOARD_HOME sits under a regular file: mkdir fails with ENOTDIR, even as root.
@@ -296,31 +336,58 @@ describe('catalog version check', () => {
         writeFileSync(home, 'file');
         home = join(home, 'home');
       }
+      if (reservedAgoMs !== undefined) {
+        // A reservation another process wrote before this test's commands.
+        const reservation = {
+          address: new URL(daemon.url).href,
+          instance,
+          release: null,
+          pendingSince: Date.now() - reservedAgoMs,
+        };
+        writeFileSync(
+          join(home, 'daemon-release.json'),
+          `${JSON.stringify({ entries: [reservation] })}\n`,
+        );
+      }
       const env = { BOARD_HOME: home, BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'token' };
       const comment = OPERATIONS.find((op) => op.id === 'comment.add')?.examples[0].output;
-      for (let call = 0; call < 2; call += 1) {
-        if (restart && call === 1) daemon.restart(otherVersion);
+      const run = async () => {
         const output = capture();
         const started = Date.now();
         const code = await runCli(['comment', 'PROJ-123', 'Target v2.', '--json'], {
           env,
           io: output.io,
         });
+        return { code, output, elapsed: Date.now() - started };
+      };
+      const results: Awaited<ReturnType<typeof run>>[] = [];
+      if (overlap) {
+        const calls = [run(), run()].map((call) => call.then((result) => results.push(result)));
+        await Promise.race(calls);
+        release();
+        await Promise.all(calls);
+      } else {
+        for (let call = 0; call < 2; call += 1) {
+          if (restart && call === 1) daemon.restart(otherVersion);
+          results.push(await run());
+        }
+      }
+      results.forEach(({ code, output, elapsed }, index) => {
         // The command keeps the 30 s response timeout; the held release read stops at its 2 s deadline.
-        expect(Date.now() - started).toBeLessThan(5_000);
+        expect(elapsed).toBeLessThan(5_000);
         expect(code, output.stderr).toBe(0);
         expect(JSON.parse(output.stdout)).toEqual(comment);
         const lines = warnings(output.stderr);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('update this CLI');
-        if (side === 'client') {
+        if (sides[index] === 'client') {
           expect(lines[0]).toContain('spur-board@0.4.0');
           expect(lines[0]).not.toContain('update the daemon');
         } else {
           expect(lines[0]).toContain('Which side is older is unknown');
           expect(lines[0]).toContain('update the daemon');
         }
-      }
+      });
       release();
       expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(reads);
       expect(existsSync(join(home, 'daemon-release.json'))).toBe(!unwritable);

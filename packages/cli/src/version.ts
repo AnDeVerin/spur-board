@@ -268,15 +268,25 @@ const releaseEntrySchema = z.object({
   address: z.string(),
   instance: z.string(),
   release: z.string().nullable(),
+  /** Set while one invocation reads the release: when it reserved the entry, in epoch ms. */
+  pendingSince: z.number().optional(),
 });
 
 /** How long the catalog-mismatch warning waits for the daemon release. */
 const RELEASE_DEADLINE_MS = 2_000;
 
 /**
+ * Age after which a reservation counts as left by a process that died. Above the worst-case
+ * read: the 2 s connect timeout plus `RELEASE_DEADLINE_MS`.
+ */
+const RESERVATION_STALE_MS = 10_000;
+
+/**
  * The daemon release for the catalog-mismatch warning, read at most once per daemon address and
- * instance and kept in the file at `path`, failures included as `null`. When that file cannot be
- * written it reads nothing and returns `null`, so a stale client never adds a request per command.
+ * instance and kept in the file at `path`, failures included as `null`. Before the read the entry
+ * is reserved in that file; an invocation that finds a live reservation reads nothing and returns
+ * `null`. When the file cannot be written it reads nothing and returns `null`, so a stale client
+ * never adds a request per command.
  */
 export async function mismatchRelease(
   config: ClientConfig,
@@ -287,8 +297,16 @@ export async function mismatchRelease(
     entry.address === config.address.href && entry.instance === instance;
   const entries = readEntries(path, releaseEntrySchema);
   const held = entries.find(matchesKey);
-  if (held !== undefined) return held.release;
-  if (!writeEntries(path, entries)) return null;
+  const now = Date.now();
+  if (held !== undefined) {
+    if (held.pendingSince === undefined) return held.release;
+    // Another invocation is reading it; a reservation past the limit was left by a dead one.
+    const age = now - held.pendingSince;
+    if (age >= 0 && age < RESERVATION_STALE_MS) return null;
+  }
+  const others = entries.filter((entry) => !matchesKey(entry));
+  const reservation = { address: config.address.href, instance, release: null, pendingSince: now };
+  if (!writeEntries(path, [...others, reservation].slice(-MAX_ENTRIES))) return null;
   const release = await fetchDaemonVersion({
     ...config,
     responseTimeoutMs: Math.min(config.responseTimeoutMs, RELEASE_DEADLINE_MS),
