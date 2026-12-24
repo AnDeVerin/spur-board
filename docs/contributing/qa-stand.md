@@ -41,7 +41,9 @@ named scenarios only.
   The fake provider answers 401 to a request without the stand's dummy token
   (`SESSION_SOURCE_TOKEN_PROVIDER`), listed in `inspect` `rejected`; `fake provider token <value>`
   changes the token it accepts, and `fake provider fail lose --route send` delivers a send and
-  then drops its answer. `inspect` `deliveries` holds one entry per `Idempotency-Key`.
+  then drops its answer. `inspect` `deliveries` holds one entry per `Idempotency-Key`. Each
+  `inspect` `requests` entry of the provider holds the `x-board-version` it got as
+  `boardVersion`; a Spur request with that header is a `header` violation.
 - `remote-agent` turns the remote agents listener on (`remoteAgentsUrl`) with the provider of
   `session-provider`, whose project `stand-remote` is the dispatcher board's only worker. Provider
   session `prov-1` links issue 1 with `board-worker` and, with only its remote agent credential,

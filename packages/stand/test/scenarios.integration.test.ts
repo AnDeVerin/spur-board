@@ -176,6 +176,7 @@ interface Status {
   sources: { source: string; project: string | null; blindReason: string | null }[];
   services: { service: string; state: string }[];
   tasks: { key: string; column: string; state: string }[];
+  daemon: { version: string };
 }
 
 const status = (manifest: StandManifest) => op<Status>(manifest, 'status.get', {});
@@ -235,7 +236,7 @@ async function later(minutes: number): Promise<void> {
 interface Inspected {
   instanceId: string;
   sessions: { id: string; status: string; stopReason?: string; retainInList?: true }[];
-  requests: { at: string; method: string; path: string; route: string }[];
+  requests: { at: string; method: string; path: string; route: string; boardVersion?: string }[];
   sends: { session: string; message: string }[];
 }
 
@@ -2410,6 +2411,13 @@ describe('dispatcher scenarios', () => {
       expect((await inspectProvider(current())).requests).toContainEqual(
         expect.objectContaining({ method: 'GET', path: '/sessions/prov-3', route: 'detail' }),
       );
+      // Every provider request names the board's release, the one status.get reports.
+      const { version } = (await status(current())).daemon;
+      const { requests } = await inspectProvider(current());
+      expect(requests.map(({ route }) => route)).toEqual(
+        expect.arrayContaining(['list', 'transitions', 'detail', 'send']),
+      );
+      expect(requests.filter(({ boardVersion }) => boardVersion !== version)).toEqual([]);
       await fakeProvider('clear');
       expect((await inspectProvider(current())).rejected).toEqual([]);
       expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
