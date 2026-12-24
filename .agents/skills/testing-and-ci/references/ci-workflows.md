@@ -57,14 +57,14 @@
   (`stryker.config.json`). Bump the incremental cache key when a Stryker option changes
   how mutants are planned: cached statuses win; shards drop RuntimeErrors first
   (`scripts/mutation-incremental.ts`).
-- Run Vitest locally with Vitest's default reporters plus the signal reporter. In CI, configure
-  default, github-actions, junit (`reports/junit.xml`) and signal reporters; upload `reports/`
-  on test failure so annotations and JUnit evidence survive (`vitest.config.ts`,
-  `.github/workflows/ci.yml`).
-- Keep the signal reporter in both lists: on SIGTERM it prints the test files and tests running
-  before the run exits 143. That narrows a stray signal's sender to those; it does not identify
-  the sender (`packages/testkit/src/signal-reporter.ts`,
-  `packages/testkit/test/signal-reporter.test.ts`).
+- Vitest reporters: the defaults locally, default, github-actions and junit (`reports/junit.xml`)
+  in CI, signal and progress in both (`vitest.config.ts`). CI uploads `reports/` on a failure
+  (`.github/workflows/ci.yml`).
+- The signal reporter prints the running tests on SIGTERM; that narrows a stray signal's sender,
+  not names it (`packages/testkit/src/signal-reporter.ts`).
+- The progress reporter writes `TEST_PROGRESS_FILE` as the run goes, as a cut gives Vitest no
+  signal or run-end hook; `Name the unfinished stand tests` reads it
+  (`packages/testkit/src/progress-reporter.ts`).
 - Run actionlint and zizmor when `.github/` changes; `changes` selects the workflows job and
   `ci-ok` accepts its skip only for unrelated changes (`.github/workflows/ci.yml`, `scripts/ci.ts`).
 - Release only after `ci-ok` succeeds on a main push. Grant `id-token: write` for trusted
