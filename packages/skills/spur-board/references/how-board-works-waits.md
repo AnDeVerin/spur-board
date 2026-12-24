@@ -58,7 +58,10 @@ its job reports, then the job's result. Read the red check in
 `checks_not_red` when CI gates a later column); the open turn's own reason keeps `checks_red`
 until the turn closes. Once the run has finished and that reason is still there, check the
 rerun's job result on GitHub before changing code; if the job failed again or the run had no such
-check, the failure stands: fix it and push. Other red results, such as a commit status, stay red
+check, the failure stands: fix it and push. If the rerun's run has finished and the Dev gate still
+has `checks_red` but GitHub shows no failed, cancelled or missing counted check, stop refreshing
+and ask with keyed `board ask <task> <text>`, naming the check. Other red results, such as a
+commit status, stay red
 until the rerun's own result shows. A submit while it still reads red is accepted and, once
 confirmed, opens a new Dev turn at once. So keep the turn, without `board wait`: work on what the
 pull request has (new reviews, unresolved threads) and submit once that reason is gone. A pushed
