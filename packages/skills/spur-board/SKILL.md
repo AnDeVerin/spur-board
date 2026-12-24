@@ -23,6 +23,7 @@ Ack T<number> first with keyed
 `board inbox ack <entries>`; only its acking session may close it.
 On `turn_closed`, act only on a turn `board inbox` lists. Shadow mode opens no turn:
 `board submit <task> <sha>`.
+A submit right after a push may answer `pending`: it is final; do not resubmit.
 Wait only on what the Board cannot see: a busy test stand, no free slot, high machine load,
 someone else's deploy, an outside service you call. Not on your own work (review fixes, tests,
 checks, rebasing): work holding the turn, so a stall reaches the operator; a wait hides it.
