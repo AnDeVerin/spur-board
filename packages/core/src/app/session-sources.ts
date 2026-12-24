@@ -97,16 +97,12 @@ export async function readReportedState(
     .where('key', '=', reportedStateKey(session.id))
     .executeTakeFirst();
   if (row === undefined) return undefined;
-  let value: unknown;
   try {
-    value = JSON.parse(row.value);
+    const reported = parseJson(reportedStateSchema, row.value);
+    return reported.observedAt === session.observed_at ? reported.state : undefined;
   } catch {
     return undefined;
   }
-  const parsed = reportedStateSchema.safeParse(value);
-  return parsed.success && parsed.data.observedAt === session.observed_at
-    ? parsed.data.state
-    : undefined;
 }
 
 /** Meaning 2: a session source is blind or has had no complete poll since start (`blindSources`). */
