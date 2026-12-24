@@ -101,9 +101,10 @@ gates. A reroute keeps the reason of the operator turn it replaces.
 A Dev turn's reasons, in this order: `no_pr`, `pr_closed`, `pr_draft`, `checks_red`,
 `checks_pending`, `conflict`, `mergeable_unknown`, `external_comments`,
 `comment_history_incomplete`, `unresolved_threads`, `no_submit_on_head`; `checks_pending` only
-with `projects[].checksGate` at `dev`. `no_pr` and `pr_closed` come alone; `unresolved_threads`
-also comes when only a column right of Dev requires resolved threads. Treat a reason you do not
-know as one more failing gate.
+with `projects[].checksGate` at `dev`, and no check reason in a repo with `ignoreChecks: true`.
+`no_pr` and `pr_closed` come alone. `unresolved_threads` also comes beside another reason when
+any column requires resolved threads (`requireResolvedThreads`, by default Ready to Merge only).
+Treat a reason you do not know as one more failing gate.
 
 A failed pending submit handed back adds ` (submit of <sha7>: <failure>)`, the failure
 `head moved to <sha7>`, `PR <repo>#<n> closed`, `no PR found` or `no PR found for <branch>`.
@@ -114,8 +115,9 @@ from the first ` (`, then split the text after `: ` at `, `.
 A same-head Dev submit clears `no_submit_on_head`, and `external_comments` of a review whose
 threads you answered and resolved before it ([columns](how-board-works-columns.md)). Once the
 submit is confirmed, with `pr_draft`, `checks_red`, `conflict`, other unhandled
-`external_comments` or, where Dev requires them, `unresolved_threads` left, a new Dev turn opens
-at once; a pending submit opens nothing until a poll confirms it. With only `checks_pending`,
-`mergeable_unknown` or `comment_history_incomplete` left, the task waits in Dev with no turn.
+`external_comments` or, with `requireResolvedThreads` on Dev, `unresolved_threads` left, a new
+Dev turn opens at once; a pending submit opens nothing until a poll confirms it. With only
+`checks_pending` (`checksGate` at `dev`), `mergeable_unknown` or `comment_history_incomplete`
+left, the task waits in Dev with no turn.
 
 `returned` stays on every turn of its Dev visit, also after its block closed `done`.
