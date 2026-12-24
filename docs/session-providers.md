@@ -367,6 +367,14 @@ remoteAgents:
   whose `changedAt` equals its `installedAt` changed in that install, every file on a first
   install; `changedIn` names the release that last changed each file, except after a stamp
   written before 0.116.1 ([`sessions.stale`](../TROUBLESHOOTING.md#sessionsstale)).
+- Run `board version --json` in the worker's environment before the agents start work and
+  after either side updates. It needs the credential, prints none and needs no `config.yaml`.
+  Exit 0 with `match: true` means the catalogs match, so commands work; when `sameRelease` is
+  `false`, a `notice:` line on stderr names the side in `update` to update, so the skill text
+  matches the Board's release ([Board version](#board-version)). Exit 3 with the result on
+  stdout means the catalogs differ: update the side in `update`, as the `warning:` line on
+  stderr says. Exit 3 with an error on stderr and nothing on stdout means the listener could
+  not be reached.
 - The provider publishes the `board-worker` and `pr` links of the session itself, through its
   session list, as for any session it runs ([linking](#linking-a-session-to-a-task)).
 - The listener checks `Host` as the integration listener does: it must be the bind address, or a

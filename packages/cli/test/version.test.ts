@@ -1,169 +1,33 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { ERRORS, OPERATIONS, renderHttpProblem } from '@spur-board/contracts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runCli, type CliIo } from '../src/cli.ts';
+import { errorEnvelopeSchema, OPERATIONS } from '@spur-board/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { runCli } from '../src/cli.ts';
+import { CliError, renderCliError } from '../src/exit-codes.ts';
 import { loadClientConfig } from '../src/config.ts';
 import { createMcpServer } from '../src/mcp.ts';
 import { clientCatalogVersion } from '../src/version.ts';
-
-const servers: Server[] = [];
-const homes: string[] = [];
-
-afterEach(() => {
-  for (const server of servers.splice(0)) {
-    server.closeAllConnections();
-    server.close();
-  }
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
-});
+import {
+  boardHome,
+  capture,
+  cli,
+  fakeDaemon,
+  spawnCli,
+  warnings,
+} from './support/catalog-daemon.ts';
 
 const otherVersion = 'f'.repeat(64);
 const restartHint = "Restart your agent session so `board mcp` loads the daemon's catalog";
-
-/** A daemon double that serves `/v1/schema` and catalog examples, and logs `method url`. */
-async function fakeDaemon(initial: { version: string; instance?: string | undefined }) {
-  const state = {
-    instance: initial.instance,
-    version: initial.version,
-    schemaReady: true,
-    /** `/v1/schema` answers 200 with a body that is not JSON. */
-    brokenSchema: false,
-    unknownOps: false,
-    /** Replaces the catalog example output of every operation, as a newer daemon would. */
-    output: undefined as unknown,
-  };
-  const log: string[] = [];
-  /** Each request's `method url` with the authorization header it carried. */
-  const headers: { entry: string; authorization: string | undefined }[] = [];
-  let held: Promise<void> | undefined;
-  const server = createServer((request, response) => {
-    request.resume();
-    request.on('end', () => {
-      void (async () => {
-        const entry = `${request.method ?? ''} ${request.url ?? ''}`;
-        log.push(entry);
-        headers.push({ entry, authorization: request.headers.authorization });
-        const instanceHeader: Record<string, string> =
-          state.instance === undefined ? {} : { 'x-board-instance': state.instance };
-        if (request.method === 'GET' && request.url === '/v1/schema') {
-          if (held) await held;
-          if (!state.schemaReady) {
-            const problem = renderHttpProblem({ code: 'starting', requestId: 'req-starting' });
-            response.writeHead(problem.status, {
-              'content-type': 'application/problem+json',
-              ...instanceHeader,
-            });
-            response.end(JSON.stringify(problem.body));
-            return;
-          }
-          response.writeHead(200, { 'content-type': 'application/json', ...instanceHeader });
-          if (state.brokenSchema) {
-            response.end('not json');
-            return;
-          }
-          response.end(JSON.stringify({ version: state.version, operations: [] }));
-          return;
-        }
-        const id = decodeURIComponent((request.url ?? '').replace('/v1/ops/', ''));
-        const op = OPERATIONS.find((item) => item.id === id);
-        if (request.method !== 'POST' || op === undefined || state.unknownOps) {
-          const problem = renderHttpProblem({ code: 'version_mismatch', requestId: 'req-old' });
-          response.writeHead(problem.status, {
-            'content-type': 'application/problem+json',
-            ...instanceHeader,
-          });
-          response.end(
-            JSON.stringify({
-              ...problem.body,
-              hint: 'This daemon does not know the operation. Run `board service restart` to update the daemon, then retry.',
-            }),
-          );
-          return;
-        }
-        response.writeHead(200, { 'content-type': 'application/json', ...instanceHeader });
-        response.end(
-          JSON.stringify({
-            ok: true,
-            requestId: 'req-op',
-            value: state.output ?? op.examples[0].output,
-          }),
-        );
-      })();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  servers.push(server);
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('fake daemon has no port');
-  return {
-    url: `http://127.0.0.1:${String(address.port)}`,
-    log,
-    headers,
-    state,
-    restart(version: string) {
-      state.instance = randomUUID();
-      state.version = version;
-    },
-    holdSchema(): () => void {
-      let release = () => {};
-      held = new Promise<void>((resolve) => {
-        release = () => {
-          held = undefined;
-          resolve();
-        };
-      });
-      return release;
-    },
-  };
-}
-
-function capture() {
-  let stdout = '';
-  let stderr = '';
-  const io: CliIo = {
-    isTTY: false,
-    stdout: (text) => {
-      stdout += text;
-    },
-    stderr: (text) => {
-      stderr += text;
-    },
-  };
-  return {
-    io,
-    get stdout() {
-      return stdout;
-    },
-    get stderr() {
-      return stderr;
-    },
-  };
-}
-
-function boardHome(): string {
-  const home = mkdtempSync(join(tmpdir(), 'cli-version-'));
-  homes.push(home);
-  return home;
-}
-
-async function cli(url: string, home: string, argv = ['status', '--json']) {
-  const output = capture();
-  const code = await runCli(argv, {
-    env: { BOARD_HOME: home, BOARD_DAEMON_URL: url, BOARD_TOKEN: 'token' },
-    io: output.io,
-  });
-  return { code, stdout: output.stdout, stderr: output.stderr };
-}
-
-function warnings(stderr: string): string[] {
-  return stderr.split('\n').filter((line) => line.startsWith('warning:'));
-}
 
 async function withMcp<T>(url: string, run: (client: Client) => Promise<T>): Promise<T> {
   const server = createMcpServer({ BOARD_DAEMON_URL: url, BOARD_TOKEN: 'token' }, loadClientConfig);
@@ -382,7 +246,7 @@ describe('catalog version check', () => {
     expect(readFileSync(file, 'utf8')).toBe('file');
   });
 
-  it('the CLI warns once per invocation on a mismatch and reuses the cached verdict', async () => {
+  it('the CLI warns once per invocation on a mismatch, names the side to update and reuses the cached verdict', async () => {
     const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
     const home = boardHome();
     for (let call = 0; call < 2; call += 1) {
@@ -391,24 +255,213 @@ describe('catalog version check', () => {
       expect(JSON.parse(result.stdout)).toEqual(OPERATIONS[0].examples[0].output);
       const lines = warnings(result.stderr);
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain('board service restart');
-      expect(lines[0]).toContain(ERRORS.version_mismatch.hint);
+      // The status.get example reports daemon 0.4.0, newer than this source CLI (0.1.0).
+      expect(lines[0]).toContain('update this CLI');
+      expect(lines[0]).toContain('spur-board@0.4.0');
+      expect(lines[0]).not.toContain('board service restart');
     }
     expect(daemon.log.filter((entry) => entry === schemaGet)).toHaveLength(1);
+    // Two commands plus one release read for the warning; the second call reuses that release.
+    expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(3);
     expect(existsSync(join(home, 'version-check.json'))).toBe(true);
   });
 
-  it('the CLI reports version_mismatch with the board service restart hint for an operation the daemon does not know', async () => {
-    const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
-    daemon.state.unknownOps = true;
-    const result = await cli(daemon.url, boardHome());
-    expect(result.code).toBe(3);
-    expect(warnings(result.stderr)).toEqual([]);
-    const error = (JSON.parse(result.stderr) as { error: { code: string; hint: string } }).error;
-    expect(error.code).toBe('version_mismatch');
-    expect(error.hint).toContain('board service restart');
-    expect(daemon.log).toEqual([statusPost]);
-  });
+  const row = {
+    restart: false,
+    unwritable: false,
+    hold: 'none',
+    overlap: false,
+    processes: 0,
+    lockAgoMs: undefined as number | undefined,
+  } as const;
+  it.each([
+    { ...row, case: 'one instance reads the release once', reads: 1, sides: ['client', 'client'] },
+    {
+      ...row,
+      case: 'a new instance reads the release again',
+      restart: true,
+      reads: 2,
+      sides: ['client', 'client'],
+    },
+    {
+      ...row,
+      case: 'an unwritable cache reads no release',
+      unwritable: true,
+      reads: 0,
+      sides: ['both', 'both'],
+    },
+    {
+      ...row,
+      case: 'a slow release read gives up at its deadline',
+      hold: 'deadline',
+      reads: 1,
+      sides: ['both', 'both'],
+    },
+    {
+      ...row,
+      case: 'overlapping commands on a cold cache read the release once',
+      hold: 'first-done',
+      overlap: true,
+      reads: 1,
+      // In finish order: the command without the read finishes while the read is held.
+      sides: ['both', 'client'],
+    },
+    {
+      ...row,
+      case: 'separate CLI processes started together read the release once',
+      hold: 'deadline',
+      processes: 4,
+      reads: 1,
+      // The lock holder's read times out and is kept as null; the others read nothing.
+      sides: ['both', 'both', 'both', 'both'],
+    },
+    {
+      ...row,
+      case: 'a stale lock is taken over',
+      lockAgoMs: 60_000,
+      reads: 1,
+      sides: ['client', 'client'],
+    },
+    {
+      ...row,
+      case: 'a live lock from another process reads nothing',
+      lockAgoMs: 0,
+      reads: 0,
+      sides: ['both', 'both'],
+    },
+  ] as const)(
+    'the mismatch warning: $case',
+    async ({ restart, unwritable, hold, overlap, processes, lockAgoMs, reads, sides }) => {
+      const instance = randomUUID();
+      const daemon = await fakeDaemon({ version: otherVersion, instance });
+      const release = hold === 'none' ? () => {} : daemon.holdOperation('status.get');
+      let home = boardHome();
+      if (unwritable) {
+        // BOARD_HOME sits under a regular file: mkdir fails with ENOTDIR, even as root.
+        home = join(home, 'not-a-directory');
+        writeFileSync(home, 'file');
+        home = join(home, 'home');
+      }
+      const key = `${new URL(daemon.url).href} ${instance}`;
+      const digest = createHash('sha256').update(key).digest('hex').slice(0, 16);
+      const lock = join(home, `daemon-release.json.${digest}.lock`);
+      if (lockAgoMs !== undefined) {
+        // A lock another process took before this test's commands.
+        writeFileSync(lock, 'other');
+        const at = new Date(Date.now() - lockAgoMs);
+        utimesSync(lock, at, at);
+      }
+      const env = { BOARD_HOME: home, BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'token' };
+      const argv = ['comment', 'PROJ-123', 'Target v2.', '--json'];
+      const comment = OPERATIONS.find((op) => op.id === 'comment.add')?.examples[0].output;
+      const run = async () => {
+        const output = capture();
+        const started = Date.now();
+        const code = await runCli(argv, { env, io: output.io });
+        return {
+          code,
+          stdout: output.stdout,
+          stderr: output.stderr,
+          elapsed: Date.now() - started,
+        };
+      };
+      const results: { code: number | null; stdout: string; stderr: string; elapsed: number }[] =
+        [];
+      if (processes > 0) {
+        const started = Date.now();
+        const calls = Array.from({ length: processes }, () => spawnCli(argv, env));
+        for (const result of await Promise.all(calls))
+          results.push({ ...result, elapsed: Date.now() - started });
+      } else if (overlap) {
+        const calls = [run(), run()].map((call) => call.then((result) => results.push(result)));
+        await Promise.race(calls);
+        release();
+        await Promise.all(calls);
+      } else {
+        for (let call = 0; call < 2; call += 1) {
+          if (restart && call === 1) daemon.restart(otherVersion);
+          results.push(await run());
+        }
+      }
+      expect(results).toHaveLength(sides.length);
+      results.forEach(({ code, stdout, stderr, elapsed }, index) => {
+        // The command keeps the 30 s response timeout; the held release read stops at its 2 s
+        // deadline. Separate processes get 5 s more for their start.
+        expect(elapsed).toBeLessThan(processes > 0 ? 10_000 : 5_000);
+        expect(code, stderr).toBe(0);
+        expect(JSON.parse(stdout)).toEqual(comment);
+        const lines = warnings(stderr);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('update this CLI');
+        if (sides[index] === 'client') {
+          expect(lines[0]).toContain('spur-board@0.4.0');
+          expect(lines[0]).not.toContain('update the daemon');
+        } else {
+          expect(lines[0]).toContain('Which side is older is unknown');
+          expect(lines[0]).toContain('update the daemon');
+        }
+      });
+      release();
+      expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(reads);
+      expect(existsSync(join(home, 'daemon-release.json'))).toBe(reads > 0);
+      // Only the other process's live lock is left; a taken-over lock leaves no marker.
+      const left = unwritable ? [] : readdirSync(home).filter((name) => name.includes('.lock'));
+      expect(left).toEqual(lockAgoMs === 0 ? [`daemon-release.json.${digest}.lock`] : []);
+    },
+    20_000,
+  );
+
+  it.each([
+    { case: 'human error, one warning line naming the side', json: false },
+    {
+      case: '--json: one strict JSON error with the side after its hint, no warning line',
+      json: true,
+    },
+  ] as const)(
+    'the CLI reports version_mismatch with its catalog hint for an operation the daemon does not know: $case',
+    async ({ json }) => {
+      const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
+      daemon.state.unknownOps = ['comment.add'];
+      const argv = ['comment', 'PROJ-123', 'Target v2.', '--key', 'fixed-key'];
+      const result = await cli(daemon.url, boardHome(), json ? [...argv, '--json'] : argv);
+      expect(result.code).toBe(3);
+      expect(result.stdout).toBe('');
+      expect(daemon.log).toEqual(['POST /v1/ops/comment.add', schemaGet, statusPost]);
+      // The status.get example reports daemon 0.4.0, newer than this source CLI (0.1.0).
+      const hint =
+        'This daemon does not know the operation. Run `board service restart` to update the daemon, then retry.';
+      const refusal = new CliError('version_mismatch', undefined, 'req-old', hint);
+      if (!json) {
+        const lines = warnings(result.stderr);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('update this CLI');
+        expect(lines[0]).toContain('spur-board@0.4.0');
+        expect(lines[0]).not.toContain('board service restart');
+        expect(result.stderr).toContain(`${renderCliError(refusal, false, 'fixed-key')}\n`);
+        return;
+      }
+      // The mutation's key line predates this check; the error stays one parseable line.
+      const [keyLine, errorLine, ...rest] = result.stderr.split('\n');
+      expect(keyLine).toBe('key: fixed-key');
+      expect(rest).toEqual(['']);
+      expect(warnings(result.stderr)).toEqual([]);
+      const parsed = JSON.parse(errorLine ?? '') as Record<string, unknown>;
+      expect(Object.keys(parsed).sort()).toEqual(['error', 'ok', 'requestId']);
+      expect(parsed).not.toHaveProperty('advice');
+      const envelope = errorEnvelopeSchema.parse(parsed);
+      expect(envelope.requestId).toBe('req-old');
+      expect(envelope.error.code).toBe('version_mismatch');
+      expect(envelope.error.requestId).toBe('req-old');
+      const catalogHint = errorEnvelopeSchema.parse(
+        JSON.parse(renderCliError(refusal, true, 'fixed-key')),
+      ).error.hint;
+      expect(envelope.error.hint.startsWith(`${catalogHint} `)).toBe(true);
+      const advice = envelope.error.hint.slice(catalogHint.length + 1);
+      expect(advice).toContain('update this CLI');
+      expect(advice).toContain('spur-board@0.4.0');
+      expect(advice).not.toContain('board service restart');
+    },
+  );
 
   it('a value from a newer daemon that this client cannot parse fails as version_mismatch in board mcp and exits 5 in the CLI', async () => {
     const example = OPERATIONS.find((op) => op.id === 'status.get')?.examples[0].output;
@@ -428,7 +481,7 @@ describe('catalog version check', () => {
     const result = await cli(daemon.url, boardHome());
     expect(result.code).toBe(5);
     expect(warnings(result.stderr)).toHaveLength(1);
-    expect(warnings(result.stderr)[0]).toContain('board service restart');
+    expect(warnings(result.stderr)[0]).toContain('update this CLI');
     expect(result.stderr).toContain('outcome_unknown');
   });
 

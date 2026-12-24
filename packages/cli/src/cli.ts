@@ -14,7 +14,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { Command, CommanderError, type CommandUnknownOpts } from '@commander-js/extra-typings';
 import {
   commentIdSchema,
-  ERRORS,
+  errorEnvelopeSchema,
+  EXIT_CODES,
   integrationTokenRequestSchema,
   OPERATIONS,
   requestHashOf,
@@ -51,6 +52,12 @@ import {
   cliPackageVersion,
   fileVerdictCache,
   memoryVerdictCache,
+  mismatchAdvice,
+  mismatchRelease,
+  mismatchWarning,
+  releaseNotice,
+  releaseOf,
+  versionReport,
 } from './version.ts';
 
 type CatalogOperation = (typeof OPERATIONS)[number];
@@ -435,6 +442,35 @@ function registerSetupCommands(
       throw new CommanderError(1, 'board.error', 'Doctor found blocking failures.');
   });
 
+  const version = commandFor(program, 'version');
+  version.summary('Compare this CLI with the daemon: releases, catalogs and the side to update.');
+  version.description(
+    [
+      "Compare this CLI with the daemon it reaches: prints `client` and `daemon`, each with its release `version` (null when unknown, such as a `dev` build) and its `catalog` hash, then `match` (the catalogs are equal), `sameRelease` (null when a release is unknown) and `update` (`client`, `daemon`, `both` or null: the side to update). `board --version` prints only this CLI's package version.",
+      '',
+      'Exit 0 when the catalogs match, so commands work; when the releases differ, a `notice:` line on stderr names the side to update so the skill text matches. Exit 3 with the result on stdout and a `warning:` line on stderr when the catalogs differ. Exit 3 with an error on stderr and nothing on stdout when the daemon cannot be reached.',
+      '',
+      'It finds the daemon and the caller as catalog commands do, so it works with a session, a token or a remote agent credential, and without `config.yaml` when `BOARD_DAEMON_URL` is set. It reads `GET /v1/schema` and `status.get`, and prints no credential.',
+    ].join('\n'),
+  );
+  version.option('--json', 'Print JSON output or a JSON error.');
+  version.action(async () => {
+    const json = Boolean(version.opts()['json'] || program.opts()['json']);
+    const config = options.clientConfig ?? loadClientConfig(env);
+    const { verdict, report } = await versionReport(config);
+    io.stdout(`${json || !io.isTTY ? JSON.stringify(report) : formatHuman(report)}\n`);
+    if (!report.match) {
+      io.stderr(`${mismatchWarning(verdict, report.client.version, report.daemon.version)}\n`);
+      throw new CommanderError(
+        EXIT_CODES.notApplied,
+        'board.error',
+        'The daemon catalog differs from this CLI.',
+      );
+    }
+    if (report.update !== null && report.client.version !== null && report.daemon.version !== null)
+      io.stderr(`${releaseNotice(report.client.version, report.daemon.version, report.update)}\n`);
+  });
+
   commandFor(program, 'skills install')
     .description(
       'Install bundled skills for Claude Code and Codex and, on a machine with config.yaml, ask running sessions to re-read the spur-board skill files that changed.',
@@ -646,25 +682,31 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
       } catch (error) {
         outcome = { error };
       }
-      // The daemon already reported the mismatch with its own hint; do not warn twice.
-      const reportedMismatch =
+      // A `version_mismatch` answer keeps its catalog hint; this one warning names the side.
+      // With --json that refusal appends the side to the hint of its one JSON error instead.
+      let advice: string | undefined;
+      const refusal =
         'error' in outcome &&
         outcome.error instanceof CliError &&
         outcome.error.code === 'version_mismatch';
-      if (instance !== undefined && !reportedMismatch) {
+      if (instance !== undefined) {
         const cliVersion = cliPackageVersion();
+        const cacheDir = dirname(configFile(env, options.home ?? homedir()));
         const cache =
           cliVersion === undefined
             ? memoryVerdictCache()
-            : fileVerdictCache(
-                join(dirname(configFile(env, options.home ?? homedir())), 'version-check.json'),
-                cliVersion,
-              );
+            : fileVerdictCache(join(cacheDir, 'version-check.json'), cliVersion);
         const verdict = await checkCatalog(config, instance, cache);
         if (verdict !== undefined && !verdict.matches) {
-          io.stderr(
-            `warning: the daemon catalog ${verdict.serverVersion.slice(0, 12)} differs from this CLI's ${verdict.clientVersion.slice(0, 12)}. ${ERRORS.version_mismatch.hint}\n`,
+          // Read once per daemon instance with a short deadline; without it both sides are named.
+          const daemon = await mismatchRelease(
+            config,
+            instance,
+            join(cacheDir, 'daemon-release.json'),
           );
+          if (json && refusal)
+            advice = mismatchAdvice(verdict, releaseOf(cliVersion), releaseOf(daemon));
+          else io.stderr(`${mismatchWarning(verdict, releaseOf(cliVersion), releaseOf(daemon))}\n`);
         }
       }
       try {
@@ -681,7 +723,14 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
         );
       } catch (error) {
         if (error instanceof CliError) {
-          io.stderr(`${renderCliError(error, json, key)}\n`);
+          const rendered = renderCliError(error, json, key);
+          if (advice === undefined) io.stderr(`${rendered}\n`);
+          else {
+            // The envelope stays strict: the advice goes after the catalog hint, not in a new key.
+            const envelope = errorEnvelopeSchema.parse(JSON.parse(rendered));
+            envelope.error.hint = `${envelope.error.hint} ${advice}`;
+            io.stderr(`${JSON.stringify(envelope)}\n`);
+          }
           throw new CommanderError(errorExitCode(error), 'board.error', error.message);
         }
         throw error;

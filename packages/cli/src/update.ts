@@ -39,6 +39,7 @@ import {
 } from './service.ts';
 import { bundledSkillVersion } from './skills.ts';
 import { waitForTarball } from './tarball.ts';
+import { compareCore, VERSION } from './version.ts';
 
 /**
  * Runs a command; the npm calls and the package's own children pass `env`. `lockFd` goes to the update lock's `flock` and
@@ -121,7 +122,6 @@ const doctorSchema = z.array(
 );
 type DoctorReport = z.output<typeof doctorSchema>;
 
-const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const MCP_LINE =
   'Restart agent sessions that run `board mcp` so the MCP server loads the new catalog.';
 
@@ -321,16 +321,6 @@ function writeState(file: string, state: UpdateState): void {
     rmSync(temporary, { force: true });
     throw error;
   }
-}
-
-function compareCore(left: string, right: string): number {
-  const parts = (version: string) => version.split(/[-+]/)[0]?.split('.').map(Number) ?? [];
-  const [a, b] = [parts(left), parts(right)];
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
 }
 
 /**

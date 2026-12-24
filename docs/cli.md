@@ -82,6 +82,24 @@ Example: `board doctor`
 
 Exit codes: see the table above; setup errors are reported by the CLI.
 
+### `board version`
+
+Compare this CLI with the daemon it reaches: prints `client` and `daemon`, each with its release `version` (null when unknown, such as a `dev` build) and its `catalog` hash, then `match` (the catalogs are equal), `sameRelease` (null when a release is unknown) and `update` (`client`, `daemon`, `both` or null: the side to update). `board --version` prints only this CLI's package version.
+
+Exit 0 when the catalogs match, so commands work; when the releases differ, a `notice:` line on stderr names the side to update so the skill text matches. Exit 3 with the result on stdout and a `warning:` line on stderr when the catalogs differ. Exit 3 with an error on stderr and nothing on stdout when the daemon cannot be reached.
+
+It finds the daemon and the caller as catalog commands do, so it works with a session, a token or a remote agent credential, and without `config.yaml` when `BOARD_DAEMON_URL` is set. It reads `GET /v1/schema` and `status.get`, and prints no credential.
+
+Arguments: none.
+
+Flags:
+
+`--json` — Print JSON output or a JSON error.
+
+Example: `board version`
+
+Exit codes: see the table above; setup errors are reported by the CLI.
+
 ### `board skills install`
 
 Install bundled skills for Claude Code and Codex and, on a machine with config.yaml, ask running sessions to re-read the spur-board skill files that changed.
