@@ -130,6 +130,9 @@ interface Setup {
   limits?: Partial<Config['remoteAgents']['limits']>;
   remote?: Partial<Omit<Config['remoteAgents'], 'limits'>>;
   runOperation?: RemoteAgentOptions['runOperation'];
+  /** The daemon's state as the listener reads it per request; ready, not stopping, by default. */
+  ready?: () => boolean;
+  stopping?: () => boolean;
 }
 
 /** The listener over a fresh store; `comment.add` records its actor and applies on `web`. */
@@ -169,7 +172,8 @@ export async function remoteApp(setup: Setup = {}) {
     secrets: setup.secrets ?? SECRETS,
     port: PORT,
     instance: INSTANCE,
-    ready: () => true,
+    ready: setup.ready ?? (() => true),
+    ...(setup.stopping === undefined ? {} : { stopping: setup.stopping }),
     clock,
     registry: {
       ...createOperationRegistry({ config, clock, completeSince: new Map() }),

@@ -125,7 +125,10 @@ export async function createRemoteAgentServer(
   const dispatched = new Map<object, Promise<void>>();
   const answered = new WeakMap<object, () => void>();
 
-  /** Set once close starts: a request not dispatched by then is answered before it runs. */
+  /**
+   * Set once close starts. With `ready()` false, the daemon's own shutdown, it makes a request not
+   * dispatched by then be answered before it runs.
+   */
   let draining = false;
 
   app.addHook('preClose', async () => {
@@ -159,8 +162,10 @@ export async function createRemoteAgentServer(
   // The body is in: from here the operation runs, and close waits for its answer.
   app.addHook('preHandler', async (request, reply) => {
     if (!callers.has(request)) return;
-    // Its operation has not run, so the client may retry it on the next daemon.
+    // Once shutdown begins, by the daemon or this listener's close, no operation starts: it has
+    // not run, so the client may retry it on the next daemon.
     if (draining) throw notReady({ stopping: () => true });
+    if (!options.ready()) throw notReady(options);
     let done!: () => void;
     const promise = new Promise<void>((resolve) => (done = resolve));
     const { socket } = request.raw;

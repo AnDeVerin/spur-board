@@ -236,55 +236,74 @@ describe('remote agents listener', () => {
     expect(lookups).toEqual(['prov-1']);
   });
 
-  it('answers not ready to a request whose body arrives after close started', async () => {
-    let entered = 0;
-    const { app, store, actors } = await remoteApp({
-      runOperation: async (_id, _input, run) => {
-        entered += 1;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        return run();
-      },
-    });
-    await seed(store, 'prov-1');
-    await listenRemoteAgentServer(app, 0);
-    const target = targetOf(app);
-    const body = (key: string) =>
-      JSON.stringify({ input: { task: 'PROJ-123', text: 'Target v2.' }, key });
-    const slow = send(target, {
-      path: '/v1/ops/comment.add',
-      headers: bearer(credential('prov-1')),
-      body: body('first'),
-      timeoutMs: 10_000,
-    }).answer;
-    await vi.waitFor(() => {
-      expect(entered).toBe(1);
-    });
-    const late = body('late');
-    const { socket, read } = connect(
-      target,
-      [
-        'POST /v1/ops/comment.add HTTP/1.1',
-        `Host: ${target.host}:${String(target.port)}`,
-        `Authorization: Bearer ${credential('prov-1')}`,
-        'Content-Type: application/json',
-        `Content-Length: ${String(Buffer.byteLength(late))}`,
-        '',
-        '',
-      ].join('\r\n'),
-    );
-    // Its headers passed identity before close started; its body comes after.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const closed = app.close();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    socket.write(late);
-    const answer = await read;
-    expect(answer.text).toMatch(/^HTTP\/1\.1 503 /);
-    expect(answer.text).toContain('"code":"stopping"');
-    expect((await slow).status).toBe(200);
-    await closed;
-    expect(entered).toBe(1);
-    expect(actors).toHaveLength(1);
-  }, 15_000);
+  it.each([
+    ['the listener drains', 'close', 503],
+    ['the daemon is stopping', 'stop', 503],
+    ['control: ready and not draining', 'none', 200],
+  ] as const)(
+    'dispatches no operation once shutdown begins: %s',
+    async (_name, signal, expected) => {
+      const daemon = { ready: true };
+      const ran: string[] = [];
+      const { app, store } = await remoteApp({
+        ready: () => daemon.ready,
+        stopping: () => !daemon.ready,
+        runOperation: async (_id, input, run) => {
+          const { text } = input as { text: string };
+          ran.push(text);
+          if (text === 'first') await new Promise((resolve) => setTimeout(resolve, 1500));
+          return run();
+        },
+      });
+      await seed(store, 'prov-1');
+      await listenRemoteAgentServer(app, 0);
+      const target = targetOf(app);
+      const body = (text: string) =>
+        JSON.stringify({ input: { task: 'PROJ-123', text }, key: text });
+      // Only the drain row needs an operation in flight: without one the close ends at once.
+      const slow =
+        signal === 'close'
+          ? send(target, {
+              path: '/v1/ops/comment.add',
+              headers: bearer(credential('prov-1')),
+              body: body('first'),
+              timeoutMs: 10_000,
+            }).answer
+          : undefined;
+      if (slow !== undefined)
+        await vi.waitFor(() => {
+          expect(ran).toEqual(['first']);
+        });
+      const late = body('late');
+      const { socket, read } = connect(
+        target,
+        [
+          'POST /v1/ops/comment.add HTTP/1.1',
+          `Host: ${target.host}:${String(target.port)}`,
+          `Authorization: Bearer ${credential('prov-1')}`,
+          'Content-Type: application/json',
+          'Connection: close',
+          `Content-Length: ${String(Buffer.byteLength(late))}`,
+          '',
+          '',
+        ].join('\r\n'),
+      );
+      // Its headers passed identity before the signal; its body comes after.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const closed = signal === 'close' ? app.close() : undefined;
+      if (signal === 'stop') daemon.ready = false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      socket.write(late);
+      const answer = await read;
+      expect(answer.text).toMatch(new RegExp(`^HTTP/1\\.1 ${String(expected)} `));
+      if (expected === 503) expect(answer.text).toContain('"code":"stopping"');
+      expect(ran.filter((text) => text === 'late')).toHaveLength(expected === 200 ? 1 : 0);
+      // The one in flight at close still answers.
+      if (slow !== undefined) expect((await slow).status).toBe(200);
+      await closed;
+    },
+    15_000,
+  );
 
   it("keeps a keep-alive connection's close listeners flat across requests", async () => {
     const { app, store } = await remoteApp();
