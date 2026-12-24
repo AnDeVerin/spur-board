@@ -13,7 +13,7 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
      `Name the unfinished stand tests` lists the tests it did not finish. With no test past its
      own timeout it is an infrastructure failure: step 4, once. Cut again: move a describe
      between the shards in this PR, or open an issue if the PR is unrelated; reproduce one
-     shard with `STAND_SHARD=<shard> pnpm check:full --only stand`.
+     shard with `STAND_SHARD=1 pnpm check:full --only stand` (`2` for shard 2).
    - An edit run whose `ci-ok` failed, beside another failed job too: read its `ci-ok` log for
      the `ci-ok: code run <id> <job> <conclusion> FAIL` lines, as `ci:status` prints it only
      when `ci-ok` fails alone. The reused code run, listed as
