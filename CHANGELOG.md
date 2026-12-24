@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.2.1](https://github.com/AnDeVerin/spur-board/compare/v2.2.0...v2.2.1) (2026-12-24)
+
+### Bug Fixes
+
+* **core:** [#1132](https://github.com/AnDeVerin/spur-board/issues/1132) ring a new worker after an exhausted doorbell series ([#1139](https://github.com/AnDeVerin/spur-board/issues/1139)) ([53bfdd9](https://github.com/AnDeVerin/spur-board/commit/53bfdd9732136b5e3b75d31521b282a16f1cef4f))
+
 ## [2.2.0](https://github.com/AnDeVerin/spur-board/compare/v2.1.0...v2.2.0) (2026-12-24)
 
 ### Features
