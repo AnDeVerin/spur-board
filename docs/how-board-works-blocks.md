@@ -11,8 +11,9 @@ Task keys: `board ask`, `board comment`, `board block` and `board task archive` 
 key exactly as `board inbox` prints it (`owner/repo#12`, `PROJ-12`), else `not_found`;
 `board task`, `board task history`, `board hold`, `board move`, `board order`, `board link`,
 `board unlink`, `board task add`, `board review take`, `board review round` and a shadow
-`board submit <task>` also take `repo#12`, the repo without its owner: a GitHub Issues tracker's
-repo, or for a reviews task its pull request's repo.
+`board submit <task>` also take `repo#12`, a GitHub Issues tracker's repo without its owner. A
+reviews task's short key reaches its pull request only when no tracker takes that repo name, and
+`board link` and `board task add` never take it: give a reviews task its full key.
 
 A `code` block goes to the worker; `dependency` or `external` block stays with
 its author's role. Escalation: column orchestrator to curator to
