@@ -28,10 +28,9 @@ export default class ProgressReporter implements Reporter {
   onInit(vitest: Vitest): void {
     if (this.file === undefined) return;
     this.file = resolve(vitest.config.root, this.file);
-    this.write(() => {
-      if (this.file === undefined) return;
-      mkdirSync(dirname(this.file), { recursive: true });
-      writeFileSync(this.file, line({ event: 'start' }));
+    this.write((file) => {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, line({ event: 'start' }));
     });
   }
 
@@ -40,7 +39,6 @@ export default class ProgressReporter implements Reporter {
   }
 
   onTestModuleCollected(testModule: TestModule): void {
-    if (this.file === undefined) return;
     // A test that `-t` or `.skip` filtered out has another mode already; it never runs.
     const tests = [...testModule.children.allTests()]
       .filter((test) => test.options.mode === 'run' || test.options.mode === 'only')
@@ -65,15 +63,15 @@ export default class ProgressReporter implements Reporter {
   }
 
   private append(event: ProgressEvent): void {
-    this.write(() => {
-      if (this.file !== undefined) appendFileSync(this.file, line(event));
+    this.write((file) => {
+      appendFileSync(file, line(event));
     });
   }
 
-  private write(action: () => void): void {
+  private write(action: (file: string) => void): void {
     if (this.file === undefined) return;
     try {
-      action();
+      action(this.file);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       process.stderr.write(
@@ -88,7 +86,7 @@ function line(event: ProgressEvent): string {
   return `${JSON.stringify(event)}\n`;
 }
 
-export interface ProgressReport {
+interface ProgressReport {
   /** True when a planned test or a queued file did not finish. */
   unfinished: boolean;
   /** The lines for the log; the last one counts the tests. */
