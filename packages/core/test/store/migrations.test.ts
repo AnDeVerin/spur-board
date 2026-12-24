@@ -659,12 +659,20 @@ describe('migrate', () => {
       'source_sha',
       'basis_reason',
       'tested_source_id',
+      'stale_head_sha',
     ]);
     insertRaw(raw, 'submission', submission);
     insertRaw(raw, 'command', sampleRows.command);
     migrate(raw, real);
     expect(rows(raw, 'submission')).toEqual([
-      { ...submission, basis: null, source_sha: null, basis_reason: null, tested_source_id: null },
+      {
+        ...submission,
+        basis: null,
+        source_sha: null,
+        basis_reason: null,
+        tested_source_id: null,
+        stale_head_sha: null,
+      },
     ]);
     expect(rows(raw, 'command')).toEqual([sampleRows.command]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1164,6 +1172,7 @@ describe('migrate', () => {
       '0040_block_watch',
       '0041_block_pr_watch',
       '0042_integration_token',
+      '0043_submission_stale_head',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
@@ -1200,6 +1209,7 @@ describe('migrate', () => {
       '0040_block_watch',
       '0041_block_pr_watch',
       '0042_integration_token',
+      '0043_submission_stale_head',
     ]);
     expect(rows(raw, 'task')).toEqual([
       { ...review, flow: 'dev', review_owner: 'agent', round_queued: 0 },
@@ -1224,6 +1234,7 @@ describe('migrate', () => {
       '0040_block_watch',
       '0041_block_pr_watch',
       '0042_integration_token',
+      '0043_submission_stale_head',
     ]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, started_by: null, cancel_confirmed_at: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1257,6 +1268,7 @@ describe('migrate', () => {
       '0040_block_watch',
       '0041_block_pr_watch',
       '0042_integration_token',
+      '0043_submission_stale_head',
     ]);
     expect(raw.prepare('SELECT id, flow, review_owner FROM task ORDER BY id').all()).toEqual([
       { id: 1, flow: 'dev', review_owner: 'agent' },
@@ -1282,6 +1294,7 @@ describe('migrate', () => {
       '0040_block_watch',
       '0041_block_pr_watch',
       '0042_integration_token',
+      '0043_submission_stale_head',
     ]);
     expect(rows(raw, 'task')).toEqual([{ ...task, round_queued: 0 }]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, cancel_confirmed_at: null }]);
@@ -1302,6 +1315,7 @@ describe('migrate', () => {
       '0040_block_watch',
       '0041_block_pr_watch',
       '0042_integration_token',
+      '0043_submission_stale_head',
     ]);
     expect(rows(raw, 'outbox')).toEqual([{ ...outbox, space: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1552,6 +1566,8 @@ describe('migration pins', () => {
     '0042_integration_token.sql':
       'f50bb0649af375feda5905e3d6e087d7c9572bf54586e22d87e796a26eddf4d0',
     '0041_block_pr_watch.sql': '3c9f5ec16c2069c497b33a4ce83be3ebf3327a7cb354ad5fd674f09ad2b01939',
+    '0043_submission_stale_head.sql':
+      'ea603d8b079702583c08df829ca1163946f6a61ff6168823c67988b519ecd13c',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',
     '0002_delivery.sql': '52180cad0a4577d8ad6a60eca748116f4ccd61142115581a3c9ea3a72d2cfa1d',

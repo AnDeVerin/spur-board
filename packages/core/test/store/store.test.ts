@@ -109,6 +109,7 @@ describe('openStore', () => {
       'source_sha',
       'basis_reason',
       'tested_source_id',
+      'stale_head_sha',
     ]);
   });
 
