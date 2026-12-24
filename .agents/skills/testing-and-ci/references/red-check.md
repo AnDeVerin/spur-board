@@ -9,8 +9,9 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
    - A job `cancelled`: a cancel. A body edit never cancels a running code run
      (`concurrency`, `.github/workflows/ci.yml`); a job past its `timeout-minutes` also shows
      `cancelled` (`stand`: 10).
-   - An edit run whose only failed job is its `ci-ok`: read its
-     `ci-ok: code run <id> <job> <conclusion> FAIL` lines. The reused code run, listed as
+   - An edit run whose `ci-ok` failed, beside another failed job too: read its `ci-ok` log for
+     the `ci-ok: code run <id> <job> <conclusion> FAIL` lines, as `ci:status` prints it only
+     when `ci-ok` fails alone. The reused code run, listed as
      superseded, still decides it: a `cancelled` conclusion is a cancel, any other a failure.
      Find the job id as `databaseId` in `gh run view <id> --json jobs`, then read the job with
      `gh run view --job <job-id> --log-failed`.
@@ -34,8 +35,9 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
    - An edit run's `ci-ok` failed with no line that names a code job, such as
      `ci-ok: code run lookup failed`: its own infrastructure failed, so rerun only the edit run,
      as a whole.
-5. A `pr-title`, `guardrails` or `acceptance-gates` failure -> fix the title or body as `gitflow`
-   says; a rerun replays the old event payload and cannot clear it.
+5. A `pr-title`, `guardrails` or `acceptance-gates` step that rejects the title or body -> fix it
+   as `gitflow` says; a rerun replays the old event payload and cannot clear it. A failure in
+   checkout or tool setup, before the body is read, is a rerun of that run.
 6. While a rerun goes, keep the Board turn and do not `board wait`
    (`packages/skills/spur-board/references/how-board-works-waits.md`, A red check and its rerun).
    - Collect and answer new reviews and threads with `pr-comments-fix`.
