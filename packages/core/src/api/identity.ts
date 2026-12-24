@@ -261,10 +261,20 @@ export async function identifyRemoteAgent(
         live = undefined;
       }
       if (live === null) {
-        await vanishConfirmed(ports, id, source);
+        await endConfirmed(ports, id, source);
         throw remoteEnded();
       }
-      if (live !== undefined && liveEnded(live)) throw remoteEnded();
+      if (live !== undefined && liveEnded(live)) {
+        await endConfirmed(
+          ports,
+          id,
+          source,
+          live.status === 'completed'
+            ? { reason: 'complete', lifecycle: 'completed' }
+            : { reason: 'kill', lifecycle: 'killed' },
+        );
+        throw remoteEnded();
+      }
     }
   } else {
     let live: LiveSession | null;
@@ -286,10 +296,16 @@ export async function identifyRemoteAgent(
 }
 
 /**
- * Ends a session its source confirmed gone, only if the row, read again in the write transaction,
- * is still unended, still absent and still from that source: a listing in between wins.
+ * Ends a session its source confirmed gone (a 404, as vanished) or ended (`end`), only if the
+ * row, read again in the write transaction, is still unended, still absent and still from that
+ * source: a listing in between wins.
  */
-async function vanishConfirmed(ports: RemoteAgentPorts, id: string, source: string): Promise<void> {
+async function endConfirmed(
+  ports: RemoteAgentPorts,
+  id: string,
+  source: string,
+  end?: Parameters<typeof vanishSession>[3],
+): Promise<void> {
   const at = new Date(ports.clock.now()).toISOString();
   await scanTransaction(
     ports.store,
@@ -307,7 +323,7 @@ async function vanishConfirmed(ports: RemoteAgentPorts, id: string, source: stri
         row.source !== source
       )
         return;
-      await vanishSession(trx, row, at);
+      await vanishSession(trx, row, at, end);
     },
     ports.clock,
   );

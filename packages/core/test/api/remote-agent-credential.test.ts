@@ -167,6 +167,43 @@ describe('remote agents listener credential', () => {
     expect(actors).toEqual(['agent:remote/prov-2']);
   });
 
+  it('ends an absent session its source reports ended, unless it was relisted', async () => {
+    const provider = { down: false, store: undefined as Store | undefined };
+    const relist = (store: Store) =>
+      scanTransaction(store, parsed, async (trx) => {
+        await trx
+          .updateTable('session_snapshot')
+          .set({ absent_since: null })
+          .where('id', '=', 'prov-3')
+          .execute();
+      });
+    const lookupSession = async (id: string): Promise<LiveSession | null> => {
+      if (provider.down) throw new Error('provider down');
+      if (id === 'prov-3' && provider.store !== undefined) await relist(provider.store);
+      return { project: 'remote', status: 'killed' };
+    };
+    const { store, call, actors } = await remoteApp({ lookupSession });
+    provider.store = store;
+    await seed(store, 'prov-1', { absent: true });
+    await seed(store, 'prov-3', { absent: true });
+    expect((await call(bearer(credential('prov-1')))).statusCode).toBe(403);
+    expect(await snapshotOf(store, 'prov-1')).toMatchObject({
+      ended_at: new Date(NOW).toISOString(),
+      end_reason: 'kill',
+    });
+    // The end holds once the provider cannot answer: no cached identity lets it act again.
+    provider.down = true;
+    expect((await call(bearer(credential('prov-1')))).statusCode).toBe(403);
+    provider.down = false;
+    expect((await call(bearer(credential('prov-3')))).statusCode).toBe(403);
+    expect(await snapshotOf(store, 'prov-3')).toEqual({
+      ended_at: null,
+      end_reason: null,
+      absent_since: null,
+    });
+    expect(actors).toEqual([]);
+  });
+
   it('accepts a stored session while the lookup fails and refuses an unknown one', async () => {
     const lookupSession = () => Promise.reject(new Error('provider down'));
     const { store, call, actors } = await remoteApp({ lookupSession });
