@@ -366,10 +366,14 @@ without a usable token is not asked and is named as not checked.
 
 Each provider with `auth: token`, the default, needs the `secrets.env` key
 `SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper case with `-` as `_`, at least 32
-characters with no whitespace. The check warns and names each provider whose key is missing,
-short or contains whitespace, or that
-answered `401` or `403`: set the key to the token the provider accepts and restart the board.
-While the token is refused the provider is blind and its rings wait.
+characters with no whitespace. The check warns and names each failing provider with its key,
+never the token, under one of two cases:
+
+- the provider answered `401` or `403`: it refused the token, so compare the key's value with
+  the token the provider holds and make them equal;
+- the key is missing, short or contains whitespace: set it.
+
+Then restart the board. While the token is refused the provider is blind and its rings wait.
 
 ### provider.contract
 

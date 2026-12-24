@@ -175,11 +175,12 @@ describe('provider doctor checks', () => {
       return route === 'info' ? Response.json({ contract: `has ${TOKEN_A} spaces` }) : null;
     });
     const checks = byId(await providerChecks(context(twoSources), fetcher, 5_000));
-    expect(checks['provider.token']).toMatchObject({
+    expect(checks['provider.token']).toEqual({
+      id: 'provider.token',
       status: 'warning',
-      fix: expect.stringContaining('SESSION_SOURCE_TOKEN_<NAME>') as unknown,
+      blocking: false,
+      fix: 'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: provider (SESSION_SOURCE_TOKEN_PROVIDER).',
     });
-    expect(checks['provider.token']?.fix).toMatch(/provider \(token refused\)\.$/);
     expect(checks['provider.api']?.status).toBe('pass');
     expect(checks['provider.contract']?.fix).toContain('provider answers an unreadable contract');
     expect(JSON.stringify(checks)).not.toContain(TOKEN_A);
@@ -190,10 +191,58 @@ describe('provider doctor checks', () => {
     const ctx = context(twoSources, { SESSION_SOURCE_TOKEN_PROVIDER: TOKEN_A });
     const checks = byId(await providerChecks(ctx, fetcher, 5_000));
     expect(seen.every(({ url }) => url.host === '127.0.0.1:4410')).toBe(true);
-    expect(checks['provider.token']?.fix).toContain(
-      'far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env)',
-    );
+    expect(checks['provider.token']).toEqual({
+      id: 'provider.token',
+      status: 'warning',
+      blocking: false,
+      fix: 'Fix secrets.env, then restart the board. Set the key, 32+ characters without whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).',
+    });
     expect(checks['provider.api']?.fix).toContain('far-away (not checked without its token)');
+  });
+
+  it('names a refused source and a source without a usable key each under its own case', async () => {
+    const { fetcher } = providerFetch((host, route) =>
+      host === '127.0.0.1:4410' && route === 'sessions'
+        ? Response.json({ error: 'Forbidden' }, { status: 403 })
+        : null,
+    );
+    const ctx = context(twoSources, {
+      SESSION_SOURCE_TOKEN_PROVIDER: TOKEN_A,
+      SESSION_SOURCE_TOKEN_FAR_AWAY: 'short-token-value',
+    });
+    const checks = byId(await providerChecks(ctx, fetcher, 5_000));
+    expect(checks['provider.token']).toEqual({
+      id: 'provider.token',
+      status: 'warning',
+      blocking: false,
+      fix: 'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: provider (SESSION_SOURCE_TOKEN_PROVIDER). Set the key, 32+ characters without whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY in secrets.env is shorter than 32 characters).',
+    });
+    const fix = checks['provider.token']?.fix ?? '';
+    expect(fix.length).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
+    for (const secret of [TOKEN_A, 'short-token-value', 'aaaa'])
+      expect(JSON.stringify(checks)).not.toContain(secret);
+  });
+
+  it('keeps both token cases within the limit, naming the rest as more', async () => {
+    const sources = ['r1', 'r2', 'r3', 'm1', 'm2', 'm3'].map((name, i) => ({
+      name,
+      baseUrl: `http://127.0.0.1:${String(4410 + i)}`,
+      idPrefix: `${name}-`,
+    }));
+    const refused = Object.fromEntries(
+      ['R1', 'R2', 'R3'].map((key) => [`SESSION_SOURCE_TOKEN_${key}`, TOKEN_A]),
+    );
+    const { fetcher } = providerFetch((_host, route) =>
+      route === 'sessions' ? new Response(null, { status: 401 }) : null,
+    );
+    const fix = byId(await providerChecks(context(sources, refused), fetcher, 5_000))[
+      'provider.token'
+    ]?.fix;
+    expect(fix?.length ?? 0).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
+    expect(fix).toBe(
+      'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: r1 (SESSION_SOURCE_TOKEN_R1), and 2 more. Set the key, 32+ characters without whitespace: m1 (SESSION_SOURCE_TOKEN_M1 is not set in secrets.env), and 2 more.',
+    );
+    expect(fix).not.toContain(TOKEN_A);
   });
 
   it('sends nothing to Spur and no token to a source with auth none', async () => {

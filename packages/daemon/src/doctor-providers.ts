@@ -6,6 +6,7 @@ import {
   plainHttpAllowed,
   sessionSourceHeaders,
   sessionSourceRedirectScope,
+  sessionSourceTokenKey,
   sessionSources,
   type DoctorCheck as Check,
   type SessionSource,
@@ -24,8 +25,8 @@ const infoWire = z.object({ contract: z.unknown() });
 /** What one provider's probes found; `null` for a source the doctor did not call. */
 interface ProviderFinding {
   name: string;
-  /** Why the token is not usable or was refused; null when it works or is not needed. */
-  token: string | null;
+  /** Why the token is not usable, or the key the provider refused; null when it works. */
+  token: { refused: boolean; entry: string } | null;
   reachable: boolean | null;
   /** Why `GET info` did not name the supported contract; null when it did. */
   contract: string | null;
@@ -55,11 +56,7 @@ export async function providerChecks(
       findings.map((f) => unchecked(f) ?? (f.reachable === true ? null : f.name)),
       'Start the session provider or correct its adapters.sessionSources[].baseUrl, then rerun board doctor: ',
     ),
-    namedCheck(
-      'provider.token',
-      findings.map((f) => (f.token === null ? null : `${f.name} (${f.token})`)),
-      'Set SESSION_SOURCE_TOKEN_<NAME> in secrets.env (the source name in upper case with - as _, at least 32 characters) to the token the provider accepts, then restart the board: ',
-    ),
+    tokenCheck(findings),
     namedCheck(
       'provider.contract',
       findings.map((f) => unchecked(f) ?? (f.contract === null ? null : `${f.name} ${f.contract}`)),
@@ -93,7 +90,8 @@ async function probeProvider(
   const name = source.name ?? source.id;
   const headers = sessionSourceHeaders(ctx.config, source.id, ctx.secrets);
   if (!headers.ok) {
-    return { name, token: headers.error, reachable: null, contract: null, sendOk: null };
+    const token = { refused: false, entry: headers.error };
+    return { name, token, reachable: null, contract: null, sendOk: null };
   }
   const auth = headers.value;
   const secret = auth['Authorization']?.replace(/^Bearer /, '');
@@ -151,7 +149,7 @@ async function probeProvider(
   const refused = list === 401 || list === 403;
   return {
     name,
-    token: refused ? 'token refused' : null,
+    token: refused ? { refused, entry: sessionSourceTokenKey(name) } : null,
     reachable: list !== undefined && (refused || (list >= 200 && list < 300)),
     contract: contract === undefined ? 'did not answer GET info' : contract,
     sendOk: sendOk === true,
@@ -187,14 +185,59 @@ function namedCheck(id: string, entries: (string | null)[], lead: string): Check
   return fitted(id, failing, lead);
 }
 
+/**
+ * `provider.token`: sources the provider refused and sources without a usable key, each under its
+ * own lead. Both name the key, never its value.
+ */
+function tokenCheck(findings: readonly ProviderFinding[]): Check {
+  const entries = (refused: boolean) =>
+    findings.flatMap(({ name, token }) =>
+      token?.refused === refused ? [`${name} (${token.entry})`] : [],
+    );
+  const groups = [
+    { lead: TOKEN_REFUSED_LEAD, names: entries(true) },
+    { lead: TOKEN_MISSING_LEAD, names: entries(false) },
+  ].filter(({ names }) => names.length > 0);
+  if (groups.length === 0) {
+    return { id: 'provider.token', status: 'pass', blocking: false, fix: null };
+  }
+  return fittedGroups('provider.token', groups, 'Fix secrets.env, then restart the board. ');
+}
+
+const TOKEN_REFUSED_LEAD =
+  'The provider refused the token; compare the key with the token the provider holds: ';
+const TOKEN_MISSING_LEAD = 'Set the key, 32+ characters without whitespace: ';
+
 /** A warning `lead` + the names, as many as fit in `DOCTOR_FIX_MAX`, then "and N more". */
 function fitted(id: string, names: readonly string[], lead: string): Check {
-  for (let kept = names.length; kept >= 0; kept--) {
-    const more = names.length - kept;
-    const listed = names.slice(0, kept).join(', ');
-    const tail = more === 0 ? '.' : `${kept > 0 ? ', ' : ''}and ${String(more)} more.`;
-    const fix = `${lead}${listed}${tail}`;
+  return fittedGroups(id, [{ lead, names }]);
+}
+
+/**
+ * A warning of `prefix` and each group's `lead` + its names, the groups joined by a space. While
+ * the fix is over `DOCTOR_FIX_MAX`, the group listing the most names, the later one on a tie,
+ * drops its last name for "and N more".
+ */
+function fittedGroups(
+  id: string,
+  groups: readonly { lead: string; names: readonly string[] }[],
+  prefix = '',
+): Check {
+  const kept = groups.map(({ names }) => names.length);
+  for (;;) {
+    const parts = groups.map(({ lead, names }, at) => {
+      const shown = kept[at] ?? 0;
+      const more = names.length - shown;
+      const listed = names.slice(0, shown).join(', ');
+      const tail = more === 0 ? '.' : `${shown > 0 ? ', ' : ''}and ${String(more)} more.`;
+      return `${lead}${listed}${tail}`;
+    });
+    const fix = `${prefix}${parts.join(' ')}`;
     if (fix.length <= DOCTOR_FIX_MAX) return { id, status: 'warning', blocking: false, fix };
+    const most = Math.max(...kept);
+    if (most === 0) break;
+    kept[kept.lastIndexOf(most)] = most - 1;
   }
-  return { id, status: 'warning', blocking: false, fix: lead.slice(0, DOCTOR_FIX_MAX) };
+  const leads = `${prefix}${groups.map(({ lead }) => lead).join(' ')}`;
+  return { id, status: 'warning', blocking: false, fix: leads.slice(0, DOCTOR_FIX_MAX) };
 }
