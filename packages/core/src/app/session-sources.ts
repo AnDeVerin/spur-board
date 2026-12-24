@@ -191,20 +191,32 @@ export async function readHostLoad(db: Trx, config: Pick<Config, 'adapters'>): P
 
 /**
  * End an unended stored session as `vanished` at `at`, and journal the end on each linked task:
- * the lifecycle did not change, so only the facts row journals it.
+ * the lifecycle did not change, so only the facts row journals it. `end` names another reason
+ * and the terminal lifecycle a provider reported, as its detail answer does on a poll.
  */
 export async function vanishSession(
   trx: Trx,
   old: Row<'session_snapshot'>,
   at: string,
+  end?: { reason: 'complete' | 'kill'; lifecycle: 'completed' | 'killed' },
 ): Promise<void> {
-  const fact = parseJson(sessionFactsSchema, old.detail);
-  const ended = { ...fact, endedAt: at, endReason: 'vanished' as const };
+  const { stopReason, ...fact } = parseJson(sessionFactsSchema, old.detail);
+  const reason: 'complete' | 'kill' | 'vanished' = end?.reason ?? 'vanished';
+  const lifecycle = end?.lifecycle ?? fact.lifecycle;
+  // A stop reason belongs to the stopped lifecycle only (`sessionFactsSchema`).
+  const ended = {
+    ...fact,
+    lifecycle,
+    ...(stopReason !== undefined && lifecycle === 'stopped' ? { stopReason } : {}),
+    endedAt: at,
+    endReason: reason,
+  };
   await trx
     .updateTable('session_snapshot')
     .set({
       ended_at: at,
-      end_reason: 'vanished',
+      end_reason: reason,
+      ...(end === undefined ? {} : { raw_state: end.lifecycle, state: end.lifecycle }),
       detail: toJson(sessionFactsSchema, ended),
       observed_at: at,
     })

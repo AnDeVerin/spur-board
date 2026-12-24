@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isIPv6, type Socket } from 'node:net';
+import { isIPv6 } from 'node:net';
 import {
   INTEGRATION_OPERATIONS,
   errorCodeOf,
@@ -12,7 +12,12 @@ import { integrationRefused } from '../app/integration-tokens.ts';
 import { isIntegrationOperation } from '../app/integration-views.ts';
 import { dispatchOperation, type OperationRegistry } from '../app/operations.ts';
 import type { Store } from '../store/store.ts';
-import { createIntegrationLimits, gateConnections } from './integration-limits.ts';
+import {
+  createIntegrationLimits,
+  createRequestSlots,
+  gateConnections,
+  type RequestSlot,
+} from './integration-limits.ts';
 import { inputBody, installOperationErrors, notReady } from './ops-route.ts';
 import { guardLoopback } from './server.ts';
 
@@ -48,19 +53,11 @@ export interface IntegrationOptions {
   readonly logConnectionLimit?: (entry: { limit: number; refused: number }) => void;
 }
 
-/** Per request: whether its connection closed, and the token whose slot it holds. */
-interface RequestState {
-  closed: boolean;
-  slot: string | undefined;
-  /** The connection the request came on, once it holds a slot. */
-  socket?: Socket;
-}
-
 /** One answer for a mutation, an unlisted or unknown operation and an unknown route. */
 const notServed = () => new CommandError('not_found', 'This route is not available.');
 
 /** A 429 that also ends the connection, so a client held at a limit frees its connection slot. */
-function overLimit(reply: FastifyReply, seconds: number, hint: string): never {
+export function overLimit(reply: FastifyReply, seconds: number, hint: string): never {
   reply.header('retry-after', String(seconds));
   reply.header('connection', 'close');
   throw new CommandError('rate_limited', hint);
@@ -84,8 +81,13 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /** The Host names served, without the port: the bind address as a URL prints it, then `hosts`. */
-function acceptedHosts(config: Config): string[] {
-  const { bind, hosts = [] } = config.integrations;
+export function acceptedHosts({
+  bind,
+  hosts = [],
+}: {
+  readonly bind: string;
+  readonly hosts?: readonly string[] | undefined;
+}): string[] {
   const literal = isIPv6(bind) ? `[${bind}]` : bind;
   return [new URL(`http://${literal}`).hostname, ...hosts.map((host) => host.toLowerCase())];
 }
@@ -120,7 +122,7 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
     },
   });
   binds.set(app, options.config.integrations.bind);
-  const accept = acceptedHosts(options.config);
+  const accept = acceptedHosts(options.config.integrations);
   const limiter = createIntegrationLimits(limits, options.clock);
   const gate = gateConnections(app.server, {
     max: limits.connections,
@@ -128,35 +130,8 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
     ...(options.logConnectionLimit === undefined ? {} : { onRefused: options.logConnectionLimit }),
   });
   const callers = new WeakMap<object, string>();
-  const states = new WeakMap<object, RequestState>();
-  /**
-   * The admitted requests of each connection. A pipelined answer still queued behind another one
-   * emits neither `finish` nor `close` when the connection goes away, so the socket's own `close`
-   * releases them; one listener per socket, however many requests it carries.
-   */
-  const open = new WeakMap<Socket, Set<RequestState>>();
-
-  function hold(socket: Socket, state: RequestState): void {
-    let held = open.get(socket);
-    if (held === undefined) {
-      const created = new Set<RequestState>();
-      held = created;
-      open.set(socket, created);
-      socket.once('close', () => {
-        for (const entry of created) release(entry);
-      });
-    }
-    held.add(state);
-    state.socket = socket;
-  }
-
-  /** Frees the request's slot once, whether it was answered or its client went away first. */
-  function release(state: RequestState | undefined): void {
-    if (state?.slot === undefined) return;
-    limiter.release(state.slot);
-    state.slot = undefined;
-    if (state.socket !== undefined) open.get(state.socket)?.delete(state);
-  }
+  const states = new WeakMap<object, RequestSlot>();
+  const slots = createRequestSlots(limiter);
 
   app.addHook('preClose', (done) => {
     gate.destroyLingering();
@@ -166,12 +141,8 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     // Before any await, so a client that goes away during the bearer check leaves no slot.
-    const state: RequestState = { closed: false, slot: undefined };
+    const state = slots.track(reply.raw);
     states.set(request, state);
-    reply.raw.once('close', () => {
-      state.closed = true;
-      release(state);
-    });
     guardLoopback(app, options.port, request, accept);
     if (
       request.routeOptions.url !== OPS_ROUTE ||
@@ -189,13 +160,12 @@ export function createIntegrationServer(options: IntegrationOptions): FastifyIns
         wait,
         'Wait at least the Retry-After seconds: this token is over its request limits.',
       );
-    state.slot = name;
-    hold(request.raw.socket, state);
+    slots.hold(state, request.raw.socket, name);
     callers.set(request, name);
   });
 
   app.addHook('onResponse', (request, reply, done) => {
-    release(states.get(request));
+    slots.release(states.get(request));
     const tokenName = callers.get(request);
     options.logRequest({
       requestId: request.id,

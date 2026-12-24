@@ -51,6 +51,9 @@ export function createBoardModules(
       warn: (fields, message) => {
         coreCtx.log.warn(fields, message);
       },
+      warnSession: (fields, message) => {
+        coreCtx.log.warn(fields, message);
+      },
     });
   const tick = options.tick ?? tickBoard;
   const boardCore = createJob({

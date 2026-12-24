@@ -7,7 +7,13 @@ import {
   type JsonSchemaValidatorResult,
 } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { OPERATIONS, ERRORS, renderMcpError, type Operation } from '@spur-board/contracts';
+import {
+  OPERATIONS,
+  ERRORS,
+  isRemoteAgentCredential,
+  renderMcpError,
+  type Operation,
+} from '@spur-board/contracts';
 import { z } from 'zod';
 import { requestOperation } from './client.ts';
 import { loadClientConfig, type ClientConfig } from './config.ts';
@@ -113,7 +119,8 @@ export function createMcpServer(
     readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
   ) as { version: string };
   const server = new McpServer({ name: 'spur-board', version });
-  const agent = Boolean(env['SPUR_SESSION']);
+  // A remote agent credential is a session's identity, as SPUR_SESSION is.
+  const agent = Boolean(env['SPUR_SESSION']) || isRemoteAgentCredential(env['BOARD_TOKEN'] ?? '');
   const verdicts = memoryVerdictCache();
   /** Addresses whose daemon served a different catalog; each call probes before sending. */
   const mismatched = new Map<string, { clientVersion: string; serverVersion: string }>();

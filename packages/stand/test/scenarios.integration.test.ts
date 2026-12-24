@@ -432,6 +432,7 @@ describe('scenarios', () => {
       'spur-turn-stall',
       'session-provider',
       'two-session-sources',
+      'remote-agent',
       'hold-outside-answer',
       'hold-wrong-mode',
       'hold-ticket-comment',
@@ -2529,6 +2530,49 @@ describe('dispatcher scenarios', () => {
         },
       ]);
       expect(notices).toEqual([{ turn_id: expect.any(Number) as unknown }]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'remote-agent: the provider session works through Dev with its remote agent credential only',
+    async () => {
+      await up();
+      const { scenario } = await seed('remote-agent');
+      expect(scenario.sessions).toEqual({ remote: 'prov-1' });
+      const { remoteAgentsUrl, daemonUrl } = current();
+      expect(remoteAgentsUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(remoteAgentsUrl).not.toBe(daemonUrl);
+      // The documented mac of the stand credential, computed outside the code.
+      const mac = 'gRF1-9vHSGgkl6DA2uyBOFYNtJhR452Q64VV1S0uv1o';
+      const credential = `sbra_prov-1.${mac}`;
+      const inbox = (url: string, headers: Record<string, string>) =>
+        fetch(`${url}/v1/ops/inbox.get`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ input: {} }),
+        });
+      const bearer = { authorization: `Bearer ${credential}` };
+      expect((await inbox(remoteAgentsUrl ?? '', bearer)).status).toBe(200);
+      expect((await inbox(daemonUrl, bearer)).status).toBe(403);
+      expect((await inbox(remoteAgentsUrl ?? '', { 'x-board-session': 'prov-1' })).status).toBe(
+        403,
+      );
+      const { task } = await op<{ task: { column: string } }>(current(), 'task.get', {
+        task: 'stand-org/board#1',
+      });
+      expect(task.column).toBe('review');
+      const { events } = await op<{ events: { kind: string; actor: string }[] }>(
+        current(),
+        'task.history',
+        { task: 'stand-org/board#1' },
+      );
+      const remote = events.filter(({ actor }) => actor.startsWith('agent:stand-remote/'));
+      expect(remote.length).toBeGreaterThan(0);
+      expect(new Set(remote.map(({ actor }) => actor))).toEqual(
+        new Set(['agent:stand-remote/prov-1']),
+      );
+      expect(readFileSync(join(current().home, 'logs', 'daemon.log'), 'utf8')).not.toContain(mac);
     },
     TIMEOUT,
   );

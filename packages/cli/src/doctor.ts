@@ -205,6 +205,21 @@ function loopbackOrigin(origin: string): boolean {
   return LOOPBACK.check(host, host.includes(':') ? 'ipv6' : 'ipv4');
 }
 
+/**
+ * Warns about a remote agents listener on any address but loopback, from config alone: every
+ * operation runs there with a session's grants, so only a tunnel or a forward should reach it.
+ */
+function remoteAgentsBindCheck(config: Config): DoctorCheck {
+  const id = 'remoteAgents.bind';
+  const { bind, port } = config.remoteAgents;
+  if (port === undefined || LOOPBACK.check(bind, isIPv6(bind) ? 'ipv6' : 'ipv4'))
+    return result(id, true, '');
+  return warning(
+    id,
+    `remoteAgents.bind ${bind} is not loopback, and the remote agents listener serves every operation over plain HTTP. Bind 127.0.0.1 and reach it through an SSH tunnel or a forward on the same port, or bind the address of one trusted network only.`,
+  );
+}
+
 /** Warns about an integration listener reachable beyond one trusted network, from config alone. */
 function integrationsBindCheck(config: Config, webOrigin: string | undefined): DoctorCheck {
   const id = 'integrations.bind';
@@ -741,6 +756,7 @@ export async function runDoctor(
         ),
   );
   checks.push(integrationsBindCheck(config, webOrigin));
+  checks.push(remoteAgentsBindCheck(config));
   // From config.yaml: the running daemon reads the key at start (`board config get` shows its value).
   checks.push({
     ...result('projects.checksGate', true, ''),

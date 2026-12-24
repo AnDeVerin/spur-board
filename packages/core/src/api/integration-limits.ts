@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { Server } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { renderHttpProblem, type Config } from '@spur-board/contracts';
 
-type Limits = Config['integrations']['limits'];
+/** The limits the buckets read; the remote agents listener maps its own limits onto them. */
+type Limits = Pick<
+  Config['integrations']['limits'],
+  'integrationRequestsPerMinute' | 'integrationConcurrent' | 'sourceRequestsPerMinute'
+>;
 interface Clock {
   now(): number;
 }
@@ -80,6 +84,69 @@ export function createIntegrationLimits(limits: Limits, clock: Clock): Integrati
       if (running > 0) inFlight.set(name, running);
       else inFlight.delete(name);
     },
+  };
+}
+
+/** Per request: whether its connection closed, and the key whose slot it holds. */
+export interface RequestSlot {
+  closed: boolean;
+  key: string | undefined;
+  /** The connection the request came on, once it holds a slot. */
+  socket?: Socket;
+}
+
+export interface RequestSlots {
+  /**
+   * The slot state of a new request; call it before any await, so a client that goes away before
+   * admission takes no slot.
+   */
+  track(response: ServerResponse): RequestSlot;
+  /** Records an admitted request's slot of `key` on its connection. */
+  hold(slot: RequestSlot, socket: Socket, key: string): void;
+  /** Frees the request's slot once, whether it was answered or its client went away first. */
+  release(slot: RequestSlot | undefined): void;
+}
+
+/**
+ * Releases each admitted request's slot exactly once: from `onResponse`, the response's `close`
+ * or the socket's `close`. A pipelined answer still queued behind another one emits neither
+ * `finish` nor `close` when the connection goes away, so the socket's own `close` releases them;
+ * one listener per socket, however many requests it carries.
+ */
+export function createRequestSlots(limiter: Pick<IntegrationLimits, 'release'>): RequestSlots {
+  const open = new WeakMap<Socket, Set<RequestSlot>>();
+
+  function release(slot: RequestSlot | undefined): void {
+    if (slot?.key === undefined) return;
+    limiter.release(slot.key);
+    slot.key = undefined;
+    if (slot.socket !== undefined) open.get(slot.socket)?.delete(slot);
+  }
+
+  return {
+    track(response) {
+      const slot: RequestSlot = { closed: false, key: undefined };
+      response.once('close', () => {
+        slot.closed = true;
+        release(slot);
+      });
+      return slot;
+    },
+    hold(slot, socket, key) {
+      let held = open.get(socket);
+      if (held === undefined) {
+        const created = new Set<RequestSlot>();
+        held = created;
+        open.set(socket, created);
+        socket.once('close', () => {
+          for (const entry of created) release(entry);
+        });
+      }
+      held.add(slot);
+      slot.key = key;
+      slot.socket = socket;
+    },
+    release,
   };
 }
 
