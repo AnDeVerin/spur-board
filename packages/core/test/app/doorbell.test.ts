@@ -1422,6 +1422,16 @@ describe('role addressed doorbells', () => {
     );
     expect(await reconcile()).toBe(1);
     expect(await doorbells(ctx)).toHaveLength(1);
+
+    // An exhausted series opens one only for a new recipient.
+    await setNotification({ exhausted_at: at });
+    expect(await reconcile()).toBe(0);
+    await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: at });
+    expect(await reconcile()).toBe(0);
+    await addSession(ctx, 'worker-2', 'web');
+    await addLink(ctx, 2, 'worker-2', 'worker');
+    expect(await reconcile()).toBe(1);
+    expect(await doorbells(ctx)).toHaveLength(2);
   });
 });
 
@@ -3190,6 +3200,197 @@ describe('turns', () => {
         item_key: 'worker_not_reading:block:1:worker',
       }),
     ]);
+  });
+
+  /** The doorbell events of N1 in journal order. */
+  async function doorbellEvents(ctx: Board) {
+    const rows = await ctx.store.db
+      .selectFrom('event')
+      .select(['kind', 'payload'])
+      .where('kind', 'in', ['doorbell_undelivered', 'doorbell_rung'])
+      .orderBy('id')
+      .execute();
+    return rows.map((row) => ({ kind: row.kind, payload: JSON.parse(row.payload) as unknown }));
+  }
+
+  async function replaceWorker(ctx: Board) {
+    await addSession(ctx, 'worker-2', 'web');
+    await addLink(ctx, 2, 'worker-2', 'worker');
+  }
+
+  it('rings a new worker from ring 1 after the turn series ran out', async () => {
+    const ctx = await setup({ config: policyBoard('none') });
+    await open(ctx);
+    await exhaust(ctx);
+    expect(sessionsRung(ctx)).toEqual(['worker-1', 'worker-1', 'worker-1']);
+    await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await replaceWorker(ctx);
+    await step(ctx);
+
+    expect(ctx.sent.at(-1)).toEqual({
+      session: 'worker-2',
+      text: `${KEY} turn T1: check board inbox (N1-1)`,
+    });
+    expect(ctx.keys.at(-1)).toBe('doorbell:1:worker-2:1:s1');
+    expect(await items(ctx)).toEqual([
+      expect.objectContaining({
+        kind: 'worker_not_reading',
+        raise_no: 1,
+        cleared_at: ctx.now().toISOString(),
+      }),
+    ]);
+    expect(await events(ctx, 'from_you_cleared')).toEqual([
+      expect.objectContaining({ actor: 'system' }),
+    ]);
+    expect((await doorbellEvents(ctx)).slice(-2)).toEqual([
+      {
+        kind: 'doorbell_undelivered',
+        payload: expect.objectContaining({ doorbell: 'N1' }) as unknown,
+      },
+      { kind: 'doorbell_rung', payload: { doorbell: 'N1', addressee: 'worker', attempt: 1 } },
+    ]);
+    expect(await notices(ctx)).toEqual([
+      expect.objectContaining({ rings: 1, recipient_session: 'worker-2', exhausted_at: null }),
+    ]);
+    const opened = await ctx.store.db
+      .selectFrom('event')
+      .select('id')
+      .where('kind', '=', 'turn_opened')
+      .execute();
+    expect(opened).toHaveLength(1);
+
+    for (const [pause, ring] of [
+      [120_000, 2],
+      [300_000, 3],
+    ] as const) {
+      ctx.advance(pause);
+      await step(ctx);
+      expect(ctx.sent.at(-1)).toEqual({
+        session: 'worker-2',
+        text: `${KEY} turn T1: check board inbox (N1-${String(ring)})`,
+      });
+    }
+    ctx.advance(900_000);
+    await step(ctx);
+    expect(ctx.sent).toHaveLength(6);
+    expect((await items(ctx)).slice(1)).toEqual([
+      expect.objectContaining({
+        raise_no: 2,
+        cleared_at: null,
+        text: `worker worker-2 is not reading turn T1 on ${KEY}`,
+      }),
+    ]);
+  });
+
+  it('keeps an exhausted turn series with no recipient until a new worker appears', async () => {
+    const ctx = await setup({ config: policyBoard('none') });
+    await open(ctx);
+    await exhaust(ctx);
+    const [ended] = await notices(ctx);
+    expect(ended).toMatchObject({ recipient_session: 'worker-1', rings: 3 });
+    expect(ended?.exhausted_at).not.toBeNull();
+    await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    // A due block opens the doorbell job's transaction.
+    await workerBlock(ctx.store);
+    ctx.advance(1000);
+    await step(ctx);
+    expect((await notices(ctx))[0]).toEqual(ended);
+    expect(ctx.sent).toHaveLength(3);
+    expect(await items(ctx)).toEqual([expect.objectContaining({ cleared_at: null })]);
+
+    await replaceWorker(ctx);
+    await step(ctx);
+    expect(ctx.sent).toContainEqual({
+      session: 'worker-2',
+      text: `${KEY} turn T1: check board inbox (N1-1)`,
+    });
+    expect((await notices(ctx))[0]).toMatchObject({
+      recipient_session: 'worker-2',
+      exhausted_at: null,
+    });
+  });
+
+  // An exhausted series restarts only in the pass that rings the new worker: a busy one changes
+  // nothing, so its ending leaves the item raised and does not hand a fresh series back to A.
+  it.each(
+    (['turn', 'block', 'answer'] as const).flatMap((kind) =>
+      (['idle', 'ends, A ended', 'ends, A live'] as const).map((then) => ({ kind, then })),
+    ),
+  )('keeps an exhausted $kind series while its new worker is busy; then $then', async (row) => {
+    const ctx = await setup({ config: policyBoard('none') });
+    if (row.kind === 'turn') await open(ctx);
+    else if (row.kind === 'block') await workerBlock(ctx.store);
+    else {
+      const asked = await ctx.apply(ctx.ops.ask, { task: KEY, text: 'Which?' }, worker, 'ask');
+      await ctx.apply(ctx.ops.answer, { block: asked.block.id, text: 'v2' }, 'operator');
+    }
+    await exhaust(ctx);
+    const sent = ctx.sent.length;
+    const notice = async () => {
+      const found = (await notices(ctx)).find((n) => n.kind === row.kind);
+      if (found === undefined) throw new Error(`no ${row.kind} notification`);
+      return found;
+    };
+    const item = async () => (await items(ctx)).find((i) => i.raise_no === 1);
+    const ended = await notice();
+    expect(ended.exhausted_at).not.toBeNull();
+    expect((await item())?.cleared_at).toBeNull();
+    let transactions = 0;
+    const counted: Store = {
+      ...ctx.store,
+      transaction(fn) {
+        transactions += 1;
+        return ctx.store.transaction(fn);
+      },
+    };
+    const unchanged = async () => {
+      transactions = 0;
+      ctx.advance(1000);
+      await reconcileDueDoorbells(counted, ctx.config, ctx.now());
+      await ctx.sender.tick();
+      expect(transactions).toBe(0);
+      expect(ctx.sent).toHaveLength(sent);
+      expect(await notice()).toEqual(ended);
+      expect((await item())?.cleared_at).toBeNull();
+    };
+
+    if (row.then !== 'ends, A live')
+      await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await replaceWorker(ctx);
+    // The newest link wins while both live, so worker-2 is the selected recipient.
+    await ctx.store.db
+      .updateTable('link')
+      .set({ created_at: ctx.now().toISOString() })
+      .where('session_id', '=', 'worker-2')
+      .execute();
+    await health(ctx, 'worker-2', 'web', 'working', ctx.now());
+    await unchanged();
+
+    if (row.then === 'idle') {
+      await health(ctx, 'worker-2', 'web', 'waiting', ctx.now());
+      ctx.advance(1000);
+      await step(ctx);
+      expect(ctx.sent.at(-1)?.session).toBe('worker-2');
+      expect(ctx.sent.at(-1)?.text).toMatch(new RegExp(`\\(N${String(ended.id)}-1\\)$`));
+      expect((await item())?.cleared_at).toBe(ctx.now().toISOString());
+      return;
+    }
+    await setSession(ctx, 'worker-2', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await unchanged();
+  });
+
+  it('keeps an exhausted orchestrator turn series on a new orchestrator session', async () => {
+    const ctx = await setup({ config: policyBoard('qa') });
+    await addSession(ctx, 'qa-1', 'qa');
+    await open(ctx);
+    await exhaust(ctx);
+    expect(sessionsRung(ctx)).toEqual(['qa-1', 'qa-1', 'qa-1']);
+    await setSession(ctx, 'qa-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await addSession(ctx, 'qa-2', 'qa', { firstSeen: 1 });
+    ctx.advance(1000);
+    await step(ctx);
+    expect(sessionsRung(ctx)).toEqual(['qa-1', 'qa-1', 'qa-1']);
+    expect(await items(ctx)).toEqual([expect.objectContaining({ cleared_at: null })]);
   });
 
   it('holds the first ring of a turn its own recipient opened and sends none once acked', async () => {
