@@ -54,9 +54,11 @@ the rerun's new run on the head (its next poll, a submit's own read or `--refres
 counts as running. A submit while it still reads red is accepted and, once confirmed, opens a new
 Dev turn at once. So keep the turn, without `board wait`: work on what the pull request has (new
 reviews, unresolved threads) and submit once `board task <task> --refresh --why` no longer lists
-`checks_red`. A pushed fix still follows the rule above. A wait ends only on its time or the
-operator's end, both of which ring you, or on a submit, a close, a take or a new wait; a finished
-check or a review posted while you hold the turn neither ends it nor rings you.
+`checks_red`. A pushed fix still follows "submit the head and stop" in
+[Start a wait](#start-a-wait). A wait ends on its time or the operator's end, both of which ring
+you, or without a ring on a submit, a close, a take, a new wait or the end of your session
+([wait ends](how-board-works-wait-ends.md)); a finished check or a review posted while you hold
+the turn neither ends it nor rings you.
 
 ## While it waits
 
