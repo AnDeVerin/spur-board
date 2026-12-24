@@ -73,4 +73,9 @@
   `clock +20m`, Spur with `fake spur fail refuse` then `clock +40m`. Never `poll` while a source
   should stay blind: a poll starts a new runner and restarts its stale window; wait on
   `status --json` `sources[].blindReason` and tick with `clock +1s`.
+- `remote-agent`: the fake provider's `stand-remote` is the dispatcher board's only worker
+  project, and the remote agents listener is on (`remoteAgentsUrl`). `prov-1` took issue 1
+  through Dev with only its credential `sbra_prov-1.gRF1-9vHSGgkl6DA2uyBOFYNtJhR452Q64VV1S0uv1o`
+  (secret `SESSION_SOURCE_AGENT_SECRET_PROVIDER`): issue 1 waits in Review, its question open.
+  Drive it as `docs/contributing/qa-stand.md` shows, always with `env -u SPUR_SESSION`.
 - The reviews flow scenarios: `references/scenarios-reviews.md`.

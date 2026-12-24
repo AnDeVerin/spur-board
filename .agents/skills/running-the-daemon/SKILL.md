@@ -52,6 +52,8 @@ description: Rules for packages/daemon/ - modules, config and secrets, logging a
 Read references/http.md for startup, authentication, operation registry and request logging.
 Read references/integration-listener.md for the integration listener: bind, Host, limits and the
 stream contract.
+Read references/remote-agents-listener.md for the remote agents listener: routes, credential,
+limits and close.
 
 ## Scheduling and shutdown
 
