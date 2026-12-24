@@ -52,8 +52,9 @@ On a Dev turn whose reason names `checks_red`, under any `projects[].checksGate`
 the red check on the same head instead of pushing: the failed result counts until the Board reads
 the rerun's new run on the head (its next poll, a submit's own read or `--refresh`). Then a failed
 or timed-out check of a workflow run, or a cancelled required one, follows that run: running until
-its job reports, then the job's result; if the run finishes without that check, the failure
-stands: fix it and push. Other red results, such as a commit status, stay red until the rerun's
+its job reports, then the job's result. Once the run has finished and the Dev gate still has
+`checks_red` (the job failed again, or the run had no such check), the failure stands: fix it and
+push. Other red results, such as a commit status, stay red until the rerun's
 own result shows. A submit while it still reads red is accepted and, once confirmed, opens a new
 Dev turn at once. So keep the turn, without `board wait`: work on what the pull request has (new
 reviews, unresolved threads) and submit once the Dev gate in `board task <task> --refresh --why`

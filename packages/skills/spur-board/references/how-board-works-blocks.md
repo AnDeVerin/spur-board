@@ -12,8 +12,9 @@ key exactly as `board inbox` prints it (`owner/repo#12`, `PROJ-12`), else `not_f
 `board task`, `board task history`, `board hold`, `board move`, `board order`, `board link`,
 `board unlink`, `board task add`, `board review take`, `board review round` and a shadow
 `board submit <task>` also take `repo#12`, a GitHub Issues tracker's repo without its owner. A
-reviews task's short key reaches its pull request only when no tracker takes that repo name, and
-`board link` and `board task add` never take it: give a reviews task its full key.
+reviews task's short key reaches its pull request only when no tracker takes that repo name: give
+a reviews task its full key. `board link` and `board task add` take a tracker task only, never a
+reviews task, whatever the key form.
 
 A `code` block goes to the worker; `dependency` or `external` block stays with
 its author's role. Escalation: column orchestrator to curator to
