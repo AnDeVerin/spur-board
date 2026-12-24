@@ -90,6 +90,8 @@ export function createOutboxModule(
     spur?: SpurPort;
     /** The fetch of the session send port built from the loaded config when `spur` is absent. */
     fetch?: typeof fetch;
+    /** The board's release, sent to session providers by that send port. */
+    productVersion?: string;
     tickMs?: number;
     jitterMs?: number;
   } = {},
@@ -107,6 +109,7 @@ export function createOutboxModule(
     options.spur ??
     createSessionSendPort(ctx.config, ctx.secrets, {
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.productVersion === undefined ? {} : { productVersion: options.productVersion }),
       // A failed read is not kept: the next send reads again.
       boardId: () =>
         (boardId ??= readBoardId(ctx.store).catch((err: unknown) => {

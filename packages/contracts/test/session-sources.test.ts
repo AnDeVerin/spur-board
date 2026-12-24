@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOARD_VERSION_HEADER,
   acceptsSession,
   configSchema,
   isRemoteAgentCredential,
@@ -50,6 +51,16 @@ describe('session sources', () => {
     ],
     digest: { tz: 'Europe/Berlin' },
   });
+  /** `config` with every extra source at `auth: none`. */
+  const none = {
+    adapters: {
+      ...config.adapters,
+      sessionSources: config.adapters.sessionSources.map((source) => ({
+        ...source,
+        auth: 'none' as const,
+      })),
+    },
+  };
 
   it('lists the one Spur session source with its address and interval', () => {
     const only = { id: 'spur', baseUrl: 'http://127.0.0.1:4310/spur/', intervalMs: 20_000 };
@@ -172,35 +183,51 @@ describe('session sources', () => {
       SESSION_SOURCE_TOKEN_PROVIDER: token,
       SESSION_SOURCE_TOKEN_FAR: 'b'.repeat(40),
     };
-    expect(sessionSourceHeaders(config, 'spur', secrets)).toEqual({ ok: true, value: {} });
-    expect(sessionSourceHeaders(config, 'sessions:provider', secrets)).toEqual({
+    expect(sessionSourceHeaders(config, 'spur', secrets, undefined)).toEqual({
+      ok: true,
+      value: {},
+    });
+    expect(sessionSourceHeaders(config, 'sessions:provider', secrets, undefined)).toEqual({
       ok: true,
       value: { Authorization: `Bearer ${token}` },
     });
-    const none = {
-      adapters: {
-        ...config.adapters,
-        sessionSources: config.adapters.sessionSources.map((source) => ({
-          ...source,
-          auth: 'none' as const,
-        })),
-      },
-    };
-    expect(sessionSourceHeaders(none, 'sessions:provider', secrets)).toEqual({
+    expect(sessionSourceHeaders(none, 'sessions:provider', secrets, undefined)).toEqual({
       ok: true,
       value: {},
     });
   });
 
-  it('refuses a missing or short token naming the key, not the value', () => {
-    const short = 'c'.repeat(31);
-    expect(sessionSourceHeaders(config, 'sessions:provider', {})).toEqual({
+  it('names the board release to every provider, with or without a token, and never to Spur', () => {
+    const token = 'a'.repeat(32);
+    const secrets = { SESSION_SOURCE_TOKEN_PROVIDER: token };
+    expect(BOARD_VERSION_HEADER).toBe('x-board-version');
+    expect(sessionSourceHeaders(config, 'spur', secrets, '1.2.3')).toEqual({ ok: true, value: {} });
+    expect(sessionSourceHeaders(config, 'sessions:provider', secrets, '1.2.3')).toEqual({
+      ok: true,
+      value: { Authorization: `Bearer ${token}`, 'x-board-version': '1.2.3' },
+    });
+    expect(sessionSourceHeaders(none, 'sessions:provider', {}, '1.2.3')).toEqual({
+      ok: true,
+      value: { 'x-board-version': '1.2.3' },
+    });
+    expect(sessionSourceHeaders(config, 'sessions:provider', {}, '1.2.3')).toEqual({
       ok: false,
       error: 'SESSION_SOURCE_TOKEN_PROVIDER is not set in secrets.env',
     });
-    const result = sessionSourceHeaders(config, 'sessions:provider', {
-      SESSION_SOURCE_TOKEN_PROVIDER: short,
+  });
+
+  it('refuses a missing or short token naming the key, not the value', () => {
+    const short = 'c'.repeat(31);
+    expect(sessionSourceHeaders(config, 'sessions:provider', {}, undefined)).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER is not set in secrets.env',
     });
+    const result = sessionSourceHeaders(
+      config,
+      'sessions:provider',
+      { SESSION_SOURCE_TOKEN_PROVIDER: short },
+      '1.2.3',
+    );
     expect(result).toEqual({
       ok: false,
       error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env is shorter than 32 characters',
@@ -213,9 +240,12 @@ describe('session sources', () => {
     ['a leading space', ` ${'d'.repeat(32)}`],
     ['an inner tab', `${'d'.repeat(16)}\t${'d'.repeat(16)}`],
   ])('refuses a token with %s, naming the key, not the value', (_name, token) => {
-    const result = sessionSourceHeaders(config, 'sessions:provider', {
-      SESSION_SOURCE_TOKEN_PROVIDER: token,
-    });
+    const result = sessionSourceHeaders(
+      config,
+      'sessions:provider',
+      { SESSION_SOURCE_TOKEN_PROVIDER: token },
+      '1.2.3',
+    );
     expect(result).toEqual({
       ok: false,
       error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env contains whitespace',

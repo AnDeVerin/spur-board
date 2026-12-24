@@ -38,14 +38,13 @@ export function spurSendRequest(
   };
 }
 
-/** `text` with every secret header value of `headers` replaced, so an echoed token stays out. */
+/**
+ * `text` with the token of the `Authorization` header in `headers` replaced, so an echoed token
+ * stays out; the other header values, such as the board's release, are not secret.
+ */
 function scrub(text: string, headers: Readonly<Record<string, string>>): string {
-  let out = text;
-  for (const value of Object.values(headers)) {
-    const secret = value.replace(/^Bearer /, '');
-    if (secret.length > 0) out = out.replaceAll(secret, '[Redacted]');
-  }
-  return out;
+  const secret = (headers['Authorization'] ?? '').replace(/^Bearer /, '');
+  return secret.length > 0 ? text.replaceAll(secret, '[Redacted]') : text;
 }
 
 /**
@@ -129,8 +128,8 @@ export function createSpurPort(options: {
  * Send a doorbell to the API of the session's own session source (`createSpurPort`); a source
  * the config does not name fails the send with a plain error, so the sender retries it. A
  * session provider gets its own token from `secrets` and `Idempotency-Key: <board id>:<outbox
- * key>`, unique per Board and message; without a usable token nothing is sent and the send
- * throws `SessionSourceAuthError`.
+ * key>`, unique per Board and message, and `x-board-version: <productVersion>`; without a usable
+ * token nothing is sent and the send throws `SessionSourceAuthError`.
  */
 export function createSessionSendPort(
   config: Pick<Config, 'adapters'>,
@@ -140,16 +139,18 @@ export function createSessionSendPort(
     fetch?: typeof fetch;
     /** This Board's id (`readBoardId`); it prefixes a provider's key, and Spur sends never ask. */
     boardId?: () => Promise<string>;
+    /** The board's release, sent to a session provider in `x-board-version`. */
+    productVersion?: string;
   } = {},
 ): SpurPort {
-  const { boardId, ...portOptions } = options;
+  const { boardId, productVersion, ...portOptions } = options;
   return {
     send(session, text, source, key) {
       const target = sessionSource(config, source);
       if (target === undefined)
         return Promise.reject(new Error(`Unknown session source ${source}`));
       const label = sessionSourceLabel(target.id);
-      const headers = sessionSourceHeaders(config, target.id, secrets);
+      const headers = sessionSourceHeaders(config, target.id, secrets, productVersion);
       if (!headers.ok)
         return Promise.reject(
           new SessionSourceAuthError(`${label} send not made: ${headers.error}`),

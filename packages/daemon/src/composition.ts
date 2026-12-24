@@ -173,6 +173,7 @@ export function createDaemonModules(
     core,
     ...(ports.startAdapters === undefined ? {} : { startAdapters: ports.startAdapters }),
     ...(ports.tick === undefined ? {} : { tick: ports.tick }),
+    ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
     onTick: () => {
       lastDispatchAt = new Date(board.clock.now()).toISOString();
       notifier.watchdog();
@@ -188,6 +189,7 @@ export function createDaemonModules(
   const outbox = createOutboxModule(ctxFor('outbox'), gateway, {
     ...(ports.spur === undefined ? {} : { spur: ports.spur }),
     ...(ports.sessionFetcher === undefined ? {} : { fetch: ports.sessionFetcher }),
+    ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
   });
   if (gateway !== undefined)
     entries.push({
@@ -262,6 +264,7 @@ export function createDaemonModules(
         runOperation,
         instance,
         ...(ports.sessionFetcher === undefined ? {} : { fetcher: ports.sessionFetcher }),
+        ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
         ...(ports.afterOperation === undefined ? {} : { afterOperation: ports.afterOperation }),
         ...(ports.onRemoteAgentsListening === undefined
           ? {}

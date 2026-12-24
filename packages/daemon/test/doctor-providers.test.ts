@@ -19,7 +19,7 @@ afterEach(closeStores);
 describe('provider doctor checks', () => {
   it('passes every provider check and sends each source its own token', async () => {
     const { seen, fetcher } = providerFetch();
-    const checks = await providerChecks(context(twoSources), fetcher, 5_000);
+    const checks = await providerChecks(context(twoSources), fetcher, 5_000, '1.2.3');
     expect(checks).toEqual(
       ['provider.api', 'provider.token', 'provider.contract', 'provider.send'].map((id) => ({
         id,
@@ -31,6 +31,7 @@ describe('provider doctor checks', () => {
     for (const request of seen) {
       const token = request.url.host === '127.0.0.1:4410' ? TOKEN_A : TOKEN_B;
       expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
+      expect(request.headers.get('x-board-version')).toBe('1.2.3');
       expect(request.redirect).toBe('manual');
     }
     expect(seen.map(({ method, url }) => `${method} ${url.href}`).sort()).toEqual([
@@ -106,10 +107,11 @@ describe('provider doctor checks', () => {
       [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-', auth: 'none' }],
       {},
     );
-    const checks = await providerChecks(ctx, fetcher, 5_000);
+    const checks = await providerChecks(ctx, fetcher, 5_000, '1.2.3');
     expect(checks.every((check) => check.status === 'pass')).toBe(true);
     expect(seen.map(({ url }) => url.port)).toEqual(['4410', '4410', '4410']);
     expect(seen.every(({ headers }) => headers.get('authorization') === null)).toBe(true);
+    expect(seen.every(({ headers }) => headers.get('x-board-version') === '1.2.3')).toBe(true);
   });
 
   it('passes the send probe on a second run too', async () => {

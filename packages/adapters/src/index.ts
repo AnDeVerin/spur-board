@@ -47,6 +47,8 @@ export interface StartAdaptersOptions {
   onSpurNotice?: (notice: SpurNotice) => void | Promise<void>;
   oneShot?: boolean;
   jiraSearchMethod?: 'GET';
+  /** The board's release, sent to every session provider; absent in dev tools. */
+  productVersion?: string;
 }
 
 function blindSource(
@@ -168,7 +170,7 @@ export function startAdapters(
     entries: [
       ...entries,
       ...sessionSources(config).map((source) => {
-        const headers = sessionSourceHeaders(config, source.id, secrets);
+        const headers = sessionSourceHeaders(config, source.id, secrets, options.productVersion);
         if (!headers.ok) {
           return { adapter: blindSource(source.id, source.intervalMs, headers.error) };
         }

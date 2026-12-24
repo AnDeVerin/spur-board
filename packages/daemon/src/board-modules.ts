@@ -20,6 +20,8 @@ interface BoardModuleOptions {
   tick?: typeof tickBoard;
   /** Called only after a tick resolves; a failed or stalled tick never calls it. */
   onTick?: () => void;
+  /** The board's release, sent to every session provider the runner polls. */
+  productVersion?: string;
 }
 
 /**
@@ -109,6 +111,9 @@ export function createBoardModules(
               if (notice.kind === 'restart') adapterCtx.log.info('spur restarted');
               else await core.notice(notice.kind, notice.value);
             },
+            ...(options.productVersion === undefined
+              ? {}
+              : { productVersion: options.productVersion }),
           };
           runner = (options.startAdapters ?? startAdapters)(
             adapterCtx.config,

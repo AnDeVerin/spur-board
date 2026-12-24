@@ -2494,16 +2494,38 @@ describe('fake Spur in a running stand', () => {
     const manifest = await up();
     expect((await control(manifest, '/seed', { scenario: 'session-provider' })).status).toBe(200);
     const seeded = stand?.manifest() ?? manifest;
+    let version = '';
     for (let run = 0; run < 2; run++) {
       const response = await fetch(`${seeded.daemonUrl}/v1/doctor`);
       expect(response.status).toBe(200);
-      const { checks } = (await response.json()) as { checks: { id: string; status: string }[] };
+      const report = (await response.json()) as {
+        version: string;
+        checks: { id: string; status: string }[];
+      };
+      const { checks } = report;
+      if (run === 0) version = report.version;
       const byId = new Map(checks.map((check) => [check.id, check.status]));
       for (const id of ['provider.api', 'provider.token', 'provider.contract', 'provider.send'])
         expect(byId.get(id), id).toBe('pass');
       expect(byId.get('provider.plain_http')).toBe('warning');
       expect(byId.get('spur.version')).toBe('pass');
     }
+    // The probes name the board's release, the report's `version`, to the provider.
+    const probes = (
+      (await control(seeded, '/fake', { system: 'provider', verb: 'inspect', args: {} })).body as {
+        requests: { method: string; path: string; route: string; boardVersion?: string }[];
+      }
+    ).requests.filter(
+      ({ route, path }) =>
+        route === 'info' ||
+        route === 'list' ||
+        path === '/sessions/prov-spur-board-doctor-probe/send',
+    );
+    expect(probes.map(({ route }) => route)).toEqual(
+      expect.arrayContaining(['info', 'list', 'send']),
+    );
+    expect(version).not.toBe('');
+    expect(probes.filter(({ boardVersion }) => boardVersion !== version)).toEqual([]);
     const wrong = 'wrong-token-wrong-token-wrong-token';
     const set = { system: 'provider', verb: 'token', args: { value: wrong } };
     expect((await control(seeded, '/fake', set)).status).toBe(200);
