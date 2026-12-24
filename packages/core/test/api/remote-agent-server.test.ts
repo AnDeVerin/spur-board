@@ -107,7 +107,8 @@ describe('remote agents listener', () => {
       expect(refused.statusCode).toBe(403);
       expect(refused.json<{ hint: string }>().hint).toContain('unset SPUR_SESSION');
     }
-    // Not checked here at all: an operator or integration token is never verified.
+    // Bearers of other shapes get the one refusal; an approved operator token is checked in
+    // packages/daemon/test/remote-agent-module.test.ts.
     expectSameAnswer([
       await call(bearer('operator-secret')),
       await call(bearer('integration-secret-value')),

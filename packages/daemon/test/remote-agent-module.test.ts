@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -141,6 +141,28 @@ async function approvedIntegration(store: Store, config: Config): Promise<void> 
     .execute();
 }
 
+/** A fresh operator token value, so no literal looks like a committed secret. */
+const OPERATOR_SECRET = randomUUID();
+
+/** Requests an operator token and approves it with a test-side update. */
+async function approvedOperator(store: Store, config: Config): Promise<void> {
+  await requestToken(
+    store,
+    config,
+    {
+      name: 'desk',
+      folder: '/work/desk',
+      host: 'local',
+      hash: createHash('sha256').update(OPERATOR_SECRET).digest('hex'),
+    },
+    new Date(),
+  );
+  await store.db
+    .updateTable('operator_token')
+    .set({ status: 'approved', approved_at: new Date().toISOString() })
+    .execute();
+}
+
 describe('remote agents module', () => {
   it('registers no module without remoteAgents.port', async () => {
     expect((await entriesFor(remoteConfig())).map(({ name }) => name)).not.toContain(
@@ -184,6 +206,19 @@ describe('remote agents module', () => {
     // And the integration token, accepted on its own listener, is not one here.
     expect((await status(integrations, bearer(INTEGRATION_SECRET))).status).toBe(200);
     expect((await status(remote, bearer(INTEGRATION_SECRET))).status).toBe(403);
+  });
+
+  it('refuses an approved operator token that the agent API accepts', async () => {
+    const config = remoteConfig({ port: 0 });
+    const { daemon, remote } = await start({ config });
+    await approvedOperator(daemon.store, config);
+    expect((await status(daemon.address, bearer(OPERATOR_SECRET))).status).toBe(200);
+    const refused = await status(remote, bearer(OPERATOR_SECRET));
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'forbidden' });
+    // Beside a valid credential nothing changes: only one bearer goes in a request, and it counts.
+    expect((await status(remote, bearer(CREDENTIAL))).status).toBe(200);
+    expect((await status(remote, bearer(OPERATOR_SECRET))).status).toBe(403);
   });
 
   it('logs no credential or secret', async () => {
