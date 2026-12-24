@@ -211,7 +211,9 @@ replaced keeps its old `changedAt` and `changedIn`; any other file takes the tim
 this install. So the files whose `changedAt` equals `installedAt` are the ones that install
 changed, and a first install marks every file. `changedIn` names the release that last changed
 the file, so after a rollback or a reinstall it need not equal `version`. A stamp written before
-0.116.1 has no `files`: treat every file in that copy as changed. A session does not reload new
+0.116.1 has no `files`: treat every file in that copy as changed. The next install carries each
+file it does not change over with the old stamp's `installedAt` and `version`, which name that
+earlier install, not necessarily the release that changed the file. A session does not reload new
 skill files on its own. When
 an install on a machine with `config.yaml` changes the version, `board skills install` asks the
 daemon to message each live session of a configured project that has a file changed

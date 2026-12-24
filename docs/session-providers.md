@@ -365,8 +365,8 @@ remoteAgents:
   request; with `BOARD_DAEMON_URL` set it prints one line on stderr saying the sessions were not
   asked. To tell a running agent what changed, read the install stamp of each copy: the files
   whose `changedAt` equals its `installedAt` changed in that install, every file on a first
-  install; `changedIn` names the release that last changed each file
-  ([`sessions.stale`](../TROUBLESHOOTING.md#sessionsstale)).
+  install; `changedIn` names the release that last changed each file, except after a stamp
+  written before 0.116.1 ([`sessions.stale`](../TROUBLESHOOTING.md#sessionsstale)).
 - The provider publishes the `board-worker` and `pr` links of the session itself, through its
   session list, as for any session it runs ([linking](#linking-a-session-to-a-task)).
 - The listener checks `Host` as the integration listener does: it must be the bind address, or a
