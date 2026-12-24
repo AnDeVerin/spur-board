@@ -190,13 +190,17 @@ function namedCheck(id: string, entries: (string | null)[], lead: string): Check
  * own lead. Both name the key, never its value.
  */
 function tokenCheck(findings: readonly ProviderFinding[]): Check {
-  const entries = (refused: boolean) =>
-    findings.flatMap(({ name, token }) =>
+  const group = (refused: boolean, lead: string, short: string): FixGroup => ({
+    lead,
+    short,
+    names: findings.flatMap(({ name, token }) =>
       token?.refused === refused ? [`${name} (${token.entry})`] : [],
-    );
+    ),
+    first: findings.findIndex(({ token }) => token?.refused === refused),
+  });
   const groups = [
-    { lead: TOKEN_REFUSED_LEAD, short: TOKEN_REFUSED_SHORT, names: entries(true) },
-    { lead: TOKEN_MISSING_LEAD, short: TOKEN_MISSING_SHORT, names: entries(false) },
+    group(true, TOKEN_REFUSED_LEAD, TOKEN_REFUSED_SHORT),
+    group(false, TOKEN_MISSING_LEAD, TOKEN_MISSING_SHORT),
   ].filter(({ names }) => names.length > 0);
   if (groups.length === 0) {
     return { id: 'provider.token', status: 'pass', blocking: false, fix: null };
@@ -222,6 +226,8 @@ interface FixGroup {
   /** The lead to use when the full leads do not fit; `lead` without one. */
   short?: string;
   names: readonly string[];
+  /** Where the group's first source is in config order; the later group gives up its last name. */
+  first?: number;
 }
 
 /**
@@ -229,6 +235,7 @@ interface FixGroup {
  * `DOCTOR_FIX_MAX`. It tries the full leads, then the short ones; then, with the short leads,
  * the group listing the most names, the later one on a tie, drops its last name for "and N more":
  * first while some group lists more than one name, so each group keeps a name while it can.
+ * Then the group whose first source comes later in config order gives up its last name first.
  */
 function fittedGroups(id: string, groups: readonly FixGroup[]): Check {
   const render = (short: boolean, kept: readonly number[]) =>
@@ -251,9 +258,19 @@ function fittedGroups(id: string, groups: readonly FixGroup[]): Check {
       if (fix.length <= DOCTOR_FIX_MAX) return warning(fix);
       const most = Math.max(...kept);
       if (most <= floor) break;
-      kept[kept.lastIndexOf(most)] = most - 1;
+      kept[floor === 1 ? kept.lastIndexOf(most) : latest(groups, kept)] = most - 1;
     }
   }
   const leads = groups.map(({ lead, short }) => short ?? lead).join(' ');
   return warning(leads.slice(0, DOCTOR_FIX_MAX));
+}
+
+/** The index of the group still naming a source whose first source is latest in config order. */
+function latest(groups: readonly FixGroup[], kept: readonly number[]): number {
+  let pick = -1;
+  for (const [at, { first }] of groups.entries()) {
+    const rank = first ?? at;
+    if ((kept[at] ?? 0) > 0 && (pick === -1 || rank > (groups[pick]?.first ?? pick))) pick = at;
+  }
+  return pick;
 }
