@@ -14,8 +14,9 @@ Outside Dev, a task with no linked PR closes the turn with keyed
 `board submit <turn> --reason <text>`, no SHA.
 Unseen heads, and a head GitHub still shows from before your push,
 answer `pending`: that submit is final; do not resubmit or raise a block.
-Confirm timeout: `projects[].dispatcher.submitConfirmMs`; a head still not the
-submitted one then hands the turn back with the `head_mismatch` hint.
+Confirm timeout: `projects[].dispatcher.submitConfirmMs`; if the PR still shows
+that old head past it, the turn comes back with the `head_mismatch` hint. A PR
+at any other head hands it back at once (`head moved to <sha7>`).
 
 QA on the same head holds a taken turn through upstream failures until submit or
 return. Leaving QA closes its turn; a late submit with a new key gets `turn_closed`.
