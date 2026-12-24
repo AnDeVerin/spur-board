@@ -14,16 +14,20 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
      Find the job id as `databaseId` in `gh run view <id> --json jobs`, then read the job with
      `gh run view --job <job-id> --log-failed`.
    - Any other failed job: a failure.
-3. A failure in code or tests -> reproduce with the printed `repro:` command and fix it (step 7).
-   A cancelled job gets no `repro:` line: read it with `gh run view --job <job-id> --log`, the
-   job id as in step 2.
+3. A failure in code or tests -> reproduce it and fix it (step 7). The printed `repro:` command
+   fits a job of the run itself; for an edit run's `ci-ok` it is `pnpm ci:ok`, which needs CI
+   input, so run the failed code job's own step instead (its name is the command, such as
+   `pnpm check:full --only stand`). A cancelled job gets no `repro:` line: read it with
+   `gh run view --job <job-id> --log`, the job id as in step 2.
 4. A cancel or infrastructure failure -> `gh run rerun <code-run-id> --failed`, on the run whose
    code job failed.
    - An edit run reused that code run (its `ci-ok` lines name it in step 2): wait until the code
-     rerun has passed, then rerun the latest edit run `ci:status` reports, once and as a whole:
+     rerun has finished and its code jobs, the ones the `ci-ok` lines name, passed; the code
+     run's own `ci-ok` may stay red on its old title or body, which the edit run does not read.
+     Then rerun the latest edit run `ci:status` reports, once and as a whole:
      `gh run rerun <edit-run-id>`. Its `ci-ok` judged the code run only once (`okCommand`,
      `scripts/ci.ts`).
-   - The code rerun failed or was cancelled again: go to step 3; a repeated failure stands, and an
+   - A code job failed or was cancelled again: go to step 3; a repeated failure stands, and an
      edit-run rerun would only repeat the red.
    - No edit run reused it: the code rerun alone decides; rerun nothing else.
 5. A `pr-title`, `guardrails` or `acceptance-gates` failure -> fix the title or body as `gitflow`
@@ -35,7 +39,7 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
      background, or `gh run view <run-id> --json status,conclusion`.
 7. Commit every fix made meanwhile and push once; time the body edit as `gitflow`, Commits, says.
    After a push, the Board skill's rule for a pushed head applies.
-8. No push: submit once `pnpm ci:status <N>` reports neither a failure nor a cancel and the `dev`
-   entry of `why.gates` in `board task <task> --refresh --why` has no `checks_red` condition.
-   Read that entry, not the turn's own reason
+8. No push: submit once the `dev` entry of `why.gates` in `board task <task> --refresh --why` has
+   no `checks_red` condition. Read that entry, not the turn's own reason or `ci:status`, which
+   also counts workflows the Board does not
    (`packages/skills/spur-board/references/how-board-works-waits.md`, same section).
