@@ -644,15 +644,18 @@ describe('Spur adapter', () => {
     state = 'working';
     const second = await provider.poll(context(['late-1']));
     expect(batchSchema.parse(second)).toEqual(second);
-    expect(second.items).toEqual([
-      expect.objectContaining({
-        facts: expect.objectContaining({ id: wire.id, health: 'waiting', healthSince: at(0) }),
-        reportedState: 'working',
-      }),
-      expect.objectContaining({
-        facts: expect.objectContaining({ id: 'late-1', health: 'waiting', healthSince: at(0) }),
-        reportedState: 'working',
-      }),
+    const read = second.items.map(
+      (item) =>
+        item.kind === 'session' && [
+          item.facts.id,
+          item.facts.health,
+          item.facts.healthSince,
+          item.reportedState,
+        ],
+    );
+    expect(read).toEqual([
+      [wire.id, 'waiting', at(0), 'working'],
+      ['late-1', 'waiting', at(0), 'working'],
     ]);
     const spurItems = (await spur.poll(context(['late-1']))).items;
     expect(spurItems.map((item) => item.kind === 'session' && item.facts.health)).toEqual([
