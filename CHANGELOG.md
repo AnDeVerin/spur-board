@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.2.3](https://github.com/AnDeVerin/spur-board/compare/v2.2.2...v2.2.3) (2026-12-24)
+
+### Bug Fixes
+
+* **cli:** [#1128](https://github.com/AnDeVerin/spur-board/issues/1128) take the skills install lock without the flock binary ([#1144](https://github.com/AnDeVerin/spur-board/issues/1144)) ([fc06913](https://github.com/AnDeVerin/spur-board/commit/fc0691366f5040fff1647c0a991b69b4a5a44616))
+
 ## [2.2.2](https://github.com/AnDeVerin/spur-board/compare/v2.2.1...v2.2.2) (2026-12-24)
 
 ### Bug Fixes
