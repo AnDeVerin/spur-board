@@ -64,7 +64,8 @@
   delivers a send, then drops its answer as a network failure. `inspect` `deliveries` lists one
   entry per `Idempotency-Key` that got a 2xx, with its attempts; a repeated key answers 200
   without a second entry in `sends`. The ledger is not part of a snapshot, so after a restore the
-  provider may deliver an old key again.
+  provider may deliver an old key again. Provider `inspect` `requests[].boardVersion` holds the
+  `x-board-version` it got; that header on a Spur request is a `header` violation.
 - `two-session-sources`: Spur serves the `stand` project (issue 1 in Review with the conductor's
   turn, issues 2 and 3 in To Do, free Spur worker `spur-2`); the fake provider (`intervalMs`
   1,000) serves `stand-jira`'s worker project `stand-remote` (`prov-1` in Dev on STAND-1, free
