@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.2.2](https://github.com/AnDeVerin/spur-board/compare/v2.2.1...v2.2.2) (2026-12-24)
+
+### Bug Fixes
+
+* **core:** [#1012](https://github.com/AnDeVerin/spur-board/issues/1012) accept a just-pushed head pending while GitHub still shows the stored head ([#1137](https://github.com/AnDeVerin/spur-board/issues/1137)) ([62b29ea](https://github.com/AnDeVerin/spur-board/commit/62b29ea45927939b4229774f6f74015fe6dcd748))
+
 ## [2.2.1](https://github.com/AnDeVerin/spur-board/compare/v2.2.0...v2.2.1) (2026-12-24)
 
 ### Bug Fixes
