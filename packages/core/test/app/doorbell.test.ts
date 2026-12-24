@@ -3310,6 +3310,34 @@ describe('turns', () => {
     });
   });
 
+  it('restarts an exhausted turn series for a busy new worker and rings it once idle', async () => {
+    const ctx = await setup({ config: policyBoard('none') });
+    await open(ctx);
+    await exhaust(ctx);
+    await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await replaceWorker(ctx);
+    await health(ctx, 'worker-2', 'web', 'working', ctx.now());
+    ctx.advance(1000);
+    await step(ctx);
+    expect(sessionsRung(ctx)).toEqual(['worker-1', 'worker-1', 'worker-1']);
+    expect(await items(ctx)).toEqual([
+      expect.objectContaining({ cleared_at: ctx.now().toISOString() }),
+    ]);
+    expect((await notices(ctx))[0]).toMatchObject({
+      recipient_session: 'worker-2',
+      exhausted_at: null,
+      rings: 0,
+    });
+
+    await health(ctx, 'worker-2', 'web', 'waiting', ctx.now());
+    ctx.advance(1000);
+    await step(ctx);
+    expect(ctx.sent.at(-1)).toEqual({
+      session: 'worker-2',
+      text: `${KEY} turn T1: check board inbox (N1-1)`,
+    });
+  });
+
   it('keeps an exhausted orchestrator turn series on a new orchestrator session', async () => {
     const ctx = await setup({ config: policyBoard('qa') });
     await addSession(ctx, 'qa-1', 'qa');
