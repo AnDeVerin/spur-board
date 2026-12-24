@@ -15,13 +15,16 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
      `gh run view --job <job-id> --log-failed`.
    - Any other failed job: a failure.
 3. A failure in code or tests -> reproduce with the printed `repro:` command and fix it (step 7).
+   A cancelled job gets no `repro:` line: read it with `gh run view --job <job-id> --log`, the
+   job id as in step 2.
 4. A cancel or infrastructure failure -> `gh run rerun <code-run-id> --failed`, on the run whose
    code job failed.
    - An edit run reused that code run (its `ci-ok` lines name it in step 2): wait until the code
      rerun has passed, then rerun the latest edit run `ci:status` reports, once and as a whole:
      `gh run rerun <edit-run-id>`. Its `ci-ok` judged the code run only once (`okCommand`,
      `scripts/ci.ts`).
-   - The code rerun failed again: go to step 3; an edit-run rerun would only repeat the red.
+   - The code rerun failed or was cancelled again: go to step 3; a repeated failure stands, and an
+     edit-run rerun would only repeat the red.
    - No edit run reused it: the code rerun alone decides; rerun nothing else.
 5. A `pr-title`, `guardrails` or `acceptance-gates` failure -> fix the title or body as `gitflow`
    says; a rerun replays the old event payload and cannot clear it.
