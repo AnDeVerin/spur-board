@@ -254,9 +254,10 @@ How the Board reads the answer:
 - For a worker's turn ring, sent through the task's worker link: the drop raises no operator
   item and the turn rings the task's next live worker, or waits for one; a final `4xx` raises
   an operator item, and when the task later has another live worker that is not busy, the series
-  rings it from ring 1 and clears the item. What follows for other rings, such as a block
-  addressed to a Spur project or a removal notice:
-  [doorbell guide](how-board-works-doorbells.md).
+  rings it from ring 1 and clears the item. A block addressed to a worker's Spur project stays
+  exhausted after a final `4xx`, even when an idle replacement joins that project: the operator
+  must use Retry on its operator item (`board item retry`). What follows for other rings, such as
+  a removal notice: [doorbell guide](how-board-works-doorbells.md).
 - A worker ring still picks a session that the list shows with `status: completed`: for it that
   session has not ended. A retried answer is retried for the full 30 minutes, then the ring ends
   as undelivered; a refused token (`401` or `403` with `auth: token`) restarts that window on
