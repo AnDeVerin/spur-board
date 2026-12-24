@@ -1,6 +1,12 @@
+import { existsSync } from 'node:fs';
 import { ERRORS } from '@spur-board/contracts';
 import { requestSkillReload } from './client.ts';
-import { readConfiguredPort, resolveDaemonAddress, type ClientConfig } from './config.ts';
+import {
+  configFile,
+  readConfiguredPort,
+  resolveDaemonAddress,
+  type ClientConfig,
+} from './config.ts';
 import { CliError } from './exit-codes.ts';
 import { escapeTerminalControls } from './terminal.ts';
 
@@ -33,6 +39,15 @@ export async function askSessionsToReload(options: SkillReloadOptions): Promise<
     const port = readConfiguredPort(env, home);
     // Without a discoverable daemon the board is not set up yet; nobody runs a session to tell.
     if (port === undefined || port === 0) return;
+  } else {
+    const path = configFile(env, home);
+    // An agent on another machine has the URL but no config.yaml; the daemon has no session there.
+    if (!existsSync(path)) {
+      stderr(
+        `Running sessions were not asked to re-read the spur-board skill: no config.yaml at ${escapeTerminalControls(path)}; the daemon tells only the Board host's sessions.\n`,
+      );
+      return;
+    }
   }
   try {
     const config: ClientConfig = {

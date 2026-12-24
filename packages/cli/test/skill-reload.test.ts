@@ -1,9 +1,9 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCli, type CliIo } from '../src/cli.ts';
+import { skillPackage } from './support/skill-package.ts';
 
 interface Recorded {
   method: string | undefined;
@@ -63,18 +63,23 @@ async function daemon(
   return { port: address.port, requests };
 }
 
-async function fixture(): Promise<{ root: string; home: string; packageRoot: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'board-skill-reload-'));
-  directories.push(root);
-  const home = join(root, 'home');
-  const packageRoot = join(root, 'package');
-  await mkdir(home);
-  await mkdir(join(packageRoot, 'skills', 'spur-board'), { recursive: true });
-  await mkdir(join(packageRoot, 'skills', 'setup'), { recursive: true });
-  await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ version: '1.2.3' }));
-  await writeFile(join(packageRoot, 'skills', 'spur-board', 'SKILL.md'), 'Board skill\n');
-  await writeFile(join(packageRoot, 'skills', 'setup', 'SKILL.md'), 'Setup skill\n');
-  return { root, home, packageRoot };
+/**
+ * A skill package and a home whose config.yaml marks the Board host: `BOARD_DAEMON_URL` outranks
+ * its `http.port`, and without the file `skills install` sends no reload request.
+ */
+async function fixture(
+  withConfig = true,
+): Promise<{ root: string; home: string; packageRoot: string }> {
+  const paths = await skillPackage('board-skill-reload-', directories);
+  if (withConfig) await writeConfig(paths.home, configYaml(1));
+  return paths;
+}
+
+async function writeConfig(home: string, text: string): Promise<string> {
+  const path = join(home, '.config', 'spur-board', 'config.yaml');
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, text);
+  return path;
 }
 
 /** The schema-valid config template of exit-codes.test.ts with an http.port line. */
@@ -309,6 +314,40 @@ describe('skills install asks running sessions to re-read the skill', () => {
     expect(result.results).toHaveLength(4);
     expect(result.stderr).toContain(`${notAsked}: `);
     expect(result.stderr).toContain('`board doctor` lists them under sessions.stale.');
+  });
+
+  it('says so in one line without config.yaml and sends nothing', async () => {
+    const { home, packageRoot } = await fixture(false);
+    const { port, requests } = await daemon();
+    const env = { BOARD_DAEMON_URL: `http://127.0.0.1:${String(port)}` };
+    const path = join(home, '.config', 'spur-board', 'config.yaml');
+
+    const first = await install(env, home, packageRoot);
+    expect(first.exitCode).toBe(0);
+    expect(first.results).toHaveLength(4);
+    expect(requests).toHaveLength(0);
+    expect(first.stderr).toBe(
+      `${notAsked}: no config.yaml at ${path}; the daemon tells only the Board host's sessions.\n`,
+    );
+
+    const second = await install(env, home, packageRoot);
+    expect(second.exitCode).toBe(0);
+    expect(second.stderr).toBe('');
+    expect(requests).toHaveLength(0);
+  });
+
+  it('still sends with BOARD_DAEMON_URL set when config.yaml is invalid', async () => {
+    const { home, packageRoot } = await fixture(false);
+    await writeConfig(home, 'not: [valid\n');
+    const { port, requests } = await daemon();
+    const result = await install(
+      { BOARD_DAEMON_URL: `http://127.0.0.1:${String(port)}` },
+      home,
+      packageRoot,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(requests).toHaveLength(1);
+    expect(result.stderr).toBe('Asked 2 running session(s) to re-read the spur-board skill.\n');
   });
 
   it('reaches the daemon on the configured port without BOARD_DAEMON_URL', async () => {
