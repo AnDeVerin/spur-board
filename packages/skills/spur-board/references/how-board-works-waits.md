@@ -46,6 +46,31 @@ person in the task's pull request, ask there and add `--watch pr-comment`: their
 review, or a close, ends the hold and rings you
 ([Watch the ticket or the pull request](how-board-works-hold-watch.md)).
 
+## A red check and its rerun
+
+On a Dev turn whose reason names `checks_red`, under any `projects[].checksGate`, when you rerun
+the red check on the same head instead of pushing: the failed result counts until the Board reads
+the rerun's new run on the head (its next poll, a submit's own read or `--refresh`). Then a failed
+or timed-out check of a workflow run, or a cancelled required one, follows that run: running until
+its job reports, then the job's result. Read the red check in
+`board task <task> --refresh --why`: the `dev` entry of `why.gates` has a condition whose
+`conditions[].reason` is `checks_red` (its `condition` is `checks_green` when CI gates Dev,
+`checks_not_red` when CI gates a later column); the open turn's own reason keeps `checks_red`
+until the turn closes. Once the run has finished and that reason is still there, check the
+rerun's job result on GitHub before changing code; if the job failed again or the run had no such
+check, the failure stands: fix it and push. If the rerun's run has finished and the Dev gate still
+has `checks_red` but GitHub shows no failed, cancelled or missing counted check, stop refreshing
+and ask with keyed `board ask <task> <text>`, naming the check. Other red results, such as a
+commit status, stay red
+until the rerun's own result shows. A submit while it still reads red is accepted and, once
+confirmed, opens a new Dev turn at once. So keep the turn, without `board wait`: work on what the
+pull request has (new reviews, unresolved threads) and submit once that reason is gone. A pushed
+fix still
+follows "submit the head and stop" in [Start a wait](#start-a-wait). A wait ends on its time or
+the operator's end, both of which ring you, or without a ring on a submit, a close, a take, a new
+wait or the end of your session ([wait ends](how-board-works-wait-ends.md)); a finished check or
+a review posted while you hold the turn neither ends it nor rings you.
+
 ## While it waits
 
 Until the wait ends the Board raises no quiet-turn reminder, no `stuck-turn:` item and no

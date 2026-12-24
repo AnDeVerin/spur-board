@@ -38,6 +38,11 @@ While it does, the turn gets:
 - no `needs_input` health item of that recipient, since it waits for the outside answer;
 - no `turn-wait:` item.
 
+An open block other than a hold that the turn's holder opened on the task (its question, or a
+`code`, `dependency` or `external` block) also stops the quiet-turn reminder and the
+`stuck-turn:` item, but not the `worker_idle` item of an idle holder or the `turn-stall:`
+question of a holder in `needs_input`.
+
 A hold opened with no open turn silences nothing until a turn of its addressee role opens. A
 worker's hold opened after its submit does not silence the Review orchestrator's turn, so review
 goes on; it does silence a later worker turn of the task, such as a `dev: checks_red` return,
