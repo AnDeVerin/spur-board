@@ -1359,7 +1359,8 @@ async function anyExhaustedRestarts(db: Trx, at: Date, config: Config): Promise<
     .execute();
   for (const n of exhausted) {
     const session = await selectNotificationRecipient(db, n, config);
-    if (restartsExhausted(n, session, await keepsRings(db, n))) return true;
+    const next = await restartsExhausted(db, n, session, await keepsRings(db, n), config);
+    if (next !== undefined) return true;
   }
   return false;
 }
@@ -1372,15 +1373,31 @@ async function keepsRings(trx: Trx, n: Notification): Promise<boolean> {
 }
 
 /**
- * Whether an exhausted series rings again from ring 1: its selected session is another one than
- * the session it ran out on. The same session rings again only on Retry (`restartNotification`).
+ * The session an exhausted series rings again from ring 1 on, if any: its selected session, when
+ * that is another one than the session it ran out on and can be rung in this pass (not
+ * `recipientHeld`). A busy one leaves the series and its item as they are until it is idle. The
+ * same session rings again only on Retry (`restartNotification`).
  */
-function restartsExhausted(
+async function restartsExhausted(
+  trx: Trx,
   n: Notification,
   session: Session | undefined,
   keeps: boolean,
-): session is Session {
-  return session !== undefined && !keeps && session.id !== n.recipient_session;
+  config: Config,
+): Promise<Session | undefined> {
+  if (session === undefined || keeps || session.id === n.recipient_session) return undefined;
+  return (await recipientHeld(trx, session, config)) ? undefined : session;
+}
+
+/**
+ * A recipient observed mid-turn is not rung until it stops. A blind source leaves its last health
+ * in the snapshot, so a stored `working` holds nothing while its own source is blind.
+ */
+async function recipientHeld(trx: Trx, session: Session, config: Config): Promise<boolean> {
+  return (
+    recipientBusy(session) &&
+    !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
+  );
 }
 
 /** Clears the open operator item an exhausted series raised, as `system`. */
@@ -1407,15 +1424,16 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
     let rings = n.rings;
     let lastOutbox = n.last_outbox_id;
     if (n.exhausted_at !== null) {
-      // With no session, or the same one, the exhausted row stays as it is.
-      if (!restartsExhausted(n, session, keeps)) continue;
+      // With no session, the same one or a busy one, the exhausted row stays as it is.
+      const next = await restartsExhausted(trx, n, session, keeps, config);
+      if (next === undefined) continue;
       await trx
         .updateTable('notification')
-        .set({ exhausted_at: null, rings: 0, recipient_session: session.id, last_outbox_id: null })
+        .set({ exhausted_at: null, rings: 0, recipient_session: next.id, last_outbox_id: null })
         .where('id', '=', n.id)
         .execute();
       await clearExhaustedItem(trx, n, at);
-      recipient = session.id;
+      recipient = next.id;
       rings = 0;
       lastOutbox = null;
     }
@@ -1437,13 +1455,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       }
       continue;
     }
-    // A recipient observed mid-turn is not rung until it stops. A blind source leaves its last
-    // health in the snapshot, so a stored `working` holds nothing while its own source is blind.
-    if (
-      recipientBusy(session) &&
-      !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
-    )
-      continue;
+    if (await recipientHeld(trx, session, config)) continue;
     if (session.id !== recipient) {
       if (lastOutbox !== null) {
         await trx
@@ -1674,10 +1686,7 @@ export async function ringStillCurrent(
     .where(courseHold)
     .executeTakeFirst();
   if (held !== undefined) return 'defer';
-  return recipientBusy(session) &&
-    !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
-    ? 'defer'
-    : 'send';
+  return (await recipientHeld(trx, session, config)) ? 'defer' : 'send';
 }
 
 /** The comment of an inbound author ring, named in its `doorbell:comment:<id>:` key. */

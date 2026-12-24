@@ -3310,32 +3310,73 @@ describe('turns', () => {
     });
   });
 
-  it('restarts an exhausted turn series for a busy new worker and rings it once idle', async () => {
+  // An exhausted series restarts only in the pass that rings the new worker: a busy one changes
+  // nothing, so its ending leaves the item raised and does not hand a fresh series back to A.
+  it.each(
+    (['turn', 'block', 'answer'] as const).flatMap((kind) =>
+      (['idle', 'ends, A ended', 'ends, A live'] as const).map((then) => ({ kind, then })),
+    ),
+  )('keeps an exhausted $kind series while its new worker is busy; then $then', async (row) => {
     const ctx = await setup({ config: policyBoard('none') });
-    await open(ctx);
+    if (row.kind === 'turn') await open(ctx);
+    else if (row.kind === 'block') await workerBlock(ctx.store);
+    else {
+      const asked = await ctx.apply(ctx.ops.ask, { task: KEY, text: 'Which?' }, worker, 'ask');
+      await ctx.apply(ctx.ops.answer, { block: asked.block.id, text: 'v2' }, 'operator');
+    }
     await exhaust(ctx);
-    await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
-    await replaceWorker(ctx);
-    await health(ctx, 'worker-2', 'web', 'working', ctx.now());
-    ctx.advance(1000);
-    await step(ctx);
-    expect(sessionsRung(ctx)).toEqual(['worker-1', 'worker-1', 'worker-1']);
-    expect(await items(ctx)).toEqual([
-      expect.objectContaining({ cleared_at: ctx.now().toISOString() }),
-    ]);
-    expect((await notices(ctx))[0]).toMatchObject({
-      recipient_session: 'worker-2',
-      exhausted_at: null,
-      rings: 0,
-    });
+    const sent = ctx.sent.length;
+    const notice = async () => {
+      const found = (await notices(ctx)).find((n) => n.kind === row.kind);
+      if (found === undefined) throw new Error(`no ${row.kind} notification`);
+      return found;
+    };
+    const item = async () => (await items(ctx)).find((i) => i.raise_no === 1);
+    const ended = await notice();
+    expect(ended.exhausted_at).not.toBeNull();
+    expect((await item())?.cleared_at).toBeNull();
+    let transactions = 0;
+    const counted: Store = {
+      ...ctx.store,
+      transaction(fn) {
+        transactions += 1;
+        return ctx.store.transaction(fn);
+      },
+    };
+    const unchanged = async () => {
+      transactions = 0;
+      ctx.advance(1000);
+      await reconcileDueDoorbells(counted, ctx.config, ctx.now());
+      await ctx.sender.tick();
+      expect(transactions).toBe(0);
+      expect(ctx.sent).toHaveLength(sent);
+      expect(await notice()).toEqual(ended);
+      expect((await item())?.cleared_at).toBeNull();
+    };
 
-    await health(ctx, 'worker-2', 'web', 'waiting', ctx.now());
-    ctx.advance(1000);
-    await step(ctx);
-    expect(ctx.sent.at(-1)).toEqual({
-      session: 'worker-2',
-      text: `${KEY} turn T1: check board inbox (N1-1)`,
-    });
+    if (row.then !== 'ends, A live')
+      await setSession(ctx, 'worker-1', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await replaceWorker(ctx);
+    // The newest link wins while both live, so worker-2 is the selected recipient.
+    await ctx.store.db
+      .updateTable('link')
+      .set({ created_at: ctx.now().toISOString() })
+      .where('session_id', '=', 'worker-2')
+      .execute();
+    await health(ctx, 'worker-2', 'web', 'working', ctx.now());
+    await unchanged();
+
+    if (row.then === 'idle') {
+      await health(ctx, 'worker-2', 'web', 'waiting', ctx.now());
+      ctx.advance(1000);
+      await step(ctx);
+      expect(ctx.sent.at(-1)?.session).toBe('worker-2');
+      expect(ctx.sent.at(-1)?.text).toMatch(new RegExp(`\\(N${String(ended.id)}-1\\)$`));
+      expect((await item())?.cleared_at).toBe(ctx.now().toISOString());
+      return;
+    }
+    await setSession(ctx, 'worker-2', { state: 'stopped', ended_at: ctx.now().toISOString() });
+    await unchanged();
   });
 
   it('keeps an exhausted orchestrator turn series on a new orchestrator session', async () => {

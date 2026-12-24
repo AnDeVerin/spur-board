@@ -26,8 +26,8 @@ answers end without a live asking session. Curator and course-check orchestrator
 questions fall back to operator. Operator conversations await their project.
 Exhaustion alerts the operator, except removals, quiet-turn reminders and operator rings;
 curator questions move to operator. A worker's turn, block or task answer whose rings ran out
-rings again from ring 1 once another session becomes its recipient, and its item clears. A
-turn or block does so even if its item was closed; a closed answer item ends the answer, with
+rings again from ring 1 once another session becomes its recipient and is not busy; its item
+clears with that ring. A turn or block does so even if its item was closed; a closed answer item ends the answer, with
 no new ring. The same session rings again only on Retry.
 
 A linked worker or orchestrator, the asking worker or operator-agent session, or the turn
