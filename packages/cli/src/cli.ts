@@ -426,7 +426,9 @@ function registerSetupCommands(
   };
 
   const doctor = commandFor(program, 'doctor');
-  doctor.description('Check whether the installation is ready and show exact fixes.');
+  doctor.description(
+    "Check whether the installation is ready and show exact fixes. Without `config.yaml` and with `BOARD_DAEMON_URL` set, as on a remote agent's machine, it runs only the client checks: the daemon answers, the catalogs match and the credential is accepted; it prints no credential.",
+  );
   doctor.option('--offline', 'Validate config only, without network or process checks.');
   doctor.option('--json', 'Print the check list as JSON.');
   doctor.action(async () => {

@@ -20,6 +20,7 @@ import {
   configSchema,
   DEFAULT_STAND_PORT_RANGE,
   DOCTOR_FIX_MAX,
+  isRemoteAgentCredential,
   resolveWebOrigin,
   remoteDoctorReportSchema,
   requiredSecretKeys,
@@ -34,10 +35,20 @@ import {
 } from '@spur-board/contracts';
 import YAML from 'yaml';
 import { z } from 'zod';
-import { configFile, dataDirectory, resolveDaemonAddress } from './config.ts';
+import { fetchDaemonVersion } from './client.ts';
+import {
+  configFile,
+  dataDirectory,
+  loadEnrollmentConfig,
+  resolveCaller,
+  resolveDaemonAddress,
+  type ClientConfig,
+} from './config.ts';
+import { CliError } from './exit-codes.ts';
 import { bindLoopback, checkHttpPort } from './port.ts';
 import { stampFilesSchema } from './skills.ts';
 import { escapeTerminalControls } from './terminal.ts';
+import { cliPackageVersion, compareCatalogs, mismatchAdvice, releaseOf } from './version.ts';
 
 export interface DoctorCheck extends DaemonCheck {
   present?: string[];
@@ -70,6 +81,8 @@ export interface DoctorPorts {
   fetcher: typeof fetch;
   productVersion(): string;
   bind(port: number): Promise<string | null>;
+  /** The folder the operator token file is searched upward from. */
+  cwd(): string;
 }
 
 function systemRun(command: string, args: readonly string[], env?: NodeJS.ProcessEnv) {
@@ -160,6 +173,7 @@ const defaultPorts: DoctorPorts = {
     throw new Error('Invalid package version');
   },
   bind: bindLoopback,
+  cwd: () => process.cwd(),
 };
 
 function result(id: string, ok: boolean, fix: string): DoctorCheck {
@@ -692,6 +706,99 @@ function spurProjectEntry(
   return null;
 }
 
+function isMissingFile(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT';
+}
+
+const CLIENT_MODE_FIX =
+  "No config.yaml, so only the client checks run, against BOARD_DAEMON_URL; run board doctor on the Board's machine for the daemon, adapter and provider checks.";
+const CLIENT_RETRY_FIX =
+  'Reach the daemon at BOARD_DAEMON_URL, then rerun board doctor to complete this check.';
+const UNCONFIRMED_FIX = 'The daemon did not confirm the identity; rerun board doctor.';
+
+/** The fix for a caller the daemon refused; it names where the caller came from, never its value. */
+function refusedFix(caller: ReturnType<typeof resolveCaller>): string {
+  if (caller.source === 'SPUR_SESSION')
+    return "The daemon refused SPUR_SESSION: a session is accepted only for a live session of a project in the Board's config. On another machine unset SPUR_SESSION and set BOARD_TOKEN to a remote agent credential or an approved token.";
+  if (caller.token !== undefined && isRemoteAgentCredential(caller.token))
+    return "The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener and only while its session is live. Point BOARD_DAEMON_URL at that listener, or ask the operator for a new credential.";
+  return `The daemon refused the token from ${caller.source}: ask the operator for an approved token, or run in a session of a project in the Board's config.`;
+}
+
+/**
+ * The checks of a machine with no config.yaml that reaches a Board at BOARD_DAEMON_URL: the
+ * daemon answers, its catalog matches this CLI's, and it accepts the caller. Fix texts never hold
+ * the address, the credential or text from the daemon.
+ */
+async function clientChecks(
+  env: NodeJS.ProcessEnv,
+  home: string,
+  ports: DoctorPorts,
+): Promise<DoctorCheck[]> {
+  let base: ClientConfig | undefined;
+  let reachFix =
+    "Set BOARD_DAEMON_URL to the Board's http: or https: address, such as http://127.0.0.1:<port> at your end of the tunnel.";
+  try {
+    base = loadEnrollmentConfig(env);
+  } catch (error) {
+    if (error instanceof CliError && error.hint !== undefined) reachFix = error.hint;
+  }
+  let caller: ReturnType<typeof resolveCaller> | undefined;
+  let identityFix = UNCONFIRMED_FIX;
+  try {
+    caller = resolveCaller(env, { cwd: ports.cwd(), home });
+  } catch (error) {
+    if (error instanceof CliError && error.code === 'identity_missing')
+      identityFix =
+        'No identity: set BOARD_TOKEN to the remote agent credential (sbra_...) or an approved token, or run in a Spur session that sets SPUR_SESSION.';
+    if (error instanceof CliError && error.code === 'config')
+      identityFix =
+        'BOARD_TOKEN is set but empty: set it to the remote agent credential or an approved token, or unset it.';
+  }
+  let verdict: Awaited<ReturnType<typeof compareCatalogs>> | undefined;
+  if (base !== undefined) {
+    try {
+      verdict = await compareCatalogs(base);
+    } catch (error) {
+      reachFix =
+        error instanceof CliError && error.code === 'daemon_unavailable'
+          ? "Nothing answered at BOARD_DAEMON_URL: start the tunnel to the Board's port or correct the address, then rerun board doctor."
+          : "The service at BOARD_DAEMON_URL did not answer as a Board daemon: point it at the Board's API or its remote agents listener.";
+    }
+  }
+  let release: string | null = null;
+  let identity: DoctorCheck;
+  if (caller === undefined) {
+    identity = result('identity', false, identityFix);
+  } else if (base === undefined || verdict === undefined) {
+    identity = { ...warning('identity', CLIENT_RETRY_FIX), present: [caller.source] };
+  } else {
+    try {
+      release = await fetchDaemonVersion({ ...base, session: caller.session, token: caller.token });
+      identity = { ...result('identity', true, ''), present: [caller.source] };
+    } catch (error) {
+      const fix =
+        error instanceof CliError && error.code === 'forbidden'
+          ? refusedFix(caller)
+          : UNCONFIRMED_FIX;
+      identity = { ...result('identity', false, fix), present: [caller.source] };
+    }
+  }
+  let versions: DoctorCheck;
+  if (verdict === undefined) versions = warning('versions', CLIENT_RETRY_FIX);
+  else if (verdict.matches) versions = result('versions', true, '');
+  else {
+    const advice = mismatchAdvice(verdict, releaseOf(cliPackageVersion()), releaseOf(release));
+    versions = result('versions', false, `${advice.charAt(0).toUpperCase()}${advice.slice(1)}`);
+  }
+  return [
+    { id: 'config', status: 'pass', blocking: false, fix: CLIENT_MODE_FIX },
+    result('daemon.available', verdict !== undefined, reachFix),
+    versions,
+    identity,
+  ];
+}
+
 /** Local preflight remains useful even when the daemon is stopped. */
 export async function runDoctor(
   options: {
@@ -728,9 +835,21 @@ export async function runDoctor(
     }
     config = validated.data;
     checks.push(result('config', true, 'Correct config.yaml.'));
-  } catch {
+  } catch (error) {
+    const missing = isMissingFile(error);
+    if (missing && env['BOARD_DAEMON_URL'] && !options.offline) {
+      return clientChecks(env, home, ports);
+    }
     checks.push(
-      result('config', false, 'Create or correct config.yaml using the configuration schema.'),
+      result(
+        'config',
+        false,
+        !missing
+          ? 'Create or correct config.yaml using the configuration schema.'
+          : env['BOARD_DAEMON_URL']
+            ? 'No config.yaml: create it using the configuration schema; the client checks against BOARD_DAEMON_URL do not run with --offline, so rerun board doctor without it.'
+            : "No config.yaml: create it using the configuration schema, or on a machine that only runs the client set BOARD_DAEMON_URL to the Board's address to run the client checks.",
+      ),
     );
     return checks;
   }

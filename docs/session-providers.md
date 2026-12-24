@@ -375,6 +375,11 @@ remoteAgents:
   stdout means the catalogs differ: update the side in `update`, as the `warning:` line on
   stderr says. Exit 3 with an error on stderr and nothing on stdout means the listener could
   not be reached.
+- Run `board doctor` in the worker's environment to check the setup without `config.yaml`: it
+  runs only the client checks, that the listener answers, that the catalogs match and that the
+  credential is accepted ([`identity`](../TROUBLESHOOTING.md#identity)). It needs the
+  credential and prints none; exit 0 means every check passed, exit 1 names the failed check
+  and its fix.
 - The provider publishes the `board-worker` and `pr` links of the session itself, through its
   session list, as for any session it runs ([linking](#linking-a-session-to-a-task)).
 - The listener checks `Host` as the integration listener does: it must be the bind address, or a

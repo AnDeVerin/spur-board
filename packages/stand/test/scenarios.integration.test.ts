@@ -2584,13 +2584,14 @@ describe('dispatcher scenarios', () => {
       );
       expect(readFileSync(join(current().home, 'logs', 'daemon.log'), 'utf8')).not.toContain(mac);
 
-      // `board version` in the worker's environment: the credential only, no config.yaml.
+      // `board version` and `board doctor` in the worker's environment: the credential only, no
+      // config.yaml.
       const workerHome = mkdtempSync(join(base, 'worker-home-'));
-      const boardVersion = (url: string) =>
+      const boardVersion = (url: string, args = ['version', '--json']) =>
         new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
           execFile(
             process.execPath,
-            [BOARD_CLI, 'version', '--json'],
+            [BOARD_CLI, ...args],
             {
               env: {
                 PATH: process.env['PATH'] ?? '',
@@ -2642,6 +2643,25 @@ describe('dispatcher scenarios', () => {
         expect(first.report.sameRelease).toBe(expected === first.report.client.version);
         expect(lines(first.stderr, 'notice:')).toHaveLength(first.report.update === null ? 0 : 1);
       }
+
+      // `board doctor` runs only the client checks against the remote agents listener.
+      const doctor = await boardVersion(current().remoteAgentsUrl ?? '', ['doctor', '--json']);
+      expect(doctor.code, doctor.stdout + doctor.stderr).toBe(0);
+      expect(doctor.stdout).not.toContain(mac);
+      expect(doctor.stderr).not.toContain(mac);
+      const checks = JSON.parse(doctor.stdout) as {
+        id: string;
+        status: string;
+        present?: string[];
+      }[];
+      expect(checks.map(({ id }) => id)).toEqual([
+        'config',
+        'daemon.available',
+        'versions',
+        'identity',
+      ]);
+      expect(checks.every(({ status }) => status === 'pass')).toBe(true);
+      expect(checks.find(({ id }) => id === 'identity')?.present).toEqual(['BOARD_TOKEN']);
 
       // Run 2: a released daemon with this catalog, against this source CLI (0.1.0).
       expect(await ok(current(), '/reset', { version: '2.2.0' })).toMatchObject({

@@ -69,7 +69,7 @@ With `approvalRule: github-rules` on External Review only, its gate also lists `
 
 ### `board doctor`
 
-Check whether the installation is ready and show exact fixes.
+Check whether the installation is ready and show exact fixes. Without `config.yaml` and with `BOARD_DAEMON_URL` set, as on a remote agent's machine, it runs only the client checks: the daemon answers, the catalogs match and the credential is accepted; it prints no credential.
 
 Arguments: none.
 

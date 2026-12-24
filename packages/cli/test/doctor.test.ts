@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SLACK_OFF_FIX } from '@spur-board/contracts';
 import { runCli, type CliIo } from '../src/cli.ts';
 import type { DoctorCheck, DoctorPorts } from '../src/doctor.ts';
 import { bindLoopback } from '../src/port.ts';
+import { clientCatalogVersion } from '../src/version.ts';
+import { fakeDaemon } from './support/catalog-daemon.ts';
 import { holder, trickler } from './http-holder.ts';
 
 const yaml = `projects:
@@ -125,9 +129,70 @@ function ports(overrides: Partial<DoctorPorts> = {}): DoctorPorts {
     fetcher: (input) => Promise.resolve(isSpur(input) ? spurResponse(input) : daemonResponse()),
     productVersion: () => '1.2.3',
     bind: () => Promise.resolve(null),
+    // The run's home, so a token lookup stops at once and never walks the real worktree.
+    cwd: () => '/home',
     ...overrides,
   };
 }
+
+const folders: string[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+/** A temp folder that serves as both home and working directory of a client-mode run. */
+function folder(): string {
+  const path = mkdtempSync(join(tmpdir(), 'cli-doctor-client-'));
+  folders.push(path);
+  return path;
+}
+
+/** Ports of a machine with no config.yaml; every port client mode must not use throws. */
+function clientPorts(cwd: string): DoctorPorts {
+  const refuse = (name: string) => () => {
+    throw new Error(`client mode called ${name}`);
+  };
+  return {
+    readText(path) {
+      if (path.endsWith('config.yaml'))
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      throw new Error(`client mode read ${path}`);
+    },
+    secretFile: refuse('secretFile'),
+    listDir: refuse('listDir'),
+    exists: refuse('exists'),
+    realPath: refuse('realPath'),
+    run: refuse('run'),
+    sessions: refuse('sessions'),
+    fetcher: refuse('fetcher'),
+    productVersion: refuse('productVersion'),
+    bind: refuse('bind'),
+    cwd: () => cwd,
+  };
+}
+
+async function client(
+  env: NodeJS.ProcessEnv,
+  options: { home?: string; cwd?: string; json?: boolean } = {},
+) {
+  const home = options.home ?? folder();
+  const output = capture();
+  const exitCode = await runCli(['doctor', ...(options.json === false ? [] : ['--json'])], {
+    io: output.io,
+    env: { BOARD_HOME: join(home, 'board'), ...env },
+    home,
+    doctor: clientPorts(options.cwd ?? home),
+  });
+  return {
+    exitCode,
+    text: output.output(),
+    errors: output.errors(),
+    checks: options.json === false ? [] : (JSON.parse(output.output()) as DoctorCheck[]),
+  };
+}
+
+const clientIds = ['config', 'daemon.available', 'versions', 'identity'];
+const remoteAgentCredential = 'sbra_prov-7.worker.mrrC0WI0bBf7hC5sKMTDVhIHYlvfbrCm6EmiKqVznPA';
 
 async function run(
   args: string[],
@@ -308,6 +373,9 @@ describe('board doctor', () => {
       ),
     ].map((match) => match[1]);
     expect(documented.length).toBe(new Set(documented).size);
+    // No config.yaml: the client checks, without a request to the plain-http address.
+    const clientOnly = await client({ BOARD_DAEMON_URL: 'http://192.0.2.1:4777' });
+    expect(clientOnly.checks.map(({ id }) => id)).toEqual(clientIds);
     const web = await run(
       ['doctor', '--json'],
       ports({
@@ -338,7 +406,7 @@ describe('board doctor', () => {
     );
     expect(web.checks.some((check) => check.id === 'web.listening')).toBe(true);
     expect(documented.sort()).toEqual(
-      [...new Set([...emitted, ...web.checks.map(({ id }) => id)])].sort(),
+      [...new Set([...emitted, ...web.checks.map(({ id }) => id), ...clientIds])].sort(),
     );
   });
 
@@ -2561,4 +2629,185 @@ it('preserves remote web.listening failure alongside the offline web configurati
   expect(value.checks.find((check) => check.id === 'web')?.status).toBe('pass');
   expect(value.checks.find((check) => check.id === 'web.listening')?.status).toBe('fail');
   expect(value.exitCode).toBe(1);
+});
+
+describe('board doctor without config.yaml', () => {
+  it.each([
+    ['BOARD_TOKEN', { BOARD_TOKEN: 'operator-token-value' }, 'operator-token-value'],
+    ['SPUR_SESSION', { SPUR_SESSION: 'session-id-value' }, 'session-id-value'],
+  ] as const)(
+    'runs only the client checks against BOARD_DAEMON_URL with %s',
+    async (source, credential, secret) => {
+      const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+      const port = new URL(daemon.url).port;
+      const env = { BOARD_DAEMON_URL: daemon.url, ...credential };
+      const value = await client(env);
+      expect(value.exitCode).toBe(0);
+      expect(value.checks.map(({ id }) => id)).toEqual(clientIds);
+      expect(value.checks.every((check) => check.status === 'pass')).toBe(true);
+      expect(value.checks[0]?.fix).toContain('only the client checks run');
+      expect(value.checks.find((check) => check.id === 'identity')?.present).toEqual([source]);
+      expect(daemon.log).toEqual(['GET /v1/schema', 'POST /v1/ops/status.get']);
+      const human = await client(env, { json: false });
+      expect(human.exitCode).toBe(0);
+      expect(human.text.split('\n')[0]).toMatch(/^PASS config: No config\.yaml/);
+      expect(human.text).toContain(`PASS identity (present: ${source})`);
+      for (const output of [value.text, value.errors, human.text, human.errors]) {
+        expect(output).not.toContain(secret);
+        expect(output).not.toContain(port);
+      }
+    },
+  );
+
+  it('finds the token file upward from the working directory', async () => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    const home = folder();
+    const project = join(home, 'project');
+    const cwd = join(project, 'sub');
+    mkdirSync(join(project, '.spur-board'), { recursive: true, mode: 0o700 });
+    mkdirSync(cwd);
+    writeFileSync(join(project, '.spur-board', 'token'), 'file-token-value\n', { mode: 0o600 });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url }, { home, cwd });
+    expect(value.exitCode).toBe(0);
+    expect(value.checks.find((check) => check.id === 'identity')).toEqual({
+      id: 'identity',
+      status: 'pass',
+      blocking: false,
+      fix: null,
+      present: ['.spur-board/token'],
+    });
+    expect(daemon.headers.at(-1)?.authorization).toBe('Bearer file-token-value');
+    expect(value.text).not.toContain('file-token-value');
+    expect(value.errors).not.toContain('file-token-value');
+  });
+
+  it('fails daemon.available when nothing answers and leaves the rest as warnings', async () => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    await daemon.close();
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'operator-token' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      expect.objectContaining({ id: 'config', status: 'pass' }),
+      {
+        id: 'daemon.available',
+        status: 'fail',
+        blocking: true,
+        fix: expect.stringContaining('Nothing answered at BOARD_DAEMON_URL'),
+      },
+      expect.objectContaining({ id: 'versions', status: 'warning', blocking: false }),
+      expect.objectContaining({ id: 'identity', status: 'warning', present: ['BOARD_TOKEN'] }),
+    ]);
+  });
+
+  it('sends nothing to a plain-http address off this machine', async () => {
+    const value = await client({ BOARD_DAEMON_URL: 'http://192.0.2.1:4777', BOARD_TOKEN: 'x' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks[1]).toEqual({
+      id: 'daemon.available',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringContaining('use http: only on a loopback host'),
+    });
+    expect(value.text).not.toContain('192.0.2.1');
+  });
+
+  it.each([
+    ['an operator token', 'operator-token-value', 'ask the operator for an approved token'],
+    ['a remote agent credential', remoteAgentCredential, "the Board's remote agents listener"],
+  ] as const)('fails identity when the daemon refuses %s', async (_name, token, fix) => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    daemon.state.problem = 'forbidden';
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: token });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks.find((check) => check.id === 'identity')).toEqual({
+      id: 'identity',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringContaining(fix),
+      present: ['BOARD_TOKEN'],
+    });
+    expect(value.checks.find((check) => check.id === 'versions')?.status).toBe('pass');
+    expect(value.text).not.toContain(token);
+    expect(value.errors).not.toContain(token);
+    expect(value.text).not.toContain(new URL(daemon.url).port);
+  });
+
+  it('fails versions when the catalogs differ and still checks the identity', async () => {
+    const daemon = await fakeDaemon({ version: 'f'.repeat(64) });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'operator-token' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks.find((check) => check.id === 'versions')).toEqual({
+      id: 'versions',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringMatching(/^The daemon catalog f{12} differs from this CLI's /),
+    });
+    expect(value.checks.find((check) => check.id === 'identity')).toMatchObject({
+      status: 'pass',
+      present: ['BOARD_TOKEN'],
+    });
+    expect(daemon.log.filter((entry) => entry === 'POST /v1/ops/status.get')).toHaveLength(1);
+  });
+
+  it.each([
+    ['no credential', {}, 'set BOARD_TOKEN to the remote agent credential'],
+    ['an empty BOARD_TOKEN', { BOARD_TOKEN: '' }, 'BOARD_TOKEN is set but empty'],
+  ] as const)('fails identity with %s', async (_name, credential, fix) => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, ...credential });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks.map(({ id }) => id)).toEqual(clientIds);
+    expect(value.checks.find((check) => check.id === 'identity')).toEqual({
+      id: 'identity',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringContaining(fix),
+    });
+    expect(daemon.log).toEqual(['GET /v1/schema']);
+  });
+
+  it('fails config naming BOARD_DAEMON_URL without the variable or with --offline', async () => {
+    const value = await client({});
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: expect.stringContaining('set BOARD_DAEMON_URL'),
+      },
+    ]);
+    const home = folder();
+    const output = capture();
+    const exitCode = await runCli(['doctor', '--offline', '--json'], {
+      io: output.io,
+      env: { BOARD_HOME: home, BOARD_DAEMON_URL: 'http://127.0.0.1:4311' },
+      home,
+      doctor: clientPorts(home),
+    });
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(output.output())).toEqual([
+      expect.objectContaining({
+        id: 'config',
+        status: 'fail',
+        fix: expect.stringContaining('do not run with --offline'),
+      }),
+    ]);
+  });
+
+  it('keeps the invalid config.yaml failure when BOARD_DAEMON_URL is set', async () => {
+    const value = await run(
+      ['doctor', '--json'],
+      ports({ readText: (path) => (path.endsWith('config.yaml') ? '{' : ports().readText(path)) }),
+    );
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: 'Create or correct config.yaml using the configuration schema.',
+      },
+    ]);
+  });
 });
