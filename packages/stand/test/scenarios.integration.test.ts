@@ -2772,6 +2772,95 @@ describe('dispatcher scenarios', () => {
       TWO_TIMEOUT,
     );
 
+    /** The session's stored health, the state after smoothing. */
+    const storedHealth = (id: string) =>
+      withStore(async (store) => {
+        const row = await store.db
+          .selectFrom('session_snapshot')
+          .select('detail')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow();
+        return (JSON.parse(row.detail) as { health: string }).health;
+      });
+
+    // Both cases run at the default 30 s smoothing. A /poll starts a new runner, whose adapters
+    // take the next wire state as health at once, so none is called after the seed.
+    it(
+      'two-session-sources: an answer opened after the provider session stops working is rung at its next poll, before its health follows',
+      async () => {
+        await up();
+        const { scenario } = await seed('two-session-sources');
+        const question = scenario.blocks?.['question'] ?? 'B?';
+        const answer = `${STAND_1} block ${question}:`;
+        await fake('spur', 'session', { id: as('curator'), state: 'waiting' });
+        await fake('provider', 'session', { id: 'prov-1', state: 'working' });
+        await scheduledPoll('spur');
+        await scheduledPoll('provider');
+        await clock(31_000);
+        await scheduledPoll('spur');
+        await scheduledPoll('provider');
+        await vi.waitFor(async () => {
+          expect(await sends('spur', as('curator'), answer)).not.toEqual([]);
+        }, WAIT);
+        expect(await storedHealth('prov-1')).toBe('working');
+
+        await fake('provider', 'session', { id: 'prov-1', state: 'waiting' });
+        await scheduledPoll('provider');
+        expect(await storedHealth('prov-1')).toBe('working');
+        await sessionOp(
+          as('curator'),
+          'block.answer',
+          { block: question, text: 'Use the created date.' },
+          randomUUID(),
+        );
+        await vi.waitFor(
+          async () => {
+            expect(await sends('provider', 'prov-1', answer)).not.toEqual([]);
+          },
+          { timeout: 20_000, interval: 250 },
+        );
+        expect(await storedHealth('prov-1')).toBe('working');
+        expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
+      },
+      TWO_TIMEOUT,
+    );
+
+    it(
+      'two-session-sources: a ring to the provider session waits while its latest poll reads working, though its health still reads waiting',
+      async () => {
+        await up();
+        const { scenario } = await seed('two-session-sources');
+        const question = scenario.blocks?.['question'] ?? 'B?';
+        const answer = `${STAND_1} block ${question}:`;
+        await fake('spur', 'session', { id: as('curator'), state: 'waiting' });
+        await scheduledPoll('spur');
+        await clock(31_000);
+        await vi.waitFor(async () => {
+          expect(await sends('spur', as('curator'), answer)).not.toEqual([]);
+        }, WAIT);
+
+        await fake('provider', 'session', { id: 'prov-1', state: 'working' });
+        await scheduledPoll('provider');
+        await scheduledPoll('provider');
+        expect(await storedHealth('prov-1')).toBe('waiting');
+        await sessionOp(
+          as('curator'),
+          'block.answer',
+          { block: question, text: 'Use the created date.' },
+          randomUUID(),
+        );
+        for (let poll = 0; poll < 3; poll++) await scheduledPoll('provider');
+        expect(await sends('provider', 'prov-1', answer)).toEqual([]);
+        expect(await storedHealth('prov-1')).toBe('waiting');
+
+        await fake('provider', 'session', { id: 'prov-1', state: 'waiting' });
+        await vi.waitFor(async () => {
+          expect(await sends('provider', 'prov-1', answer)).not.toEqual([]);
+        }, WAIT);
+      },
+      TWO_TIMEOUT,
+    );
+
     it(
       'two-session-sources: a wrong provider token blinds it, and its ring waits for the right one',
       async () => {

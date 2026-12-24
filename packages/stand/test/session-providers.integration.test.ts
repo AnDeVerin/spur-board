@@ -90,7 +90,7 @@ function board() {
         id: source.id,
         baseUrl: source.baseUrl,
         intervalMs: source.intervalMs,
-        flipSmoothingMs: 0,
+        flipSmoothingMs: config.health.flipSmoothingMs,
         now: clock.now,
         fetch: fakes[source.id]?.fetch ?? fetch,
         warn: (message) => warnings.push(message),
@@ -144,6 +144,14 @@ const snapshots = async () =>
     ),
   );
 
+const lastEventId = async () =>
+  (
+    await store.db
+      .selectFrom('event')
+      .select((eb) => eb.fn.max('id').as('id'))
+      .executeTakeFirstOrThrow()
+  ).id ?? 0;
+
 const cursorOf = async (source: string) =>
   (
     await store.db
@@ -162,12 +170,36 @@ it('keeps each session at its own source and drops the foreign ones with one war
   session('spur', { id: 'prov-x', project: 'remote', links: LINKS });
   session(PROVIDER, { id: 'prov-2', project: 'worker', links: LINKS });
   for (const source of ['spur', PROVIDER]) expect(await poll(source)).toBe('observed');
+  const firstPolls = await lastEventId();
   // Feed entries of the foreign sessions, then a second poll of each source.
   now += 15_000;
   session('spur', { id: 'prov-x', state: 'waiting' });
   session(PROVIDER, { id: 'prov-2', state: 'waiting' });
   session(PROVIDER, { id: 'prov-1', state: 'waiting' });
   for (const source of ['spur', PROVIDER]) expect(await poll(source)).toBe('observed');
+
+  // Health stays smoothed; the ring hold's reported state is the provider's latest read.
+  const prov1 = await store.db
+    .selectFrom('session_snapshot')
+    .select(['observed_at', 'detail'])
+    .where('id', '=', 'prov-1')
+    .executeTakeFirstOrThrow();
+  expect(JSON.parse(prov1.detail)).toMatchObject({ health: 'working' });
+  const reported = await store.db
+    .selectFrom('meta')
+    .select(['key', 'value'])
+    .where('key', 'like', 'session_reported_state:%')
+    .execute();
+  expect(reported.map(({ key, value }) => [key, JSON.parse(value)])).toEqual([
+    ['session_reported_state:prov-1', { state: 'waiting', observedAt: prov1.observed_at }],
+  ]);
+  const factsChanged = await store.db
+    .selectFrom('event')
+    .select('payload')
+    .where('id', '>', firstPolls)
+    .where('kind', '=', 'session_facts_changed')
+    .execute();
+  expect(factsChanged.filter(({ payload }) => payload.includes('prov-1'))).toEqual([]);
 
   expect(await snapshots()).toEqual({ 'worker-1': 'spur', 'prov-1': PROVIDER });
   const events = await store.db.selectFrom('event').select(['kind', 'payload']).execute();
