@@ -2419,6 +2419,120 @@ describe('dispatcher scenarios', () => {
     TIMEOUT,
   );
 
+  it.each(['open', 'closed'] as const)(
+    'session-provider: a replacement session gets ring 1 of the exhausted Dev turn (item %s)',
+    async (itemState) => {
+      await up();
+      await seed('session-provider');
+      await mustTurn('prov-1');
+      const WAIT = { timeout: 60_000, interval: 250 };
+      const clock = (shiftMs: number) => ok(current(), '/clock', { shiftMs });
+      const fakeProvider = (verb: string, args: object = {}) =>
+        ok(current(), '/fake', { system: 'provider', verb, args });
+      const ringDone = (index: number) =>
+        vi.waitFor(async () => {
+          expect((await doorbellRows(current(), 'prov-1'))[index]?.state).toBe('done');
+        }, WAIT);
+      await ringDone(0);
+      await clock(121_000);
+      await ringDone(1);
+      await clock(301_000);
+      await ringDone(2);
+      await clock(901_000);
+      const notReading = () =>
+        status(current()).then(({ items }) =>
+          items.find(({ key }) => key.startsWith('worker_not_reading:')),
+        );
+      let item: { id: string } | undefined;
+      await vi.waitFor(async () => {
+        item = (await notReading()) as { id: string } | undefined;
+        expect(item).toBeDefined();
+      }, WAIT);
+      if (itemState === 'closed') await op(current(), 'item.close', { item: item?.id });
+      const [firstRing] = await doorbellRows(current(), 'prov-1');
+      const { notificationId } = JSON.parse(firstRing?.payload ?? '{}') as {
+        notificationId: number;
+      };
+      const doorbell = `N${String(notificationId)}`;
+
+      await fakeProvider('session', {
+        id: 'prov-1',
+        project: 'stand-remote',
+        status: 'killed',
+        state: 'killed',
+      });
+      await fakeProvider('session', {
+        id: 'prov-2',
+        project: 'stand-remote',
+        state: 'waiting',
+        links: [{ label: 'board-worker', url: `https://github.com/stand-org/board/issues/1` }],
+      });
+      await ok(current(), '/poll');
+      await vi.waitFor(async () => {
+        const [ring] = await doorbellRows(current(), 'prov-2');
+        expect(ring?.state).toBe('done');
+        expect((JSON.parse(ring?.payload ?? '{}') as { text?: string }).text).toMatch(
+          new RegExp(`\\(${doorbell}-1\\)$`),
+        );
+      }, WAIT);
+      expect(await notReading()).toBeUndefined();
+      expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
+
+      const { journal, notices } = await withStore(async (store) => ({
+        journal: await store.db
+          .selectFrom('event')
+          .select(['kind', 'actor', 'payload'])
+          .orderBy('id')
+          .execute(),
+        notices: await store.db.selectFrom('notification').select('turn_id').execute(),
+      }));
+      const ended = journal.findIndex(
+        ({ kind, payload }) =>
+          kind === 'doorbell_undelivered' &&
+          (JSON.parse(payload) as { doorbell: string }).doorbell === doorbell,
+      );
+      const after = journal
+        .slice(ended + 1)
+        .map(({ kind, actor, payload }) => ({
+          kind,
+          actor,
+          payload: JSON.parse(payload) as unknown,
+        }))
+        .filter(({ kind }) =>
+          ['link_added', 'from_you_cleared', 'doorbell_rung', 'turn_opened'].includes(kind),
+        )
+        .filter(
+          ({ kind, payload }) =>
+            kind !== 'link_added' || (payload as { session?: string }).session === 'prov-2',
+        );
+      expect(after).toEqual([
+        // The operator's close comes before the new session.
+        ...(itemState === 'closed'
+          ? [{ kind: 'from_you_cleared', actor: 'operator', payload: expect.anything() as unknown }]
+          : []),
+        {
+          kind: 'link_added',
+          actor: expect.any(String) as unknown,
+          payload: expect.objectContaining({
+            entity: 'session',
+            session: 'prov-2',
+            role: 'worker',
+          }) as unknown,
+        },
+        ...(itemState === 'open'
+          ? [{ kind: 'from_you_cleared', actor: 'system', payload: expect.anything() as unknown }]
+          : []),
+        {
+          kind: 'doorbell_rung',
+          actor: expect.any(String) as unknown,
+          payload: expect.objectContaining({ doorbell, attempt: 1 }) as unknown,
+        },
+      ]);
+      expect(notices).toEqual([{ turn_id: expect.any(Number) as unknown }]);
+    },
+    TIMEOUT,
+  );
+
   describe('two session sources', () => {
     const TWO_TIMEOUT = 240_000;
     const WAIT = { timeout: 60_000, interval: 250 };

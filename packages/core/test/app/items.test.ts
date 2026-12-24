@@ -522,6 +522,11 @@ describe('item.retry and item.close', () => {
     for (const kind of ['block', 'answer'] as const) {
       const ctx = await setup({ worker: true });
       const id = await exhaust(ctx, kind);
+      // The same live worker is not rung again before Retry.
+      ctx.advance(86_400_000);
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent).toHaveLength(3);
       const first = await ctx.retry(`I${String(id)}`, 'retry-bell');
       expect(await ctx.retry(`I${String(id)}`, 'retry-bell')).toEqual(first);
       await expect(ctx.retry('I99', 'retry-bell')).rejects.toMatchObject({
@@ -561,6 +566,65 @@ describe('item.retry and item.close', () => {
       ]);
     }
   });
+
+  it.each([
+    { kind: 'block', closed: false },
+    { kind: 'block', closed: true },
+    { kind: 'answer', closed: false },
+    { kind: 'answer', closed: true },
+  ] as const)(
+    'rings a new worker after an exhausted $kind series, item closed: $closed',
+    async ({ kind, closed }) => {
+      const ctx = await setup({ worker: true });
+      const id = await exhaust(ctx, kind);
+      if (closed) await ctx.close(`I${String(id)}`, 'close-bell');
+      const at = new Date(ctx.clock.now()).toISOString();
+      await ctx.store.transaction(async (trx) => {
+        await trx
+          .updateTable('session_snapshot')
+          .set({ state: 'stopped', ended_at: at })
+          .where('id', '=', 'worker-1')
+          .execute();
+        await trx
+          .insertInto('session_snapshot')
+          .values({
+            ...sampleRows.session_snapshot,
+            id: 'worker-2',
+            spur_project: 'web',
+            state: 'waiting',
+            ended_at: null,
+            end_reason: null,
+          })
+          .execute();
+        await trx
+          .insertInto('link')
+          .values({
+            ...sampleRows.link,
+            id: 2,
+            task_id: 1,
+            entity: 'session',
+            repo: null,
+            number: null,
+            pr_state: null,
+            session_id: 'worker-2',
+            role: 'worker',
+            created_at: at,
+          })
+          .execute();
+      });
+      await ctx.ring();
+      await ctx.sender.tick();
+      expect(ctx.sent).toHaveLength(4);
+      expect(ctx.sent.at(-1)?.session).toBe('worker-2');
+      expect(ctx.sent.at(-1)?.text).toMatch(/\(N1-1\)$/);
+      expect((await item(ctx, id)).cleared_at).not.toBeNull();
+      const cleared = (await rows(ctx, 'event')).filter((row) => row.kind === 'from_you_cleared');
+      expect(cleared.map((row) => row.actor)).toEqual([closed ? 'operator' : 'system']);
+      await expect(ctx.retry(`I${String(id)}`, 'retry-after')).rejects.toMatchObject({
+        code: 'retry_not_applicable',
+      });
+    },
+  );
 
   it('re-applies stored message, button and command events in the retry transaction', async () => {
     const ctx = await setup();
