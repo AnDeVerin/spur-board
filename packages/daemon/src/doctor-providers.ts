@@ -35,18 +35,20 @@ interface ProviderFinding {
 
 /**
  * The `provider.*` checks of `board doctor` for `adapters.sessionSources`, none without one.
- * Each probe carries the source's own headers, under its own `deadlineMs`; a failing check is a
- * warning that names the failing sources. No token reaches a fix.
+ * Each probe carries the source's own headers, `boardVersion` among them, under its own
+ * `deadlineMs`; a failing check is a warning that names the failing sources. No token reaches a
+ * fix.
  */
 export async function providerChecks(
   ctx: ModuleContext<Store>,
   fetcher: typeof fetch,
   deadlineMs: number,
+  boardVersion?: string,
 ): Promise<Check[]> {
   const providers = sessionSources(ctx.config).filter((source) => source.name !== undefined);
   if (providers.length === 0) return [];
   const findings = await Promise.all(
-    providers.map((source) => probeProvider(ctx, fetcher, deadlineMs, source)),
+    providers.map((source) => probeProvider(ctx, fetcher, deadlineMs, source, boardVersion)),
   );
   const unchecked = (finding: ProviderFinding) =>
     finding.reachable === null ? `${finding.name} (not checked without its token)` : null;
@@ -86,9 +88,10 @@ async function probeProvider(
   fetcher: typeof fetch,
   deadlineMs: number,
   source: SessionSource,
+  boardVersion: string | undefined,
 ): Promise<ProviderFinding> {
   const name = source.name ?? source.id;
-  const headers = sessionSourceHeaders(ctx.config, source.id, ctx.secrets);
+  const headers = sessionSourceHeaders(ctx.config, source.id, ctx.secrets, boardVersion);
   if (!headers.ok) {
     const token = { refused: false, entry: headers.error };
     return { name, token, reachable: null, contract: null, sendOk: null };

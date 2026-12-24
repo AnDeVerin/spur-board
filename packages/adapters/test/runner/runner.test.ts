@@ -329,6 +329,7 @@ describe('startAdapters', () => {
       secrets: { SESSION_SOURCE_TOKEN_PROVIDER: token },
       warn,
       onSpurNotice,
+      productVersion: '1.2.3',
     });
     await vi.advanceTimersByTimeAsync(0);
     await runner.stop();
@@ -345,7 +346,10 @@ describe('startAdapters', () => {
     expect(calls.filter(({ port }) => port === '4410').length).toBeGreaterThan(0);
     for (const { port, init } of calls) {
       if (port === '4410') {
-        expect(init?.headers).toEqual({ Authorization: `Bearer ${token}` });
+        expect(init?.headers).toEqual({
+          Authorization: `Bearer ${token}`,
+          'x-board-version': '1.2.3',
+        });
         expect(init?.redirect).toBe('manual');
       } else {
         expect(init?.headers).toBeUndefined();

@@ -50,12 +50,12 @@ probes. Calls to Spur carry no such header.
   a directory (`baseUrl` `http://h/a` allows `/a/...`, not `/b/...` or `/`), and never into the
   deeper `baseUrl` of another configured source on that origin, at most 5 hops. The method rules
   are fetch's: a `303`, or a `301` or `302` on a `POST`, becomes a `GET` without the body and
-  `Content-Type`; a `307` or `308` keeps the method and body. `Authorization` and
-  `Idempotency-Key` go on every hop, and the last answer counts, so a send answered `303` to a
-  receipt that answers `2xx` is delivered. A redirect outside that scope, one without `Location`
-  or a sixth one fails the request, so the token never reaches another provider. A provider with
-  `auth: none` sends no secret and follows redirects as before, anywhere fetch follows them.
-  Spur requests are unchanged.
+  `Content-Type`; a `307` or `308` keeps the method and body. `Authorization`,
+  `Idempotency-Key` and `x-board-version` go on every hop, and the last answer counts, so a send
+  answered `303` to a receipt that answers `2xx` is delivered. A redirect outside that scope, one
+  without `Location` or a sixth one fails the request, so the token never reaches another
+  provider. A provider with `auth: none` sends no secret and follows redirects as before,
+  anywhere fetch follows them. Spur requests are unchanged.
 - Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
   daemon still starts, the provider is blind with reason `config`, and its
   `source:sessions:<name>` item names the key. Other sources go on.
@@ -67,6 +67,21 @@ probes. Calls to Spur carry no such header.
 - The Board reads the token at start. A new token needs a restart.
 - The token never appears in the log, a delivery error, an operator item or a `board doctor` fix,
   also when the provider echoes it in an error.
+
+## Board version
+
+Every call the Board makes to a provider, with `auth: token` or `auth: none`, carries
+`x-board-version: <version>` beside `Authorization` and `Idempotency-Key`: polls, the identity
+lookup, sends and the `board doctor` probes. Calls to Spur carry no such header.
+
+- The value is the Board's release, the one `board --version` prints, as plain
+  `MAJOR.MINOR.PATCH` such as `2.0.1`, so `npm install spur-board@<value>` installs the same
+  release. Use it to keep the provider's Board client and skill at the release of the Board that
+  calls it.
+- The header is informational. Never refuse a request because of it, and ignore any other header
+  you do not know.
+- With `auth: token` it goes only where the token goes (Token, above). With `auth: none` it
+  follows redirects as fetch does; it is no secret.
 
 ## Plain HTTP in a trusted network
 
@@ -201,6 +216,7 @@ POST /sessions/rem-1/send
 Content-Type: application/json
 Authorization: Bearer <token>
 Idempotency-Key: <board id>:doorbell:17:rem-1:1
+x-board-version: 2.0.1
 
 { "message": "Board: turn T3 is yours ..." }
 
@@ -248,6 +264,7 @@ The daemon never reads it at run time.
 ```http
 GET /info
 Authorization: Bearer <token>
+x-board-version: 2.0.1
 
 200 OK
 { "version": "2.4.0", "contract": "session-provider/0" }

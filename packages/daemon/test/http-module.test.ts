@@ -2194,19 +2194,26 @@ describe('live session lookup', () => {
       digest: { tz: 'UTC' },
     });
     const secrets = { SESSION_SOURCE_TOKEN_PROVIDER: token };
-    await expect(lookupSessionInSources(config, secrets, 'prov-9', fetcher)).resolves.toEqual({
+    await expect(
+      lookupSessionInSources(config, secrets, 'prov-9', fetcher, '1.2.3'),
+    ).resolves.toEqual({
       project: 'remote',
       status: 'running',
     });
     expect(requested).toEqual(['http://127.0.0.1:4410/sessions/prov-9']);
     requested.length = 0;
-    await expect(lookupSessionInSources(config, secrets, 'worker-1', fetcher)).resolves.toBeNull();
+    await expect(
+      lookupSessionInSources(config, secrets, 'worker-1', fetcher, '1.2.3'),
+    ).resolves.toBeNull();
     expect(requested).toEqual(['http://127.0.0.1:4310/sessions/worker-1']);
     expect(
-      inits.map((init) => [new Headers(init?.headers).get('authorization'), init?.redirect]),
+      inits.map((init) => {
+        const headers = new Headers(init?.headers);
+        return [headers.get('authorization'), headers.get('x-board-version'), init?.redirect];
+      }),
     ).toEqual([
-      [`Bearer ${token}`, 'manual'],
-      [null, undefined],
+      [`Bearer ${token}`, '1.2.3', 'manual'],
+      [null, null, undefined],
     ]);
     requested.length = 0;
     await expect(lookupSessionInSources(config, {}, 'prov-9', fetcher)).rejects.toThrow(

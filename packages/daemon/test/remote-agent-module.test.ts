@@ -241,6 +241,33 @@ describe('remote agents module', () => {
       expect(text).not.toContain(secret);
   });
 
+  it('names the board release and the token on the provider lookup', async () => {
+    const seen: Headers[] = [];
+    const recording: typeof fetch = (input, init) => {
+      seen.push(new Headers(init?.headers));
+      return sessionFetcher(input, init);
+    };
+    const options = daemonOptions(home, {
+      tick: () => Promise.resolve(),
+      secrets: SECRETS,
+      config: remoteConfig({ port: 0 }),
+    });
+    const remote: string[] = [];
+    daemon = await startInProcessDaemon({
+      ...options,
+      ports: {
+        ...options.ports,
+        productVersion: '1.2.3',
+        sessionFetcher: recording,
+        onRemoteAgentsListening: (address) => remote.push(address),
+      },
+    });
+    expect((await status(remote[0] ?? '', bearer(CREDENTIAL))).status).toBe(200);
+    expect(
+      seen.map((headers) => [headers.get('authorization'), headers.get('x-board-version')]),
+    ).toEqual([[`Bearer ${PROVIDER_TOKEN}`, '1.2.3']]);
+  });
+
   it('warns once per unusable agent secret by key, never by value', async () => {
     const short = 'short-secret-canary';
     const { remote, lines, records } = await start({

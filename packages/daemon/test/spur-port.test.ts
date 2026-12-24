@@ -1,5 +1,10 @@
 import { once } from 'node:events';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SessionSourceAuthError, SpurRejectedError } from '@spur-board/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -26,9 +31,11 @@ afterEach(async () => {
 
 async function fakeSpur(
   reply: (res: ServerResponse) => void,
-): Promise<{ baseUrl: string; requests: Recorded[] }> {
+): Promise<{ baseUrl: string; requests: Recorded[]; headers: IncomingHttpHeaders[] }> {
   const requests: Recorded[] = [];
+  const headers: IncomingHttpHeaders[] = [];
   const server = createServer((req: IncomingMessage, res) => {
+    headers.push(req.headers);
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
@@ -45,7 +52,7 @@ async function fakeSpur(
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${String(port)}`, requests };
+  return { baseUrl: `http://127.0.0.1:${String(port)}`, requests, headers };
 }
 
 function json(status: number, value: unknown): (res: ServerResponse) => void {
@@ -265,6 +272,7 @@ describe('session send port', () => {
       const port = createSessionSendPort(config, secrets, {
         fetch: fetcher,
         boardId: () => Promise.resolve('b0a2d1'),
+        productVersion: '1.2.3',
       });
       await port.send('prov-1', 'ping', 'sessions:provider', 'doorbell:1:prov-1:1');
       await port.send('far-1', 'ping', 'sessions:far-away', 'doorbell:2:far-1:1');
@@ -274,12 +282,38 @@ describe('session send port', () => {
           new URL(url).port,
           headers.get('authorization'),
           headers.get('idempotency-key'),
+          headers.get('x-board-version'),
           redirect,
         ]),
       ).toEqual([
-        ['4410', `Bearer ${tokenA}`, 'b0a2d1:doorbell:1:prov-1:1', 'manual'],
-        ['4411', `Bearer ${tokenB}`, 'b0a2d1:doorbell:2:far-1:1', 'manual'],
-        ['4310', null, null, undefined],
+        ['4410', `Bearer ${tokenA}`, 'b0a2d1:doorbell:1:prov-1:1', '1.2.3', 'manual'],
+        ['4411', `Bearer ${tokenB}`, 'b0a2d1:doorbell:2:far-1:1', '1.2.3', 'manual'],
+        ['4310', null, null, null, undefined],
+      ]);
+    });
+
+    it('sends a 307 target on another loopback server nothing, token and version included', async () => {
+      const other = await fakeSpur(json(200, { id: 'prov-1' }));
+      const own = await fakeSpur((res) => {
+        res.writeHead(307, { Location: `${other.baseUrl}/sessions/prov-1/send` }).end();
+      });
+      const redirected = {
+        adapters: {
+          ...config.adapters,
+          sessionSources: config.adapters.sessionSources.map((entry) => ({
+            ...entry,
+            baseUrl: entry.name === 'provider' ? own.baseUrl : entry.baseUrl,
+          })),
+        },
+      };
+      // The global fetch, which follows redirects unless the port tells it not to.
+      const port = createSessionSendPort(redirected, secrets, { productVersion: '1.2.3' });
+      await expect(port.send('prov-1', 'ping', 'sessions:provider', 'k')).rejects.toThrow(
+        'redirect not followed',
+      );
+      expect(other.requests).toEqual([]);
+      expect(own.headers).toMatchObject([
+        { authorization: `Bearer ${tokenA}`, 'x-board-version': '1.2.3' },
       ]);
     });
 
@@ -383,6 +417,21 @@ describe('session send port', () => {
         'session provider provider send failed with HTTP 500: bad token [Redacted]',
       );
       expect(error.message).not.toContain(tokenA);
+    });
+
+    it('keeps the board release in the error text and still redacts the token', async () => {
+      const { fetcher } = recording(500, { error: `needs board 1.2.3, token ${tokenA}` });
+      const port = createSessionSendPort(config, secrets, {
+        fetch: fetcher,
+        productVersion: '1.2.3',
+      });
+      const error: unknown = await port
+        .send('prov-1', 'ping', 'sessions:provider', 'k')
+        .catch((caught: unknown) => caught);
+      if (!(error instanceof Error)) throw new Error('expected a rejection');
+      expect(error.message).toBe(
+        'session provider provider send failed with HTTP 500: needs board 1.2.3, token [Redacted]',
+      );
     });
 
     it('keeps an echoed token that straddles the error text limit out of it', async () => {

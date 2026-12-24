@@ -252,6 +252,7 @@ export {
 export { apiBaseUrl } from './urls.ts';
 export { formatDuration, formatDurationExact, formatInstant } from './time-text.ts';
 export {
+  BOARD_VERSION_HEADER,
   REMOTE_AGENT_CREDENTIAL_PREFIX,
   SESSION_SOURCE_PREFIX,
   SESSION_SOURCE_MAX_REDIRECTS,

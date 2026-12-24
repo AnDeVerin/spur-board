@@ -72,17 +72,19 @@ export async function lookupLiveSession(
 
 /**
  * Look a session up at the one session source that owns its id (`sessionSourceForId`), with
- * that source's token; a provider without a usable token is not asked and the lookup fails.
+ * that source's token and the board's release; a provider without a usable token is not asked
+ * and the lookup fails.
  */
 export async function lookupSessionInSources(
   config: Pick<Config, 'adapters'>,
   secrets: Readonly<Record<string, string>>,
   id: string,
   fetcher?: typeof fetch,
+  productVersion?: string,
 ): Promise<LiveSession | null> {
   const source = sessionSource(config, sessionSourceForId(config, id));
   if (source === undefined) return null;
-  const headers = sessionSourceHeaders(config, source.id, secrets);
+  const headers = sessionSourceHeaders(config, source.id, secrets, productVersion);
   if (!headers.ok) throw new Error(`Session lookup not made: ${headers.error}`);
   return lookupLiveSession(
     source.baseUrl,
@@ -125,7 +127,13 @@ export function createHttpModule(
         clock: ctx.clock,
         lookupSession: (id) =>
           ctx.logCall('spur.session.lookup', () =>
-            lookupSessionInSources(ctx.config, ctx.secrets, id, options.fetcher),
+            lookupSessionInSources(
+              ctx.config,
+              ctx.secrets,
+              id,
+              options.fetcher,
+              options.productVersion,
+            ),
           ),
         verifyToken: (token) =>
           verifyOperatorToken(ctx.store, token, new Date(ctx.clock.now()), (err) => {
@@ -389,6 +397,8 @@ export function createRemoteAgentModule(
     runOperation?: ApiOptions['runOperation'];
     afterOperation?: ApiOptions['afterOperation'];
     fetcher?: typeof fetch;
+    /** The board's release, sent with each session lookup to a session provider. */
+    productVersion?: string;
     onListening?: (address: string) => void;
     retryMs?: number;
   },
@@ -425,7 +435,13 @@ export function createRemoteAgentModule(
           registry: options.registry,
           lookupSession: (id) =>
             ctx.logCall('spur.session.lookup', () =>
-              lookupSessionInSources(ctx.config, ctx.secrets, id, options.fetcher),
+              lookupSessionInSources(
+                ctx.config,
+                ctx.secrets,
+                id,
+                options.fetcher,
+                options.productVersion,
+              ),
             ),
           ...(options.runOperation === undefined ? {} : { runOperation: options.runOperation }),
           ...(options.afterOperation === undefined
