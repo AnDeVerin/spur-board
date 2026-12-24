@@ -112,6 +112,11 @@ export const batchItemSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('session').describe('Session facts.'),
     facts: sessionFactsSchema,
+    reportedState: sessionFactsSchema.shape.health
+      .optional()
+      .describe(
+        'The state this poll read before smoothing; sent by session providers, never by Spur. Core holds a ring by it, and by facts.health when omitted.',
+      ),
   }),
 ]);
 export type BatchItem = z.output<typeof batchItemSchema>;
