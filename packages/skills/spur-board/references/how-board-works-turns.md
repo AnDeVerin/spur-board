@@ -103,8 +103,9 @@ A Dev turn's reasons, in this order: `no_pr`, `pr_closed`, `pr_draft`, `checks_r
 `comment_history_incomplete`, `unresolved_threads`, `no_submit_on_head`; `checks_pending` only
 with `projects[].checksGate` at `dev`, and no check reason in a repo with `ignoreChecks: true`.
 `no_pr` and `pr_closed` come alone. `unresolved_threads` also comes beside another reason when
-any column requires resolved threads (`requireResolvedThreads`, by default Ready to Merge only).
-Treat a reason you do not know as one more failing gate.
+any column requires resolved threads (`requireResolvedThreads`, by default Ready to Merge only,
+or External Review under `github-rules` when GitHub blocks on threads). Treat a reason you do not
+know as one more failing gate.
 
 A failed pending submit handed back adds ` (submit of <sha7>: <failure>)`, the failure
 `head moved to <sha7>`, `PR <repo>#<n> closed`, `no PR found` or `no PR found for <branch>`.

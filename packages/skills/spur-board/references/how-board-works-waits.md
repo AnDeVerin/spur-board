@@ -50,15 +50,16 @@ review, or a close, ends the hold and rings you
 
 On a Dev turn whose reason names `checks_red`, under any `projects[].checksGate`, when you rerun
 the red check on the same head instead of pushing: the failed result counts until the Board reads
-the rerun's new run on the head (its next poll, a submit's own read or `--refresh`); then the check
-counts as running. A submit while it still reads red is accepted and, once confirmed, opens a new
-Dev turn at once. So keep the turn, without `board wait`: work on what the pull request has (new
-reviews, unresolved threads) and submit once `board task <task> --refresh --why` no longer lists
-`checks_red`. A pushed fix still follows "submit the head and stop" in
-[Start a wait](#start-a-wait). A wait ends on its time or the operator's end, both of which ring
-you, or without a ring on a submit, a close, a take, a new wait or the end of your session
-([wait ends](how-board-works-wait-ends.md)); a finished check or a review posted while you hold
-the turn neither ends it nor rings you.
+the rerun's new run on the head (its next poll, a submit's own read or `--refresh`); then a failed
+or timed-out check of a workflow run, or a cancelled required one, counts as running; other red
+results, such as a commit status, stay red until the rerun's own result shows. A submit while it
+still reads red is accepted and, once confirmed, opens a new Dev turn at once. So keep the turn,
+without `board wait`: work on what the pull request has (new reviews, unresolved threads) and
+submit once `board task <task> --refresh --why` no longer lists `checks_red`. A pushed fix still
+follows "submit the head and stop" in [Start a wait](#start-a-wait). A wait ends on its time or
+the operator's end, both of which ring you, or without a ring on a submit, a close, a take, a new
+wait or the end of your session ([wait ends](how-board-works-wait-ends.md)); a finished check or
+a review posted while you hold the turn neither ends it nor rings you.
 
 ## While it waits
 
