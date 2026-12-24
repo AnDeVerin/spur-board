@@ -30,8 +30,11 @@ orchestrator's Spur project; an operator cannot take a reviews turn.` (`takeover
 **Submit…** opens a form, focused on **Commit**. Commit starts as the head SHA of the task's only
 open pull request in the chosen project's Board. Without one, a task with a pull request link
 starts as the head the turn opened on, which may be stale; the field stays editable and the Board
-refuses a head that is not the pull request's (`head_mismatch`). Enter a full lowercase SHA, 40 to
-64 characters: surrounding spaces are trimmed, upper case is refused.
+refuses a head that is not the pull request's (`head_mismatch`). While GitHub still shows the head
+the Board last saw, as right after a push, another head is accepted pending instead, except the
+head the turn opened on; if the pull request never shows it within `submitConfirmMs`, the turn
+comes back with the `head_mismatch` hint. Enter a full lowercase SHA, 40 to 64 characters:
+surrounding spaces are trimmed, upper case is refused.
 
 **Basis** is a tab row: **Tested**, **Carried** or **Skipped**.
 

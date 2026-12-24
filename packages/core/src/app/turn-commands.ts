@@ -27,6 +27,7 @@ import { storedKey } from './membership.ts';
 import { taskSubject } from './subject.ts';
 import { closeTurns } from './turns.ts';
 import {
+  headMismatchHint,
   noRepeat,
   pollErrorHint,
   pollMayConfirm,
@@ -170,7 +171,10 @@ type Confirmed = 'live' | 'poll' | 'pending';
  * How the PR head behind a submit is confirmed: `live` by this call's poll, `poll` by the
  * board's newest poll when GitHub did not answer. Throws `head_mismatch` when the confirmed head
  * is not `sha`, `github_unavailable` when nothing confirms it. With `allowPending` (turn
- * submits), a result a later poll can settle is `pending` instead of `github_unavailable`.
+ * submits), a result a later poll can settle is `pending` instead of `github_unavailable`, and so
+ * is a live head that is still the one the board had stored before this poll, unless `sha` is the
+ * head the turn opened on: GitHub may not show a just-pushed commit yet (#1012). That pending
+ * result is `{ staleHead }`, the head the pending row waits to see replaced.
  */
 function confirmHead(input: {
   prepared: SubmitPrepared | undefined;
@@ -180,8 +184,10 @@ function confirmHead(input: {
   /** When the PR's source last completed a poll since start. */
   completeAt: string | undefined;
   allowPending: boolean;
-}): Confirmed {
-  const { prepared, pr, sha, snapshot, completeAt, allowPending } = input;
+  /** The head the turn opened on, lowercased; null for a shadow submit or an unseen PR. */
+  turnHead: string | null;
+}): Confirmed | { staleHead: string } {
+  const { prepared, pr, sha, snapshot, completeAt, allowPending, turnHead } = input;
   const label = `${pr.repo}#${String(pr.number)}`;
   const unavailable = (hint: string) => new CommandError('github_unavailable', hint);
   const waitable = (hint: string): 'pending' => {
@@ -226,13 +232,12 @@ function confirmHead(input: {
       `GitHub answered ${result.value.status} for ${label}; ${noRepeat("check the board's GitHub access")}`,
     );
   }
-  if (snapshot?.head_sha.toLowerCase() !== sha) {
-    throw new CommandError(
-      'head_mismatch',
-      `The head of ${label} is ${snapshot?.head_sha ?? 'unknown'}; push the commit, then submit the head.`,
-    );
+  const head = snapshot?.head_sha.toLowerCase();
+  if (head === sha) return 'live';
+  if (allowPending && head !== undefined && head === prepared.knownHead && sha !== turnHead) {
+    return { staleHead: head };
   }
-  return 'live';
+  throw new CommandError('head_mismatch', headMismatchHint(label, snapshot?.head_sha ?? 'unknown'));
 }
 
 /**
@@ -247,6 +252,7 @@ async function insertSubmission(
   ctx: CommandContext<SubmitPrepared>,
   completeSince: ReadonlyMap<string, string>,
   pendingMs?: number,
+  turnHead: string | null = null,
 ) {
   const { task, column, epoch, sha } = input;
   const provenance = await submissionBasis(trx, task.id, input);
@@ -257,7 +263,7 @@ async function insertSubmission(
       'The task has no active pull request; ask the operator to link it with `board link`, then submit its head.',
     );
   }
-  let confirmed: Confirmed = 'pending';
+  let checked: Confirmed | { staleHead: string } = 'pending';
   if (pr !== null) {
     const snapshot = await trx
       .selectFrom('pr_snapshot')
@@ -265,15 +271,17 @@ async function insertSubmission(
       .where(sql<boolean>`lower(repo) = ${pr.repo.toLowerCase()}`)
       .where('number', '=', pr.number)
       .executeTakeFirst();
-    confirmed = confirmHead({
+    checked = confirmHead({
       prepared: ctx.prepared,
       pr,
       sha,
       snapshot,
       completeAt: completeSince.get(prSourceId(task.project, pr.repo)),
       allowPending: pendingMs !== undefined,
+      turnHead,
     });
   }
+  const confirmed: Confirmed = typeof checked === 'string' ? checked : 'pending';
   await trx
     .insertInto('submission')
     .values({
@@ -291,6 +299,7 @@ async function insertSubmission(
         confirmed === 'pending' && pendingMs !== undefined
           ? new Date(Date.parse(ctx.at) + pendingMs).toISOString()
           : null,
+      stale_head_sha: typeof checked === 'string' ? null : checked.staleHead,
     })
     .execute();
   return { confirmed, event: provenance.event };
@@ -407,6 +416,7 @@ export function createTurnMutations(deps: {
         task.flow === 'reviews'
           ? undefined
           : config.projects.find((entry) => entry.id === task.project)?.dispatcher.submitConfirmMs,
+        turn.head_sha,
       );
       // A confirmed submit answers the return that opened this visit; a pending one closes its
       // block when the dispatcher confirms it (`confirmSubmit`).

@@ -475,13 +475,26 @@ async function expectPending(
   ctx: Awaited<ReturnType<typeof setup>>,
   submitted: Promise<unknown>,
   sha: string,
-  pr: { pr_repo: string | null; pr_number: number | null } = { pr_repo: 'o/r', pr_number: 7 },
+  row: {
+    pr_repo?: string | null;
+    pr_number?: number | null;
+    /** The head GitHub still showed from before the push; null for every other pending submit. */
+    stale_head_sha?: string | null;
+  } = {},
 ) {
   await expect(submitted).resolves.toMatchObject({ turn: 'T1', sha, status: 'pending' });
   expect(
     await ctx.store.db
       .selectFrom('submission')
-      .select(['column', 'commit_sha', 'submitted_at', 'pending_until', 'pr_repo', 'pr_number'])
+      .select([
+        'column',
+        'commit_sha',
+        'submitted_at',
+        'pending_until',
+        'pr_repo',
+        'pr_number',
+        'stale_head_sha',
+      ])
       .execute(),
   ).toEqual([
     {
@@ -489,7 +502,10 @@ async function expectPending(
       commit_sha: sha,
       submitted_at: AT,
       pending_until: PENDING_UNTIL,
-      ...pr,
+      pr_repo: 'o/r',
+      pr_number: 7,
+      stale_head_sha: null,
+      ...row,
     },
   ]);
   expect(await ctx.turn()).toMatchObject({ closed_reason: 'submitted', closed_at: AT });
@@ -935,6 +951,51 @@ describe('task.submit', () => {
       (await ctx.store.db.selectFrom('pr_snapshot').select('head_sha').executeTakeFirstOrThrow())
         .head_sha,
     ).toBe(B);
+  });
+
+  it('accepts a just-pushed head pending while the live read shows the stored head', async () => {
+    const ctx = await taken({ mode: 'on', complete: true });
+    ctx.commits(A);
+
+    await expectPending(ctx, ctx.submit(REV_1, B, 'submit-1'), B, { stale_head_sha: A });
+
+    expect(ctx.calls).toHaveLength(1);
+    // The dispatcher in the same transaction keeps it pending: no new turn, the row not voided.
+    expect(await ctx.store.db.selectFrom('turn').select('id').execute()).toHaveLength(1);
+    expect(
+      await ctx.store.db.selectFrom('submission').select('voided_at').executeTakeFirstOrThrow(),
+    ).toEqual({ voided_at: null });
+  });
+
+  it('refuses a live head that is neither the stored head nor the submitted sha', async () => {
+    const ctx = await taken();
+    ctx.commits(B);
+    const c = 'c'.repeat(40);
+
+    await expect(ctx.submit(REV_1, c, 'submit-1')).rejects.toMatchObject({
+      code: 'head_mismatch',
+      hint: `The head of o/r#7 is ${B}; push the commit, then submit the head.`,
+    });
+
+    expect(ctx.calls).toHaveLength(1);
+    expect(await ctx.store.db.selectFrom('submission').selectAll().execute()).toEqual([]);
+    expect((await ctx.turn()).closed_at).toBeNull();
+    expect(await ctx.tables()).toEqual(ctx.afterPoll());
+  });
+
+  it("refuses the turn's own head while the PR shows a later stored head", async () => {
+    const ctx = await taken();
+    const c = 'c'.repeat(40);
+    await ctx.observe(c);
+    ctx.commits(c);
+
+    await expect(ctx.submit(REV_1, A, 'submit-1')).rejects.toMatchObject({
+      code: 'head_mismatch',
+    });
+    expect(await ctx.store.db.selectFrom('submission').selectAll().execute()).toEqual([]);
+    expect((await ctx.turn()).closed_at).toBeNull();
+
+    await expectPending(ctx, ctx.submit(REV_1, B, 'submit-2'), B, { stale_head_sha: c });
   });
 
   it('accepts a submit with no linked PR as pending', async () => {
