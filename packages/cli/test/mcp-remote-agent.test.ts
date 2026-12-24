@@ -52,7 +52,7 @@ describe('board mcp with a remote agent credential', () => {
       expect(daemon.requests[2]?.headers['authorization']).toBe(`Bearer ${operator}`);
       expect(daemon.requests[2]?.body.key).toMatch(/^[0-9a-f-]{36}$/);
     });
-    // The remote listener is reached over plain HTTP only on loopback, as any daemon is.
+    // The remote listener is reached over plain HTTP only on loopback, like every daemon.
     await withClient(
       { BOARD_DAEMON_URL: 'http://192.0.2.1:4777', BOARD_TOKEN: credential },
       async (client) => {

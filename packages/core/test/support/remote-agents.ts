@@ -28,7 +28,7 @@ import type { Response } from './integration.ts';
 // `remote` and `far` (`far-`) for `faraway`, both with agent secrets; Spur keeps `local`.
 
 export const NOW = Date.parse('2026-11-04T08:00:00.000Z');
-export const PORT = 4321;
+const PORT = 4321;
 export const HOST = `127.0.0.1:${String(PORT)}`;
 export const INSTANCE = 'instance-1';
 /** The documented test vector: computed outside the code, with openssl. */
@@ -58,7 +58,7 @@ export const parsed = configSchema.parse({
   ],
   digest: { tz: 'UTC' },
 });
-export const SECRETS = {
+const SECRETS = {
   SESSION_SOURCE_AGENT_SECRET_PROVIDER: VECTOR_SECRET,
   SESSION_SOURCE_AGENT_SECRET_FAR: FAR_SECRET,
 };

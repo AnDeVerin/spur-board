@@ -134,7 +134,7 @@ export async function identify(
 }
 
 /** The mac of a remote agent credential: HMAC-SHA256 of the session id, unpadded base64url. */
-export function remoteAgentMac(secret: string, id: string): string {
+function remoteAgentMac(secret: string, id: string): string {
   return createHmac('sha256', Buffer.from(secret, 'utf8'))
     .update(Buffer.from(id, 'utf8'))
     .digest('base64url');

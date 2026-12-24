@@ -2,9 +2,8 @@
 
 - If `board task <task>` lists no worker link for your session, run
   `spur slots --session "$SPUR_SESSION" --link board-worker=<issue URL>` or ask the operator for
-  `board link`. URL from the key: `o/r#12` is `https://github.com/o/r/issues/12`. On another
-  machine, with a remote agent credential (`sbra_...`) in `BOARD_TOKEN` and no `SPUR_SESSION`,
-  `spur slots` does not apply: your session provider publishes the link, or ask the operator.
+  `board link`. URL from the key: `o/r#12` is `https://github.com/o/r/issues/12`. With a remote
+  `sbra_` token, your provider sets the link.
 - Blocking: keyed `board ask <task> <text>`; keep its B<number> and wait for the
   doorbell. Update: keyed `board comment <task> <text>`.
 - A return to Dev: ack its Dev turn and read the reason in `board task <task>`. Code a review
@@ -64,8 +63,7 @@
 
 - On start and on each ring, read `board inbox` and take each QA turn whose `taken` is null
   with keyed `board inbox ack <entries>`. Your own (`taken.by` is
-  `agent:<project>/$SPUR_SESSION`, or `agent:<project>/<id>` for the session id `<id>` in a
-  remote agent credential `sbra_<id>.<mac>`) needs no ack.
+  `agent:<project>/$SPUR_SESSION`, or `<id>` of your `sbra_<id>.<mac>` in its place) needs no ack.
 - Leave any turn whose `taken.by` names the operator or another session, even one that has
   ended: an ack would take it back and the holder's submit or return then fails
   `not_turn_taker`. The operator takes such a turn over with keyed `board inbox ack`, taking
