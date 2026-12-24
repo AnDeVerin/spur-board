@@ -148,9 +148,11 @@ const lastEventId = async () =>
   (
     await store.db
       .selectFrom('event')
-      .select((eb) => eb.fn.max('id').as('id'))
+      .select('id')
+      .orderBy('id', 'desc')
+      .limit(1)
       .executeTakeFirstOrThrow()
-  ).id ?? 0;
+  ).id;
 
 const cursorOf = async (source: string) =>
   (
@@ -190,7 +192,7 @@ it('keeps each session at its own source and drops the foreign ones with one war
     .select(['key', 'value'])
     .where('key', 'like', 'session_reported_state:%')
     .execute();
-  expect(reported.map(({ key, value }) => [key, JSON.parse(value)])).toEqual([
+  expect(reported.map(({ key, value }) => [key, JSON.parse(value) as unknown])).toEqual([
     ['session_reported_state:prov-1', { state: 'waiting', observedAt: prov1.observed_at }],
   ]);
   const factsChanged = await store.db
