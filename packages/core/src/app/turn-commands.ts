@@ -172,10 +172,10 @@ type Confirmed = 'live' | 'poll' | 'pending';
  * board's newest poll when GitHub did not answer. Throws `head_mismatch` when the confirmed head
  * is not `sha`, `github_unavailable` when nothing confirms it. With `allowPending` (turn
  * submits), a result a later poll can settle is `pending` instead of `github_unavailable`, and so
- * is a live head that is still the one the board had stored before this poll, unless `sha` is the
- * head the turn opened on or the PR is no longer open: GitHub may not show a just-pushed commit
- * yet (#1012), and a merged or closed PR takes no push. That pending result is `{ staleHead }`, the
- * head the pending row waits to see replaced.
+ * is a live head that is still the one the board had stored before this poll, with `handsBack`,
+ * unless `sha` is the head the turn opened on or the PR is no longer open: GitHub may not show a
+ * just-pushed commit yet (#1012), and a merged or closed PR takes no push. That pending result is
+ * `{ staleHead }`, the head the pending row waits to see replaced.
  */
 function confirmHead(input: {
   prepared: SubmitPrepared | undefined;
@@ -185,10 +185,15 @@ function confirmHead(input: {
   /** When the PR's source last completed a poll since start. */
   completeAt: string | undefined;
   allowPending: boolean;
+  /**
+   * A failed pending submit comes back with a new turn carrying the failure (`applyOn`): every
+   * turn column but Done, whose wrap-up turn hands nothing back (`dispatch`, domain/dispatch.ts).
+   */
+  handsBack: boolean;
   /** The head the turn opened on, lowercased; null for a shadow submit or an unseen PR. */
   turnHead: string | null;
 }): Confirmed | { staleHead: string } {
-  const { prepared, pr, sha, snapshot, completeAt, allowPending, turnHead } = input;
+  const { prepared, pr, sha, snapshot, completeAt, allowPending, handsBack, turnHead } = input;
   const label = `${pr.repo}#${String(pr.number)}`;
   const unavailable = (hint: string) => new CommandError('github_unavailable', hint);
   const waitable = (hint: string): 'pending' => {
@@ -237,6 +242,7 @@ function confirmHead(input: {
   if (head === sha) return 'live';
   if (
     allowPending &&
+    handsBack &&
     snapshot?.state === 'open' &&
     head !== undefined &&
     head === prepared.knownHead &&
@@ -285,6 +291,7 @@ async function insertSubmission(
       snapshot,
       completeAt: completeSince.get(prSourceId(task.project, pr.repo)),
       allowPending: pendingMs !== undefined,
+      handsBack: column !== 'done',
       turnHead,
     });
   }

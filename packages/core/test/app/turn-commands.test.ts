@@ -983,6 +983,50 @@ describe('task.submit', () => {
     },
   );
 
+  // Only a turn whose failed pending submit comes back with a new turn waits for a just-pushed
+  // head; the Done wrap-up turn has no such hand-back (`dispatch` in domain/dispatch.ts).
+  it.each([
+    { column: 'dev', actor: WORKER_1, handsBack: true },
+    { column: 'review', actor: REV_1, handsBack: true },
+    { column: 'done', actor: WORKER_1, handsBack: false },
+  ] as const)(
+    'accepts a $column turn submit pending while GitHub shows the stored head only if handsBack is $handsBack',
+    async ({ column, actor, handsBack }) => {
+      const ctx = await setup({ mode: 'on', complete: true, column });
+      await ctx.openTurn();
+      await ctx.ack(actor);
+      ctx.commits(A);
+
+      const submitted = ctx.submit(actor, B, 'submit-1');
+
+      const rows = () =>
+        ctx.store.db
+          .selectFrom('submission')
+          .select(['column', 'commit_sha', 'pending_until', 'stale_head_sha', 'voided_at'])
+          .execute();
+      if (handsBack) {
+        await expect(submitted).resolves.toMatchObject({ turn: 'T1', sha: B, status: 'pending' });
+        expect(await rows()).toEqual([
+          {
+            column,
+            commit_sha: B,
+            pending_until: PENDING_UNTIL,
+            stale_head_sha: A,
+            voided_at: null,
+          },
+        ]);
+        expect((await ctx.turn()).closed_reason).toBe('submitted');
+      } else {
+        await expect(submitted).rejects.toMatchObject({
+          code: 'head_mismatch',
+          hint: `The head of o/r#7 is ${A}; push the commit, then submit the head.`,
+        });
+        expect(await rows()).toEqual([]);
+        expect((await ctx.turn()).closed_at).toBeNull();
+      }
+    },
+  );
+
   it('refuses a live head that is neither the stored head nor the submitted sha', async () => {
     const ctx = await taken();
     ctx.commits(B);

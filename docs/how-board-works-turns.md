@@ -12,7 +12,7 @@ Only the acknowledging session may submit or return: keyed
 shadow mode, use keyed `board submit <task> <sha>`.
 Outside Dev, a task with no linked PR closes the turn with keyed
 `board submit <turn> --reason <text>`, no SHA.
-Unseen heads, and a head GitHub still shows from before your push,
+Unseen heads, and outside a Done wrap-up a head GitHub still shows from before your push,
 answer `pending`: that submit is final; do not resubmit or raise a block.
 Confirm timeout: `projects[].dispatcher.submitConfirmMs`; if the PR still shows
 that old head past it, the turn comes back with the `head_mismatch` hint. A PR
