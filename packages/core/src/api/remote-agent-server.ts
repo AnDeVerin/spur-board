@@ -142,17 +142,12 @@ export async function createRemoteAgentServer(
     if (route === undefined) throw notServed();
     if (!options.ready()) throw notReady(options);
     if (route === 'schema') return;
-    const caller = await identify(request, reply);
+    const caller = await identify(request, reply, state);
     // A queued pipelined answer may never see its own close: the socket tells.
-    if (state.closed || request.raw.socket.destroyed) return;
-    const wait = limiter.admit(caller.session);
-    if (wait !== null)
-      overLimit(
-        reply,
-        wait,
-        'Wait at least the Retry-After seconds: this session is over its request limits.',
-      );
-    slots.hold(state, request.raw.socket, caller.session);
+    if (state.closed || request.raw.socket.destroyed) {
+      slots.release(state);
+      return;
+    }
     callers.set(request, caller);
   });
 
@@ -191,21 +186,40 @@ export async function createRemoteAgentServer(
   });
 
   /**
-   * The agent the credential proves; no other credential counts here. A refused credential is
-   * charged to its client address, and past that limit the answer is `rate_limited`; an accepted
-   * one never is.
+   * The agent the credential proves; no other credential counts here. Once the mac proves the
+   * session, the request takes one of its slots and charges its rate before any lookup, and every
+   * later refusal frees the slot. A credential refused before that is charged to its client
+   * address, and past that limit the answer is `rate_limited`; a proven one never is.
    */
   async function identify(
     request: FastifyRequest,
     reply: FastifyReply,
+    state: RequestSlot,
   ): Promise<RemoteAgentCaller> {
+    // An object: TypeScript does not see the write in the callback.
+    const proven = { session: false };
     try {
-      return await identifyRemoteAgent(options, {
-        session: request.headers['x-board-session'],
-        authorization: request.headers.authorization,
-      });
+      return await identifyRemoteAgent(
+        options,
+        {
+          session: request.headers['x-board-session'],
+          authorization: request.headers.authorization,
+        },
+        (session) => {
+          proven.session = true;
+          const wait = limiter.admit(session);
+          if (wait !== null)
+            overLimit(
+              reply,
+              wait,
+              'Wait at least the Retry-After seconds: this session is over its request limits.',
+            );
+          slots.hold(state, request.raw.socket, session);
+        },
+      );
     } catch (error) {
-      if (error instanceof CommandError && error.code === 'forbidden') {
+      slots.release(state);
+      if (!proven.session && error instanceof CommandError && error.code === 'forbidden') {
         const wait = limiter.refused(request.socket.remoteAddress ?? '');
         if (wait !== null)
           overLimit(

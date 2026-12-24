@@ -195,4 +195,42 @@ describe('remote agents listener', () => {
     const commands = await store.db.selectFrom('command').select('key').execute();
     expect(commands.map(({ key }) => key).sort()).toEqual(['slow-1', 'slow-2']);
   }, 15_000);
+
+  it('admits a session before its provider lookup', async () => {
+    const gate = deferred();
+    const lookups: string[] = [];
+    const { call } = await remoteApp({
+      limits: { sessionConcurrent: 1 },
+      lookupSession: async (id) => {
+        lookups.push(id);
+        await gate.promise;
+        return { project: 'remote', status: 'running' };
+      },
+    });
+    const first = call(bearer(credential('prov-1')));
+    await vi.waitFor(() => {
+      expect(lookups).toHaveLength(1);
+    });
+    const second = call(bearer(credential('prov-1')));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(lookups).toHaveLength(1);
+    gate.resolve();
+    expect((await second).statusCode).toBe(429);
+    expectOk(await first);
+    expect(lookups).toHaveLength(1);
+  });
+
+  it('runs no provider lookup past the session rate', async () => {
+    const lookups: string[] = [];
+    const { call } = await remoteApp({
+      limits: { sessionRequestsPerMinute: 1 },
+      lookupSession: (id) => {
+        lookups.push(id);
+        return Promise.resolve({ project: 'remote', status: 'running' });
+      },
+    });
+    expectOk(await call(bearer(credential('prov-1'))));
+    expect((await call(bearer(credential('prov-1')))).statusCode).toBe(429);
+    expect(lookups).toEqual(['prov-1']);
+  });
 });

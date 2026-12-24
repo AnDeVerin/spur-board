@@ -217,11 +217,13 @@ const liveEnded = (live: LiveSession) => live.status === 'completed' || live.sta
 /**
  * Resolve a caller of the remote agents listener from its credential only: the agent of the
  * session the mac proves, as `x-board-session` would name it locally. A session header is
- * refused, and no other credential counts here.
+ * refused, and no other credential counts here. `admit` runs once the mac proves the session id,
+ * before any read or lookup; it throws to refuse the request.
  */
 export async function identifyRemoteAgent(
   ports: RemoteAgentPorts,
   headers: { session: string | string[] | undefined; authorization: string | undefined },
+  admit: (session: string) => void = () => undefined,
 ): Promise<RemoteAgentCaller> {
   if (headers.session !== undefined)
     throw new CommandError(
@@ -232,6 +234,7 @@ export async function identifyRemoteAgent(
   const verified = bearer === undefined ? null : verifiedSession(ports, bearer);
   if (verified === null) throw remoteRefused();
   const { id, source } = verified;
+  admit(id);
   const snapshot = await ports.store.db
     .selectFrom('session_snapshot')
     .selectAll()
