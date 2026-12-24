@@ -371,7 +371,7 @@ the fix has room, never the token, under one of two cases:
 
 - the provider answered `401` or `403`: it refused the token, so compare the key's value with
   the token the provider holds and make them equal;
-- the key is missing, short or contains whitespace: set it.
+- the key is missing, short or contains whitespace: set it to the token the provider accepts.
 
 Then restart the board. While the token is refused the provider is blind and its rings wait.
 
