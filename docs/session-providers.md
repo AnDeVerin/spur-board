@@ -358,6 +358,14 @@ remoteAgents:
   directory that cannot be written is fine. `board mcp` with such a token runs as an agent:
   writes need `idempotencyKey`. `board` and `board mcp` refuse a plain `http:` address that is
   not loopback, so reach the listener through a tunnel or over `https:`.
+- Run `board version --json` in the worker's environment before the agents start work and
+  after either side updates. It needs the credential, prints none and needs no `config.yaml`.
+  Exit 0 with `match: true` means the catalogs match, so commands work; when `sameRelease` is
+  `false`, a `notice:` line on stderr names the side in `update` to update, so the skill text
+  matches the Board's release ([Board version](#board-version)). Exit 3 with the result on
+  stdout means the catalogs differ: update the side in `update`, as the `warning:` line on
+  stderr says. Exit 3 with an error on stderr and nothing on stdout means the listener could
+  not be reached.
 - The provider publishes the `board-worker` and `pr` links of the session itself, through its
   session list, as for any session it runs ([linking](#linking-a-session-to-a-task)).
 - The listener checks `Host` as the integration listener does: it must be the bind address, or a

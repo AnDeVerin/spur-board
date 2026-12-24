@@ -204,6 +204,43 @@ export async function requestOperation(
   });
 }
 
+/**
+ * Reads only `daemon.version` from a `status.get` value. The catalog output is strict, so a
+ * daemon newer than this client could fail it; this reader accepts any other keys.
+ */
+const daemonVersionReader = z.object({ daemon: z.object({ version: z.string().min(1) }) });
+
+/**
+ * The daemon's product version from `status.get`, or `null` when its reply has none readable.
+ * Rejects as `requestOperation` does when the daemon cannot be reached or refuses the call.
+ */
+export async function fetchDaemonVersion(config: ClientConfig): Promise<string | null> {
+  if (!config.session && !config.token) throw new CliError('identity_missing');
+  return send({
+    method: 'POST',
+    path: '/v1/ops/status.get',
+    body: { input: {} },
+    config,
+    anonymous: false,
+    decode: (response, raw) => {
+      let body: unknown;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        throw new CliError('outcome_unknown');
+      }
+      if (response.statusCode !== 200) {
+        throw problemError(response.statusCode ?? 0, response.headers['content-type'], body);
+      }
+      const envelope = successEnvelopeSchema.safeParse(body);
+      if (!envelope.success) throw new CliError('outcome_unknown');
+      const parsed = daemonVersionReader.safeParse(envelope.data.value);
+      return parsed.success ? parsed.data.daemon.version : null;
+    },
+    via: 'cli',
+  });
+}
+
 const schemaVersion = z.looseObject({ version: z.string().regex(/^[0-9a-f]{64}$/) });
 
 /**

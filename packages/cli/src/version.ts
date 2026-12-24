@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { OPERATIONS, buildCatalogSnapshot } from '@spur-board/contracts';
 import { z } from 'zod';
-import { fetchCatalogVersion } from './client.ts';
+import { fetchCatalogVersion, fetchDaemonVersion } from './client.ts';
 import type { ClientConfig } from './config.ts';
 
 interface CatalogVerdict {
@@ -63,6 +63,97 @@ export async function compareCatalogs(
     serverVersion: served.version,
     matches: clientVersion === served.version,
     instance: served.instance,
+  };
+}
+
+/** A release version such as `2.2.0` or `2.2.0-rc.1`. */
+export const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
+/** Orders two versions by their numeric core only; a pre-release tag is ignored. */
+export function compareCore(left: string, right: string): number {
+  const parts = (version: string) => version.split(/[-+]/)[0]?.split('.').map(Number) ?? [];
+  const [a, b] = [parts(left), parts(right)];
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/** The value when it is a release version, otherwise `null` (`unknown`, `dev`, missing). */
+export function releaseOf(value: string | null | undefined): string | null {
+  return typeof value === 'string' && VERSION.test(value) ? value : null;
+}
+
+/** Whether both sides run one release; `null` when either release is unknown. */
+export function sameRelease(client: string | null, daemon: string | null): boolean | null {
+  return client === null || daemon === null ? null : client === daemon;
+}
+
+export type UpdateSide = 'client' | 'daemon' | 'both';
+
+/**
+ * The side to update. Matching catalogs need no update unless both releases are known and
+ * differ; differing catalogs always need one, and name both when the older side is unknown.
+ */
+export function updateSide(
+  match: boolean,
+  client: string | null,
+  daemon: string | null,
+): UpdateSide | null {
+  if (client === null || daemon === null || client === daemon) return match ? null : 'both';
+  const order = compareCore(client, daemon);
+  return order < 0 ? 'client' : order > 0 ? 'daemon' : 'both';
+}
+
+const daemonSteps =
+  "update the daemon with `board update` on the Board's machine, or `board service restart` there if its package is already updated; ask the operator if that machine is not yours";
+
+function sideAdvice(
+  side: UpdateSide,
+  client: string | null,
+  daemon: string | null,
+  retry: boolean,
+): string {
+  const install = `\`npm i -g spur-board@${daemon ?? '<release>'}\``;
+  switch (side) {
+    case 'client':
+      return `This CLI (${client ?? 'unknown'}) is older than the daemon (${daemon ?? 'unknown'}): update this CLI, such as with ${install}${retry ? ', then retry' : ''}.`;
+    case 'daemon':
+      return `The daemon (${daemon ?? 'unknown'}) is older than this CLI (${client ?? 'unknown'}): ${daemonSteps}.`;
+    case 'both':
+      return `Which side is older is unknown (this CLI ${client ?? 'unknown'}, the daemon ${daemon ?? 'unknown'}): update the older one; either update this CLI, such as with ${install}, or ${daemonSteps}.`;
+  }
+}
+
+/** The one-line stderr warning for differing catalogs; releases must have passed `releaseOf`. */
+export function mismatchWarning(
+  verdict: CatalogVerdict,
+  client: string | null,
+  daemon: string | null,
+): string {
+  return `warning: the daemon catalog ${verdict.serverVersion.slice(0, 12)} differs from this CLI's ${verdict.clientVersion.slice(0, 12)}. ${sideAdvice(updateSide(false, client, daemon) ?? 'both', client, daemon, true)}`;
+}
+
+/** The one-line stderr notice for matching catalogs on different known releases. */
+export function releaseNotice(client: string, daemon: string, side: UpdateSide): string {
+  return `notice: this CLI runs ${client} and the daemon ${daemon}; their catalogs match, so commands work, but the skill text can differ. ${sideAdvice(side, client, daemon, false)}`;
+}
+
+/** What `board version` prints: both sides' releases and catalogs, and what to update. */
+export async function versionReport(config: ClientConfig) {
+  const verdict = await compareCatalogs(config);
+  const daemon = releaseOf(await fetchDaemonVersion(config));
+  const client = releaseOf(cliPackageVersion());
+  return {
+    verdict,
+    report: {
+      client: { version: client, catalog: verdict.clientVersion },
+      daemon: { version: daemon, catalog: verdict.serverVersion },
+      match: verdict.matches,
+      sameRelease: sameRelease(client, daemon),
+      update: updateSide(verdict.matches, client, daemon),
+    },
   };
 }
 
