@@ -1,6 +1,4 @@
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, constants, openSync } from 'node:fs';
 import {
   cp,
   lstat,
@@ -14,10 +12,11 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SKILL_RELOAD_FILES_MAX, skillReloadFileSchema } from '@spur-board/contracts';
 import { z } from 'zod';
+import { withInstallLock, type InstallLockTimings } from './install-lock.ts';
 
 const stampName = '.spur-board-install.json';
 const installId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,6 +32,8 @@ export interface InstallSkillsOptions {
   packageRoot?: string;
   now?: () => Date;
   copySkill?: (source: string, destination: string) => Promise<void>;
+  /** Tests only: merged lock timings must satisfy heartbeatMs * 2 + pollMs <= staleMs. */
+  lock?: Partial<InstallLockTimings>;
 }
 
 interface SkillInstallResult {
@@ -284,50 +285,6 @@ async function createMissingParents(paths: string[]): Promise<void> {
   }
 }
 
-async function withInstallLock<T>(
-  home: string,
-  env: NodeJS.ProcessEnv,
-  action: () => Promise<T>,
-): Promise<T> {
-  const configured = env['XDG_STATE_HOME'];
-  const stateHome =
-    configured && isAbsolute(configured) ? configured : join(home, '.local', 'state');
-  const stateDir = join(stateHome, 'spur-board');
-  await mkdir(stateDir, { recursive: true, mode: 0o700 });
-  const file = join(stateDir, 'skills-install.lock');
-  const fd = openSync(file, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
-  try {
-    // flock locks the open file description shared by this process and its short-lived child.
-    await new Promise<void>((resolveLock, reject) => {
-      const child = spawn('flock', ['-x', '-w', '30', '3'], {
-        stdio: ['ignore', 'ignore', 'pipe', fd],
-      });
-      let stderr = '';
-      child.stderr?.setEncoding('utf8');
-      child.stderr?.on('data', (chunk: string) => {
-        stderr += chunk;
-      });
-      child.once('error', (error) => {
-        reject(
-          new Error(`flock from util-linux is required for skill installation: ${error.message}`),
-        );
-      });
-      child.once('close', (code) => {
-        if (code === 0) resolveLock();
-        else
-          reject(
-            new Error(
-              `Could not lock skill installation: ${stderr.trim() || `exit ${String(code)}`}`,
-            ),
-          );
-      });
-    });
-    return await action();
-  } finally {
-    closeSync(fd);
-  }
-}
-
 async function recoverSkill(parent: string, destination: string, name: string): Promise<void> {
   if (!(await targetDirectory(parent))) return;
   const entries = await readdir(parent);
@@ -490,7 +447,10 @@ export async function installSkills(options: InstallSkillsOptions = {}): Promise
     skills.map((skill) => requireSource(join(packageRoot, 'skills', skill.source))),
   );
 
-  return withInstallLock(home, env, () =>
-    installIntoHome(home, packageRoot, version, options, env),
+  return withInstallLock(
+    home,
+    env,
+    () => installIntoHome(home, packageRoot, version, options, env),
+    options.lock,
   );
 }

@@ -29,12 +29,12 @@ Fix or answer every open PR point once, with a reason for each rejection.
 - Make all fixes as new commits, following `gitflow`.
 - Run `pnpm check`. Fix every failure first.
 - The branch conflicts with `main`: merge `main` into it as `gitflow` says.
-- Push once, after all fixes are committed, so reviewers get one notification and one new head.
 - A fix changes a test or a check -> add its line to the PR's `## Changed checks` section
-  (`gh pr edit <N> --body-file`).
+  (`gh pr edit <N> --body-file`) before the push or after its code run has finished (`gitflow`).
 - Before the push, a fix that makes a gate's modifier apply while its `## Acceptance gates` line
   says `n/a` -> replace that line with the template placeholder, so CI stays red until the gate
   runs.
+- Push once, after all fixes are committed, so reviewers get one notification and one new head.
 
 ## 4. Reply
 

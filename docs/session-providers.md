@@ -358,6 +358,15 @@ remoteAgents:
   directory that cannot be written is fine. `board mcp` with such a token runs as an agent:
   writes need `idempotencyKey`. `board` and `board mcp` refuse a plain `http:` address that is
   not loopback, so reach the listener through a tunnel or over `https:`.
+- To give the agent the client and its skills, run
+  `npx -y spur-board@<version> skills install` on the agent's machine, Linux or macOS, with the
+  Board's release from `x-board-version` as `<version>`. It needs Node 24.12+ (24.x) or 26.x and
+  npm, and no `flock`, systemd or `config.yaml`. Without `config.yaml` it sends no skill reload
+  request; with `BOARD_DAEMON_URL` set it prints one line on stderr saying the sessions were not
+  asked. To tell a running agent what changed, read the install stamp of each copy: the files
+  whose `changedAt` equals its `installedAt` changed in that install, every file on a first
+  install; `changedIn` names the release that last changed each file, except after a stamp
+  written before 0.116.1 ([`sessions.stale`](../TROUBLESHOOTING.md#sessionsstale)).
 - Run `board version --json` in the worker's environment before the agents start work and
   after either side updates. It needs the credential, prints none and needs no `config.yaml`.
   Exit 0 with `match: true` means the catalogs match, so commands work; when `sameRelease` is

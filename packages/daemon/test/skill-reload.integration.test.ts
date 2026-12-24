@@ -61,6 +61,9 @@ async function packageFixture(): Promise<{ home: string; packageRoot: string }> 
     REFERENCE_RULE,
   );
   await writeFile(join(packageRoot, 'skills', 'setup', 'SKILL.md'), 'Setup skill\n');
+  // BOARD_DAEMON_URL outranks its contents; without config.yaml skills install sends no reload.
+  await mkdir(join(home, '.config', 'spur-board'), { recursive: true });
+  await writeFile(join(home, '.config', 'spur-board', 'config.yaml'), 'http: { port: 1 }\n');
   return { home, packageRoot };
 }
 
