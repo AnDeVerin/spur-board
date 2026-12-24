@@ -200,11 +200,14 @@ export async function vanishSession(
   at: string,
   end?: { reason: 'complete' | 'kill'; lifecycle: 'completed' | 'killed' },
 ): Promise<void> {
-  const fact = parseJson(sessionFactsSchema, old.detail);
+  const { stopReason, ...fact } = parseJson(sessionFactsSchema, old.detail);
   const reason: 'complete' | 'kill' | 'vanished' = end?.reason ?? 'vanished';
+  const lifecycle = end?.lifecycle ?? fact.lifecycle;
+  // A stop reason belongs to the stopped lifecycle only (`sessionFactsSchema`).
   const ended = {
     ...fact,
-    ...(end === undefined ? {} : { lifecycle: end.lifecycle }),
+    lifecycle,
+    ...(stopReason !== undefined && lifecycle === 'stopped' ? { stopReason } : {}),
     endedAt: at,
     endReason: reason,
   };

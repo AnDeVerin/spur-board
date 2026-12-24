@@ -204,6 +204,27 @@ describe('remote agents listener credential', () => {
     expect(actors).toEqual([]);
   });
 
+  it('ends an absent stopped session its source reports completed', async () => {
+    const provider = { down: false };
+    const lookupSession = (): Promise<LiveSession | null> =>
+      provider.down
+        ? Promise.reject(new Error('provider down'))
+        : Promise.resolve({ project: 'remote', status: 'completed' });
+    const { store, call, actors } = await remoteApp({ lookupSession });
+    await seed(store, 'prov-1', {
+      absent: true,
+      facts: { lifecycle: 'stopped', stopReason: 'stale_timeout' },
+    });
+    expect((await call(bearer(credential('prov-1')))).statusCode).toBe(403);
+    expect(await snapshotOf(store, 'prov-1')).toMatchObject({
+      ended_at: new Date(NOW).toISOString(),
+      end_reason: 'complete',
+    });
+    provider.down = true;
+    expect((await call(bearer(credential('prov-1')))).statusCode).toBe(403);
+    expect(actors).toEqual([]);
+  });
+
   it('accepts a stored session while the lookup fails and refuses an unknown one', async () => {
     const lookupSession = () => Promise.reject(new Error('provider down'));
     const { store, call, actors } = await remoteApp({ lookupSession });

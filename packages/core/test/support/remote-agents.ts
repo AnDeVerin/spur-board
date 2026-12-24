@@ -92,9 +92,17 @@ function facts(id: string, spurProject: string): SessionFacts {
 export async function seed(
   store: Store,
   id: string,
-  patch: { spur_project?: string; source?: string; ended?: boolean; absent?: boolean } = {},
+  patch: {
+    spur_project?: string;
+    source?: string;
+    ended?: boolean;
+    absent?: boolean;
+    /** Stored facts over the running defaults; their lifecycle is also the stored state. */
+    facts?: Partial<SessionFacts>;
+  } = {},
 ) {
   const project = patch.spur_project ?? 'remote';
+  const stored = { ...facts(id, project), ...patch.facts };
   const at = new Date(NOW).toISOString();
   await scanTransaction(store, parsed, (trx) =>
     trx
@@ -107,8 +115,10 @@ export async function seed(
         ended_at: patch.ended === true ? at : null,
         end_reason: patch.ended === true ? 'vanished' : null,
         absent_since: patch.absent === true ? at : null,
+        raw_state: stored.lifecycle,
+        state: stored.lifecycle,
         finished_at: null,
-        detail: toJson(sessionFactsSchema, facts(id, project)),
+        detail: toJson(sessionFactsSchema, stored),
       })
       .execute(),
   );
