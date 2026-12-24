@@ -43,7 +43,8 @@ except enabled columns, per-repo CI keys, checks gate, resolved threads and revi
 `quietAfterMs` only raises an `external-quiet:` item.
 
 `projects[].checksGate` (default `dev`; `review`, `product-review` or
-`external-review`, enabled) moves the pending-CI wait to that column's exit. Red
+`external-review`, enabled) moves the pending-CI wait to that column's exit. Red checks fail
+Dev's gate under every checks gate; a gate right of Dev only lets running checks pass Dev. Red
 checks return the task to Dev from any column, after the submit of a taken turn.
 If a check still reads cancelled after workflow run
 selection, `dev` treats it as red immediately. A gate right of Dev treats it as

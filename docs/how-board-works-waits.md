@@ -46,6 +46,18 @@ person in the task's pull request, ask there and add `--watch pr-comment`: their
 review, or a close, ends the hold and rings you
 ([Watch the ticket or the pull request](how-board-works-hold-watch.md)).
 
+## A red check and its rerun
+
+With `projects[].checksGate` at `dev`, on a Dev turn whose reason names `checks_red`, when you
+rerun the red check on the same head instead of pushing: the failed result counts until the Board
+reads the rerun's new run on the head (its next poll, a submit's own read or `--refresh`); then the
+check counts as running. A submit while it still reads red is accepted and, once confirmed, opens
+a new Dev turn at once. So keep the turn, without `board wait`: work on what the pull request has
+(new reviews, unresolved threads) and submit once `board task <task> --refresh --why` no longer
+lists `checks_red`. A wait ends only on its time or the operator's end, both of which ring you, or
+on a submit, a close, a take or a new wait; a finished check or a review posted while you hold the
+turn neither ends it nor rings you.
+
 ## While it waits
 
 Until the wait ends the Board raises no quiet-turn reminder, no `stuck-turn:` item and no
