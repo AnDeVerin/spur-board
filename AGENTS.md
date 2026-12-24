@@ -231,8 +231,9 @@ variables expanded into commands, and the GitHub API through `curl`.
 
 ## Reading a red CI run
 
-- Run `pnpm ci:status [PR]` once; do not poll. It prints each job and failed step, the last log
-  lines and a `repro:` command.
+- Run `pnpm ci:status [PR]` once; do not poll, except to watch a rerun you started on an open PR
+  (`.agents/skills/testing-and-ci/references/red-check.md`). It prints each job and failed step,
+  the last log lines and a `repro:` command.
 - Exit codes: 0 pass, 1 failed, 2 usage or gh read error, 3 pending (including no ci run yet), 4
   cancelled.
 - A cancelled run is not a failure. A cancelled run with a newer run on the same commit is
