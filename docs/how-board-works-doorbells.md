@@ -49,6 +49,11 @@ orchestrator Spur parked for silence still counts) for
 its `noRecipientAfterMs` (default 10 minutes, from the later of the ring's creation and the
 loss of the last eligible recipient: its first end, absence or finished state), the operator gets one `no-session:` inbox item per column.
 An open hold addressed to the turn's role stops the reminder and the stuck flag.
+So does an open block other than a hold that the holder opened on the task (its question, or a
+`code`, `dependency` or `external` block); its close restarts the quiet time. That block stops
+neither the `worker_idle` item of an idle holder, which a wait, Done or a hold stops, nor a
+`needs_input` holder's `turn-stall:` question, which a hold stops; a hold never stops that
+question for a holder in `error`, `stopped` or `rate_limited`.
 
 A holder can [wait on its turn](how-board-works-waits.md).
 

@@ -14,6 +14,10 @@ Outside Dev, a task with no linked PR closes the turn with keyed
 `board submit <turn> --reason <text>`, no SHA.
 Unseen heads answer `pending`: that submit is final; do not resubmit or raise a
 block. Confirm timeout: `projects[].dispatcher.submitConfirmMs`.
+A submit reads the PR, its review threads included, from GitHub itself. When GitHub does not
+answer in time and the Board's last poll confirms the head, the submit counts with that poll's
+threads: one more Dev turn can hand a review whose threads you already resolved; submit the
+same head to close it.
 
 QA on the same head holds a taken turn through upstream failures until submit or
 return. Leaving QA closes its turn; a late submit with a new key gets `turn_closed`.
@@ -87,3 +91,31 @@ ended-holder stall blocks withdraw with a recorded reason,
 even while Spur is blind. Removing a link alone leaves a taken turn unresolved.
 Stopped sessions with no end time keep stall timing;
 untaken Done wrap-ups close only when no live worker or Done orchestrator is left.
+
+## Turn reason
+
+A turn's reason is fixed when it opens: `<column>: <reason>, <reason>`, or `done: wrap up`.
+A gate that fails later is not added; `board task <task> --refresh --why` shows the current
+gates. A reroute keeps the reason of the operator turn it replaces.
+
+A Dev turn's reasons, in this order: `no_pr`, `pr_closed`, `pr_draft`, `checks_red`,
+`checks_pending`, `conflict`, `mergeable_unknown`, `external_comments`,
+`comment_history_incomplete`, `unresolved_threads`, `no_submit_on_head`; `checks_pending` only
+with `projects[].checksGate` at `dev`. `no_pr` and `pr_closed` come alone; `unresolved_threads`
+also comes when only a column right of Dev requires resolved threads. Treat a reason you do not
+know as one more failing gate.
+
+A failed pending submit handed back adds ` (submit of <sha7>: <failure>)`, the failure
+`head moved to <sha7>`, `PR <repo>#<n> closed`, `no PR found` or `no PR found for <branch>`.
+A turn opened while a merged PR's ticket is still open adds
+` (PR <repo>#<n> merged, ticket still open)` before it. To read the reasons, drop everything
+from the first ` (`, then split the text after `: ` at `, `.
+
+A same-head Dev submit clears `no_submit_on_head`, and `external_comments` of a review whose
+threads you answered and resolved before it ([columns](how-board-works-columns.md)). Once the
+submit is confirmed, with `pr_draft`, `checks_red`, `conflict`, other unhandled
+`external_comments` or, where Dev requires them, `unresolved_threads` left, a new Dev turn opens
+at once; a pending submit opens nothing until a poll confirms it. With only `checks_pending`,
+`mergeable_unknown` or `comment_history_incomplete` left, the task waits in Dev with no turn.
+
+`returned` stays on every turn of its Dev visit, also after its block closed `done`.

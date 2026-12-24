@@ -7,6 +7,13 @@ Red default branch, turns without a session, review rule items and stalled revie
 A question (`needs_input`): column orchestrator, else curator, else
 operator. Routing avoids asking yourself; curators ask the operator.
 
+Task keys: `board ask`, `board comment`, `board block` and `board task archive` take only the
+key exactly as `board inbox` prints it (`owner/repo#12`, `PROJ-12`), else `not_found`;
+`board task`, `board task history`, `board hold`, `board move`, `board order`, `board link`,
+`board unlink`, `board task add`, `board review take`, `board review round` and a shadow
+`board submit <task>` also take `repo#12`, the repo without its owner: the tracker repo, or for
+a reviews task its pull request's repo.
+
 A `code` block goes to the worker; `dependency` or `external` block stays with
 its author's role. Escalation: column orchestrator to curator to
 operator; other blocks escalate straight to the operator. Keyed

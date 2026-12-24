@@ -23,6 +23,25 @@ in flight. The move reason is `ticket_done_no_pr`; an effective merged PR, confl
 reason `merged`.
 Reopening a ticket finished without a PR returns the task to To Do.
 
+## A task without code
+
+A Dev worker whose task needs no code cannot submit its Dev turn without a commit
+(`submit_sha_required`): it posts the result with keyed `board comment <task> <text>`, then
+ends its session. Its end raises the operator's `ended-turn:` item (`worker_ended`); once the
+ticket is done, the polls above move the task to Done (`ticket_done_no_pr`), which closes the
+Dev turn.
+
+A ticket done while a linked session is live or a linked PR is open, with no PR merged, raises
+an `anomaly` item (`ticket-closed:`) with an operator block once a complete GitHub poll follows
+the close; it clears once that no longer holds: the work ends, a PR merges or the ticket reopens.
+
+No ring tells the worker any of this. Only the Done gate's `waitsFor` in
+`board task <task> --why` says what Done waits for, by its first unmet condition, for example
+`GitHub to be readable`, `ticket to close, with no open PR and no live worker`,
+`the worker session to end, with no open PR`,
+`fresh polls of Spur and every GitHub repository since the last change` or
+`the next dispatcher pass to move it to done`.
+
 ## Reviews tasks
 
 This page covers the dev flow, where Done is final. A reviews task's `done` is not final: see
