@@ -55,6 +55,8 @@ description: Tests, fakes, clocks, flaky quarantine, checks and CI. Use when you
   `Name the unfinished stand tests` step lists its unfinished tests. No test past its own timeout:
   rerun the failed jobs once; cut again or a leg over 7 min: move a describe to the other shard, or
   open an issue if the PR is unrelated.
+- A red or cancelled check on an open PR, its rerun and the turn meanwhile:
+  `references/red-check.md`.
 - Add a new CI job to `ci-ok.needs` and its verdict handling in `scripts/ci.ts`; accepted skips
   are explicit there (`.github/workflows/ci.yml`, `scripts/ci.test.ts`).
 - Keep no-install CI jobs on built-in Node imports and set

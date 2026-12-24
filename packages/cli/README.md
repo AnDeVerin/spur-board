@@ -37,7 +37,9 @@ access token with the scopes listed in
 [SETUP.md](https://github.com/AnDeVerin/spur-board/blob/main/SETUP.md#configuration-and-secrets)),
 Jira credentials for Jira projects, and optionally a Slack app. The optional web console has no
 login of its own and needs an authenticating reverse proxy or an SSH tunnel to reach it from
-another machine.
+another machine. A machine that only runs an agent and its skills needs Node and npm, not
+systemd or `flock`
+([agents on another machine](https://github.com/AnDeVerin/spur-board/blob/main/docs/session-providers.md#agents-on-another-machine)).
 
 ## Start here
 

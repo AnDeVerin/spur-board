@@ -3,7 +3,6 @@ import { symlinkSync } from 'node:fs';
 import {
   cp,
   lstat,
-  mkdtemp,
   mkdir,
   readFile,
   readdir,
@@ -13,12 +12,12 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { skillReloadFileSchema } from '@spur-board/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli, type CliIo } from '../src/cli.ts';
 import { installSkills } from '../src/skills.ts';
+import { skillPackage } from './support/skill-package.ts';
 
 const temporaryDirectories: string[] = [];
 const agents = ['.claude', '.codex'] as const;
@@ -38,18 +37,8 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function fixture(): Promise<{ root: string; home: string; packageRoot: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'board-skills-'));
-  temporaryDirectories.push(root);
-  const home = join(root, 'home');
-  const packageRoot = join(root, 'package');
-  await mkdir(home);
-  await mkdir(join(packageRoot, 'skills', 'spur-board'), { recursive: true });
-  await mkdir(join(packageRoot, 'skills', 'setup'), { recursive: true });
-  await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ version: '1.2.3' }));
-  await writeFile(join(packageRoot, 'skills', 'spur-board', 'SKILL.md'), 'Board skill\n');
-  await writeFile(join(packageRoot, 'skills', 'setup', 'SKILL.md'), 'Setup skill\n');
-  return { root, home, packageRoot };
+function fixture(): Promise<{ root: string; home: string; packageRoot: string }> {
+  return skillPackage('board-skills-', temporaryDirectories);
 }
 
 function destination(home: string, agent: (typeof agents)[number], name: (typeof names)[number]) {

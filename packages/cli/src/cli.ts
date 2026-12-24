@@ -437,7 +437,7 @@ function registerSetupCommands(
 
   commandFor(program, 'skills install')
     .description(
-      'Install bundled skills for Claude Code and Codex, and ask running sessions to re-read the spur-board skill files that changed.',
+      'Install bundled skills for Claude Code and Codex and, on a machine with config.yaml, ask running sessions to re-read the spur-board skill files that changed.',
     )
     .action(async () => {
       const { results, reload } = await runSetup(() => installSkills({ ...options.setup, env }));
