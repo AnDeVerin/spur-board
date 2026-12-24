@@ -223,18 +223,7 @@ export async function fetchDaemonVersion(config: ClientConfig): Promise<string |
     config,
     anonymous: false,
     decode: (response, raw) => {
-      let body: unknown;
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        throw new CliError('outcome_unknown');
-      }
-      if (response.statusCode !== 200) {
-        throw problemError(response.statusCode ?? 0, response.headers['content-type'], body);
-      }
-      const envelope = successEnvelopeSchema.safeParse(body);
-      if (!envelope.success) throw new CliError('outcome_unknown');
-      const parsed = daemonVersionReader.safeParse(envelope.data.value);
+      const parsed = daemonVersionReader.safeParse(decodeResponse(z.unknown(), response, raw));
       return parsed.success ? parsed.data.daemon.version : null;
     },
     via: 'cli',

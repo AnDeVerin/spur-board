@@ -85,18 +85,13 @@ export function releaseOf(value: string | null | undefined): string | null {
   return typeof value === 'string' && VERSION.test(value) ? value : null;
 }
 
-/** Whether both sides run one release; `null` when either release is unknown. */
-export function sameRelease(client: string | null, daemon: string | null): boolean | null {
-  return client === null || daemon === null ? null : client === daemon;
-}
-
 export type UpdateSide = 'client' | 'daemon' | 'both';
 
 /**
  * The side to update. Matching catalogs need no update unless both releases are known and
  * differ; differing catalogs always need one, and name both when the older side is unknown.
  */
-export function updateSide(
+function updateSide(
   match: boolean,
   client: string | null,
   daemon: string | null,
@@ -151,7 +146,7 @@ export async function versionReport(config: ClientConfig) {
       client: { version: client, catalog: verdict.clientVersion },
       daemon: { version: daemon, catalog: verdict.serverVersion },
       match: verdict.matches,
-      sameRelease: sameRelease(client, daemon),
+      sameRelease: client === null || daemon === null ? null : client === daemon,
       update: updateSide(verdict.matches, client, daemon),
     },
   };
