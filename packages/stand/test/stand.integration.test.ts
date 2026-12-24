@@ -2514,7 +2514,7 @@ describe('fake Spur in a running stand', () => {
     };
     expect(refused.checks.find(({ id }) => id === 'provider.token')).toMatchObject({
       status: 'warning',
-      fix: 'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: provider (SESSION_SOURCE_TOKEN_PROVIDER).',
+      fix: "The provider refused the token: make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER).",
     });
     expect(JSON.stringify(refused)).not.toContain(PROVIDER_TOKEN);
     expect((await control(seeded, '/violations')).body).toMatchObject({ total: 0 });

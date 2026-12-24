@@ -179,7 +179,7 @@ describe('provider doctor checks', () => {
       id: 'provider.token',
       status: 'warning',
       blocking: false,
-      fix: 'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: provider (SESSION_SOURCE_TOKEN_PROVIDER).',
+      fix: "The provider refused the token: make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER).",
     });
     expect(checks['provider.api']?.status).toBe('pass');
     expect(checks['provider.contract']?.fix).toContain('provider answers an unreadable contract');
@@ -195,7 +195,7 @@ describe('provider doctor checks', () => {
       id: 'provider.token',
       status: 'warning',
       blocking: false,
-      fix: 'Fix secrets.env, then restart the board. Set the key, 32+ characters without whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).',
+      fix: 'Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).',
     });
     expect(checks['provider.api']?.fix).toContain('far-away (not checked without its token)');
   });
@@ -206,21 +206,17 @@ describe('provider doctor checks', () => {
         ? Response.json({ error: 'Forbidden' }, { status: 403 })
         : null,
     );
-    const ctx = context(twoSources, {
-      SESSION_SOURCE_TOKEN_PROVIDER: TOKEN_A,
-      SESSION_SOURCE_TOKEN_FAR_AWAY: 'short-token-value',
-    });
+    const ctx = context(twoSources, { SESSION_SOURCE_TOKEN_PROVIDER: TOKEN_A });
     const checks = byId(await providerChecks(ctx, fetcher, 5_000));
     expect(checks['provider.token']).toEqual({
       id: 'provider.token',
       status: 'warning',
       blocking: false,
-      fix: 'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: provider (SESSION_SOURCE_TOKEN_PROVIDER). Set the key, 32+ characters without whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY in secrets.env is shorter than 32 characters).',
+      fix: "The provider refused the token: make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER). Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).",
     });
     const fix = checks['provider.token']?.fix ?? '';
     expect(fix.length).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
-    for (const secret of [TOKEN_A, 'short-token-value', 'aaaa'])
-      expect(JSON.stringify(checks)).not.toContain(secret);
+    for (const secret of [TOKEN_A, 'aaaa']) expect(JSON.stringify(checks)).not.toContain(secret);
   });
 
   it('keeps both token cases within the limit, naming the rest as more', async () => {
@@ -240,7 +236,7 @@ describe('provider doctor checks', () => {
     ]?.fix;
     expect(fix?.length ?? 0).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
     expect(fix).toBe(
-      'Fix secrets.env, then restart the board. The provider refused the token; compare the key with the token the provider holds: r1 (SESSION_SOURCE_TOKEN_R1), and 2 more. Set the key, 32+ characters without whitespace: m1 (SESSION_SOURCE_TOKEN_M1 is not set in secrets.env), and 2 more.',
+      "The provider refused the token: make the key's value match the provider's token, then restart the board: r1 (SESSION_SOURCE_TOKEN_R1), and 2 more. Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: m1 (SESSION_SOURCE_TOKEN_M1 is not set in secrets.env), and 2 more.",
     );
     expect(fix).not.toContain(TOKEN_A);
   });

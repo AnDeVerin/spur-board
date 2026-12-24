@@ -201,12 +201,13 @@ function tokenCheck(findings: readonly ProviderFinding[]): Check {
   if (groups.length === 0) {
     return { id: 'provider.token', status: 'pass', blocking: false, fix: null };
   }
-  return fittedGroups('provider.token', groups, 'Fix secrets.env, then restart the board. ');
+  return fittedGroups('provider.token', groups);
 }
 
 const TOKEN_REFUSED_LEAD =
-  'The provider refused the token; compare the key with the token the provider holds: ';
-const TOKEN_MISSING_LEAD = 'Set the key, 32+ characters without whitespace: ';
+  "The provider refused the token: make the key's value match the provider's token, then restart the board: ";
+const TOKEN_MISSING_LEAD =
+  'Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: ';
 
 /** A warning `lead` + the names, as many as fit in `DOCTOR_FIX_MAX`, then "and N more". */
 function fitted(id: string, names: readonly string[], lead: string): Check {
@@ -214,14 +215,13 @@ function fitted(id: string, names: readonly string[], lead: string): Check {
 }
 
 /**
- * A warning of `prefix` and each group's `lead` + its names, the groups joined by a space. While
- * the fix is over `DOCTOR_FIX_MAX`, the group listing the most names, the later one on a tie,
+ * A warning of each group's `lead` + its names, the groups joined by a space. While the fix is
+ * over `DOCTOR_FIX_MAX`, the group listing the most names, the later one on a tie,
  * drops its last name for "and N more".
  */
 function fittedGroups(
   id: string,
   groups: readonly { lead: string; names: readonly string[] }[],
-  prefix = '',
 ): Check {
   const kept = groups.map(({ names }) => names.length);
   for (;;) {
@@ -232,12 +232,12 @@ function fittedGroups(
       const tail = more === 0 ? '.' : `${shown > 0 ? ', ' : ''}and ${String(more)} more.`;
       return `${lead}${listed}${tail}`;
     });
-    const fix = `${prefix}${parts.join(' ')}`;
+    const fix = parts.join(' ');
     if (fix.length <= DOCTOR_FIX_MAX) return { id, status: 'warning', blocking: false, fix };
     const most = Math.max(...kept);
     if (most === 0) break;
     kept[kept.lastIndexOf(most)] = most - 1;
   }
-  const leads = `${prefix}${groups.map(({ lead }) => lead).join(' ')}`;
+  const leads = groups.map(({ lead }) => lead).join(' ');
   return { id, status: 'warning', blocking: false, fix: leads.slice(0, DOCTOR_FIX_MAX) };
 }
