@@ -204,7 +204,7 @@ describe('jobIdsFromWorkflow', () => {
     const steps = stand?.steps ?? [];
     const run = steps.findIndex((step) => step.id === 'stand');
     expect(steps[run]).toMatchObject({
-      'timeout-minutes': 1,
+      'timeout-minutes': 9,
       env: {
         STAND_SHARD: '${{ matrix.shard }}',
         TEST_PROGRESS_FILE: 'reports/stand-progress.jsonl',

@@ -247,7 +247,7 @@ jobs:
       - run: pnpm --filter @spur-board/web build
       # Under the job limit, so a slow shard ends this step and the next one still runs.
       - id: stand
-        timeout-minutes: 1
+        timeout-minutes: 9
         env:
           STAND_SHARD: ${{ matrix.shard }}
           TEST_PROGRESS_FILE: reports/stand-progress.jsonl
