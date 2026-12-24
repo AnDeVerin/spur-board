@@ -14,6 +14,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { Command, CommanderError, type CommandUnknownOpts } from '@commander-js/extra-typings';
 import {
   commentIdSchema,
+  errorEnvelopeSchema,
   EXIT_CODES,
   integrationTokenRequestSchema,
   OPERATIONS,
@@ -682,7 +683,7 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
         outcome = { error };
       }
       // A `version_mismatch` answer keeps its catalog hint; this one warning names the side.
-      // With --json that refusal carries the side as `advice` in its one JSON error instead.
+      // With --json that refusal appends the side to the hint of its one JSON error instead.
       let advice: string | undefined;
       const refusal =
         'error' in outcome &&
@@ -723,9 +724,13 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
       } catch (error) {
         if (error instanceof CliError) {
           const rendered = renderCliError(error, json, key);
-          io.stderr(
-            `${advice === undefined ? rendered : JSON.stringify({ ...(JSON.parse(rendered) as object), advice })}\n`,
-          );
+          if (advice === undefined) io.stderr(`${rendered}\n`);
+          else {
+            // The envelope stays strict: the advice goes after the catalog hint, not in a new key.
+            const envelope = errorEnvelopeSchema.parse(JSON.parse(rendered));
+            envelope.error.hint = `${envelope.error.hint} ${advice}`;
+            io.stderr(`${JSON.stringify(envelope)}\n`);
+          }
           throw new CommanderError(errorExitCode(error), 'board.error', error.message);
         }
         throw error;

@@ -10,7 +10,7 @@ import {
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { OPERATIONS } from '@spur-board/contracts';
+import { errorEnvelopeSchema, OPERATIONS } from '@spur-board/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { runCli } from '../src/cli.ts';
 import { CliError, renderCliError } from '../src/exit-codes.ts';
@@ -413,7 +413,10 @@ describe('catalog version check', () => {
 
   it.each([
     { case: 'human error, one warning line naming the side', json: false },
-    { case: '--json: one JSON error carrying the side as advice, no warning line', json: true },
+    {
+      case: '--json: one strict JSON error with the side after its hint, no warning line',
+      json: true,
+    },
   ] as const)(
     'the CLI reports version_mismatch with its catalog hint for an operation the daemon does not know: $case',
     async ({ json }) => {
@@ -442,8 +445,18 @@ describe('catalog version check', () => {
       expect(keyLine).toBe('key: fixed-key');
       expect(rest).toEqual(['']);
       expect(warnings(result.stderr)).toEqual([]);
-      const { advice, ...error } = JSON.parse(errorLine ?? '') as Record<string, unknown>;
-      expect(error).toEqual(JSON.parse(renderCliError(refusal, true, 'fixed-key')));
+      const parsed = JSON.parse(errorLine ?? '') as Record<string, unknown>;
+      expect(Object.keys(parsed).sort()).toEqual(['error', 'ok', 'requestId']);
+      expect(parsed).not.toHaveProperty('advice');
+      const envelope = errorEnvelopeSchema.parse(parsed);
+      expect(envelope.requestId).toBe('req-old');
+      expect(envelope.error.code).toBe('version_mismatch');
+      expect(envelope.error.requestId).toBe('req-old');
+      const catalogHint = errorEnvelopeSchema.parse(
+        JSON.parse(renderCliError(refusal, true, 'fixed-key')),
+      ).error.hint;
+      expect(envelope.error.hint.startsWith(`${catalogHint} `)).toBe(true);
+      const advice = envelope.error.hint.slice(catalogHint.length + 1);
       expect(advice).toContain('update this CLI');
       expect(advice).toContain('spur-board@0.4.0');
       expect(advice).not.toContain('board service restart');

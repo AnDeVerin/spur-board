@@ -132,7 +132,7 @@ function sideAdvice(
   }
 }
 
-/** The text of `mismatchWarning` without its `warning: ` prefix; for the `--json` error's `advice`. */
+/** The text of `mismatchWarning` without its `warning: ` prefix; appended to the `--json` error's hint. */
 export function mismatchAdvice(
   verdict: CatalogVerdict,
   client: string | null,
