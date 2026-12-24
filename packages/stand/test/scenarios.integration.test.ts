@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { shellWord } from '../src/guards.ts';
 import { MANIFEST_FILE, readManifest, STAND_PREFIX, type StandManifest } from '../src/manifest.ts';
+import { BOARD_CLI } from '../src/roles.ts';
 import { SCENARIOS, scenarioNames, type Scenario } from '../src/scenarios/index.ts';
 import { PROVIDER_TOKEN } from '../src/scenarios/helpers.ts';
 import { SHOWCASE_TASKS } from '../src/scenarios/showcase.ts';
@@ -40,6 +41,7 @@ import {
   type Stand,
   type StandOptions,
 } from '../src/stand.ts';
+import { cliPackageVersion, VERSION } from '../../cli/src/version.ts';
 import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -2581,6 +2583,76 @@ describe('dispatcher scenarios', () => {
         new Set(['agent:stand-remote/prov-1']),
       );
       expect(readFileSync(join(current().home, 'logs', 'daemon.log'), 'utf8')).not.toContain(mac);
+
+      // `board version` in the worker's environment: the credential only, no config.yaml.
+      const workerHome = mkdtempSync(join(base, 'worker-home-'));
+      const boardVersion = (url: string) =>
+        new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+          execFile(
+            process.execPath,
+            [BOARD_CLI, 'version', '--json'],
+            {
+              env: {
+                PATH: process.env['PATH'] ?? '',
+                HOME: workerHome,
+                XDG_CONFIG_HOME: join(workerHome, 'xdg'),
+                TMPDIR: root,
+                BOARD_DAEMON_URL: url,
+                BOARD_TOKEN: credential,
+              },
+            },
+            (error, stdout, stderr) => {
+              resolve({ code: error === null ? 0 : Number(error.code ?? -1), stdout, stderr });
+            },
+          );
+        });
+      interface VersionReport {
+        client: { version: string | null; catalog: string };
+        daemon: { version: string | null; catalog: string };
+        match: boolean;
+        sameRelease: boolean | null;
+        update: string | null;
+      }
+      const lines = (stderr: string, prefix: string) =>
+        stderr.split('\n').filter((line) => line.startsWith(prefix));
+      const compare = async () => {
+        const result = await boardVersion(current().remoteAgentsUrl ?? '');
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stdout).not.toContain(mac);
+        expect(result.stderr).not.toContain(mac);
+        const report = JSON.parse(result.stdout) as VersionReport;
+        expect(report.match).toBe(true);
+        expect(report.client.catalog).toBe(report.daemon.catalog);
+        expect(report.client.version).toBe(cliPackageVersion());
+        expect(lines(result.stderr, 'warning:')).toEqual([]);
+        return { report, stderr: result.stderr };
+      };
+
+      // Run 1: the stand's own version, `dev` in a checkout without tags.
+      const own = (await op<{ daemon: { version: string } }>(current(), 'status.get', {})).daemon
+        .version;
+      const expected = VERSION.test(own) ? own : null;
+      const first = await compare();
+      expect(first.report.daemon.version).toBe(expected);
+      if (expected === null) {
+        expect(first.report.sameRelease).toBeNull();
+        expect(first.report.update).toBeNull();
+        expect(first.stderr).toBe('');
+      } else {
+        expect(first.report.sameRelease).toBe(expected === first.report.client.version);
+        expect(lines(first.stderr, 'notice:')).toHaveLength(first.report.update === null ? 0 : 1);
+      }
+
+      // Run 2: a released daemon with this catalog, against this source CLI (0.1.0).
+      expect(await ok(current(), '/reset', { version: '2.2.0' })).toMatchObject({
+        snapshot: 'restored',
+        violationsCleared: 0,
+      });
+      const second = await compare();
+      expect(second.report.daemon.version).toBe('2.2.0');
+      expect(second.report.sameRelease).toBe(false);
+      expect(second.report.update).toBe('client');
+      expect(lines(second.stderr, 'notice:')).toHaveLength(1);
     },
     TIMEOUT,
   );
