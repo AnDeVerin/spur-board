@@ -71,6 +71,10 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
+function fixture(): Promise<{ root: string; home: string; packageRoot: string }> {
+  return skillPackage('board-skills-lock-', temporaryDirectories);
+}
+
 function stateDir(home: string): string {
   return join(home, '.local', 'state', 'spur-board');
 }
@@ -146,10 +150,7 @@ function changed(install: { results: { changed: boolean }[] }): number {
 
 describe('skills install lock', () => {
   it('installs and updates without flock on PATH', async () => {
-    const { root, home, packageRoot } = await skillPackage(
-      'board-skills-lock-',
-      temporaryDirectories,
-    );
+    const { root, home, packageRoot } = await fixture();
     const empty = join(root, 'no-bin');
     await mkdir(empty);
     vi.stubEnv('PATH', empty);
@@ -183,10 +184,7 @@ describe('skills install lock', () => {
   });
 
   it('a second process waits while the first holds the lock', async () => {
-    const { root, home, packageRoot } = await skillPackage(
-      'board-skills-lock-',
-      temporaryDirectories,
-    );
+    const { root, home, packageRoot } = await fixture();
     const gate = join(root, 'gate');
     const first = startHolder(root, { home, packageRoot, gate });
     await first.line('holding');
@@ -204,10 +202,7 @@ describe('skills install lock', () => {
   });
 
   it('takes the lock after a killed install once its marker is stale', async () => {
-    const { root, home, packageRoot } = await skillPackage(
-      'board-skills-lock-',
-      temporaryDirectories,
-    );
+    const { root, home, packageRoot } = await fixture();
     const holder = startHolder(root, { home, packageRoot, gate: join(root, 'never') });
     await holder.line('holding');
     expect(await lockLeftovers(home)).toEqual(['skills-install.lock.held']);
@@ -232,7 +227,7 @@ describe('skills install lock', () => {
   });
 
   it('a stale marker, two waiters: one breaks it and one installs', async () => {
-    const { home, packageRoot } = await skillPackage('board-skills-lock-', temporaryDirectories);
+    const { home, packageRoot } = await fixture();
     await mkdir(stateDir(home), { recursive: true });
     await writeFile(
       join(stateDir(home), 'skills-install.lock.held'),
@@ -253,10 +248,7 @@ describe('skills install lock', () => {
   });
 
   it('gives up on a live holder whose heartbeat advances', async () => {
-    const { root, home, packageRoot } = await skillPackage(
-      'board-skills-lock-',
-      temporaryDirectories,
-    );
+    const { root, home, packageRoot } = await fixture();
     const holder = startHolder(root, {
       home,
       packageRoot,
@@ -279,7 +271,7 @@ describe('skills install lock', () => {
   });
 
   it('rejects lock timings that let a waiter break a live holder', async () => {
-    const { home, packageRoot } = await skillPackage('board-skills-lock-', temporaryDirectories);
+    const { home, packageRoot } = await fixture();
     for (const lock of [{ staleMs: 300, pollMs: 10 }, { heartbeatMs: 0 }]) {
       const install = installSkills({ home, packageRoot, env: {}, lock });
       await expect(install).rejects.toThrow(RangeError);

@@ -86,14 +86,14 @@ async function acquire(stateDir: string, marker: string, token: string) {
     const first = record(token, 0);
     await handle.write(first, 0, first.length, 0);
     await link(temporary, marker);
+    return handle;
   } catch (error) {
     await handle.close();
-    await rm(temporary, { force: true });
     if (code(error) === 'EEXIST') return undefined;
     throw new Error(`Could not lock skill installation: ${(error as Error).message}`);
+  } finally {
+    await rm(temporary, { force: true });
   }
-  await rm(temporary, { force: true });
-  return handle;
 }
 
 /**
@@ -134,8 +134,9 @@ export async function withInstallLock<T>(
   action: () => Promise<T>,
   timings: Partial<InstallLockTimings> = {},
 ): Promise<T> {
-  const { waitMs, staleMs, heartbeatMs, pollMs } = { ...defaults, ...timings };
-  checkTimings({ waitMs, staleMs, heartbeatMs, pollMs });
+  const merged = { ...defaults, ...timings };
+  checkTimings(merged);
+  const { waitMs, staleMs, heartbeatMs, pollMs } = merged;
   const configured = env['XDG_STATE_HOME'];
   const stateHome =
     configured && isAbsolute(configured) ? configured : join(home, '.local', 'state');
