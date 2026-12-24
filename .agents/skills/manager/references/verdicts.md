@@ -19,7 +19,9 @@ Step numbers are the Loop steps in `references/gates.md`.
 - Spec gap (SPEC_CHANGES_REQUESTED, SPEC_REJECTED, tier 1-2 designer plan CHANGES_REQUESTED) ->
   `architect`, never `developer` -> the same gate reruns.
 - A reviewer MUST FIX only about the PR body -> the manager fixes it with `gh pr edit`, never
-  `developer` -> `reviewer` reruns.
+  `developer`, after the last push's code run has finished (`gitflow`): `pnpm ci:status <N>`
+  once, exit 3 or a pending job -> wait for the next notification, then edit -> `reviewer`
+  reruns.
 - Caps per task: `spec-critic` 3 runs -> `BLOCKED_SPEC`, stop before `developer`; `reviewer` 3
   (the third returns BLOCKED_REVIEW) -> open the PR and report it; `tester` 2; `designer` 2 per
   mode -> `BLOCKED_DESIGN`, listed under Missing, and the run goes on (tier 3: step 8);
