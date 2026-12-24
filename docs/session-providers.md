@@ -61,6 +61,11 @@ probes. Calls to Spur carry no such header.
   `source:sessions:<name>` item names the key. Other sources go on.
 - A `401` or `403` on a poll makes the provider blind with reason `auth`; the Board reads it
   again after `sources.authRetryMs`. On a send the ring is retried (below).
+- A poll reads the feed first, then the list, then the details, so a provider that refuses the
+  token refuses it first on the feed request.
+- On a poll, a `403` with `Retry-After` or `x-ratelimit-remaining: 0` is a rate limit, like a
+  `429`, not a refused token: the provider does not go blind with reason `auth`. On a send every
+  `403` with `auth: token` counts as a refused token.
 - Sources on one origin need base paths that do not contain each other, such as `/a/` and
   `/b/`, not `/` and `/b/`: the redirect scope above refuses only the deeper base, and the lookup
   of a session asks only the source whose prefix owns its id. The Board does not check it.
@@ -145,7 +150,7 @@ Optional fields and what the Board does with each:
 
 | Field                                 | Use                                                                                                                       |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `branch`                              | can link the session to a task (below)                                                                                    |
+| `branch`                              | can link the session to a task (below); a non-empty string or `null`: an empty string fails the poll                      |
 | `slots.links`                         | the `board-worker`, `board-other` and `pr` links (below); every link with a valid web URL is kept with the session        |
 | `lastActivityAt`                      | shown as the session's last activity                                                                                      |
 | `stopReason`                          | kept while `status` is `stopped`; `stale_timeout` lets a ring reach the stopped session                                   |
@@ -196,6 +201,9 @@ GET /sessions/transitions?limit=1000&kinds=status%2Cstate&since=feed-41
 
 - The first poll sends no `since`. Later polls send back the stored `nextCursor` as it is.
 - The cursor is an opaque, non-empty string. `nextCursor` is never empty, also with no entries.
+- `since` is exclusive: an entry whose cursor equals `since`, or a cursor that comes twice in one
+  poll, on one page or across its pages, fails the poll.
+- Every entry has `links`, `[]` when the session has none.
 - `entries` holds at most `limit` entries, each with a cursor of its own. `rateLimitResetAt` is
   optional on a `state` entry. With `hasMore: true` the Board reads the next page, up to four
   pages per poll; such a page must hold entries and a new `nextCursor`, or the poll fails.
@@ -203,7 +211,9 @@ GET /sessions/transitions?limit=1000&kinds=status%2Cstate&since=feed-41
   that cursor, and the changes in between are not in task history.
 - A cursor of another feed answers `400` with exactly
   `{"error": "Invalid or foreign transitions cursor"}`. The Board then reads the feed again
-  without `since`.
+  without `since`. It takes that body only on the first page of a poll that sent `since`; any
+  other `400` fails the poll.
+- A `400` or `410` answer has a JSON body; one that does not parse fails the poll.
 - A provider with no history answers `{"entries": [], "nextCursor": "<cursor>", "hasMore": false}`.
   Sessions still work from the list, but task history then has no `session_state_changed`
   events for them, only `session_facts_changed` from the list.
@@ -238,6 +248,26 @@ How the Board reads the answer:
 - An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
   as the delivery error.
 - An unknown session answers `404` with an `error` that starts with `Session not found`.
+- A ring to a session that has ended, answered with a retried status such as `409`, is retried
+  until a poll stores the end, then dropped, or ends as undelivered after 30 minutes. A final
+  `4xx` ends it at once as undelivered.
+- For a worker's turn ring, sent through the task's worker link: the drop raises no operator
+  item and the turn rings the task's next live worker, or waits for one; a final `4xx` raises
+  an operator item, and when the task later has another live worker that is not busy, the series
+  rings it from ring 1 and clears the item. A block addressed to a worker's Spur project stays
+  exhausted after a final `4xx`, even when an idle replacement joins that project: the operator
+  must use Retry on its operator item (`board item retry`). What follows for other rings, such as
+  a removal notice: [doorbell guide](how-board-works-doorbells.md).
+- A worker ring still picks a session that the list shows with `status: completed`: for it that
+  session has not ended. A retried answer is retried for the full 30 minutes, then the ring ends
+  as undelivered; a refused token (`401` or `403` with `auth: token`) restarts that window on
+  each refusal, so the ring stays pending, and a send refusal does not make the provider blind.
+  To end a session, leave it out of the list and answer its detail request
+  (What ends a session, below). Other paths read `completed` as final: the Board refuses every
+  command of the session's agent, local or remote, as an ended session, and a ring that picks
+  any session of a project, such as the curator's, skips it. The
+  [doorbell guide](how-board-works-doorbells.md)'s "completed or killed is not rung" assumes a
+  list that leaves ended sessions out.
 
 The Board holds a ring while the session reads `state: working`, and sends it once the session
 shows another state. A session that reports `status: stopped` with `stopReason: stale_timeout`
@@ -256,6 +286,10 @@ answers a repeated key with the same `2xx` without enqueueing it again. Spur sen
 
 The ring marker `(N<notification>-<ring>)` in the text is not such a key: a restarted series
 counts its rings from 1 again.
+
+The marker is the end of the text. The Board finds its rings in `queuedMessages.messages` by that
+end alone, so a provider keeps the end of each queued text as sent; trimming whitespace changes
+nothing.
 
 ## GET info
 
@@ -294,6 +328,13 @@ x-board-version: 2.0.1
   request, links the session when exactly one task matches: as the worker when the task has no
   worker, otherwise as other.
 - A session of an `orchestrator` project links as other, never as the worker.
+- "When the task has no worker" counts the link of a worker that has ended too, so a new session
+  that links by its branch or pull request while that link stands links as other, and a link
+  keeps its first role: a later `board-worker` label, `board unlink` of the ended worker or
+  `board link` of the new session does not make it the worker. To get a new worker, give the new
+  session its `board-worker` link before it first links. Removing the ended worker's link with
+  `board unlink <task> --session <id> --reason <value> --key <key>` before then only lets the
+  [session link rules](configuration.md#session-links) pick the worker again, when they match.
 - The full rules, roles and order: [session links](configuration.md#session-links).
 
 ## Identity
@@ -420,6 +461,7 @@ remoteAgents:
 
 - A `404` from `GET sessions/<id>` when a remote agent of a stored session the last complete
   list left out calls the Board: it ends as vanished, unless it was listed again meanwhile.
+- The Board sends the provider no acknowledgement that it stored an end.
 
 Only a session's own provider ends it. A failed or expired poll of one provider moves no other
 source's cursor. A session stored under a source that is still configured stays that source's:
