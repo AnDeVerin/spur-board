@@ -1,4 +1,6 @@
 import type { Config } from './config.ts';
+import { err, ok, type Result } from './errors.ts';
+import { apiBaseUrl } from './urls.ts';
 
 /** The source id of the Spur session source; the only place the board writes it as a literal. */
 export const SPUR_SOURCE_ID = 'spur';
@@ -57,6 +59,134 @@ export function sessionSourceForId(config: Pick<Config, 'adapters'>, sessionId: 
     sessionId.startsWith(source.idPrefix),
   );
   return extra === undefined ? SPUR_SOURCE_ID : `${SESSION_SOURCE_PREFIX}${extra.name}`;
+}
+
+/** The shortest token the board sends to a session source with `auth: token`. */
+export const SESSION_SOURCE_TOKEN_MIN = 32;
+
+/** The `secrets.env` key holding a source's token: the name upper-cased, `-` as `_`. */
+export function sessionSourceTokenKey(name: string): string {
+  return `SESSION_SOURCE_TOKEN_${name.toUpperCase().replaceAll('-', '_')}`;
+}
+
+/**
+ * The headers of every call to a session source: none for Spur or `auth: none`, else the
+ * source's own Bearer token. An error names the missing or short key, never its value; a
+ * config entry without `auth` counts as `token`.
+ */
+export function sessionSourceHeaders(
+  config: Pick<Config, 'adapters'>,
+  sourceId: string,
+  secrets: Readonly<Record<string, string>>,
+): Result<Record<string, string>, string> {
+  if (!sourceId.startsWith(SESSION_SOURCE_PREFIX)) return ok({});
+  const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
+  const entry = config.adapters.sessionSources.find((source) => source.name === name);
+  if (entry === undefined || (entry.auth as string | undefined) === 'none') return ok({});
+  const key = sessionSourceTokenKey(name);
+  const token = secrets[key];
+  if (token === undefined || token === '') {
+    return err(`${key} is not set in secrets.env`);
+  }
+  if (token.length < SESSION_SOURCE_TOKEN_MIN) {
+    return err(
+      `${key} in secrets.env is shorter than ${String(SESSION_SOURCE_TOKEN_MIN)} characters`,
+    );
+  }
+  // Fetch would strip outer whitespace from the header, so an echo would not match the value.
+  if (/\s/.test(token)) return err(`${key} in secrets.env contains whitespace`);
+  return ok({ Authorization: `Bearer ${token}` });
+}
+
+/** The most redirects one session provider request follows. */
+export const SESSION_SOURCE_MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** Whether `target` is on the origin of `base` and inside its path, taken as a directory. */
+function insideBase(base: URL, target: URL): boolean {
+  if (target.origin !== base.origin) return false;
+  const prefix = base.pathname.endsWith('/') ? base.pathname : `${base.pathname}/`;
+  return target.pathname.startsWith(prefix) || target.pathname === prefix.slice(0, -1);
+}
+
+/**
+ * Where a redirect of an `auth: token` source may go: inside `base`, its API base, and not inside
+ * any of `refused`, the deeper API bases of other sources mounted under it on the same origin.
+ */
+export interface RedirectScope {
+  base: URL;
+  refused: readonly URL[];
+}
+
+/**
+ * The redirect scope of a session source that sends a token, or undefined for Spur and for
+ * `auth: none`, whose requests follow redirects as plain fetch does: they carry no secret.
+ */
+export function sessionSourceRedirectScope(
+  config: Pick<Config, 'adapters'>,
+  sourceId: string,
+): RedirectScope | undefined {
+  if (!sourceId.startsWith(SESSION_SOURCE_PREFIX)) return undefined;
+  const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
+  const entry = config.adapters.sessionSources.find((source) => source.name === name);
+  if (entry === undefined || (entry.auth as string | undefined) === 'none') return undefined;
+  const base = apiBaseUrl(entry.baseUrl);
+  const refused = sessionSources(config)
+    .filter((source) => source.id !== sourceId)
+    .map((source) => apiBaseUrl(source.baseUrl))
+    .filter((other) => other.pathname !== base.pathname && insideBase(base, other));
+  return { base, refused };
+}
+
+/**
+ * One request of an `auth: token` source within its redirect `scope`. It follows a redirect only
+ * to a URL on the origin of `scope.base` and inside its path, and never into one of
+ * `scope.refused`, at most `SESSION_SOURCE_MAX_REDIRECTS` hops, with fetch's method rules: a
+ * 303, or a 301 or 302 on a POST, becomes a GET without the body and `Content-Type`; a 307 or 308
+ * keeps the method and body. The other headers, `Authorization` and `Idempotency-Key` included,
+ * go on every hop, and the final response is the answer. A target outside the scope, a missing
+ * `Location` or one hop too many throws, so a token never reaches another provider. The error
+ * names no URL.
+ */
+export async function fetchWithinBase(
+  fetcher: typeof fetch,
+  scope: RedirectScope,
+  url: URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const { base, refused } = scope;
+  let current = url;
+  let hopInit: RequestInit = init;
+  for (let hop = 0; ; hop++) {
+    const response = await fetcher(current, { ...hopInit, redirect: 'manual' });
+    const { status } = response;
+    if (!REDIRECT_STATUSES.has(status)) return response;
+    await response.body?.cancel().catch(() => undefined);
+    const why = (reason: string) =>
+      new Error(`Session provider redirect not followed (HTTP ${String(status)}): ${reason}`);
+    if (hop >= SESSION_SOURCE_MAX_REDIRECTS)
+      throw why(`more than ${String(SESSION_SOURCE_MAX_REDIRECTS)} redirects`);
+    const location = response.headers.get('location');
+    if (location === null) throw why('no Location');
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      throw why('an invalid Location');
+    }
+    if (!insideBase(base, next) || refused.some((other) => insideBase(other, next)))
+      throw why('a target outside the provider API');
+    const method = (hopInit.method ?? 'GET').toUpperCase();
+    if (
+      (status === 303 && method !== 'GET' && method !== 'HEAD') ||
+      ((status === 301 || status === 302) && method === 'POST')
+    ) {
+      const headers = new Headers(hopInit.headers);
+      headers.delete('content-type');
+      hopInit = { ...hopInit, method: 'GET', headers, body: null };
+    }
+    current = next;
+  }
 }
 
 /**

@@ -1,9 +1,13 @@
 import {
   SESSION_STATUSES,
   apiBaseUrl,
+  fetchWithinBase,
   sessionSource,
   sessionSourceForId,
+  sessionSourceHeaders,
+  sessionSourceRedirectScope,
   type Config,
+  type RedirectScope,
 } from '@spur-board/contracts';
 import type { ServerResponse } from 'node:http';
 import {
@@ -35,14 +39,25 @@ export function listenerPort(address: string): number {
   return Number(new URL(address).port || 80);
 }
 
-/** Fetch one session after a snapshot miss; 404 is a confirmed unknown session. */
+/**
+ * Fetch one session after a snapshot miss; 404 is a confirmed unknown session. A session
+ * provider (`provider`) sends its `headers`; with a redirect `scope` (a token source) it
+ * follows redirects only inside it, else as plain fetch does.
+ */
 export async function lookupLiveSession(
   baseUrl: string,
   id: string,
   fetcher: typeof fetch = fetch,
+  provider?: { headers: Readonly<Record<string, string>>; scope?: RedirectScope | undefined },
 ): Promise<LiveSession | null> {
   const url = new URL(`sessions/${encodeURIComponent(id)}`, apiBaseUrl(baseUrl));
-  const response = await fetcher(url, { signal: AbortSignal.timeout(SESSION_TIMEOUT_MS) });
+  const signal = AbortSignal.timeout(SESSION_TIMEOUT_MS);
+  const init: RequestInit =
+    provider === undefined ? { signal } : { signal, headers: { ...provider.headers } };
+  const response =
+    provider?.scope === undefined
+      ? await fetcher(url, init)
+      : await fetchWithinBase(fetcher, provider.scope, url, init);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Session lookup failed with HTTP ${String(response.status)}`);
   const detail = sessionDetailWire.safeParse(await response.json());
@@ -50,14 +65,28 @@ export async function lookupLiveSession(
   return { project: detail.data.project, status: detail.data.status };
 }
 
-/** Look a session up at the one session source that owns its id (`sessionSourceForId`). */
+/**
+ * Look a session up at the one session source that owns its id (`sessionSourceForId`), with
+ * that source's token; a provider without a usable token is not asked and the lookup fails.
+ */
 export async function lookupSessionInSources(
   config: Pick<Config, 'adapters'>,
+  secrets: Readonly<Record<string, string>>,
   id: string,
   fetcher?: typeof fetch,
 ): Promise<LiveSession | null> {
   const source = sessionSource(config, sessionSourceForId(config, id));
-  return source === undefined ? null : lookupLiveSession(source.baseUrl, id, fetcher);
+  if (source === undefined) return null;
+  const headers = sessionSourceHeaders(config, source.id, secrets);
+  if (!headers.ok) throw new Error(`Session lookup not made: ${headers.error}`);
+  return lookupLiveSession(
+    source.baseUrl,
+    id,
+    fetcher,
+    source.name === undefined
+      ? undefined
+      : { headers: headers.value, scope: sessionSourceRedirectScope(config, source.id) },
+  );
 }
 
 /** Start and close the API as a daemon module, with runtime ports from its context. */
@@ -91,7 +120,7 @@ export function createHttpModule(
         clock: ctx.clock,
         lookupSession: (id) =>
           ctx.logCall('spur.session.lookup', () =>
-            lookupSessionInSources(ctx.config, id, options.fetcher),
+            lookupSessionInSources(ctx.config, ctx.secrets, id, options.fetcher),
           ),
         verifyToken: (token) =>
           verifyOperatorToken(ctx.store, token, new Date(ctx.clock.now()), (err) => {

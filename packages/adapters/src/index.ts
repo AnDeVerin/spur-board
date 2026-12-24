@@ -2,6 +2,8 @@
 import {
   SPUR_SOURCE_ID,
   acceptsSession,
+  sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSources,
   AdapterError,
   mirrorSourceId,
@@ -165,37 +167,45 @@ export function startAdapters(
   const runner = startRunner({
     entries: [
       ...entries,
-      ...sessionSources(config).map((source) => ({
-        adapter: createSpurAdapter({
-          id: source.id,
-          baseUrl: source.baseUrl,
-          intervalMs: source.intervalMs,
-          flipSmoothingMs: config.health.flipSmoothingMs,
-          now: options.now,
-          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-          warn: options.warn,
-          accepts: (session) => acceptsSession(config, source.id, session),
-          onNotice: (notice) => {
-            // Only Spur's own notices reach core; another session source's are warnings.
-            if (source.id !== SPUR_SOURCE_ID) {
-              options.warn?.(
-                notice.kind === 'restart'
-                  ? `Session source ${source.id} restarted`
-                  : `Session source ${source.id} reported unknown ${notice.kind === 'unknown_state' ? 'state' : 'status'} ${JSON.stringify(notice.value)}`,
+      ...sessionSources(config).map((source) => {
+        const headers = sessionSourceHeaders(config, source.id, secrets);
+        if (!headers.ok) {
+          return { adapter: blindSource(source.id, source.intervalMs, headers.error) };
+        }
+        return {
+          adapter: createSpurAdapter({
+            id: source.id,
+            headers: headers.value,
+            redirectScope: sessionSourceRedirectScope(config, source.id),
+            baseUrl: source.baseUrl,
+            intervalMs: source.intervalMs,
+            flipSmoothingMs: config.health.flipSmoothingMs,
+            now: options.now,
+            ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+            warn: options.warn,
+            accepts: (session) => acceptsSession(config, source.id, session),
+            onNotice: (notice) => {
+              // Only Spur's own notices reach core; another session source's are warnings.
+              if (source.id !== SPUR_SOURCE_ID) {
+                options.warn?.(
+                  notice.kind === 'restart'
+                    ? `Session source ${source.id} restarted`
+                    : `Session source ${source.id} reported unknown ${notice.kind === 'unknown_state' ? 'state' : 'status'} ${JSON.stringify(notice.value)}`,
+                );
+                return;
+              }
+              const pending = Promise.resolve().then(() => options.onSpurNotice?.(notice));
+              notices.add(pending);
+              void pending.then(
+                () => notices.delete(pending),
+                () => notices.delete(pending),
               );
-              return;
-            }
-            const pending = Promise.resolve().then(() => options.onSpurNotice?.(notice));
-            notices.add(pending);
-            void pending.then(
-              () => notices.delete(pending),
-              () => notices.delete(pending),
-            );
-            return pending;
-          },
-        }),
-        maxBackoffMs: SPUR_MAX_BACKOFF_MS,
-      })),
+              return pending;
+            },
+          }),
+          maxBackoffMs: SPUR_MAX_BACKOFF_MS,
+        };
+      }),
     ],
     core,
     config,

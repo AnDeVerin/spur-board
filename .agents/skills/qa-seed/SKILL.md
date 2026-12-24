@@ -46,6 +46,8 @@ verbs and scenario names; this card keeps the rules and traps.
 - `fake provider ...` takes the `fake spur` verbs on the fake session provider; a new session
   gets project `stand-remote`. The board polls it only in a scenario that lists it, such as
   `session-provider`, and only then do `poll` and `wait sources-polled` name `sessions:provider`.
+- The fake provider answers 401 to a request without the stand's token; it adds `token <value>`
+  and `fail lose` (detail: `references/scenarios.md`).
 - `fake spur session` takes `--status` from `SESSION_STATUSES` (default `running`) and `--state`
   from `SESSION_HEALTH_STATES` (default `working`), both in `packages/contracts/src/facts.ts`.
   The fake stores any string; the board reports other values as unknown.

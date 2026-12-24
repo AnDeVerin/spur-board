@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   AdapterError,
   batchSchema,
@@ -87,6 +90,77 @@ describe('Spur adapter', () => {
     expect(adapter.id).toBe('spur-b');
     expect(batch.source).toBe('spur-b');
     expect(createSpurAdapter(adapterOptions).id).toBe('spur');
+  });
+
+  it('sends the given headers on every request', async () => {
+    const calls: { path: string; init: RequestInit | undefined }[] = [];
+    const fetcher = (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestUrl(input).pathname;
+      calls.push({ path, init });
+      if (path === '/sessions/transitions')
+        return Promise.resolve(response({ entries: [], nextCursor: 'c', hasMore: false }));
+      if (path === '/sessions') return Promise.resolve(response([]));
+      return Promise.resolve(response({ error: 'Session not found' }, 404));
+    };
+    const headers = { Authorization: `Bearer ${'t'.repeat(32)}` };
+    const withHeaders = createRealSpurAdapter({
+      ...adapterOptions,
+      id: 'sessions:provider',
+      fetch: fetcher,
+      headers,
+      redirectScope: { base: new URL('http://127.0.0.1:4310/'), refused: [] },
+    });
+    await withHeaders.poll(context(['gone-1']));
+    expect(calls.map(({ path }) => path)).toEqual([
+      '/sessions/transitions',
+      '/sessions',
+      '/sessions/gone-1',
+    ]);
+    for (const { init } of calls) {
+      expect(init?.headers).toEqual(headers);
+      expect(init?.redirect).toBe('manual');
+    }
+    calls.length = 0;
+    await createRealSpurAdapter({ ...adapterOptions, fetch: fetcher }).poll(context(['gone-1']));
+    expect(calls).toHaveLength(3);
+    for (const { init } of calls) {
+      expect(init?.headers).toBeUndefined();
+      expect(init?.redirect).toBeUndefined();
+    }
+  });
+
+  it('follows a poll redirect outside the base for a source with no redirect scope', async () => {
+    vi.useRealTimers();
+    const paths: string[] = [];
+    const server = createServer((req, res) => {
+      paths.push((req.url ?? '').split('?')[0] ?? '');
+      if (paths.at(-1) === '/api/sessions') {
+        res.writeHead(307, { Location: '/legacy/sessions' }).end();
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        paths.at(-1) === '/legacy/sessions'
+          ? '[]'
+          : JSON.stringify({ entries: [], nextCursor: 'c', hasMore: false }),
+      );
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const adapter = createRealSpurAdapter({
+        ...adapterOptions,
+        id: 'sessions:provider',
+        baseUrl: `http://127.0.0.1:${String(port)}/api`,
+      });
+      const batch = await adapter.poll(context());
+      expect(batch.complete).toBe(true);
+      expect(paths).toEqual(['/api/sessions/transitions', '/api/sessions', '/legacy/sessions']);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('normalizes live sessions and strips unrelated wire fields', async () => {

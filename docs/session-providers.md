@@ -32,8 +32,61 @@ projects:
 - A session or feed entry that fails this rule is dropped, and the Board logs one
   `adapter warning` per session id. A session of another source is never stored or journaled.
 - A project with `sessionSource` cannot have `role: operator`.
-- The Board sends no credentials to a provider. Keep `baseUrl` on loopback on the Board host
-  until the Board supports provider authentication.
+- `auth` is `token` by default: every call to the provider carries its own token (below).
+  `auth: none` sends no credential; use it only for a provider on loopback on the Board host.
+
+## Token
+
+With `auth: token` every call the Board makes to the provider carries
+`Authorization: Bearer <token>`: polls, the identity lookup, sends and the `board doctor`
+probes. Calls to Spur carry no such header.
+
+- The token is the `secrets.env` key `SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper
+  case with `-` as `_`, so source `my-remote` reads `SESSION_SOURCE_TOKEN_MY_REMOTE`. It is at
+  least 32 characters with no whitespace; a key with any space, tab or newline counts as missing.
+  No token goes in `config.yaml`.
+- Each provider gets only its own token. Every request to a provider with `auth: token`
+  follows a redirect only to a URL on the origin of its `baseUrl` and inside its path, taken as
+  a directory (`baseUrl` `http://h/a` allows `/a/...`, not `/b/...` or `/`), and never into the
+  deeper `baseUrl` of another configured source on that origin, at most 5 hops. The method rules
+  are fetch's: a `303`, or a `301` or `302` on a `POST`, becomes a `GET` without the body and
+  `Content-Type`; a `307` or `308` keeps the method and body. `Authorization` and
+  `Idempotency-Key` go on every hop, and the last answer counts, so a send answered `303` to a
+  receipt that answers `2xx` is delivered. A redirect outside that scope, one without `Location`
+  or a sixth one fails the request, so the token never reaches another provider. A provider with
+  `auth: none` sends no secret and follows redirects as before, anywhere fetch follows them.
+  Spur requests are unchanged.
+- Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
+  daemon still starts, the provider is blind with reason `config`, and its
+  `source:sessions:<name>` item names the key. Other sources go on.
+- A `401` or `403` on a poll makes the provider blind with reason `auth`; the Board reads it
+  again after `sources.authRetryMs`. On a send the ring is retried (below).
+- The Board reads the token at start. A new token needs a restart.
+- The token never appears in the log, a delivery error, an operator item or a `board doctor` fix,
+  also when the provider echoes it in an error.
+
+## Plain HTTP in a trusted network
+
+`baseUrl` takes `https:` to any host, and `http:` only to a loopback host (`localhost`,
+`127.0.0.0/8` or `[::1]`). Any other `http:` address is a config error.
+
+`allowPlainHttp: true` lets one provider use `http:` to another host. It states that the network
+between the two machines is trusted, as the integration listener's trusted bind does. It needs
+`auth: token`; with `auth: none` it is a config error. `board doctor` warns about it in
+`provider.plain_http`.
+
+```yaml
+adapters:
+  sessionSources:
+    - name: remote
+      baseUrl: http://10.0.0.5:4410
+      idPrefix: rem-
+      allowPlainHttp: true
+```
+
+The Board has no proxy support. Do not start the daemon with the Node environment proxy on
+(`NODE_USE_ENV_PROXY` or `--use-env-proxy`): Node then sends every request, also one to a
+provider, through `HTTP_PROXY`, and the token with it.
 
 ## Values
 
@@ -143,6 +196,8 @@ A ring: the Board sends one text to one session, to the provider stored with the
 ```http
 POST /sessions/rem-1/send
 Content-Type: application/json
+Authorization: Bearer <token>
+Idempotency-Key: <board id>:doorbell:17:rem-1:1
 
 { "message": "Board: turn T3 is yours ..." }
 
@@ -154,7 +209,11 @@ How the Board reads the answer:
 
 - Any `2xx` is delivered. The body is not read.
 - `408`, `409`, `425`, `429`, any `5xx`, no answer within 8 s, or no connection: the ring is
-  retried.
+  retried. Without an answer for 30 minutes the ring ends and counts as undelivered.
+- `401` or `403` from a provider with `auth: token`, or no usable token on the Board: the ring
+  is retried with no time limit while the token is refused, and the next ring of its series
+  waits. Once the token works it is delivered. A move or archive of the task still ends it. With
+  `auth: none`, a `401` or `403` is final like any other `4xx`.
 - Any other `4xx` is final: the ring is not sent again and counts as undelivered.
 - An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
   as the delivery error.
@@ -166,6 +225,38 @@ is still rung, unless its state is `error`, and the send is expected to resume i
 
 The Board sends a provider session no skill-reload notices: the paths they name are on the Board
 host.
+
+### Idempotency key
+
+Every send carries `Idempotency-Key`: an opaque key, unique per Board and message. Treat it as a
+string: its shape may change. It is the same on every retry of the message, also after a Board
+crash or restart, and differs for every new message, a restarted ring series included, and for
+every Board, so two Boards ringing one provider never share a key. A provider enqueues a message once per session and key and
+answers a repeated key with the same `2xx` without enqueueing it again. Spur sends carry no key.
+
+The ring marker `(N<notification>-<ring>)` in the text is not such a key: a restarted series
+counts its rings from 1 again.
+
+## GET info
+
+`board doctor` reads it and checks only `contract`; `version` is informational and not checked.
+The daemon never reads it at run time.
+
+```http
+GET /info
+Authorization: Bearer <token>
+
+200 OK
+{ "version": "2.4.0", "contract": "session-provider/0" }
+```
+
+- `contract` is `session-provider/0`, the contract on this page. `provider.contract` warns and
+  names a provider that answers another value, quoting it, or none.
+- `board doctor` also checks that each provider answers (`provider.api`), takes its token
+  (`provider.token`), and answers a send to `<idPrefix>spur-board-doctor-probe`, a session that
+  never exists, with `404` and an `error` that starts with `Session not found`
+  (`provider.send`). Each check warns, without blocking, and names the failing providers; see
+  [troubleshooting](../TROUBLESHOOTING.md#doctor-checks).
 
 ## Linking a session to a task
 
@@ -240,6 +331,35 @@ lists it in `sources[]`; the `spur` service row and `spurUnavailable` stay about
 shows a status bar button for it while it is not ok ([status bar](web-ui-status.md)), and never
 links its sessions to the Spur UI.
 
+## Renaming a source
+
+Rename a source only while it has no live session. Links to a session keep the old source name
+until the renamed source lists the session again. At the next start the Board ends the live
+sessions of the old name as vanished, and a command from one of them is refused; when the
+renamed source lists them, they are live again under the new name. Until then the Done gate and
+the out-of-filter archive of a task linked to such a session do not wait for it.
+
+## Updating to this release
+
+A release before this one sends no token and refuses `auth` and `allowPlainHttp` in
+`config.yaml`. With `adapters.sessionSources`, update in this order:
+
+1. Add `SESSION_SOURCE_TOKEN_<NAME>` to `secrets.env` for each source that keeps `auth: token`,
+   the default. Do it at any time: the older release keeps unknown `secrets.env` keys and never
+   uses them.
+2. Run `board doctor` and fix every blocking failure. Once step 3 is done, the older CLI's
+   doctor before the update reports only the `config` error, so a check that already blocks
+   would count as newly blocking after the update and roll it back.
+3. Only if a source needs `auth: none`, or `allowPlainHttp: true` for an `http:` address on a
+   host that is not loopback: add those keys to `config.yaml` just before the update. Do not
+   restart the Board between this step and the next: the running older daemon would refuse the
+   config and stay down.
+4. Run the update with the daemon address given, so the older CLI does not read `config.yaml`
+   to find it: `BOARD_DAEMON_URL=http://127.0.0.1:<http.port> board update`. Without it the
+   older CLI refuses the config before the update starts.
+
+A source on `https:` or loopback `http:` that keeps the token needs only step 1.
+
 ## Rolling back
 
 An older release does not know these keys. Before `board rollback`:
@@ -248,6 +368,21 @@ An older release does not know these keys. Before `board rollback`:
 2. Restart the Board on this release, so the removed providers are retired and their sessions
    ended.
 3. Run `board rollback`.
+
+A release before the one that added provider tokens does not know `auth` or `allowPlainHttp`
+either, and refuses a config that sets them. If `board update` rolls back, automatically after
+a failed update or by `board rollback`, remove both keys from every `adapters.sessionSources`
+entry before the restored release restarts; until then it does not start. A provider reached over
+`http:` on a host that is not loopback then works on the older release again, without a token.
+The older release sends no token, so first also turn off token enforcement at the provider for
+this Board, or keep an endpoint there that accepts its calls without one; otherwise the provider
+still refuses its polls and rings.
+
+Removing `allowPlainHttp` from such a source also makes the config invalid for the CLI of this
+release, which `board rollback` runs, and that CLI reads `config.yaml` to find the daemon
+address. After the edit, give the address explicitly:
+`BOARD_DAEMON_URL=http://127.0.0.1:<http.port> board rollback`. The restored release reads the
+edited config without the key.
 
 The provider's turn-stall and host-load rows (keys ending in `:sessions:<name>`) stay in the
 database; an older release never reads them. Spur's rows keep their keys and shape.

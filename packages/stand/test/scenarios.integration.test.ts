@@ -31,6 +31,7 @@ import YAML from 'yaml';
 import { shellWord } from '../src/guards.ts';
 import { MANIFEST_FILE, readManifest, STAND_PREFIX, type StandManifest } from '../src/manifest.ts';
 import { SCENARIOS, scenarioNames, type Scenario } from '../src/scenarios/index.ts';
+import { PROVIDER_TOKEN } from '../src/scenarios/helpers.ts';
 import { SHOWCASE_TASKS } from '../src/scenarios/showcase.ts';
 import {
   pickWebPort,
@@ -240,6 +241,48 @@ async function inspect(
   system: 'spur' | 'provider' = 'spur',
 ): Promise<Inspected> {
   return (await ok(manifest, '/fake', { system, verb: 'inspect', args: {} })) as Inspected;
+}
+
+/** What the fake provider adds to `inspect`: its key ledger and the requests it refused. */
+interface ProviderInspected extends Inspected {
+  deliveries: { key: string; session: string; attempts: number }[];
+  rejected: { method: string; path: string }[];
+}
+
+const inspectProvider = async (manifest: StandManifest) =>
+  (await inspect(manifest, 'provider')) as ProviderInspected;
+
+/** The `Idempotency-Key` a provider gets for outbox key `key`: `<board id>:<key>`. */
+async function providerKey(manifest: StandManifest, key: string): Promise<string> {
+  const store = openStore(join(manifest.home, 'board.sqlite'));
+  try {
+    const row = await store.db
+      .selectFrom('meta')
+      .select('value')
+      .where('key', '=', 'board_id')
+      .executeTakeFirstOrThrow();
+    return `${JSON.parse(row.value) as string}:${key}`;
+  } finally {
+    await store.close();
+  }
+}
+
+/** The doorbell rows to `session`, oldest first. */
+async function doorbellRows(manifest: StandManifest, session: string) {
+  const store = openStore(join(manifest.home, 'board.sqlite'));
+  try {
+    const rows = await store.db
+      .selectFrom('outbox')
+      .select(['dedupe_key', 'state', 'last_error', 'first_attempt_at', 'payload'])
+      .where('kind', '=', 'doorbell')
+      .orderBy('id')
+      .execute();
+    return rows.filter(
+      (row) => (JSON.parse(row.payload) as { session?: string }).session === session,
+    );
+  } finally {
+    await store.close();
+  }
 }
 
 /** The stand CLI in a child. Async: `spawnSync` would block the control endpoint in this process. */
@@ -2285,6 +2328,60 @@ describe('dispatcher scenarios', () => {
       expect(await column()).toBe('dev');
       const turn = await mustTurn('prov-1');
       expect(turn).toMatchObject({ column: 'dev', addressee: 'worker' });
+      const WAIT = { timeout: 60_000, interval: 250 };
+      const clock = (shiftMs: number) => ok(current(), '/clock', { shiftMs });
+      const fakeProvider = (verb: string, args: object = {}) =>
+        ok(current(), '/fake', { system: 'provider', verb, args });
+      const delivered = async (key: string) => {
+        const sent = await providerKey(current(), key);
+        return (await inspectProvider(current())).deliveries.find((entry) => entry.key === sent);
+      };
+      /** Waits for the `index`th ring to prov-1 to be done and delivered; returns its key. */
+      async function ringDone(index: number): Promise<string> {
+        let key = '';
+        await vi.waitFor(async () => {
+          const row = (await doorbellRows(current(), 'prov-1'))[index];
+          expect(row?.state).toBe('done');
+          key = row?.dedupe_key ?? '';
+          expect(await delivered(key)).toBeDefined();
+        }, WAIT);
+        return key;
+      }
+      const first = await ringDone(0);
+
+      // The answer to the second ring is lost: the retry carries the same key, delivered once.
+      await fakeProvider('fail', { mode: 'lose', route: 'send' });
+      await clock(121_000);
+      await vi.waitFor(async () => {
+        expect((await doorbellRows(current(), 'prov-1'))[1]?.state).toBe('pending');
+      }, WAIT);
+      const lostKey = (await doorbellRows(current(), 'prov-1'))[1]?.dedupe_key ?? '';
+      expect(await delivered(lostKey)).toMatchObject({ attempts: 1 });
+      await fakeProvider('clear');
+      await clock(61_000);
+      expect(await ringDone(1)).toBe(lostKey);
+      expect((await delivered(lostKey))?.attempts).toBeGreaterThanOrEqual(2);
+      const afterLost = await inspectProvider(current());
+      expect(afterLost.sends.filter(({ session }) => session === 'prov-1')).toHaveLength(
+        afterLost.deliveries.filter(({ session }) => session === 'prov-1').length,
+      );
+
+      // The series ends unanswered; retrying its item restarts it under new keys.
+      await clock(301_000);
+      await ringDone(2);
+      await clock(901_000);
+      let notReading: { id: string; key: string } | undefined;
+      await vi.waitFor(async () => {
+        notReading = (await status(current())).items.find(({ key }) =>
+          key.startsWith('worker_not_reading:'),
+        ) as { id: string; key: string } | undefined;
+        expect(notReading).toBeDefined();
+      }, WAIT);
+      await op(current(), 'item.retry', { item: notReading?.id });
+      const restarted = await ringDone(3);
+      expect(restarted).toMatch(/:s1$/);
+      expect([first, lostKey]).not.toContain(restarted);
+
       await ack('prov-1', turn.id);
       const { turn: held } = await op<{ turn: TurnView | null }>(current(), 'task.get', {
         task: ISSUE,
@@ -2301,7 +2398,20 @@ describe('dispatcher scenarios', () => {
       expect(spur.requests.filter(({ path }) => path.includes('prov-1'))).toEqual([]);
       const { sources } = await status(current());
       expect(sources.map(({ source }) => source)).toContain('sessions:provider');
+
+      // A session no poll stored is looked up at the provider with its token.
+      await fakeProvider('fail', { mode: '5xx', route: 'list' });
+      await fakeProvider('session', { id: 'prov-3', project: 'stand-remote', state: 'waiting' });
+      await sessionOp('prov-3', 'inbox.get');
+      expect((await inspectProvider(current())).requests).toContainEqual(
+        expect.objectContaining({ method: 'GET', path: '/sessions/prov-3', route: 'detail' }),
+      );
+      await fakeProvider('clear');
+      expect((await inspectProvider(current())).rejected).toEqual([]);
       expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
+      expect(readFileSync(join(current().home, 'logs', 'daemon.log'), 'utf8')).not.toContain(
+        PROVIDER_TOKEN,
+      );
     },
     TIMEOUT,
   );
@@ -2489,6 +2599,94 @@ describe('dispatcher scenarios', () => {
             [],
           );
         }, WAIT);
+      },
+      TWO_TIMEOUT,
+    );
+
+    it(
+      'two-session-sources: a wrong provider token blinds it, and its ring waits for the right one',
+      async () => {
+        await up();
+        const { scenario } = await seed('two-session-sources');
+        const question = scenario.blocks?.['question'] ?? 'B?';
+        const ring = `${STAND_1} block ${question}:`;
+        await fake('provider', 'session', { id: 'prov-1', state: 'waiting' });
+        await fake('spur', 'session', { id: as('curator'), state: 'waiting' });
+        await scheduledPoll('spur');
+        await clock(31_000);
+        await vi.waitFor(async () => {
+          expect(await sends('spur', as('curator'), ring)).not.toEqual([]);
+        }, WAIT);
+
+        // No /poll while the token is wrong: the runner retries an auth-blind source on its own.
+        await fake('provider', 'token', { value: 'wrong-token-wrong-token-wrong-token' });
+        await vi.waitFor(async () => {
+          expect(await blindReason('sessions:provider')).toBe('auth');
+          expect((await openItems()).map(({ item_key }) => item_key)).toContain(
+            'source:sessions:provider',
+          );
+        }, WAIT);
+
+        // The answer's ring is sent, refused for its token and kept.
+        await sessionOp(
+          as('curator'),
+          'block.answer',
+          { block: question, text: 'Use the created date.' },
+          randomUUID(),
+        );
+        const answerRow = async () => (await doorbellRows(current(), 'prov-1')).at(-1);
+        await vi.waitFor(async () => {
+          expect((await inspectProvider(current())).rejected).toContainEqual(
+            expect.objectContaining({ method: 'POST', path: '/sessions/prov-1/send' }),
+          );
+          expect(await answerRow()).toMatchObject({
+            state: 'pending',
+            last_error: expect.stringContaining('HTTP 401') as unknown,
+          });
+        }, WAIT);
+
+        // The Spur project goes on.
+        await sessionLink(issue(3), 'spur-2');
+        await clock(1_000);
+        await vi.waitFor(async () => {
+          expect(await sends('spur', 'spur-2', `${issue(3)} turn T`)).not.toEqual([]);
+        }, WAIT);
+
+        // 31 minutes later the ring still waits: a refused token does not run its 30-minute window.
+        const refusedSends = async () =>
+          (await inspectProvider(current())).rejected.filter(
+            ({ method, path }) => method === 'POST' && path === '/sessions/prov-1/send',
+          ).length;
+        const before = await refusedSends();
+        await clock(1_860_000);
+        await clock(1_000);
+        await vi.waitFor(async () => {
+          expect(await refusedSends()).toBeGreaterThan(before);
+        }, WAIT);
+        expect(await answerRow()).toMatchObject({ state: 'pending', first_attempt_at: null });
+        expect(
+          (await openItems()).filter(
+            ({ item_key }) =>
+              item_key.startsWith('answer_undelivered:') ||
+              item_key.startsWith('worker_not_reading:'),
+          ),
+        ).toEqual([]);
+
+        // With the right token the provider reads again and the ring is delivered once.
+        await fake('provider', 'token', { value: PROVIDER_TOKEN });
+        await ok(current(), '/poll');
+        await vi.waitFor(async () => {
+          expect(await blindReason('sessions:provider')).toBeNull();
+        }, WAIT);
+        await clock(70_000);
+        await vi.waitFor(async () => {
+          expect(await sends('provider', 'prov-1', ring)).toHaveLength(1);
+          expect((await answerRow())?.state).toBe('done');
+        }, WAIT);
+        const key = await providerKey(current(), (await answerRow())?.dedupe_key ?? '');
+        expect(
+          (await inspectProvider(current())).deliveries.filter((entry) => entry.key === key),
+        ).toHaveLength(1);
       },
       TWO_TIMEOUT,
     );

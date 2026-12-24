@@ -6,7 +6,10 @@ import {
   projectSessionSource,
   sessionSource,
   sessionSourceForId,
+  sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSourceName,
+  sessionSourceTokenKey,
   sessionSources,
 } from '../src/index.ts';
 
@@ -100,6 +103,108 @@ describe('session sources', () => {
     ['spur', 'prov-1', 'local', false],
   ])('source %s accepts session %s of project %s: %s', (source, id, project, accepted) => {
     expect(acceptsSession(config, source, { id, project })).toBe(accepted);
+  });
+
+  it('names the token key of a source from its name', () => {
+    expect(sessionSourceTokenKey('my-remote')).toBe('SESSION_SOURCE_TOKEN_MY_REMOTE');
+    expect(sessionSourceTokenKey('provider')).toBe('SESSION_SOURCE_TOKEN_PROVIDER');
+  });
+
+  it('gives a token source its own Bearer header and Spur or auth none no header', () => {
+    const token = 'a'.repeat(32);
+    const secrets = {
+      SESSION_SOURCE_TOKEN_PROVIDER: token,
+      SESSION_SOURCE_TOKEN_FAR: 'b'.repeat(40),
+    };
+    expect(sessionSourceHeaders(config, 'spur', secrets)).toEqual({ ok: true, value: {} });
+    expect(sessionSourceHeaders(config, 'sessions:provider', secrets)).toEqual({
+      ok: true,
+      value: { Authorization: `Bearer ${token}` },
+    });
+    const none = {
+      adapters: {
+        ...config.adapters,
+        sessionSources: config.adapters.sessionSources.map((source) => ({
+          ...source,
+          auth: 'none' as const,
+        })),
+      },
+    };
+    expect(sessionSourceHeaders(none, 'sessions:provider', secrets)).toEqual({
+      ok: true,
+      value: {},
+    });
+  });
+
+  it('refuses a missing or short token naming the key, not the value', () => {
+    const short = 'c'.repeat(31);
+    expect(sessionSourceHeaders(config, 'sessions:provider', {})).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER is not set in secrets.env',
+    });
+    const result = sessionSourceHeaders(config, 'sessions:provider', {
+      SESSION_SOURCE_TOKEN_PROVIDER: short,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env is shorter than 32 characters',
+    });
+    expect(JSON.stringify(result)).not.toContain(short);
+  });
+
+  it.each([
+    ['a trailing space', `${'d'.repeat(32)} `],
+    ['a leading space', ` ${'d'.repeat(32)}`],
+    ['an inner tab', `${'d'.repeat(16)}\t${'d'.repeat(16)}`],
+  ])('refuses a token with %s, naming the key, not the value', (_name, token) => {
+    const result = sessionSourceHeaders(config, 'sessions:provider', {
+      SESSION_SOURCE_TOKEN_PROVIDER: token,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env contains whitespace',
+    });
+    expect(JSON.stringify(result)).not.toContain('d'.repeat(16));
+  });
+
+  it('scopes the redirects of a token source and refuses deeper mounts of other sources', () => {
+    const mounted = {
+      adapters: {
+        ...config.adapters,
+        sessionSources: [
+          {
+            name: 'outer',
+            baseUrl: 'http://h.test/api',
+            idPrefix: 'o-',
+            intervalMs: 1,
+            auth: 'token' as const,
+            allowPlainHttp: true,
+          },
+          {
+            name: 'inner',
+            baseUrl: 'http://h.test/api/team/',
+            idPrefix: 'i-',
+            intervalMs: 1,
+            auth: 'token' as const,
+            allowPlainHttp: true,
+          },
+          {
+            name: 'open',
+            baseUrl: 'http://127.0.0.1:4412',
+            idPrefix: 'n-',
+            intervalMs: 1,
+            auth: 'none' as const,
+            allowPlainHttp: false,
+          },
+        ],
+      },
+    };
+    const outer = sessionSourceRedirectScope(mounted, 'sessions:outer');
+    expect(outer?.base.href).toBe('http://h.test/api/');
+    expect(outer?.refused.map((url) => url.href)).toEqual(['http://h.test/api/team/']);
+    expect(sessionSourceRedirectScope(mounted, 'sessions:inner')?.refused).toEqual([]);
+    expect(sessionSourceRedirectScope(mounted, 'sessions:open')).toBeUndefined();
+    expect(sessionSourceRedirectScope(mounted, 'spur')).toBeUndefined();
   });
 
   it('names a source for people', () => {

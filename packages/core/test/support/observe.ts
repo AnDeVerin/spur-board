@@ -76,6 +76,8 @@ export function observeGateway(inner: FakeGateway, file: string): ObservedGatewa
 export interface ObservedSpur {
   spur: SpurPort;
   sends: [session: string, text: string][];
+  /** The outbox key of every `send` call, failed ones included. */
+  keys: string[];
   violations: string[];
   /** The next `send` throws `error` as given, or a plain `Error` with this message. */
   throwNext(error?: string | Error): void;
@@ -85,13 +87,15 @@ export interface ObservedSpur {
 
 export function observeSpur(file: string): ObservedSpur {
   const sends: [string, string][] = [];
+  const keys: string[] = [];
   const violations: string[] = [];
   let throwing: string | Error | undefined;
   let crash: Store | undefined;
   return {
     spur: {
-      async send(session, text) {
+      async send(session, text, _source, key) {
         probe(file, violations, 'send');
+        keys.push(key);
         if (throwing !== undefined) {
           const error = throwing;
           throwing = undefined;
@@ -107,6 +111,7 @@ export function observeSpur(file: string): ObservedSpur {
       },
     },
     sends,
+    keys,
     violations,
     throwNext(error = 'send threw') {
       throwing = error;

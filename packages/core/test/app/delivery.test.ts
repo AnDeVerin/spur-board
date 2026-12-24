@@ -41,7 +41,12 @@ import {
   enqueueTokenCard,
   renderBody,
 } from '../../src/app/outbox.ts';
-import { HEALTH_PROBE_MS, retryTransport, SpurRejectedError } from '../../src/app/sender.ts';
+import {
+  HEALTH_PROBE_MS,
+  retryTransport,
+  SessionSourceAuthError,
+  SpurRejectedError,
+} from '../../src/app/sender.ts';
 import { getStatus } from '../../src/app/status.ts';
 import {
   observeGateway,
@@ -2412,6 +2417,43 @@ describe('doorbell via SpurPort', () => {
     await step(ctx);
     expect(ctx.spur.sends).toEqual([['sess-1', 'ping']]);
     expect((await outboxRow(ctx, id)).state).toBe('done');
+    expect(ctx.spur.keys).toEqual(['doorbell:1', 'doorbell:1']);
+  });
+
+  it('sends the same key after recover and a different key for each row', async () => {
+    const ctx = setup();
+    const first = await insertRow(ctx, 'doorbell', 'doorbell:1', { session: 'sess-1', text: 'a' });
+    await ctx.store.db
+      .updateTable('outbox')
+      .set({ state: 'in_flight' })
+      .where('id', '=', first)
+      .execute();
+    await ctx.sender.recover();
+    await ctx.sender.tick();
+    await insertRow(ctx, 'doorbell', 'doorbell:2', { session: 'sess-1', text: 'b' });
+    await step(ctx, 60_000);
+    expect((await outboxRow(ctx, first)).state).toBe('done');
+    expect(ctx.spur.keys).toEqual(['doorbell:1', 'doorbell:2']);
+  });
+
+  it('keeps a doorbell refused for its token pending past 30 min', async () => {
+    const ctx = setup();
+    const id = await insertRow(ctx, 'doorbell', 'doorbell:1', { session: 'sess-1', text: 'ping' });
+    for (let i = 0; i < 32; i++) {
+      ctx.spur.throwNext(
+        new SessionSourceAuthError('session provider provider send failed with HTTP 401'),
+      );
+      await step(ctx, 60_000);
+    }
+    expect(await outboxRow(ctx, id)).toMatchObject({
+      state: 'pending',
+      first_attempt_at: null,
+      last_error: expect.stringContaining('HTTP 401') as unknown,
+    });
+    expect(ctx.spur.sends).toEqual([]);
+    await step(ctx, 60_000);
+    expect(await outboxRow(ctx, id)).toMatchObject({ state: 'done' });
+    expect(ctx.spur.sends).toEqual([['sess-1', 'ping']]);
   });
 
   it('ends an author ring Spur rejects', async () => {

@@ -10,18 +10,18 @@ reached its agent, or a planned pause, follow the [runbook](docs/runbook.md).
 
 Warnings never block readiness or an update. Blocking failures retain these gates:
 
-| Checks                                                                                                                                                                                                                     | Policy and reason                                                                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `config`                                                                                                                                                                                                                   | Blocking: invalid daemon config.                                                                              |
-| `service.installed`, `service.node`, `service.running`, `flock`, `http.port`, `daemon.available`                                                                                                                           | Blocking: runtime, lock, API and service prerequisites.                                                       |
-| `database.private`, `secrets`                                                                                                                                                                                              | Blocking: private storage and configured credentials.                                                         |
-| `jira.credentials`, `github.credentials`, `spur.api`, `spur.send`, `spur.version`                                                                                                                                          | Blocking when configured: polling, enrichment or doorbell work fails; GitHub throttle warnings stay advisory. |
-| `slack.auth`, `slack.orchestrators_member`, `slack.feed_member`, `slack.reviews_member`, known `slack.command` mismatch                                                                                                    | Blocking when configured: delivery and inbound commands; unknown or unconfigured results warn.                |
-| `operator.path`                                                                                                                                                                                                            | Blocking: no operator session or approved token for required operator work.                                   |
-| `web.listening`, `web.spurUiOrigin`, `path.current`, `path.spur`, `skills.codex_visibility`                                                                                                                                | Warning: optional browser or agent tooling; the daemon continues.                                             |
-| `versions`                                                                                                                                                                                                                 | Blocking daemon/running CLI mismatch; warning auxiliary PATH binary or skill versions.                        |
-| `web`, `projects.checksGate`                                                                                                                                                                                               | Passing configured-state report; no independent failure gate.                                                 |
-| `stand.port_range`, `integrations.bind`, `link.rules`, `github.review_rule`, `github.mirror`, `sessions.codex_skill`, `sessions.stale`, `operator.tokens`, `curator.sessions`, `orchestrator.sessions`, `slack.configured` | Advisory; preserve their warnings.                                                                            |
+| Checks                                                                                                                                                                                                                                                                                                                    | Policy and reason                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `config`                                                                                                                                                                                                                                                                                                                  | Blocking: invalid daemon config.                                                                              |
+| `service.installed`, `service.node`, `service.running`, `flock`, `http.port`, `daemon.available`                                                                                                                                                                                                                          | Blocking: runtime, lock, API and service prerequisites.                                                       |
+| `database.private`, `secrets`                                                                                                                                                                                                                                                                                             | Blocking: private storage and configured credentials.                                                         |
+| `jira.credentials`, `github.credentials`, `spur.api`, `spur.send`, `spur.version`                                                                                                                                                                                                                                         | Blocking when configured: polling, enrichment or doorbell work fails; GitHub throttle warnings stay advisory. |
+| `slack.auth`, `slack.orchestrators_member`, `slack.feed_member`, `slack.reviews_member`, known `slack.command` mismatch                                                                                                                                                                                                   | Blocking when configured: delivery and inbound commands; unknown or unconfigured results warn.                |
+| `operator.path`                                                                                                                                                                                                                                                                                                           | Blocking: no operator session or approved token for required operator work.                                   |
+| `web.listening`, `web.spurUiOrigin`, `path.current`, `path.spur`, `skills.codex_visibility`                                                                                                                                                                                                                               | Warning: optional browser or agent tooling; the daemon continues.                                             |
+| `versions`                                                                                                                                                                                                                                                                                                                | Blocking daemon/running CLI mismatch; warning auxiliary PATH binary or skill versions.                        |
+| `web`, `projects.checksGate`                                                                                                                                                                                                                                                                                              | Passing configured-state report; no independent failure gate.                                                 |
+| `stand.port_range`, `integrations.bind`, `link.rules`, `github.review_rule`, `github.mirror`, `sessions.codex_skill`, `sessions.stale`, `operator.tokens`, `curator.sessions`, `orchestrator.sessions`, `slack.configured`, `provider.api`, `provider.token`, `provider.contract`, `provider.send`, `provider.plain_http` | Advisory; preserve their warnings.                                                                            |
 
 ### config
 
@@ -355,6 +355,42 @@ reports a version that is not a release, such as `0.0.0-dev` or a source checkou
 restarted after an upgrade still reports its old version here, so restart the Spur daemon after
 upgrading Spur.
 
+### provider.api
+
+Shown only with `adapters.sessionSources`. The check asks `GET <baseUrl>/sessions` of every
+session provider, with its token. It warns, without blocking, and names each provider that gave
+no answer or answered with an error: start the provider or correct its `baseUrl`. A provider
+without a usable token is not asked and is named as not checked.
+
+### provider.token
+
+Each provider with `auth: token`, the default, needs the `secrets.env` key
+`SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper case with `-` as `_`, at least 32
+characters with no whitespace. The check warns and names each provider whose key is missing,
+short or contains whitespace, or that
+answered `401` or `403`: set the key to the token the provider accepts and restart the board.
+While the token is refused the provider is blind and its rings wait.
+
+### provider.contract
+
+The check reads `contract` from `GET <baseUrl>/info` of every provider. It passes on
+`session-provider/0` and warns naming each provider that answers another value, quoted, or none:
+update the provider to the session provider contract in
+[session providers](docs/session-providers.md).
+
+### provider.send
+
+Like `spur.send`, the check posts to `<baseUrl>/sessions/<idPrefix>spur-board-doctor-probe/send`,
+a session that never exists, with the token and `Idempotency-Key: spur-board-doctor-probe`. It
+passes when the provider answers `404` with an `error` that starts with `Session not found`, and
+warns naming each provider that answers anything else.
+
+### provider.plain_http
+
+Shown only while a provider uses `allowPlainHttp: true` for an `http:` address on another host.
+It always warns and names those providers: the token crosses the network in clear text. Keep it
+only in a trusted network, or move the provider to an `https:` address.
+
 ### slack.auth
 
 Check `SLACK_BOT_TOKEN`, its bot scopes, and app installation. Add missing scopes to the app
@@ -566,7 +602,9 @@ it starts; the lock ends when all of them have exited, and the file stays.
   minutes; check the source's credentials and network with `board doctor`. After a later step,
   the hint says whether the database was kept or restored from the backup. When it was
   restored, the hint names the recovery copy below, or names none when no copy was made. Fix the
-  cause, then run `board update` again.
+  cause, then run `board update` again. With `adapters.sessionSources`, an older release refuses
+  the `auth` and `allowPlainHttp` keys: see
+  [rolling back](docs/session-providers.md#rolling-back).
 - `update_source_too_old`: an update started on a release older than 1.34.0 and aimed at a
   later one, whose rollback keeps no copy of the changes the new version makes. The new
   version's `board service install` refuses before it changes the unit or starts the daemon, so
@@ -654,9 +692,15 @@ restart the service with `board service restart` after these changes, then rerun
 ## Doorbells not arriving
 
 Workers never get the doorbell that asks them to check the Board inbox after a question is
-answered. Run `board doctor --json` and check `spur.api` and `spur.send`. Then search the
-service journal from `journalctl --user -u spur-board` for lines with `"call":"spur.send"` and
-`"outcome":"error"`; the error names the HTTP status Spur returned. Earlier versions ran the
+answered. Run `board doctor --json` and check `spur.api` and `spur.send`; for a worker of a
+session provider check `provider.token` and `provider.send` too. Then search the service journal
+from `journalctl --user -u spur-board` for lines with `"call":"spur.send"` and
+`"outcome":"error"`; the error names the HTTP status Spur returned. Sends to a session provider
+are logged under `"call":"spur.send"` too, with errors such as
+`session provider <name> send failed with HTTP 401` or
+`session provider <name> send not made: SESSION_SOURCE_TOKEN_<NAME> is not set in secrets.env`.
+A ring a provider with `auth: token` refuses for its token is held with no time limit and raises
+no `doorbell_undelivered`: fix the token in `secrets.env` and restart the board. Earlier versions ran the
 `spur` command and failed with `spur send failed to start` because the service `PATH` lacks the
 directory Spur installs into: upgrade the package and restart the service. If the doorbell was
 delivered but the agent never acted on the answer, follow

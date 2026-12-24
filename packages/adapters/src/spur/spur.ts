@@ -7,6 +7,7 @@ import {
   SESSION_HEALTH_STATES,
   SESSION_STATUSES,
   SPUR_REQUEST_TIMEOUT,
+  fetchWithinBase,
   parseRingMarker,
   prRefSchema,
   sessionFactsSchema,
@@ -15,6 +16,7 @@ import {
   type Adapter,
   type Batch,
   type PollContext,
+  type RedirectScope,
   type SessionFacts,
 } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -110,6 +112,14 @@ export interface SpurAdapterOptions {
   flipSmoothingMs: number;
   now: () => number;
   fetch?: typeof fetch;
+  /** Headers sent on every request, such as a provider's `Authorization`. */
+  headers?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Where a redirect of a source that sends a token may go (`sessionSourceRedirectScope`), so
+   * its token never reaches another provider; without it requests follow redirects as plain
+   * fetch does, as Spur's and an `auth: none` source's do.
+   */
+  redirectScope?: RedirectScope | undefined;
   /** Receives notes about slow successful requests, discarded session links and dropped sessions. */
   warn?: ((message: string) => void) | undefined;
   /**
@@ -136,6 +146,12 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
   const id = options.id ?? SPUR_SOURCE_ID;
   const base = apiBaseUrl(options.baseUrl);
   const fetchImpl = options.fetch ?? fetch;
+  const headers = options.headers ?? {};
+  const headerInit: RequestInit =
+    Object.keys(headers).length === 0 ? {} : { headers: { ...headers } };
+  const scope = options.redirectScope;
+  const send = (url: URL, init: RequestInit) =>
+    scope === undefined ? fetchImpl(url, init) : fetchWithinBase(fetchImpl, scope, url, init);
   let health = new Map<string, HealthObservation>();
   let instanceId: string | undefined;
   const unknownHealthValues = new Set<string>();
@@ -190,7 +206,10 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
       controller.abort();
     }, timeoutMs);
     try {
-      const response = await fetchImpl(new URL(path, base), { signal: controller.signal });
+      const response = await send(new URL(path, base), {
+        ...headerInit,
+        signal: controller.signal,
+      });
       if (!response.ok && response.status !== 410 && response.status !== 400)
         return { response, place: place() };
       let body: unknown;

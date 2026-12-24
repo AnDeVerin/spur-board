@@ -410,7 +410,7 @@ describe('generated public references', () => {
       for (const flag of args?.match(/--[a-z-]+/g) ?? []) expect(flags).toContain(flag);
     }
     expect(
-      [...configuration.matchAll(/^\| `([A-Z][A-Z_]+)` +\|/gm)].map((match) => match[1]),
+      [...configuration.matchAll(/^\| `([A-Z][A-Z_]+(?:<NAME>)?)` +\|/gm)].map((match) => match[1]),
     ).toEqual(SECRET_ENV_KEYS.map(({ name }) => name));
     expect(configuration).not.toContain('=github-test-value');
   });

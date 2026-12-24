@@ -1012,12 +1012,45 @@ const sessionSourceEntry = z.strictObject({
       'The prefix every session id of this source starts with, such as prov-. A session id with this prefix belongs to this source and to no other, and Spur owns every id no prefix matches. No prefix may be a prefix of another.',
     ),
   intervalMs: pollIntervalMs(15_000),
+  auth: z
+    .enum(['token', 'none'])
+    .default('token')
+    .describe(
+      'token: every call to this source carries Authorization: Bearer with the secrets.env key SESSION_SOURCE_TOKEN_<NAME>; without a usable key the source is blind with reason config. none: calls carry no credential, for a provider on loopback.',
+    ),
+  allowPlainHttp: z
+    .boolean()
+    .default(false)
+    .describe(
+      'Allow an http: baseUrl on a host that is not loopback. It states that the network between the two machines is trusted; it requires auth: token, and board doctor warns about it.',
+    ),
 });
 
 const sessionSourcesSection = z
   .array(sessionSourceEntry)
   .superRefine((items, ctx) => {
     rejectDuplicates(items, 'name', 'session source name', ctx);
+    items.forEach((item, i) => {
+      // An unparsable baseUrl already has its own issue.
+      if (
+        URL.canParse(item.baseUrl) &&
+        !item.allowPlainHttp &&
+        !plainHttpAllowed(new URL(item.baseUrl))
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [i, 'baseUrl'],
+          message: `Session source ${JSON.stringify(item.name)} uses http: to a host that is not loopback: use https:, or set allowPlainHttp: true for a trusted network`,
+        });
+      }
+      if (item.allowPlainHttp && item.auth === 'none') {
+        ctx.addIssue({
+          code: 'custom',
+          path: [i, 'allowPlainHttp'],
+          message: `Session source ${JSON.stringify(item.name)} sets allowPlainHttp with auth: none: plain HTTP to another host needs auth: token`,
+        });
+      }
+    });
     items.forEach((item, i) => {
       const other = items.find((it, j) => j !== i && item.idPrefix.startsWith(it.idPrefix));
       if (other === undefined) return;
@@ -2182,6 +2215,12 @@ export const SECRET_ENV_KEYS = [
     requiredWhen: 'optional',
     purpose:
       'Override the Slack API URL for local testing. https:, or http: only on a loopback host.',
+  },
+  {
+    name: 'SESSION_SOURCE_TOKEN_<NAME>',
+    requiredWhen: 'sessionSources',
+    purpose:
+      'Bearer token for each adapters.sessionSources entry with auth: token, the default. <NAME> is the source name in upper case with - as _, so source my-remote reads SESSION_SOURCE_TOKEN_MY_REMOTE. At least 32 characters with no whitespace; without it the source is blind with reason config.',
   },
 ] as const;
 

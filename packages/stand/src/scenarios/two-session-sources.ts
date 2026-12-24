@@ -38,7 +38,13 @@ export const twoSessionSources: Scenario = {
   config: {
     adapters: {
       sessionSources: [
-        { name: 'provider', baseUrl: PROVIDER_BASE_URL, idPrefix: 'prov-', intervalMs: 1_000 },
+        {
+          name: 'provider',
+          baseUrl: PROVIDER_BASE_URL,
+          idPrefix: 'prov-',
+          intervalMs: 1_000,
+          allowPlainHttp: true,
+        },
       ],
     },
     stand: { ...flow().stand, spurProjects: [...STAND_SPUR_PROJECTS] },

@@ -2159,14 +2159,17 @@ describe('live session lookup', () => {
         jira: { intervalMs: 120_000 },
       },
     };
-    const result = await lookupSessionInSources(config, 'worker-1', fetcher);
+    const result = await lookupSessionInSources(config, {}, 'worker-1', fetcher);
     expect(result).toEqual({ project: 'worker', status: 'running' });
     expect(requested.map((url) => url.pathname)).toEqual(['/spur/sessions/worker-1']);
   });
 
-  it('asks only the session source that owns the id', async () => {
+  it('asks only the session source that owns the id, with its own token', async () => {
+    const token = 'k'.repeat(32);
     const requested: string[] = [];
-    const fetcher = vi.fn((url: RequestInfo | URL) => {
+    const inits: (RequestInit | undefined)[] = [];
+    const fetcher = vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+      inits.push(init);
       const parsed = url instanceof URL ? url : new URL(url instanceof Request ? url.url : url);
       requested.push(parsed.href);
       return Promise.resolve(
@@ -2190,14 +2193,26 @@ describe('live session lookup', () => {
       ],
       digest: { tz: 'UTC' },
     });
-    await expect(lookupSessionInSources(config, 'prov-9', fetcher)).resolves.toEqual({
+    const secrets = { SESSION_SOURCE_TOKEN_PROVIDER: token };
+    await expect(lookupSessionInSources(config, secrets, 'prov-9', fetcher)).resolves.toEqual({
       project: 'remote',
       status: 'running',
     });
     expect(requested).toEqual(['http://127.0.0.1:4410/sessions/prov-9']);
     requested.length = 0;
-    await expect(lookupSessionInSources(config, 'worker-1', fetcher)).resolves.toBeNull();
+    await expect(lookupSessionInSources(config, secrets, 'worker-1', fetcher)).resolves.toBeNull();
     expect(requested).toEqual(['http://127.0.0.1:4310/sessions/worker-1']);
+    expect(
+      inits.map((init) => [new Headers(init?.headers).get('authorization'), init?.redirect]),
+    ).toEqual([
+      [`Bearer ${token}`, 'manual'],
+      [null, undefined],
+    ]);
+    requested.length = 0;
+    await expect(lookupSessionInSources(config, {}, 'prov-9', fetcher)).rejects.toThrow(
+      'Session lookup not made: SESSION_SOURCE_TOKEN_PROVIDER is not set in secrets.env',
+    );
+    expect(requested).toEqual([]);
   });
 
   it('reads a recorded session detail and encodes the requested ID', async () => {

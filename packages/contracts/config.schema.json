@@ -1010,6 +1010,17 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 86400000
+              },
+              "auth": {
+                "default": "token",
+                "description": "token: every call to this source carries Authorization: Bearer with the secrets.env key SESSION_SOURCE_TOKEN_<NAME>; without a usable key the source is blind with reason config. none: calls carry no credential, for a provider on loopback.",
+                "type": "string",
+                "enum": ["token", "none"]
+              },
+              "allowPlainHttp": {
+                "default": false,
+                "description": "Allow an http: baseUrl on a host that is not loopback. It states that the network between the two machines is trusted; it requires auth: token, and board doctor warns about it.",
+                "type": "boolean"
               }
             },
             "required": ["name", "baseUrl", "idPrefix"],

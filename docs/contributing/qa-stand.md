@@ -38,6 +38,10 @@ named scenarios only.
   Spur. `pnpm stand fake provider <verb>` takes the `fake spur` verbs; a new provider session
   gets project `stand-remote`. `poll` and `wait sources-polled` include `sessions:provider` only
   while this scenario runs, and the board polls the provider only then.
+  The fake provider answers 401 to a request without the stand's dummy token
+  (`SESSION_SOURCE_TOKEN_PROVIDER`), listed in `inspect` `rejected`; `fake provider token <value>`
+  changes the token it accepts, and `fake provider fail lose --route send` delivers a send and
+  then drops its answer. `inspect` `deliveries` holds one entry per `Idempotency-Key`.
 - `integration-scope` has two approved integration tokens limited to project `stand`: `stand-reader`,
   valid for two hours, and `stand-revoked`, revoked. Issue 1 of `stand` waits in Review with PR #1,
   and ticket STAND-1 of `stand-jira` is outside their scope. `integration-token-approval` stops at a

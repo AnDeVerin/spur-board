@@ -35,7 +35,7 @@ import { raiseCourseCheck } from '../../src/app/course-check.ts';
 import { raiseCycleLimit, reconcileItems } from '../../src/app/fromYou.ts';
 import { createItemMutations } from '../../src/app/items.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
-import { SpurRejectedError } from '../../src/app/sender.ts';
+import { SessionSourceAuthError, SpurRejectedError } from '../../src/app/sender.ts';
 import { sampleRows } from '../store/sample-rows.ts';
 import { archiveTask } from '../../src/app/archive.ts';
 import { createLinkMutations } from '../../src/app/links.ts';
@@ -97,9 +97,10 @@ async function setup(
   stores.push(store);
   let now = START;
   let failNext: Error | undefined;
-  let failAlways = false;
+  let failAlways: boolean | Error = false;
   let beforeSend: (() => Promise<void>) | undefined;
   const sent: { session: string; text: string }[] = [];
+  const keys: string[] = [];
   if (options.reopen === undefined)
     await store.transaction(async (trx) => {
       await trx
@@ -166,7 +167,8 @@ async function setup(
     ...(fake === undefined ? {} : { gateway: fake }),
     config: usedConfig,
     spur: {
-      async send(session, text) {
+      async send(session, text, _source, key) {
+        keys.push(key);
         const hook = beforeSend;
         beforeSend = undefined;
         await hook?.();
@@ -175,6 +177,7 @@ async function setup(
           failNext = undefined;
           throw error;
         }
+        if (failAlways instanceof Error) throw failAlways;
         if (failAlways) throw new Error('spur send failed');
         sent.push({ session, text });
       },
@@ -187,6 +190,8 @@ async function setup(
     apply,
     sender,
     sent,
+    /** The outbox key of every send call, failed ones included. */
+    keys,
     fake,
     config: usedConfig,
     ops: createBlockMutations(usedConfig),
@@ -199,7 +204,8 @@ async function setup(
     failNext(error = new Error('spur send failed')) {
       failNext = error;
     },
-    failAlways(on: boolean) {
+    /** Every send fails: with `error` when given, else with a plain retryable error. */
+    failAlways(on: boolean | Error) {
       failAlways = on;
     },
     /** Runs `hook` once inside the next Spur send, while its ring is in flight. */
@@ -1017,6 +1023,8 @@ describe('role addressed doorbells', () => {
     expect(rings).toHaveLength(2);
     expect(rings[1]?.dedupe_key).toMatch(/:1:s1$/);
     expect(ctx.sent).toHaveLength(1);
+    expect(ctx.keys.at(-1)).toMatch(/:1:s1$/);
+    expect(ctx.keys.at(-1)).not.toBe(ctx.keys[0]);
   });
 
   it.each([
@@ -1129,6 +1137,45 @@ describe('role addressed doorbells', () => {
     ]);
     const [event] = await undelivered(ctx);
     expect(event?.reason).toMatch(/^no answer from session provider provider for 30 min/);
+  });
+
+  it('keeps a session provider ring refused for its token pending past 30 min', async () => {
+    const ctx = await setup();
+    await workerBlock(ctx.store);
+    await ctx.store.db
+      .updateTable('session_snapshot')
+      .set({ source: 'sessions:provider' })
+      .where('id', '=', 'worker-1')
+      .execute();
+    ctx.failAlways(
+      new SessionSourceAuthError('session provider provider send failed with HTTP 401'),
+    );
+    for (let minute = 0; minute < 32; minute++) {
+      await ctx.ring();
+      await ctx.sender.tick();
+      ctx.advance(60_000);
+    }
+    expect(await doorbells(ctx)).toEqual([
+      expect.objectContaining({ state: 'pending', first_attempt_at: null }),
+    ]);
+    expect(
+      (await ctx.store.db.selectFrom('notification').select('exhausted_at').executeTakeFirst())
+        ?.exhausted_at,
+    ).toBeNull();
+    expect(
+      await ctx.store.db
+        .selectFrom('operator_item')
+        .select('kind')
+        .where('kind', '=', 'worker_not_reading')
+        .execute(),
+    ).toEqual([]);
+    expect(await undelivered(ctx)).toEqual([]);
+    ctx.failAlways(false);
+    ctx.advance(60_000);
+    await ctx.ring();
+    await ctx.sender.tick();
+    expect(ctx.sent).toHaveLength(1);
+    expect(await doorbells(ctx)).toEqual([expect.objectContaining({ state: 'done' })]);
   });
 
   it('keeps the notification ringing when a ring it no longer points at fails', async () => {

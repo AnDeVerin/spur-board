@@ -321,6 +321,14 @@ describe('board doctor', () => {
                   fix: null,
                 })),
                 { id: 'web.listening', status: 'pass', blocking: false, fix: null },
+                // Sent only with adapters.sessionSources; plain_http only with allowPlainHttp.
+                ...[
+                  'provider.api',
+                  'provider.token',
+                  'provider.contract',
+                  'provider.send',
+                  'provider.plain_http',
+                ].map((id): DoctorCheck => ({ id, status: 'pass', blocking: false, fix: null })),
               ],
             }),
           ),

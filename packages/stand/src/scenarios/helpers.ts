@@ -9,6 +9,8 @@ const STAND_REPO = 'stand-org/board';
  * fake answers it.
  */
 export const PROVIDER_BASE_URL = 'http://provider.stand.invalid';
+/** The token the fake provider accepts, stored as `SESSION_SOURCE_TOKEN_PROVIDER`; a dummy. */
+export const PROVIDER_TOKEN = 'stand-dummy-provider-token-for-tests';
 /** The project a fake provider session gets when none is given. */
 export const PROVIDER_PROJECT = 'stand-remote';
 

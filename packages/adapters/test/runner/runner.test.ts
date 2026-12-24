@@ -322,9 +322,11 @@ describe('startAdapters', () => {
     const core = createFakeCore();
     const warn = vi.fn<(message: string) => void>();
     const onSpurNotice = vi.fn();
+    const token = 'x'.repeat(32);
     const runner = entry.startAdapters(config, core, {
       now: () => Date.now(),
       fetch: fetchSessions,
+      secrets: { SESSION_SOURCE_TOKEN_PROVIDER: token },
       warn,
       onSpurNotice,
     });
@@ -336,6 +338,63 @@ describe('startAdapters', () => {
     expect(warn).toHaveBeenCalledWith(
       'Session source sessions:provider reported unknown state "mystery"',
     );
+    const calls = fetchSessions.mock.calls.map(([input, init]) => ({
+      port: new URL(input instanceof Request ? input.url : input).port,
+      init,
+    }));
+    expect(calls.filter(({ port }) => port === '4410').length).toBeGreaterThan(0);
+    for (const { port, init } of calls) {
+      if (port === '4410') {
+        expect(init?.headers).toEqual({ Authorization: `Bearer ${token}` });
+        expect(init?.redirect).toBe('manual');
+      } else {
+        expect(init?.headers).toBeUndefined();
+      }
+    }
+  });
+
+  it('keeps an extra session source without its token blind and polls Spur', async () => {
+    const config = configSchema.parse({
+      adapters: {
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+      projects: [
+        {
+          id: 'web',
+          tracker: { type: 'github-issues', repo: 'example-org/web' },
+          repos: ['example-org/web'],
+          operatorGithubLogin: 'octocat',
+          spurProjects: [{ name: 'remote', role: 'worker', sessionSource: 'provider' }],
+        },
+      ],
+      operator: { slack: 'U0000000000' },
+      digest: { tz: 'Europe/Berlin' },
+    });
+    const fetchSessions = vi.fn<typeof fetch>((input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname.endsWith('/sessions/transitions'))
+        return Promise.resolve(Response.json({ entries: [], nextCursor: 'c', hasMore: false }));
+      return Promise.resolve(Response.json([]));
+    });
+    const core = createFakeCore();
+    const runner = entry.startAdapters(config, core, {
+      now: () => Date.now(),
+      fetch: fetchSessions,
+      secrets: { SESSION_SOURCE_TOKEN_PROVIDER: 'short' },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await runner.stop();
+    expect(
+      core.reports.find((report) => report.source === 'sessions:provider')?.state.blind,
+    ).toEqual({
+      reason: 'config',
+      message: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env is shorter than 32 characters',
+    });
+    const ports = fetchSessions.mock.calls.map(
+      ([input]) => new URL(input instanceof Request ? input.url : input).port,
+    );
+    expect(ports).not.toContain('4410');
+    expect(core.observed.some((seen) => seen.batch.source === 'spur')).toBe(true);
   });
 
   describe('Spur backoff cap', () => {
