@@ -48,8 +48,9 @@ The numbers are the canonical gate order.
     (`references/runtime.md`, Handoff), recorded right before each spawn.
 15. PR - follow `gitflow`: no PR -> push, then open it. A PR exists -> push, and edit its body
     only before the push or after its code run has finished; no new commits since the last push
-    -> `pnpm ci:status <N>` once, exit 3 or a pending job -> wait for the next notification,
-    then edit. Fill the body from the spec, the gate outputs and the developer's `Changed checks`.
+    -> `pnpm ci:status <N>` once, exit 3 or a pending job -> one
+    `gh run watch <run id> -i 60` on that run, then edit. Fill the body from the spec, the gate
+    outputs and the developer's `Changed checks`.
     After step 11, Testing gets a `<details>` block with the report table, the screenshot names,
     the round path relative to the artifacts directory and each `tester` and `designer` (code)
     verdict as `<verdict> (x<N>) on <sha>`; a prototype or `ds/` API run fills

@@ -22,7 +22,9 @@ handoff and tracking details: `references/runtime.md`. Report and question templ
 - The smallest team that covers the tier and the modifiers. One gate, one owner, one output.
 - Run `spec-critic` and `designer` (plan) in parallel; both are read-only. `developer` scopes run
   one after another in the same worktree, so no commit picks up another scope's files.
-- Local checks only. Never wait for or poll remote CI.
+- Local checks only. Never wait for or poll remote CI, except one
+  `gh run watch <run id> -i 60` before a PR body edit with no new commits
+  (`references/gates.md` step 15, `references/verdicts.md`).
 - No verdict is never a pass. A role that died, returned nothing, or returned no `Verdict:` line
   gets one rerun; still none -> stop with `Missing: <gate>`.
 
