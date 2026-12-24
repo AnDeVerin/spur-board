@@ -40,6 +40,8 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
     session: string | undefined;
   }[] = [];
   let held: Promise<void> | undefined;
+  /** Operations whose answers wait until their release is called. */
+  const heldOps = new Map<string, Promise<void>>();
   const server = createServer((request, response) => {
     request.resume();
     request.on('end', () => {
@@ -89,6 +91,8 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
           );
           return;
         }
+        const opHold = heldOps.get(id);
+        if (opHold) await opHold;
         if (state.problem !== undefined) {
           const problem = renderHttpProblem({ code: state.problem, requestId: 'req-problem' });
           response.writeHead(problem.status, {
@@ -130,6 +134,20 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
           resolve();
         };
       });
+      return release;
+    },
+    /** Holds every answer to the operation `id` until the returned function is called. */
+    holdOperation(id: string): () => void {
+      let release = () => {};
+      heldOps.set(
+        id,
+        new Promise<void>((resolve) => {
+          release = () => {
+            heldOps.delete(id);
+            resolve();
+          };
+        }),
+      );
       return release;
     },
     /** Stops listening, so the port has nothing behind it. */

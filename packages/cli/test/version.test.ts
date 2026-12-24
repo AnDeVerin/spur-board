@@ -246,10 +246,87 @@ describe('catalog version check', () => {
       expect(lines[0]).not.toContain('board service restart');
     }
     expect(daemon.log.filter((entry) => entry === schemaGet)).toHaveLength(1);
-    // Each call reads the daemon release once more, for the warning only.
-    expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(4);
+    // Two commands plus one release read for the warning; the second call reuses that release.
+    expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(3);
     expect(existsSync(join(home, 'version-check.json'))).toBe(true);
   });
+
+  it.each([
+    {
+      case: 'one instance reads the release once',
+      restart: false,
+      unwritable: false,
+      slow: false,
+      reads: 1,
+      side: 'client',
+    },
+    {
+      case: 'a new instance reads the release again',
+      restart: true,
+      unwritable: false,
+      slow: false,
+      reads: 2,
+      side: 'client',
+    },
+    {
+      case: 'an unwritable cache reads no release',
+      restart: false,
+      unwritable: true,
+      slow: false,
+      reads: 0,
+      side: 'both',
+    },
+    {
+      case: 'a slow release read gives up at its deadline',
+      restart: false,
+      unwritable: false,
+      slow: true,
+      reads: 1,
+      side: 'both',
+    },
+  ] as const)(
+    'the mismatch warning: $case',
+    async ({ restart, unwritable, slow, reads, side }) => {
+      const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
+      const release = slow ? daemon.holdOperation('status.get') : () => {};
+      let home = boardHome();
+      if (unwritable) {
+        // BOARD_HOME sits under a regular file: mkdir fails with ENOTDIR, even as root.
+        home = join(home, 'not-a-directory');
+        writeFileSync(home, 'file');
+        home = join(home, 'home');
+      }
+      const env = { BOARD_HOME: home, BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'token' };
+      const comment = OPERATIONS.find((op) => op.id === 'comment.add')?.examples[0].output;
+      for (let call = 0; call < 2; call += 1) {
+        if (restart && call === 1) daemon.restart(otherVersion);
+        const output = capture();
+        const started = Date.now();
+        const code = await runCli(['comment', 'PROJ-123', 'Target v2.', '--json'], {
+          env,
+          io: output.io,
+        });
+        // The command keeps the 30 s response timeout; the held release read stops at its 2 s deadline.
+        expect(Date.now() - started).toBeLessThan(5_000);
+        expect(code, output.stderr).toBe(0);
+        expect(JSON.parse(output.stdout)).toEqual(comment);
+        const lines = warnings(output.stderr);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('update this CLI');
+        if (side === 'client') {
+          expect(lines[0]).toContain('spur-board@0.4.0');
+          expect(lines[0]).not.toContain('update the daemon');
+        } else {
+          expect(lines[0]).toContain('Which side is older is unknown');
+          expect(lines[0]).toContain('update the daemon');
+        }
+      }
+      release();
+      expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(reads);
+      expect(existsSync(join(home, 'daemon-release.json'))).toBe(!unwritable);
+    },
+    15_000,
+  );
 
   it('the CLI reports version_mismatch with the board service restart hint for an operation the daemon does not know', async () => {
     const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });

@@ -199,30 +199,35 @@ const fileEntrySchema = z.object({
   clientVersion: z.string(),
   serverVersion: z.string(),
 });
-const fileSchema = z.object({ entries: z.array(fileEntrySchema) });
 type FileEntry = z.output<typeof fileEntrySchema>;
 
-function readEntries(path: string): FileEntry[] {
+/** The file's entries; a missing, old or corrupt file has none. */
+function readEntries<T>(path: string, entry: z.ZodType<T>): T[] {
   try {
-    const parsed = fileSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+    const parsed = z
+      .object({ entries: z.array(entry) })
+      .safeParse(JSON.parse(readFileSync(path, 'utf8')));
     return parsed.success ? parsed.data.entries : [];
   } catch {
     return [];
   }
 }
 
-function writeEntries(path: string, entries: FileEntry[]): void {
+/** Replaces the file atomically; `false` when it cannot be written. */
+function writeEntries(path: string, entries: unknown[]): boolean {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(temporary, `${JSON.stringify({ entries })}\n`, { mode: 0o600 });
     renameSync(temporary, path);
+    return true;
   } catch {
     try {
       unlinkSync(temporary);
     } catch {
       // Nothing was written.
     }
+    return false;
   }
 }
 
@@ -234,7 +239,7 @@ export function fileVerdictCache(path: string, cliVersion: string): VerdictCache
         entry.cliPackageVersion === cliVersion &&
         entry.address === address.href &&
         entry.instance === instance;
-      const held = readEntries(path).find(matchesKey);
+      const held = readEntries(path, fileEntrySchema).find(matchesKey);
       if (held !== undefined) {
         return {
           clientVersion: held.clientVersion,
@@ -251,10 +256,47 @@ export function fileVerdictCache(path: string, cliVersion: string): VerdictCache
           clientVersion: verdict.clientVersion,
           serverVersion: verdict.serverVersion,
         };
-        const kept = readEntries(path).filter((item) => !matchesKey(item));
+        const kept = readEntries(path, fileEntrySchema).filter((item) => !matchesKey(item));
         writeEntries(path, [...kept, entry].slice(-MAX_ENTRIES));
       }
       return verdict;
     },
   };
+}
+
+const releaseEntrySchema = z.object({
+  address: z.string(),
+  instance: z.string(),
+  release: z.string().nullable(),
+});
+
+/** How long the catalog-mismatch warning waits for the daemon release. */
+const RELEASE_DEADLINE_MS = 2_000;
+
+/**
+ * The daemon release for the catalog-mismatch warning, read at most once per daemon address and
+ * instance and kept in the file at `path`, failures included as `null`. When that file cannot be
+ * written it reads nothing and returns `null`, so a stale client never adds a request per command.
+ */
+export async function mismatchRelease(
+  config: ClientConfig,
+  instance: string,
+  path: string,
+): Promise<string | null> {
+  const matchesKey = (entry: { address: string; instance: string }) =>
+    entry.address === config.address.href && entry.instance === instance;
+  const entries = readEntries(path, releaseEntrySchema);
+  const held = entries.find(matchesKey);
+  if (held !== undefined) return held.release;
+  if (!writeEntries(path, entries)) return null;
+  const release = await fetchDaemonVersion({
+    ...config,
+    responseTimeoutMs: Math.min(config.responseTimeoutMs, RELEASE_DEADLINE_MS),
+  }).catch(() => null);
+  const kept = readEntries(path, releaseEntrySchema).filter((entry) => !matchesKey(entry));
+  writeEntries(
+    path,
+    [...kept, { address: config.address.href, instance, release }].slice(-MAX_ENTRIES),
+  );
+  return release;
 }

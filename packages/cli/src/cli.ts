@@ -22,12 +22,7 @@ import {
   type CliView,
 } from '@spur-board/contracts';
 import { z } from 'zod';
-import {
-  fetchDaemonVersion,
-  fetchTokenStatus,
-  requestOperation,
-  requestTokenEnrollment,
-} from './client.ts';
+import { fetchTokenStatus, requestOperation, requestTokenEnrollment } from './client.ts';
 import {
   boardSlackState,
   configFile,
@@ -56,6 +51,7 @@ import {
   cliPackageVersion,
   fileVerdictCache,
   memoryVerdictCache,
+  mismatchRelease,
   mismatchWarning,
   releaseNotice,
   releaseOf,
@@ -691,17 +687,19 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
         outcome.error.code === 'version_mismatch';
       if (instance !== undefined && !reportedMismatch) {
         const cliVersion = cliPackageVersion();
+        const cacheDir = dirname(configFile(env, options.home ?? homedir()));
         const cache =
           cliVersion === undefined
             ? memoryVerdictCache()
-            : fileVerdictCache(
-                join(dirname(configFile(env, options.home ?? homedir())), 'version-check.json'),
-                cliVersion,
-              );
+            : fileVerdictCache(join(cacheDir, 'version-check.json'), cliVersion);
         const verdict = await checkCatalog(config, instance, cache);
         if (verdict !== undefined && !verdict.matches) {
-          // Only a mismatched client pays this read; any failure names both sides.
-          const daemon = await fetchDaemonVersion(config).catch(() => null);
+          // Read once per daemon instance with a short deadline; without it both sides are named.
+          const daemon = await mismatchRelease(
+            config,
+            instance,
+            join(cacheDir, 'daemon-release.json'),
+          );
           io.stderr(`${mismatchWarning(verdict, releaseOf(cliVersion), releaseOf(daemon))}\n`);
         }
       }
