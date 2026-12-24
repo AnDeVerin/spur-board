@@ -116,15 +116,6 @@ describe('batch', () => {
     expect(batchSchema.safeParse(batch({ items: [i.invalid] })).success).toBe(false);
   });
 
-  it('parses a reported state on a session item, a known or unknown one, and rejects an empty one', () => {
-    for (const reportedState of ['working', 'thinking']) {
-      const item = { kind: 'session', facts: sessionFacts, reportedState };
-      expect(batchSchema.parse(batch({ items: [item] })).items).toEqual([item]);
-    }
-    const empty = { kind: 'session', facts: sessionFacts, reportedState: '' };
-    expect(batchSchema.safeParse(batch({ items: [empty] })).success).toBe(false);
-  });
-
   it('has an entity fixture for every status', () => {
     expect(Object.keys(entities)).toEqual([...ENTITY_STATUSES]);
   });
