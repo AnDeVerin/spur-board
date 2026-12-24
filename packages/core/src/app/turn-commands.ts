@@ -173,14 +173,15 @@ type Confirmed = 'live' | 'poll' | 'pending';
  * is not `sha`, `github_unavailable` when nothing confirms it. With `allowPending` (turn
  * submits), a result a later poll can settle is `pending` instead of `github_unavailable`, and so
  * is a live head that is still the one the board had stored before this poll, unless `sha` is the
- * head the turn opened on: GitHub may not show a just-pushed commit yet (#1012). That pending
- * result is `{ staleHead }`, the head the pending row waits to see replaced.
+ * head the turn opened on or the PR is no longer open: GitHub may not show a just-pushed commit
+ * yet (#1012), and a merged or closed PR takes no push. That pending result is `{ staleHead }`, the
+ * head the pending row waits to see replaced.
  */
 function confirmHead(input: {
   prepared: SubmitPrepared | undefined;
   pr: { repo: string; number: number };
   sha: string;
-  snapshot: { head_sha: string; observed_at: string } | undefined;
+  snapshot: { head_sha: string; observed_at: string; state: string } | undefined;
   /** When the PR's source last completed a poll since start. */
   completeAt: string | undefined;
   allowPending: boolean;
@@ -234,7 +235,13 @@ function confirmHead(input: {
   }
   const head = snapshot?.head_sha.toLowerCase();
   if (head === sha) return 'live';
-  if (allowPending && head !== undefined && head === prepared.knownHead && sha !== turnHead) {
+  if (
+    allowPending &&
+    snapshot?.state === 'open' &&
+    head !== undefined &&
+    head === prepared.knownHead &&
+    sha !== turnHead
+  ) {
     return { staleHead: head };
   }
   throw new CommandError('head_mismatch', headMismatchHint(label, snapshot?.head_sha ?? 'unknown'));
@@ -267,7 +274,7 @@ async function insertSubmission(
   if (pr !== null) {
     const snapshot = await trx
       .selectFrom('pr_snapshot')
-      .select(['head_sha', 'observed_at'])
+      .select(['head_sha', 'observed_at', 'state'])
       .where(sql<boolean>`lower(repo) = ${pr.repo.toLowerCase()}`)
       .where('number', '=', pr.number)
       .executeTakeFirst();

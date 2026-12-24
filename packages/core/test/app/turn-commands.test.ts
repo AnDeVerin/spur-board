@@ -967,6 +967,22 @@ describe('task.submit', () => {
     ).toEqual({ voided_at: null });
   });
 
+  it.each(['merged', 'closed'] as const)(
+    'refuses a submit while GitHub shows the stored head of a %s PR',
+    async (state) => {
+      const ctx = await taken({ mode: 'on', complete: true, pr: { state } });
+      ctx.commits(A);
+
+      await expect(ctx.submit(REV_1, B, 'submit-1')).rejects.toMatchObject({
+        code: 'head_mismatch',
+        hint: `The head of o/r#7 is ${A}; push the commit, then submit the head.`,
+      });
+
+      expect(await ctx.store.db.selectFrom('submission').selectAll().execute()).toEqual([]);
+      expect((await ctx.turn()).closed_at).toBeNull();
+    },
+  );
+
   it('refuses a live head that is neither the stored head nor the submitted sha', async () => {
     const ctx = await taken();
     ctx.commits(B);
