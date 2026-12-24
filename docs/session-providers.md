@@ -71,8 +71,9 @@ probes. Calls to Spur carry no such header.
 ## Board version
 
 Every call the Board makes to a provider, with `auth: token` or `auth: none`, carries
-`x-board-version: <version>` beside `Authorization` and `Idempotency-Key`: polls, the identity
-lookup, sends and the `board doctor` probes. Calls to Spur carry no such header.
+`x-board-version: <version>`: polls, the identity lookup, sends and the `board doctor` probes.
+Calls to Spur carry no such header. The other two headers are narrower: `Authorization` comes
+only with `auth: token`, and `Idempotency-Key` only on sends.
 
 - The value is the Board's release, the one `board --version` prints, as plain
   `MAJOR.MINOR.PATCH` such as `2.0.1`, so `npm install spur-board@<value>` installs the same
