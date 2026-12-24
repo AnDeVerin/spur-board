@@ -95,7 +95,7 @@ describe('provider doctor checks', () => {
       id: 'provider.token',
       status: 'warning',
       blocking: false,
-      fix: 'Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).',
+      fix: 'Fix secrets.env, then restart the board. Set the key to the token the provider accepts, 32+ characters, no whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).',
     });
     expect(checks['provider.api']?.fix).toContain('far-away (not checked without its token)');
   });

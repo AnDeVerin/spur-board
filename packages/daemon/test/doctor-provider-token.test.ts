@@ -100,7 +100,7 @@ describe('provider.token fix with both cases', () => {
       id: 'provider.token',
       status: 'warning',
       blocking: false,
-      fix: "The provider refused the token: make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER). Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).",
+      fix: "Token refused; make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER). Fix secrets.env, then restart the board: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).",
     });
     for (const secret of [TOKEN_A, 'aaaa']) expect(JSON.stringify(checks)).not.toContain(secret);
   });

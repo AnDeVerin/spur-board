@@ -218,7 +218,7 @@ function tokenCheck(findings: readonly ProviderFinding[]): Check {
 const TOKEN_REFUSED_LEAD =
   "The provider refused the token: make the key's value match the provider's token, then restart the board: ";
 const TOKEN_MISSING_LEAD =
-  'Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: ';
+  'Fix secrets.env, then restart the board. Set the key to the token the provider accepts, 32+ characters, no whitespace: ';
 /** The leads when the full ones leave no room; each missing-key entry already says why. */
 const TOKEN_REFUSED_SHORT =
   "Token refused; make the key's value match the provider's token, then restart the board: ";
