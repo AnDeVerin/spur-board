@@ -4,6 +4,8 @@ import { fetchWithinBase } from '../src/index.ts';
 const ORIGIN = 'http://provider.test.invalid';
 const BASE = new URL(`${ORIGIN}/api/`);
 const START = new URL(`${ORIGIN}/api/sessions`);
+/** Another source mounted deeper on the same origin; its token stays its own. */
+const SCOPE = { base: BASE, refused: [new URL(`${ORIGIN}/api/team/`)] };
 const BODY = '{"message":"ring"}';
 
 interface Seen {
@@ -92,6 +94,20 @@ describe('fetchWithinBase', () => {
       [hop('/api/sessions', 'GET'), hop('/api/v2/sessions', 'GET')],
     ],
     [
+      'refuses a redirect into a deeper mount of another source',
+      get,
+      [to(307, '/api/team/sessions')],
+      'a target outside the provider API',
+      [hop('/api/sessions', 'GET')],
+    ],
+    [
+      'follows a redirect to a deeper path that is no source base',
+      get,
+      [to(307, '/api/teamwork/sessions')],
+      200,
+      [hop('/api/sessions', 'GET'), hop('/api/teamwork/sessions', 'GET')],
+    ],
+    [
       "refuses a redirect to another provider's path on the same origin",
       get,
       [to(307, '/other/sessions')],
@@ -138,7 +154,7 @@ describe('fetchWithinBase', () => {
     ],
   ])('%s', async (_name, init, replies, outcome, hops) => {
     const { seen, fetcher } = stub(replies);
-    const result = fetchWithinBase(fetcher, BASE, START, init);
+    const result = fetchWithinBase(fetcher, SCOPE, START, init);
     if (typeof outcome === 'number') expect((await result).status).toBe(outcome);
     else await expect(result).rejects.toThrow(outcome);
     expect(seen.map(({ url, method }) => ({ url, method }))).toEqual(hops);
@@ -156,9 +172,9 @@ describe('fetchWithinBase', () => {
 
   it('takes a base without a trailing slash as a directory', async () => {
     const { seen, fetcher } = stub([to(302, '/api/sessions/'), to(302, '/apix')]);
-    await expect(fetchWithinBase(fetcher, new URL(`${ORIGIN}/api`), START, get)).rejects.toThrow(
-      'a target outside the provider API',
-    );
+    await expect(
+      fetchWithinBase(fetcher, { base: new URL(`${ORIGIN}/api`), refused: [] }, START, get),
+    ).rejects.toThrow('a target outside the provider API');
     expect(seen.map(({ url }) => url)).toEqual([START.href, `${ORIGIN}/api/sessions/`]);
   });
 });

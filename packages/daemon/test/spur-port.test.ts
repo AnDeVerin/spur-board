@@ -321,6 +321,39 @@ describe('session send port', () => {
       expect(methods).toEqual(['POST', 'GET']);
     });
 
+    it('lets an auth none provider redirect a send outside its base as fetch does', async () => {
+      const spur = await fakeSpur((res) => {
+        res.statusCode = 200;
+        res.end('{}');
+      });
+      const seen: string[] = [];
+      const server = servers.at(-1);
+      server?.removeAllListeners('request');
+      server?.on('request', (req: IncomingMessage, res: ServerResponse) => {
+        seen.push(`${req.method ?? ''} ${req.url ?? ''}`);
+        if (req.method === 'POST') res.writeHead(303, { Location: '/receipts/1' }).end();
+        else res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"id":"prov-1"}');
+      });
+      const open = {
+        adapters: {
+          ...config.adapters,
+          sessionSources: [
+            {
+              ...config.adapters.sessionSources[0],
+              name: 'provider',
+              idPrefix: 'prov-',
+              baseUrl: `${spur.baseUrl}/api`,
+              intervalMs: 15_000,
+              auth: 'none' as const,
+              allowPlainHttp: false,
+            },
+          ],
+        },
+      };
+      await createSessionSendPort(open).send('prov-1', 'ping', 'sessions:provider', 'k');
+      expect(seen).toEqual(['POST /api/sessions/prov-1/send', 'GET /receipts/1']);
+    });
+
     it('keeps a 403 from a provider with auth none final', async () => {
       const { fetcher } = recording(403, { error: 'Delivery forbidden' });
       const open = {

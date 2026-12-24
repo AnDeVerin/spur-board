@@ -3,6 +3,7 @@ import {
   SPUR_SOURCE_ID,
   acceptsSession,
   sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSources,
   AdapterError,
   mirrorSourceId,
@@ -175,6 +176,7 @@ export function startAdapters(
           adapter: createSpurAdapter({
             id: source.id,
             headers: headers.value,
+            redirectScope: sessionSourceRedirectScope(config, source.id),
             baseUrl: source.baseUrl,
             intervalMs: source.intervalMs,
             flipSmoothingMs: config.health.flipSmoothingMs,

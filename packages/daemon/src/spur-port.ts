@@ -3,8 +3,10 @@ import {
   fetchWithinBase,
   sessionSource,
   sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSourceLabel,
   type Config,
+  type RedirectScope,
 } from '@spur-board/contracts';
 import { SessionSourceAuthError, SpurRejectedError, type SpurPort } from '@spur-board/core';
 import { z } from 'zod';
@@ -18,7 +20,7 @@ const spurErrorWire = z.object({ error: z.string() });
 /**
  * The request Spur's own `spur send` makes; the doctor probe sends the same one. `headers` are a
  * session provider's (`Authorization`, `Idempotency-Key`); its requests go through
- * `fetchWithinBase`, so they never reach another host or another provider's path.
+ * the source's redirect scope, so they never reach another provider.
  */
 export function spurSendRequest(
   baseUrl: string,
@@ -79,8 +81,8 @@ export function createSpurPort(options: {
   idempotency?: boolean;
   /** A 401 or 403 throws `SessionSourceAuthError`, retried with no time limit; never Spur's. */
   retryAuth?: boolean;
-  /** Follow redirects only inside the API base (`fetchWithinBase`); a session provider's. */
-  sameOrigin?: boolean;
+  /** A token source's redirect scope (`fetchWithinBase`); without it redirects follow as fetch's. */
+  redirectScope?: RedirectScope | undefined;
 }): { send(session: string, text: string, key?: string): Promise<void> } {
   const label = options.label ?? 'Spur';
   const auth = options.headers ?? {};
@@ -95,9 +97,9 @@ export function createSpurPort(options: {
       const fetcher = options.fetch ?? fetch;
       const timed = { ...init, signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS) };
       try {
-        response = await (options.sameOrigin === true
-          ? fetchWithinBase(fetcher, apiBaseUrl(options.baseUrl), url, timed)
-          : fetcher(url, timed));
+        response = await (options.redirectScope === undefined
+          ? fetcher(url, timed)
+          : fetchWithinBase(fetcher, options.redirectScope, url, timed));
       } catch (cause) {
         if (cause instanceof Error && cause.name === 'TimeoutError')
           throw new Error(`${label} send timed out`, { cause });
@@ -165,7 +167,7 @@ export function createSessionSendPort(
           headers: headers.value,
           idempotency: provider,
           retryAuth: tokened,
-          sameOrigin: provider,
+          redirectScope: sessionSourceRedirectScope(config, target.id),
         }).send(session, text, sent);
       if (!provider || boardId === undefined) return send(key);
       return boardId().then((id) => send(`${id}:${key}`));

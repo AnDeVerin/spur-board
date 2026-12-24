@@ -45,15 +45,17 @@ probes. Calls to Spur carry no such header.
   case with `-` as `_`, so source `my-remote` reads `SESSION_SOURCE_TOKEN_MY_REMOTE`. It is at
   least 32 characters with no whitespace; a key with any space, tab or newline counts as missing.
   No token goes in `config.yaml`.
-- Each provider gets only its own token. Every request to a provider, with or without a token,
+- Each provider gets only its own token. Every request to a provider with `auth: token`
   follows a redirect only to a URL on the origin of its `baseUrl` and inside its path, taken as
-  a directory (`baseUrl` `http://h/a` allows `/a/...`, not `/b/...` or `/`), at most 5 hops.
-  The method rules are fetch's: a `303`, or a `301` or `302` on a `POST`, becomes a `GET` without
-  the body and `Content-Type`; a `307` or `308` keeps the method and body. `Authorization` and
+  a directory (`baseUrl` `http://h/a` allows `/a/...`, not `/b/...` or `/`), and never into the
+  deeper `baseUrl` of another configured source on that origin, at most 5 hops. The method rules
+  are fetch's: a `303`, or a `301` or `302` on a `POST`, becomes a `GET` without the body and
+  `Content-Type`; a `307` or `308` keeps the method and body. `Authorization` and
   `Idempotency-Key` go on every hop, and the last answer counts, so a send answered `303` to a
-  receipt that answers `2xx` is delivered. A redirect outside the base, one without `Location` or
-  a sixth one fails the request, so the token never reaches another provider. Spur requests are
-  unchanged.
+  receipt that answers `2xx` is delivered. A redirect outside that scope, one without `Location`
+  or a sixth one fails the request, so the token never reaches another provider. A provider with
+  `auth: none` sends no secret and follows redirects as before, anywhere fetch follows them.
+  Spur requests are unchanged.
 - Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
   daemon still starts, the provider is blind with reason `config`, and its
   `source:sessions:<name>` item names the key. Other sources go on.

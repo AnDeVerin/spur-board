@@ -263,9 +263,11 @@ export {
   sessionSource,
   sessionSourceForId,
   sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSourceLabel,
   sessionSourceName,
   sessionSourceTokenKey,
   sessionSources,
+  type RedirectScope,
   type SessionSource,
 } from './session-sources.ts';

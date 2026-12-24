@@ -5,7 +5,6 @@ import {
   apiBaseUrl,
   formatDurationExact,
   SESSION_HEALTH_STATES,
-  SESSION_SOURCE_PREFIX,
   SESSION_STATUSES,
   SPUR_REQUEST_TIMEOUT,
   fetchWithinBase,
@@ -17,6 +16,7 @@ import {
   type Adapter,
   type Batch,
   type PollContext,
+  type RedirectScope,
   type SessionFacts,
 } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -112,12 +112,14 @@ export interface SpurAdapterOptions {
   flipSmoothingMs: number;
   now: () => number;
   fetch?: typeof fetch;
-  /**
-   * Headers sent on every request, such as a provider's `Authorization`. An extra session source
-   * (`sessions:<name>`) follows redirects only inside its API base (`fetchWithinBase`), so a
-   * header never reaches another host; Spur's requests are unchanged.
-   */
+  /** Headers sent on every request, such as a provider's `Authorization`. */
   headers?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Where a redirect of a source that sends a token may go (`sessionSourceRedirectScope`), so
+   * its token never reaches another provider; without it requests follow redirects as plain
+   * fetch does, as Spur's and an `auth: none` source's do.
+   */
+  redirectScope?: RedirectScope | undefined;
   /** Receives notes about slow successful requests, discarded session links and dropped sessions. */
   warn?: ((message: string) => void) | undefined;
   /**
@@ -147,9 +149,9 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
   const headers = options.headers ?? {};
   const headerInit: RequestInit =
     Object.keys(headers).length === 0 ? {} : { headers: { ...headers } };
-  const provider = id.startsWith(SESSION_SOURCE_PREFIX);
+  const scope = options.redirectScope;
   const send = (url: URL, init: RequestInit) =>
-    provider ? fetchWithinBase(fetchImpl, base, url, init) : fetchImpl(url, init);
+    scope === undefined ? fetchImpl(url, init) : fetchWithinBase(fetchImpl, scope, url, init);
   let health = new Map<string, HealthObservation>();
   let instanceId: string | undefined;
   const unknownHealthValues = new Set<string>();

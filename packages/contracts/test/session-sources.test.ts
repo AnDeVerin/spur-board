@@ -7,6 +7,7 @@ import {
   sessionSource,
   sessionSourceForId,
   sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSourceName,
   sessionSourceTokenKey,
   sessionSources,
@@ -164,6 +165,46 @@ describe('session sources', () => {
       error: 'SESSION_SOURCE_TOKEN_PROVIDER in secrets.env contains whitespace',
     });
     expect(JSON.stringify(result)).not.toContain('d'.repeat(16));
+  });
+
+  it('scopes the redirects of a token source and refuses deeper mounts of other sources', () => {
+    const mounted = {
+      adapters: {
+        ...config.adapters,
+        sessionSources: [
+          {
+            name: 'outer',
+            baseUrl: 'http://h.test/api',
+            idPrefix: 'o-',
+            intervalMs: 1,
+            auth: 'token' as const,
+            allowPlainHttp: true,
+          },
+          {
+            name: 'inner',
+            baseUrl: 'http://h.test/api/team/',
+            idPrefix: 'i-',
+            intervalMs: 1,
+            auth: 'token' as const,
+            allowPlainHttp: true,
+          },
+          {
+            name: 'open',
+            baseUrl: 'http://127.0.0.1:4412',
+            idPrefix: 'n-',
+            intervalMs: 1,
+            auth: 'none' as const,
+            allowPlainHttp: false,
+          },
+        ],
+      },
+    };
+    const outer = sessionSourceRedirectScope(mounted, 'sessions:outer');
+    expect(outer?.base.href).toBe('http://h.test/api/');
+    expect(outer?.refused.map((url) => url.href)).toEqual(['http://h.test/api/team/']);
+    expect(sessionSourceRedirectScope(mounted, 'sessions:inner')?.refused).toEqual([]);
+    expect(sessionSourceRedirectScope(mounted, 'sessions:open')).toBeUndefined();
+    expect(sessionSourceRedirectScope(mounted, 'spur')).toBeUndefined();
   });
 
   it('names a source for people', () => {

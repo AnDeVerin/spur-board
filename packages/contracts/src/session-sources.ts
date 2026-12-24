@@ -1,5 +1,6 @@
 import type { Config } from './config.ts';
 import { err, ok, type Result } from './errors.ts';
+import { apiBaseUrl } from './urls.ts';
 
 /** The source id of the Spur session source; the only place the board writes it as a literal. */
 export const SPUR_SOURCE_ID = 'spur';
@@ -109,20 +110,51 @@ function insideBase(base: URL, target: URL): boolean {
 }
 
 /**
- * One request to a session provider at API base `base` that follows a redirect only to a URL on
- * the same origin and inside the base path, at most `SESSION_SOURCE_MAX_REDIRECTS` hops, with
- * fetch's method rules: a 303, or a 301 or 302 on a POST, becomes a GET without the body and
- * `Content-Type`; a 307 or 308 keeps the method and body. The other headers, `Authorization` and
- * `Idempotency-Key` included, go on every hop, and the final response is the answer. A target
- * outside the base, a missing `Location` or one hop too many throws, so a token never reaches
- * another provider. The error names no URL.
+ * Where a redirect of an `auth: token` source may go: inside `base`, its API base, and not inside
+ * any of `refused`, the deeper API bases of other sources mounted under it on the same origin.
+ */
+export interface RedirectScope {
+  base: URL;
+  refused: readonly URL[];
+}
+
+/**
+ * The redirect scope of a session source that sends a token, or undefined for Spur and for
+ * `auth: none`, whose requests follow redirects as plain fetch does: they carry no secret.
+ */
+export function sessionSourceRedirectScope(
+  config: Pick<Config, 'adapters'>,
+  sourceId: string,
+): RedirectScope | undefined {
+  if (!sourceId.startsWith(SESSION_SOURCE_PREFIX)) return undefined;
+  const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
+  const entry = config.adapters.sessionSources.find((source) => source.name === name);
+  if (entry === undefined || (entry.auth as string | undefined) === 'none') return undefined;
+  const base = apiBaseUrl(entry.baseUrl);
+  const refused = sessionSources(config)
+    .filter((source) => source.id !== sourceId)
+    .map((source) => apiBaseUrl(source.baseUrl))
+    .filter((other) => other.pathname !== base.pathname && insideBase(base, other));
+  return { base, refused };
+}
+
+/**
+ * One request of an `auth: token` source within its redirect `scope`. It follows a redirect only
+ * to a URL on the origin of `scope.base` and inside its path, and never into one of
+ * `scope.refused`, at most `SESSION_SOURCE_MAX_REDIRECTS` hops, with fetch's method rules: a
+ * 303, or a 301 or 302 on a POST, becomes a GET without the body and `Content-Type`; a 307 or 308
+ * keeps the method and body. The other headers, `Authorization` and `Idempotency-Key` included,
+ * go on every hop, and the final response is the answer. A target outside the scope, a missing
+ * `Location` or one hop too many throws, so a token never reaches another provider. The error
+ * names no URL.
  */
 export async function fetchWithinBase(
   fetcher: typeof fetch,
-  base: URL,
+  scope: RedirectScope,
   url: URL,
   init: RequestInit = {},
 ): Promise<Response> {
+  const { base, refused } = scope;
   let current = url;
   let hopInit: RequestInit = init;
   for (let hop = 0; ; hop++) {
@@ -142,7 +174,8 @@ export async function fetchWithinBase(
     } catch {
       throw why('an invalid Location');
     }
-    if (!insideBase(base, next)) throw why('a target outside the provider API');
+    if (!insideBase(base, next) || refused.some((other) => insideBase(other, next)))
+      throw why('a target outside the provider API');
     const method = (hopInit.method ?? 'GET').toUpperCase();
     if (
       (status === 303 && method !== 'GET' && method !== 'HEAD') ||

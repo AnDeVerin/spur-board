@@ -5,7 +5,9 @@ import {
   sessionSource,
   sessionSourceForId,
   sessionSourceHeaders,
+  sessionSourceRedirectScope,
   type Config,
+  type RedirectScope,
 } from '@spur-board/contracts';
 import type { ServerResponse } from 'node:http';
 import {
@@ -39,23 +41,23 @@ export function listenerPort(address: string): number {
 
 /**
  * Fetch one session after a snapshot miss; 404 is a confirmed unknown session. A session
- * provider (`provider`) sends its `headers` and follows redirects only within its origin.
+ * provider (`provider`) sends its `headers`; with a redirect `scope` (a token source) it
+ * follows redirects only inside it, else as plain fetch does.
  */
 export async function lookupLiveSession(
   baseUrl: string,
   id: string,
   fetcher: typeof fetch = fetch,
-  provider?: { headers: Readonly<Record<string, string>> },
+  provider?: { headers: Readonly<Record<string, string>>; scope?: RedirectScope | undefined },
 ): Promise<LiveSession | null> {
   const url = new URL(`sessions/${encodeURIComponent(id)}`, apiBaseUrl(baseUrl));
   const signal = AbortSignal.timeout(SESSION_TIMEOUT_MS);
+  const init: RequestInit =
+    provider === undefined ? { signal } : { signal, headers: { ...provider.headers } };
   const response =
-    provider === undefined
-      ? await fetcher(url, { signal })
-      : await fetchWithinBase(fetcher, apiBaseUrl(baseUrl), url, {
-          signal,
-          headers: { ...provider.headers },
-        });
+    provider?.scope === undefined
+      ? await fetcher(url, init)
+      : await fetchWithinBase(fetcher, provider.scope, url, init);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Session lookup failed with HTTP ${String(response.status)}`);
   const detail = sessionDetailWire.safeParse(await response.json());
@@ -81,7 +83,9 @@ export async function lookupSessionInSources(
     source.baseUrl,
     id,
     fetcher,
-    source.name === undefined ? undefined : { headers: headers.value },
+    source.name === undefined
+      ? undefined
+      : { headers: headers.value, scope: sessionSourceRedirectScope(config, source.id) },
   );
 }
 

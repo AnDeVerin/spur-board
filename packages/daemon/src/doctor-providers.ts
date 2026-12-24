@@ -5,6 +5,7 @@ import {
   fetchWithinBase,
   plainHttpAllowed,
   sessionSourceHeaders,
+  sessionSourceRedirectScope,
   sessionSources,
   type DoctorCheck as Check,
   type SessionSource,
@@ -97,8 +98,11 @@ async function probeProvider(
   const auth = headers.value;
   const secret = auth['Authorization']?.replace(/^Bearer /, '');
   const base = apiBaseUrl(source.baseUrl);
-  // Every probe follows redirects only inside the provider's API base.
+  // A token source's probes follow redirects only inside its scope; auth none's as fetch does.
   const guarded: RequestInit = { headers: auth };
+  const scope = sessionSourceRedirectScope(ctx.config, source.id);
+  const send = (url: URL, init: RequestInit) =>
+    scope === undefined ? fetcher(url, init) : fetchWithinBase(fetcher, scope, url, init);
   const probe = spurSendRequest(
     source.baseUrl,
     `${source.idPrefix ?? ''}${PROBE_SESSION}`,
@@ -107,7 +111,7 @@ async function probeProvider(
   );
   const [list, contract, sendOk] = await Promise.all([
     call(ctx, deadlineMs, 'doctor.provider.api', async (signal) => {
-      const response = await fetchWithinBase(fetcher, base, new URL('sessions', base), {
+      const response = await send(new URL('sessions', base), {
         ...guarded,
         signal,
       });
@@ -115,7 +119,7 @@ async function probeProvider(
       return response.status;
     }),
     call(ctx, deadlineMs, 'doctor.provider.contract', async (signal) => {
-      const response = await fetchWithinBase(fetcher, base, new URL('info', base), {
+      const response = await send(new URL('info', base), {
         ...guarded,
         signal,
       });
@@ -136,7 +140,7 @@ async function probeProvider(
         : 'answers an unreadable contract value';
     }),
     call(ctx, deadlineMs, 'doctor.provider.send', async (signal) => {
-      const response = await fetchWithinBase(fetcher, base, probe.url, { ...probe.init, signal });
+      const response = await send(probe.url, { ...probe.init, signal });
       if (response.status !== 404) {
         await response.body?.cancel().catch(() => undefined);
         return false;
