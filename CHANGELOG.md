@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.0.1](https://github.com/AnDeVerin/spur-board/compare/v2.0.0...v2.0.1) (2026-12-24)
+
+### Bug Fixes
+
+* **daemon:** [#1121](https://github.com/AnDeVerin/spur-board/issues/1121) tell a refused provider token from a missing key in doctor ([#1123](https://github.com/AnDeVerin/spur-board/issues/1123)) ([0777274](https://github.com/AnDeVerin/spur-board/commit/07772748b1d38724189d1fd412e91c67ea4ce7f7))
+
 ## [2.0.0](https://github.com/AnDeVerin/spur-board/compare/v1.46.0...v2.0.0) (2026-12-24)
 
 ### ⚠ BREAKING CHANGES
