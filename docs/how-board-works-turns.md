@@ -94,7 +94,7 @@ untaken Done wrap-ups close only when no live worker or Done orchestrator is lef
 
 ## Turn reason
 
-A turn's reason is fixed when it opens: `<column>: <reason>, <reason>`, or `done: wrap up`.
+A Dev turn's reason is fixed when it opens: `dev: <reason>, <reason>`.
 A gate that fails later is not added; `board task <task> --refresh --why` shows the current
 gates. A reroute keeps the reason of the operator turn it replaces.
 
@@ -110,8 +110,8 @@ know as one more failing gate.
 A failed pending submit handed back adds ` (submit of <sha7>: <failure>)`, the failure
 `head moved to <sha7>`, `PR <repo>#<n> closed`, `no PR found` or `no PR found for <branch>`.
 A turn opened while a merged PR's ticket is still open adds
-` (PR <repo>#<n> merged, ticket still open)` before it. To read the reasons, drop everything
-from the first ` (`, then split the text after `: ` at `, `.
+` (PR <repo>#<n> merged, ticket still open)` before it. To read a Dev turn's reasons, drop
+everything from the first ` (`, then split the text after `: ` at `, `.
 
 A same-head Dev submit clears `no_submit_on_head`, and `external_comments` of a review whose
 threads you answered and resolved before it ([columns](how-board-works-columns.md)). Once the
