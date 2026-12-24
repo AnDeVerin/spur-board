@@ -16,6 +16,13 @@ export async function closeStores(): Promise<void> {
   for (const store of stores.splice(0)) await store.close();
 }
 
+/** A store closed by `closeStores`, for many contexts in one test. */
+export function trackedStore(): Store {
+  const store = openStore(join(makeHome(), 'board.sqlite'));
+  stores.push(store);
+  return store;
+}
+
 interface SourceInput {
   name: string;
   baseUrl: string;
@@ -37,9 +44,9 @@ export function context(
     SESSION_SOURCE_TOKEN_FAR_AWAY: TOKEN_B,
   },
   extra: Record<string, unknown> = {},
+  shared?: Store,
 ): ModuleContext<Store> {
-  const store = openStore(join(makeHome(), 'board.sqlite'));
-  stores.push(store);
+  const store = shared ?? trackedStore();
   const config = configSchema.parse({
     adapters: { sessionSources: sources },
     projects: [

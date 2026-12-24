@@ -187,21 +187,28 @@ function namedCheck(id: string, entries: (string | null)[], lead: string): Check
 
 /**
  * `provider.token`: sources the provider refused and sources without a usable key, each under its
- * own lead. Both name the key, never its value.
+ * own lead. Both name the key, never its value; a tight fix names a source without its key.
  */
 function tokenCheck(findings: readonly ProviderFinding[]): Check {
   const group = (refused: boolean, lead: string, short: string): FixGroup => ({
     lead,
     short,
-    names: findings.flatMap(({ name, token }) =>
-      token?.refused === refused ? [`${name} (${token.entry})`] : [],
-    ),
-    first: findings.findIndex(({ token }) => token?.refused === refused),
+    entries: findings.flatMap(({ name, token }, at) => {
+      if (token?.refused !== refused) return [];
+      const key = sessionSourceTokenKey(name);
+      const reason = token.entry.startsWith(`${key} `)
+        ? `${name} (the key${token.entry.slice(key.length)})`
+        : name;
+      const forms = refused
+        ? [`${name} (${key})`, name]
+        : [`${name} (${token.entry})`, reason, name];
+      return [{ forms, at }];
+    }),
   });
   const groups = [
     group(true, TOKEN_REFUSED_LEAD, TOKEN_REFUSED_SHORT),
     group(false, TOKEN_MISSING_LEAD, TOKEN_MISSING_SHORT),
-  ].filter(({ names }) => names.length > 0);
+  ].filter(({ entries }) => entries.length > 0);
   if (groups.length === 0) {
     return { id: 'provider.token', status: 'pass', blocking: false, fix: null };
   }
@@ -213,64 +220,92 @@ const TOKEN_REFUSED_LEAD =
 const TOKEN_MISSING_LEAD =
   'Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: ';
 /** The leads when the full ones leave no room; each missing-key entry already says why. */
-const TOKEN_REFUSED_SHORT = "Token refused; make the key's value match the provider's token: ";
+const TOKEN_REFUSED_SHORT =
+  "Token refused; make the key's value match the provider's token, then restart the board: ";
 const TOKEN_MISSING_SHORT = 'Fix secrets.env, then restart the board: ';
 
 /** A warning `lead` + the names, as many as fit in `DOCTOR_FIX_MAX`, then "and N more". */
 function fitted(id: string, names: readonly string[], lead: string): Check {
-  return fittedGroups(id, [{ lead, names }]);
+  const entries = names.map((name, at) => ({ forms: [name], at }));
+  return fittedGroups(id, [{ lead, entries }]);
 }
 
 interface FixGroup {
   lead: string;
   /** The lead to use when the full leads do not fit; `lead` without one. */
   short?: string;
-  names: readonly string[];
-  /** Where the group's first source is in config order; the later group gives up its last name. */
-  first?: number;
+  /** Each source's entry from the fullest form to the most compact, and its config index. */
+  entries: readonly { forms: readonly string[]; at: number }[];
 }
 
 /**
- * A warning of each group's lead + its names, the groups joined by a space, within
- * `DOCTOR_FIX_MAX`. It tries the full leads, then the short ones; then, with the short leads,
- * the group listing the most names, the later one on a tie, drops its last name for "and N more":
- * first while some group lists more than one name, so each group keeps a name while it can.
- * Then the group whose first source comes later in config order gives up its last name first.
+ * A warning of each group's lead + its first names, the rest as "and N more", the groups joined
+ * by a space, within `DOCTOR_FIX_MAX`. Of the fixes that fit it takes the one naming the longest
+ * run of failing sources in config order, then naming the most groups, then the most sources,
+ * then with the fullest entries, then with the full leads; the first that fits wins a tie. With
+ * one group and one entry form this is the longest list of names that fits.
  */
 function fittedGroups(id: string, groups: readonly FixGroup[]): Check {
-  const render = (short: boolean, kept: readonly number[]) =>
+  const forms = Math.max(...groups.flatMap(({ entries }) => entries.map((e) => e.forms.length)));
+  const order = groups
+    .flatMap(({ entries }, group) => entries.map(({ at }, index) => ({ at, group, index })))
+    .sort((a, b) => a.at - b.at);
+  const render = (kept: readonly number[], form: number, short: boolean) =>
     groups
-      .map(({ lead, short: brief, names }, at) => {
+      .map(({ lead, short: brief, entries }, at) => {
         const shown = kept[at] ?? 0;
-        const more = names.length - shown;
-        const listed = names.slice(0, shown).join(', ');
+        const more = entries.length - shown;
+        const listed = entries
+          .slice(0, shown)
+          .map((entry) => entry.forms[Math.min(form, entry.forms.length - 1)])
+          .join(', ');
         const tail = more === 0 ? '.' : `${shown > 0 ? ', ' : ''}and ${String(more)} more.`;
         return `${short ? (brief ?? lead) : lead}${listed}${tail}`;
       })
       .join(' ');
-  const warning = (fix: string): Check => ({ id, status: 'warning', blocking: false, fix });
-  const kept = groups.map(({ names }) => names.length);
-  const full = render(false, kept);
-  if (full.length <= DOCTOR_FIX_MAX) return warning(full);
-  for (const floor of [1, 0]) {
-    for (;;) {
-      const fix = render(true, kept);
-      if (fix.length <= DOCTOR_FIX_MAX) return warning(fix);
-      const most = Math.max(...kept);
-      if (most <= floor) break;
-      kept[floor === 1 ? kept.lastIndexOf(most) : latest(groups, kept)] = most - 1;
+  const score = (kept: readonly number[], form: number, short: boolean) => {
+    const run = order.findIndex(({ group, index }) => index >= (kept[group] ?? 0));
+    return [
+      run === -1 ? order.length : run,
+      kept.filter((shown) => shown > 0).length,
+      kept.reduce((sum, shown) => sum + shown, 0),
+      -form,
+      short ? 0 : 1,
+    ];
+  };
+  let best: { fix: string; score: number[] } | null = null;
+  for (const kept of counts(groups.map(({ entries }) => entries.length))) {
+    for (let form = 0; form < forms; form++) {
+      for (const short of [false, true]) {
+        const fix = render(kept, form, short);
+        if (fix.length > DOCTOR_FIX_MAX) continue;
+        const candidate = { fix, score: score(kept, form, short) };
+        if (best === null || ahead(candidate.score, best.score)) best = candidate;
+      }
     }
   }
+  if (best !== null) return { id, status: 'warning', blocking: false, fix: best.fix };
   const leads = groups.map(({ lead, short }) => short ?? lead).join(' ');
-  return warning(leads.slice(0, DOCTOR_FIX_MAX));
+  return { id, status: 'warning', blocking: false, fix: leads.slice(0, DOCTOR_FIX_MAX) };
 }
 
-/** The index of the group still naming a source whose first source is latest in config order. */
-function latest(groups: readonly FixGroup[], kept: readonly number[]): number {
-  let pick = -1;
-  for (const [at, { first }] of groups.entries()) {
-    const rank = first ?? at;
-    if ((kept[at] ?? 0) > 0 && (pick === -1 || rank > (groups[pick]?.first ?? pick))) pick = at;
+/** Every vector of per-group name counts, from all names down to none. */
+function* counts(sizes: readonly number[]): Generator<number[]> {
+  const [size, ...rest] = sizes;
+  if (size === undefined) {
+    yield [];
+    return;
   }
-  return pick;
+  for (let shown = size; shown >= 0; shown--) {
+    for (const tail of counts(rest)) yield [shown, ...tail];
+  }
+}
+
+/** Whether score `a` is better than `b`, compared field by field. */
+function ahead(a: readonly number[], b: readonly number[]): boolean {
+  for (const [at, value] of a.entries()) {
+    const other = b[at] ?? 0;
+    if (value !== other) return value > other;
+  }
+  return false;
 }
