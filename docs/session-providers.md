@@ -248,17 +248,20 @@ How the Board reads the answer:
 - An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
   as the delivery error.
 - An unknown session answers `404` with an `error` that starts with `Session not found`.
-- A worker's turn or block ring to a session that has ended, answered with a retried status such
-  as `409`: once a poll has stored the end, the ring is dropped with no operator item, and its
-  notification goes to the task's next live worker, or waits for one.
-- A worker's turn or block ring answered with a final `4xx`: it ends at once with an operator
-  item. When the task later has another live worker that is not busy, the series rings that
-  worker from ring 1 and clears the item.
+- A ring to a session that has ended, answered with a retried status such as `409`, is retried
+  until a poll stores the end, then dropped, or ends as undelivered after 30 minutes. A final
+  `4xx` ends it at once as undelivered.
+- For a worker's turn ring, sent through the task's worker link: the drop raises no operator
+  item and the turn rings the task's next live worker, or waits for one; a final `4xx` raises
+  an operator item, and when the task later has another live worker that is not busy, the series
+  rings it from ring 1 and clears the item. What follows for other rings, such as a block
+  addressed to a Spur project or a removal notice:
+  [doorbell guide](how-board-works-doorbells.md).
 - A worker ring still picks a session that the list shows with `status: completed`: for it that
   session has not ended. A retried answer is retried for the full 30 minutes, then the ring ends
-  with an operator item; a refused token (`401` or `403` with `auth: token`) restarts that window
-  on each refusal, so the ring stays pending with no item, and a send refusal does not make the
-  provider blind. To end a session, leave it out of the list and answer its detail request
+  as undelivered; a refused token (`401` or `403` with `auth: token`) restarts that window on
+  each refusal, so the ring stays pending, and a send refusal does not make the provider blind.
+  To end a session, leave it out of the list and answer its detail request
   (What ends a session, below). Other paths read `completed` as final: the Board refuses every
   command of the session's agent, local or remote, as an ended session, and a ring that picks
   any session of a project, such as the curator's, skips it. The
@@ -328,8 +331,9 @@ x-board-version: 2.0.1
   that links by its branch or pull request while that link stands links as other, and a link
   keeps its first role: a later `board-worker` label, `board unlink` of the ended worker or
   `board link` of the new session does not make it the worker. To get a new worker, give the new
-  session its `board-worker` link before it first links, or remove the ended worker's link with
-  `board unlink <task> --session <id> --reason <value> --key <key>` before then.
+  session its `board-worker` link before it first links. Removing the ended worker's link with
+  `board unlink <task> --session <id> --reason <value> --key <key>` before then only lets the
+  [session link rules](configuration.md#session-links) pick the worker again, when they match.
 - The full rules, roles and order: [session links](configuration.md#session-links).
 
 ## Identity
