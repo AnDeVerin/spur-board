@@ -44,7 +44,10 @@ import { liveConfigDir, writeLiveConfig } from './live-config.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const SEED_WAIT = { condition: 'scenario', timeoutMs: 30_000 };
-/** Wednesday noon UTC: no reset of a seed started then reaches the weekly archive slot. */
+/**
+ * Wednesday noon UTC: neither a reset of a seed started then nor a test's own clock shift after
+ * that seed reaches the weekly archive slot.
+ */
 const MIDWEEK = '2026-12-02T12:00:00Z';
 /** How far, in all, a seed may shift the clock while a task is Done. */
 const SHIFT_AFTER_DONE_MS = 30_000;
@@ -5648,7 +5651,9 @@ function columnCounts(
 }
 
 it('reviews-board: each request carries the facts of its mark, a clock shift makes due rounds wait, and a blind source moves nothing', async () => {
-  await up();
+  // From a wall-clock start late on Friday, the 20-minute shift after the Done requests end
+  // would pass Saturday 00:00 UTC, the weekly archive slot, and archive them.
+  await up({ clock: clockFrom(MIDWEEK) });
   const { scenario } = await seed('reviews-board');
   const rows = await reviewRows(scenario.prs);
   const byAgent = (state: string, [p1, p2, p3]: number[], boardOnly = false) => ({
