@@ -66,7 +66,7 @@ import { enqueueLiveAfterFirstPoll } from './doctor.ts';
 import { earliestTime, FINISHED_STATES } from './doorbells.ts';
 import { reconcileMembership } from './membership-rules.ts';
 import { reconcileItems } from './fromYou.ts';
-import { sessionExpired, vanishSession } from './session-sources.ts';
+import { sessionExpired, sessionSourceIds, vanishSession } from './session-sources.ts';
 import {
   applyMirror,
   dispatchDoneTickets,
@@ -938,12 +938,20 @@ async function session(
   source: string,
   ambiguousBranches: ReadonlySet<string>,
   feedEnabled: boolean,
+  dropped: Map<string, string>,
 ): Promise<void> {
   const old = await trx
     .selectFrom('session_snapshot')
     .selectAll()
     .where('id', '=', fact.id)
     .executeTakeFirst();
+  // A snapshot of a source still configured is that source's alone: another source's report of
+  // the same id never rewrites or reopens it. A source no longer configured, such as a renamed
+  // one, hands its sessions to the source that lists them.
+  if (old !== undefined && old.source !== source && sessionSourceIds(config).includes(old.source)) {
+    dropped.set(fact.id, old.source);
+    return;
+  }
   const previous = old === undefined ? null : parseJson(sessionFactsSchema, old.detail);
   const changed =
     previous === null ||
@@ -1305,6 +1313,14 @@ export function createObservationCore(deps: {
   productVersion?: string;
   /** Logs a stored JSON row a lenient read skipped; core calls it once per row. */
   warn?: WarnSkippedRow;
+  /**
+   * Logs a session report dropped because another configured source owns the stored session;
+   * core calls it once per source and session id. Must not throw.
+   */
+  warnSession?: (
+    fields: { source: string; session: string; storedSource: string },
+    message: string,
+  ) => void;
 }): AdapterCore & {
   notice(kind: 'unknown_state' | 'unknown_status', value: string): Promise<void>;
   /**
@@ -1327,6 +1343,18 @@ export function createObservationCore(deps: {
   const completeSince = new Map<string, string>();
   const healthySince = new Map<string, string>();
   const warnSkipped = warnSkippedOnce(deps.warn);
+  const warnedSessions = new Set<string>();
+  function warnDropped(source: string, dropped: ReadonlyMap<string, string>): void {
+    for (const [session, storedSource] of dropped) {
+      const key = JSON.stringify([source, session]);
+      if (warnedSessions.has(key)) continue;
+      warnedSessions.add(key);
+      deps.warnSession?.(
+        { source, session, storedSource },
+        'session report dropped: another session source owns it',
+      );
+    }
+  }
   return {
     completeSince,
     healthySince,
@@ -1521,7 +1549,10 @@ export function createObservationCore(deps: {
       // Read once: every scan pass must build the same gateway strings (`scanTransaction`).
       const now = clock.now();
       let acceptedAt: string | undefined;
+      // The reports another source owns, from the pass that committed.
+      const dropped = new Map<string, string>();
       await transact(async (trx) => {
+        dropped.clear();
         // Acceptance starts once we hold the write lock. Keep the time across scan replays.
         acceptedAt ??= new Date(clock.now()).toISOString();
         const wasBlind = await blindReason(trx, source);
@@ -1687,6 +1718,7 @@ export function createObservationCore(deps: {
               source,
               ambiguous,
               batch.sessionTransitions !== undefined,
+              dropped,
             );
         }
         // Reconcile current tasks before resolving the history's explicit event-time task links.
@@ -1851,6 +1883,7 @@ export function createObservationCore(deps: {
             at: batch.observedAt,
           });
       });
+      warnDropped(source, dropped);
       if (observation.effectiveComplete) completeSince.set(source, batch.observedAt);
       if (observation.state.blind !== undefined) healthySince.delete(source);
       else if (!healthySince.has(source)) healthySince.set(source, batch.observedAt);

@@ -1,0 +1,243 @@
+import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
+import {
+  OPERATIONS,
+  buildCatalogSnapshot,
+  type Config,
+  type OperationId,
+} from '@spur-board/contracts';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { CommandError } from '../app/commands.ts';
+import type { OperationRegistry } from '../app/operations.ts';
+import type { Store } from '../store/store.ts';
+import { identifyRemoteAgent, type LiveSession, type RemoteAgentCaller } from './identity.ts';
+import {
+  createIntegrationLimits,
+  createRequestSlots,
+  gateConnections,
+  type RequestSlot,
+} from './integration-limits.ts';
+import { acceptedHosts, overLimit } from './integration-server.ts';
+import { createOpsRoute, installOperationErrors, notReady } from './ops-route.ts';
+import { guardLoopback } from './server.ts';
+
+const OPS_ROUTE = '/v1/ops/:id';
+const SCHEMA_ROUTE = '/v1/schema';
+/** Short, so idle keep-alive clients do not hold the connection slots. */
+const KEEP_ALIVE_MS = 5000;
+/** The bind address of each remote agents server, so listen and the Host check cannot disagree. */
+const binds = new WeakMap<FastifyInstance, string>();
+
+export interface RemoteAgentOptions {
+  readonly store: Store;
+  readonly config: Config;
+  /** The `secrets.env` values; each source's `SESSION_SOURCE_AGENT_SECRET_<NAME>` checks its macs. */
+  readonly secrets: Readonly<Record<string, string>>;
+  /** Checked in `Host` until the server is bound; then its real port is. */
+  readonly port: number;
+  /** Sent as `x-board-instance`; the daemon shares it with the agent API. */
+  readonly instance: string;
+  readonly ready: () => boolean;
+  /** Whether the daemon is shutting down; read only when `ready()` is false. */
+  readonly stopping?: () => boolean;
+  readonly clock: { now(): number };
+  readonly registry: OperationRegistry;
+  /** Asks the session source that owns the id; null is its 404. */
+  readonly lookupSession: (id: string) => Promise<LiveSession | null>;
+  readonly afterOperation?: (response: ServerResponse) => void | Promise<void>;
+  readonly runOperation?: <T>(id: OperationId, input: unknown, run: () => Promise<T>) => Promise<T>;
+  /** `path` has no query string; `session` is set only for an accepted credential. */
+  readonly logRequest: (entry: {
+    requestId: string;
+    method: string;
+    path: string;
+    status: number;
+    session?: string;
+  }) => void;
+  /** Called once for each request answered as `unexpected`, before the reply. Must not throw. */
+  readonly logError?: (entry: { requestId: string; err: unknown }) => void;
+  /** Refused connections past `limits.connections`: the first, then at most once a minute. */
+  readonly logConnectionLimit?: (entry: { limit: number; refused: number }) => void;
+}
+
+/** One answer for every route this listener does not serve. */
+const notServed = () => new CommandError('not_found', 'This route is not available.');
+
+function served(request: FastifyRequest): 'ops' | 'schema' | undefined {
+  const route = request.routeOptions.url;
+  if (route === OPS_ROUTE && request.method === 'POST') return 'ops';
+  if (route === SCHEMA_ROUTE && request.method === 'GET') return 'schema';
+  return undefined;
+}
+
+/**
+ * The listener for agents on another machine; the caller owns listen and close. It serves the
+ * catalog schema and every operation, each to the agent of the session a remote agent credential
+ * proves, and nothing else. An admitted request is never cut by a timer or a limit, and close
+ * waits for the operations it dispatched.
+ */
+export async function createRemoteAgentServer(
+  options: RemoteAgentOptions,
+): Promise<FastifyInstance> {
+  const { limits } = options.config.remoteAgents;
+  // Node checks headersTimeout and requestTimeout only this often; its 30 s default would
+  // stretch both bounds.
+  const checkMs = Math.min(1000, limits.headersTimeoutMs);
+  const app = Fastify({
+    logger: false,
+    genReqId: () => randomUUID(),
+    trustProxy: false,
+    bodyLimit: limits.bodyBytes,
+    // How long a request may take to arrive; Node never applies it to the answer.
+    requestTimeout: limits.requestTimeoutMs,
+    // No socket idle timer: it would cut an operation that takes long to answer.
+    connectionTimeout: 0,
+    keepAliveTimeout: KEEP_ALIVE_MS,
+    // So close() never waits on a client that is still sending its request; the preClose hook
+    // drains the dispatched operations first.
+    forceCloseConnections: true,
+    http: {
+      headersTimeout: limits.headersTimeoutMs,
+      requestTimeout: limits.requestTimeoutMs,
+      connectionsCheckingInterval: checkMs,
+    },
+  });
+  binds.set(app, options.config.remoteAgents.bind);
+  const snapshot = await buildCatalogSnapshot(OPERATIONS);
+  const accept = acceptedHosts(options.config.remoteAgents);
+  const limiter = createIntegrationLimits(
+    {
+      integrationRequestsPerMinute: limits.sessionRequestsPerMinute,
+      integrationConcurrent: limits.sessionConcurrent,
+      sourceRequestsPerMinute: limits.addressRefusalsPerMinute,
+    },
+    options.clock,
+  );
+  const gate = gateConnections(app.server, {
+    max: limits.connections,
+    clock: options.clock,
+    ...(options.logConnectionLimit === undefined ? {} : { onRefused: options.logConnectionLimit }),
+  });
+  const callers = new WeakMap<object, RemoteAgentCaller>();
+  const states = new WeakMap<object, RequestSlot>();
+  const slots = createRequestSlots(limiter);
+  /** The requests whose operation was dispatched and is not answered yet. */
+  const dispatched = new Map<object, Promise<void>>();
+  const answered = new WeakMap<object, () => void>();
+
+  app.addHook('preClose', async () => {
+    // Fastify runs this before it closes the connections, so no answer is cut.
+    await Promise.all(dispatched.values());
+    gate.destroyLingering();
+  });
+
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+    reply.header('x-board-instance', options.instance);
+    // Before any await, so a client that goes away during the identity check leaves no slot.
+    const state = slots.track(reply.raw);
+    states.set(request, state);
+    guardLoopback(app, options.port, request, accept);
+    const route = served(request);
+    if (route === undefined) throw notServed();
+    if (!options.ready()) throw notReady(options);
+    if (route === 'schema') return;
+    const caller = await identify(request, reply);
+    // A queued pipelined answer may never see its own close: the socket tells.
+    if (state.closed || request.raw.socket.destroyed) return;
+    const wait = limiter.admit(caller.session);
+    if (wait !== null)
+      overLimit(
+        reply,
+        wait,
+        'Wait at least the Retry-After seconds: this session is over its request limits.',
+      );
+    slots.hold(state, request.raw.socket, caller.session);
+    callers.set(request, caller);
+  });
+
+  // The body is in: from here the operation runs, and close waits for its answer.
+  app.addHook('preHandler', async (request, reply) => {
+    if (!callers.has(request)) return;
+    let done!: () => void;
+    const promise = new Promise<void>((resolve) => (done = resolve));
+    const finish = () => {
+      dispatched.delete(request);
+      done();
+    };
+    answered.set(request, finish);
+    dispatched.set(request, promise);
+    reply.raw.once('close', finish);
+    request.raw.socket.once('close', finish);
+  });
+
+  app.addHook('onResponse', (request, reply, done) => {
+    slots.release(states.get(request));
+    answered.get(request)?.();
+    const session = callers.get(request)?.session;
+    options.logRequest({
+      requestId: request.id,
+      method: request.method,
+      path: request.url.split(/[?#]/, 1)[0] ?? '',
+      status: reply.statusCode,
+      ...(session === undefined ? {} : { session }),
+    });
+    done();
+  });
+
+  installOperationErrors(app, options);
+  app.setNotFoundHandler(() => {
+    throw notServed();
+  });
+
+  /**
+   * The agent the credential proves; no other credential counts here. A refused credential is
+   * charged to its client address, and past that limit the answer is `rate_limited`; an accepted
+   * one never is.
+   */
+  async function identify(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<RemoteAgentCaller> {
+    try {
+      return await identifyRemoteAgent(options, {
+        session: request.headers['x-board-session'],
+        authorization: request.headers.authorization,
+      });
+    } catch (error) {
+      if (error instanceof CommandError && error.code === 'forbidden') {
+        const wait = limiter.refused(request.socket.remoteAddress ?? '');
+        if (wait !== null)
+          overLimit(
+            reply,
+            wait,
+            'Wait at least the Retry-After seconds: this address sent too many refused credentials.',
+          );
+      }
+      throw error;
+    }
+  }
+
+  app.get(SCHEMA_ROUTE, async (_request, reply) => reply.send(snapshot));
+
+  createOpsRoute(app, {
+    ...options,
+    identify: (request) => {
+      const caller = callers.get(request);
+      if (caller === undefined)
+        return Promise.reject(new Error('Operation identity was not resolved.'));
+      // Client-reported, so only the two client write paths count; anything else records none.
+      const via = request.headers['x-board-via'];
+      return Promise.resolve(via === 'cli' || via === 'mcp' ? { ...caller, via } : caller);
+    },
+  });
+
+  return app;
+}
+
+/** The only supported way to bind the remote agents listener: on the `remoteAgents.bind` it serves. */
+export function listenRemoteAgentServer(app: FastifyInstance, port: number): Promise<string> {
+  const host = binds.get(app);
+  if (host === undefined) throw new Error('Not a remote agents server.');
+  return app.listen({ host, port });
+}

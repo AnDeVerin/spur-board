@@ -31,8 +31,14 @@ export {
   type IntegrationOptions,
 } from './api/integration-server.ts';
 export {
+  createRemoteAgentServer,
+  listenRemoteAgentServer,
+  type RemoteAgentOptions,
+} from './api/remote-agent-server.ts';
+export {
   identify,
   identifyCaller,
+  remoteAgentCredential,
   type IdentifiedCaller,
   type IdentityPorts,
   type LiveSession,

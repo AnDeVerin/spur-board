@@ -1,0 +1,197 @@
+import { OPERATIONS } from '@spur-board/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { listenRemoteAgentServer } from '../../src/index.ts';
+import { expectSameAnswer, type Response } from '../support/integration.ts';
+import { deferred, send, targetOf, type Target } from '../support/integration-sockets.ts';
+import {
+  bearer,
+  credential,
+  expectOk,
+  expectRefused,
+  INSTANCE,
+  HOST,
+  noBrowserHeaders,
+  remoteApp,
+  seed,
+  VECTOR,
+} from '../support/remote-agents.ts';
+
+// The remote agents listener: its surface, the identities it refuses, its limits, and that no
+// timer or close cuts an admitted operation. The credential check order is in
+// `remote-agent-credential.test.ts`.
+
+describe('remote agents listener', () => {
+  it('serves schema and ops only', async () => {
+    const { app, store, call } = await remoteApp();
+    await seed(store, 'prov-1');
+    const schema = await app.inject({ method: 'GET', url: '/v1/schema', headers: { host: HOST } });
+    expect(schema.statusCode).toBe(200);
+    expect(schema.headers['x-board-instance']).toBe(INSTANCE);
+    expect(schema.json<{ operations: unknown[] }>().operations.length).toBe(OPERATIONS.length);
+    const answers = [schema];
+    for (const url of ['/', '/v1/health', '/v1/doctor', '/v1/events', '/v1/tokens/requests']) {
+      const response = await app.inject({ method: 'GET', url, headers: { host: HOST } });
+      expect(response.statusCode, url).toBe(404);
+      expectRefused(response, 'not_found');
+      expect(response.headers['x-board-instance']).toBe(INSTANCE);
+      answers.push(response);
+    }
+    for (const url of ['/v1/tokens/requests', '/v1/skills/reload', '/v1/tokens/status']) {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        headers: {
+          host: HOST,
+          'content-type': 'application/json',
+          ...bearer(credential('prov-1')),
+        },
+        payload: '{}',
+      });
+      expect(response.statusCode, url).toBe(404);
+      answers.push(response);
+    }
+    const origin = await call({ ...bearer(credential('prov-1')), origin: 'https://example.test' });
+    expect(origin.statusCode).toBe(403);
+    answers.push(origin, await call(bearer(credential('prov-1'))));
+    expectOk(answers.at(-1) as Response);
+    for (const response of answers) expect(noBrowserHeaders(response)).toEqual([]);
+  });
+
+  it('checks Host against the bind and hosts with the bound port, over real sockets', async () => {
+    const { app, store } = await remoteApp({ remote: { hosts: ['board.tail.test'] } });
+    await seed(store, 'prov-1');
+    await listenRemoteAgentServer(app, 0);
+    const target: Target = targetOf(app);
+    const port = String(target.port);
+    const post = (host: string) =>
+      send(target, {
+        path: '/v1/ops/comment.add',
+        headers: { host, ...bearer(credential('prov-1')) },
+        body: JSON.stringify({ input: { task: 'PROJ-123', text: 'Target v2.' }, key: host }),
+      }).answer;
+    for (const host of [`127.0.0.1:${port}`, `board.tail.test:${port}`, `BOARD.tail.test:${port}`])
+      expect((await post(host)).status, host).toBe(200);
+    for (const host of [
+      `board.tail.test:${String(target.port + 1)}`,
+      `localhost:${port}`,
+      `x@127.0.0.1:${port}`,
+      '127.0.0.1',
+    ]) {
+      const answer = await post(host);
+      expect(answer.status, host).toBe(403);
+      expect(noBrowserHeaders(answer)).toEqual([]);
+    }
+  });
+
+  it('accepts the documented test vector and refuses it padded', async () => {
+    const { store, call, actors } = await remoteApp();
+    await seed(store, 'prov-7.worker');
+    expectOk(await call(bearer(VECTOR)));
+    expect(actors).toEqual(['agent:remote/prov-7.worker']);
+    const padded = await call(bearer(`${VECTOR}=`));
+    const wrong = await call(bearer(`${VECTOR.slice(0, -1)}B`));
+    expect(padded.statusCode).toBe(403);
+    expectSameAnswer([padded, wrong]);
+    expect(actors).toHaveLength(1);
+  });
+
+  it('refuses other identities', async () => {
+    const { store, call, actors } = await remoteApp();
+    await seed(store, 'prov-1');
+    for (const headers of [
+      { 'x-board-session': 'prov-1' },
+      { 'x-board-session': 'prov-1', ...bearer(credential('prov-1')) },
+      { 'x-board-session': ['prov-1', 'prov-1'], ...bearer(credential('prov-1')) },
+    ]) {
+      const refused = await call(headers);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json<{ hint: string }>().hint).toContain('unset SPUR_SESSION');
+    }
+    // Not checked here at all: an operator or integration token is never verified.
+    expectSameAnswer([
+      await call(bearer('operator-secret')),
+      await call(bearer('integration-secret-value')),
+      await call(bearer(`sbra_${'A'.repeat(38)}`)),
+    ]);
+    expect(actors).toEqual([]);
+  });
+
+  it('limits refused credentials per address and never a valid credential', async () => {
+    const { store, call, actors } = await remoteApp({ limits: { addressRefusalsPerMinute: 2 } });
+    await seed(store, 'prov-1');
+    const refused = () => call(bearer(`${credential('prov-1')}x`));
+    expect((await refused()).statusCode).toBe(403);
+    expect((await refused()).statusCode).toBe(403);
+    const limited = await refused();
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    expect(limited.headers['connection']).toBe('close');
+    for (let index = 0; index < 3; index += 1) expectOk(await call(bearer(credential('prov-1'))));
+    expect(actors).toHaveLength(3);
+  });
+
+  it('limits concurrent requests per session', async () => {
+    const gate = deferred();
+    const entered: string[] = [];
+    const { store, call } = await remoteApp({
+      limits: { sessionConcurrent: 2 },
+      runOperation: async (_id, _input, run) => {
+        entered.push('run');
+        await gate.promise;
+        return run();
+      },
+    });
+    await seed(store, 'prov-1');
+    await seed(store, 'prov-2');
+    const held = [call(bearer(credential('prov-1'))), call(bearer(credential('prov-1')))];
+    await vi.waitFor(() => {
+      expect(entered).toHaveLength(2);
+    });
+    const third = await call(bearer(credential('prov-1')));
+    expect(third.statusCode).toBe(429);
+    expect(third.headers['retry-after']).toBe('1');
+    const other = call(bearer(credential('prov-2')));
+    await vi.waitFor(() => {
+      expect(entered).toHaveLength(3);
+    });
+    gate.resolve();
+    expectOk(await other);
+    for (const response of await Promise.all(held)) expectOk(response);
+  });
+
+  it('answers a mutation slower than requestTimeoutMs, and one in flight at close', async () => {
+    let entered = 0;
+    const { app, store, actors } = await remoteApp({
+      limits: { requestTimeoutMs: 100, headersTimeoutMs: 100 },
+      runOperation: async (_id, _input, run) => {
+        entered += 1;
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        return run();
+      },
+    });
+    await seed(store, 'prov-1');
+    await listenRemoteAgentServer(app, 0);
+    const target = targetOf(app);
+    const post = (key: string) =>
+      send(target, {
+        path: '/v1/ops/comment.add',
+        headers: bearer(credential('prov-1')),
+        body: JSON.stringify({ input: { task: 'PROJ-123', text: 'Target v2.' }, key }),
+        timeoutMs: 10_000,
+      }).answer;
+    const slow = await post('slow-1');
+    expect(slow.status, slow.body).toBe(200);
+    expect(actors).toHaveLength(1);
+    const late = post('slow-2');
+    await vi.waitFor(() => {
+      expect(entered).toBe(2);
+    });
+    const closed = app.close();
+    const answer = await late;
+    expect(answer.status, answer.body).toBe(200);
+    await closed;
+    expect(actors).toHaveLength(2);
+    const commands = await store.db.selectFrom('command').select('key').execute();
+    expect(commands.map(({ key }) => key).sort()).toEqual(['slow-1', 'slow-2']);
+  }, 15_000);
+});

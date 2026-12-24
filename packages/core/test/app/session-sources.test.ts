@@ -1,5 +1,5 @@
 import { configSchema, type SessionFacts } from '@spur-board/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   projectSources,
   projectsUsingSource,
@@ -282,6 +282,105 @@ describe('session sources', () => {
       { id: 'other-1', end_reason: null },
       { id: 'web-1', end_reason: 'vanished' },
     ]);
+  });
+});
+
+describe('a session stored under another source', () => {
+  const unended = { ended_at: null, end_reason: null, absent_since: null };
+  const facts = (id: string): SessionFacts => ({
+    id,
+    spurProject: 'web',
+    branch: null,
+    pr: null,
+    links: {},
+    lifecycle: 'running',
+    health: 'working',
+    healthSince: last,
+    lastActivityAt: null,
+    endedAt: null,
+    endReason: null,
+  });
+  /** `web` takes its sessions from `name`, whose prefix `web-` owns the id `web-1`. */
+  const onSource = (name: string) =>
+    configSchema.parse({
+      ...testConfig,
+      adapters: { sessionSources: [{ ...providerEntry, name, idPrefix: 'web-' }] },
+      projects: testConfig.projects.map((project) => ({
+        ...project,
+        spurProjects: [{ name: 'web', role: 'worker', sessionSource: name }],
+      })),
+    });
+  const report = (source: string, at: string) => ({
+    batch: {
+      source,
+      observedAt: at,
+      complete: true,
+      items: [{ kind: 'session' as const, facts: facts('web-1') }],
+      entities: [],
+    },
+    effectiveComplete: true,
+    state: { lastCompleteAt: at, gone: [] },
+    outcomes: [],
+  });
+
+  async function stored(source: string) {
+    const { store } = openTempStore('board-session-sources-');
+    stores.push(store);
+    await store.db
+      .insertInto('session_snapshot')
+      .values({
+        ...sampleRows.session_snapshot,
+        ...unended,
+        id: 'web-1',
+        spur_project: 'web',
+        source,
+        detail: JSON.stringify(facts('web-1')),
+      })
+      .execute();
+    return store;
+  }
+  const row = (store: Store) =>
+    store.db
+      .selectFrom('session_snapshot')
+      .select(['source', 'ended_at', 'end_reason'])
+      .where('id', '=', 'web-1')
+      .executeTakeFirstOrThrow();
+
+  it('does not reopen a session ended under another source', async () => {
+    const store = await stored('spur');
+    const moved = onSource('provider');
+    const clock = { now: () => Date.parse(last) };
+    await retireSessionSources(store, moved, clock);
+    const ended = await row(store);
+    expect(ended).toEqual({ source: 'spur', ended_at: last, end_reason: 'vanished' });
+    const warnSession = vi.fn();
+    const core = createObservationCore({ store, config: moved, clock, warnSession });
+    await core.observe(
+      'sessions:provider',
+      report('sessions:provider', '2026-11-04T08:01:00.000Z'),
+    );
+    await core.observe(
+      'sessions:provider',
+      report('sessions:provider', '2026-11-04T08:02:00.000Z'),
+    );
+    expect(await row(store)).toEqual(ended);
+    expect(warnSession).toHaveBeenCalledExactlyOnceWith(
+      { source: 'sessions:provider', session: 'web-1', storedSource: 'spur' },
+      expect.any(String),
+    );
+  });
+
+  it("revives a renamed source's vanished session", async () => {
+    const store = await stored('sessions:old');
+    const renamed = onSource('new');
+    const clock = { now: () => Date.parse(last) };
+    await retireSessionSources(store, renamed, clock);
+    expect(await row(store)).toMatchObject({ source: 'sessions:old', end_reason: 'vanished' });
+    const warnSession = vi.fn();
+    const core = createObservationCore({ store, config: renamed, clock, warnSession });
+    await core.observe('sessions:new', report('sessions:new', '2026-11-04T08:01:00.000Z'));
+    expect(await row(store)).toEqual({ source: 'sessions:new', ended_at: null, end_reason: null });
+    expect(warnSession).not.toHaveBeenCalled();
   });
 });
 
