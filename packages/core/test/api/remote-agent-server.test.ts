@@ -1,8 +1,10 @@
+import http from 'node:http';
+import type { Socket } from 'node:net';
 import { OPERATIONS } from '@spur-board/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { listenRemoteAgentServer } from '../../src/index.ts';
 import { expectSameAnswer, type Response } from '../support/integration.ts';
-import { deferred, send, targetOf, type Target } from '../support/integration-sockets.ts';
+import { connect, deferred, send, targetOf, type Target } from '../support/integration-sockets.ts';
 import {
   bearer,
   credential,
@@ -232,5 +234,104 @@ describe('remote agents listener', () => {
     expectOk(await call(bearer(credential('prov-1'))));
     expect((await call(bearer(credential('prov-1')))).statusCode).toBe(429);
     expect(lookups).toEqual(['prov-1']);
+  });
+
+  it('answers not ready to a request whose body arrives after close started', async () => {
+    let entered = 0;
+    const { app, store, actors } = await remoteApp({
+      runOperation: async (_id, _input, run) => {
+        entered += 1;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return run();
+      },
+    });
+    await seed(store, 'prov-1');
+    await listenRemoteAgentServer(app, 0);
+    const target = targetOf(app);
+    const body = (key: string) =>
+      JSON.stringify({ input: { task: 'PROJ-123', text: 'Target v2.' }, key });
+    const slow = send(target, {
+      path: '/v1/ops/comment.add',
+      headers: bearer(credential('prov-1')),
+      body: body('first'),
+      timeoutMs: 10_000,
+    }).answer;
+    await vi.waitFor(() => {
+      expect(entered).toBe(1);
+    });
+    const late = body('late');
+    const { socket, read } = connect(
+      target,
+      [
+        'POST /v1/ops/comment.add HTTP/1.1',
+        `Host: ${target.host}:${String(target.port)}`,
+        `Authorization: Bearer ${credential('prov-1')}`,
+        'Content-Type: application/json',
+        `Content-Length: ${String(Buffer.byteLength(late))}`,
+        '',
+        '',
+      ].join('\r\n'),
+    );
+    // Its headers passed identity before close started; its body comes after.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const closed = app.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    socket.write(late);
+    const answer = await read;
+    expect(answer.text).toMatch(/^HTTP\/1\.1 503 /);
+    expect(answer.text).toContain('"code":"stopping"');
+    expect((await slow).status).toBe(200);
+    await closed;
+    expect(entered).toBe(1);
+    expect(actors).toHaveLength(1);
+  }, 15_000);
+
+  it("keeps a keep-alive connection's close listeners flat across requests", async () => {
+    const { app, store } = await remoteApp();
+    await seed(store, 'prov-1');
+    const sockets: Socket[] = [];
+    app.server.on('connection', (socket: Socket) => sockets.push(socket));
+    await listenRemoteAgentServer(app, 0);
+    const target = targetOf(app);
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const post = (key: string) =>
+      new Promise<number>((resolve, reject) => {
+        const payload = JSON.stringify({ input: { task: 'PROJ-123', text: 'x' }, key });
+        const request = http.request(
+          {
+            host: target.host,
+            port: target.port,
+            method: 'POST',
+            path: '/v1/ops/comment.add',
+            agent,
+            headers: {
+              host: `${target.host}:${String(target.port)}`,
+              'content-type': 'application/json',
+              'content-length': String(Buffer.byteLength(payload)),
+              ...bearer(credential('prov-1')),
+            },
+          },
+          (response) => {
+            response.resume();
+            response.on('end', () => {
+              resolve(response.statusCode ?? 0);
+            });
+          },
+        );
+        request.on('error', reject);
+        request.end(payload);
+      });
+    const counts: number[] = [];
+    try {
+      for (let index = 0; index < 6; index += 1) {
+        expect(await post(`keep-${String(index)}`)).toBe(200);
+        counts.push(sockets[0]?.listenerCount('close') ?? -1);
+      }
+    } finally {
+      agent.destroy();
+    }
+    expect(sockets).toHaveLength(1);
+    expect(new Set(counts.slice(1)).size).toBe(1);
+    expect(counts.at(-1)).toBe(counts[0]);
   });
 });

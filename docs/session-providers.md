@@ -357,14 +357,17 @@ remoteAgents:
   failure still lets it act. For an id never stored, a failed lookup is `503 identity_unavailable`.
 - Limits, per session: `remoteAgents.limits.sessionRequestsPerMinute` (120) and
   `sessionConcurrent` (4); past either, `429 rate_limited` with `Retry-After` and
-  `Connection: close`. Refused credentials count per client address
+  `Connection: close`. They are taken once the mac proves the session, before any lookup at the
+  provider. Refused credentials count per client address
   (`addressRefusalsPerMinute`, 60); an accepted one never does, so agents behind one tunnel do
   not lock each other out. `connections` (64, up to 1024) caps the open connections of all
   sessions together; past it a raw `429` with `Retry-After: 1`. A connection still sending its
   headers is closed after `headersTimeoutMs`, an idle one after 5 s, and the CLI and `board mcp`
   open one connection per call.
 - `requestTimeoutMs` bounds only how long a request takes to arrive. A started operation is never
-  cut by a timer or a limit, and the daemon's shutdown waits for it.
+  cut by a timer or a limit, and the daemon's shutdown waits for it. A request whose body is
+  still arriving when shutdown starts gets `503 stopping` before its operation runs, so it can be
+  sent again.
 - `board doctor` warns, without blocking, when `remoteAgents.bind` is not loopback
   ([troubleshooting](../TROUBLESHOOTING.md#remoteagentsbind)).
 

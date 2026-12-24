@@ -125,9 +125,14 @@ export async function createRemoteAgentServer(
   const dispatched = new Map<object, Promise<void>>();
   const answered = new WeakMap<object, () => void>();
 
+  /** Set once close starts: a request not dispatched by then is answered before it runs. */
+  let draining = false;
+
   app.addHook('preClose', async () => {
-    // Fastify runs this before it closes the connections, so no answer is cut.
-    await Promise.all(dispatched.values());
+    draining = true;
+    // Fastify runs this before it closes the connections, so no answer is cut. A request that
+    // was dispatched while an earlier one drained is waited for too.
+    while (dispatched.size > 0) await Promise.all(dispatched.values());
     gate.destroyLingering();
   });
 
@@ -154,16 +159,22 @@ export async function createRemoteAgentServer(
   // The body is in: from here the operation runs, and close waits for its answer.
   app.addHook('preHandler', async (request, reply) => {
     if (!callers.has(request)) return;
+    // Its operation has not run, so the client may retry it on the next daemon.
+    if (draining) throw notReady({ stopping: () => true });
     let done!: () => void;
     const promise = new Promise<void>((resolve) => (done = resolve));
+    const { socket } = request.raw;
+    // Both listeners go once the request is answered, so a keep-alive connection keeps none.
     const finish = () => {
+      reply.raw.removeListener('close', finish);
+      socket.removeListener('close', finish);
       dispatched.delete(request);
       done();
     };
     answered.set(request, finish);
     dispatched.set(request, promise);
     reply.raw.once('close', finish);
-    request.raw.socket.once('close', finish);
+    socket.once('close', finish);
   });
 
   app.addHook('onResponse', (request, reply, done) => {
