@@ -4,11 +4,12 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
 
 1. Read the state once: `pnpm ci:status <N>`; exit codes and the superseded rule in `AGENTS.md`,
    Reading a red CI run.
-2. Tell a cancel from a failure:
-   - Exit 4, or a job `cancelled`: a cancel. A body edit never cancels a running code run
+2. Tell a cancel from a failure, in the run of the `ci` workflow; its `ci-ok` is the required
+   check, and `ci:status` also lists other workflows on the head, such as `nightly-tests`:
+   - A job `cancelled`: a cancel. A body edit never cancels a running code run
      (`concurrency`, `.github/workflows/ci.yml`); a job past its `timeout-minutes` also shows
      `cancelled` (`stand`: 10).
-   - Exit 1 whose only failed job is an edit run's `ci-ok`: read its
+   - An edit run whose only failed job is its `ci-ok`: read its
      `ci-ok: code run <id> <job> <conclusion> FAIL` lines. The reused code run, listed as
      superseded, still decides it: a `cancelled` conclusion is a cancel, any other a failure.
      Find the job id as `databaseId` in `gh run view <id> --json jobs`, then read the job with
@@ -30,6 +31,9 @@ Use on a Dev turn whose reason names `checks_red`, with the PR already open. Ste
    - A code job failed or was cancelled again: go to step 3; a repeated failure stands, and an
      edit-run rerun would only repeat the red.
    - No edit run reused it: the code rerun alone decides; rerun nothing else.
+   - An edit run's `ci-ok` failed with no line that names a code job, such as
+     `ci-ok: code run lookup failed`: its own infrastructure failed, so rerun only the edit run,
+     as a whole.
 5. A `pr-title`, `guardrails` or `acceptance-gates` failure -> fix the title or body as `gitflow`
    says; a rerun replays the old event payload and cannot clear it.
 6. While a rerun goes, keep the Board turn and do not `board wait`
