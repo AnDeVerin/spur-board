@@ -248,18 +248,20 @@ How the Board reads the answer:
 - An error answer has the body `{"error": "<text>"}`; the Board keeps its first 200 characters
   as the delivery error.
 - An unknown session answers `404` with an `error` that starts with `Session not found`.
-- A ring to a session that has ended, answered with a retried status such as `409`: once a poll
-  has stored the end, the ring is dropped with no operator item, and its notification goes to
-  the task's next live worker, or waits for one.
-- The same ring answered with a final `4xx`: it ends at once with an operator item. When the task
-  later has another live worker that is not busy, the series rings that worker from ring 1 and
-  clears the item.
+- A worker's turn or block ring to a session that has ended, answered with a retried status such
+  as `409`: once a poll has stored the end, the ring is dropped with no operator item, and its
+  notification goes to the task's next live worker, or waits for one.
+- A worker's turn or block ring answered with a final `4xx`: it ends at once with an operator
+  item. When the task later has another live worker that is not busy, the series rings that
+  worker from ring 1 and clears the item.
 - A worker ring still picks a session that the list shows with `status: completed`: for it that
   session has not ended. A retried answer is retried for the full 30 minutes, then the ring ends
   with an operator item. To end a session, leave it out of the list and answer its detail request
-  (What ends a session, below). Other paths read `completed` as final: the identity lookup of a
-  new id refuses it, and a ring that picks any session of a project, such as the curator's,
-  skips it.
+  (What ends a session, below). Other paths read `completed` as final: the Board refuses every
+  command of the session's agent, local or remote, as an ended session, and a ring that picks
+  any session of a project, such as the curator's, skips it. The
+  [doorbell guide](how-board-works-doorbells.md)'s "completed or killed is not rung" assumes a
+  list that leaves ended sessions out.
 
 The Board holds a ring while the session reads `state: working`, and sends it once the session
 shows another state. A session that reports `status: stopped` with `stopReason: stale_timeout`
