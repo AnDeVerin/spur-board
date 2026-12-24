@@ -181,9 +181,11 @@ listing (see [cli.md](cli.md)) show the open block and whether the answer is sti
 
 - The worker session is alive: in that session, read the inbox and run
   `board inbox ack <entries> --key <key>` for the answer. The ack clears the item.
-- The session has ended: once the session that takes over the task is linked to it, the Board
-  rings that session from ring 1 and clears the item, also when you closed the item first. No
-  session takes over: pass the answer on yourself, then close the item.
+- The session has ended: leave the item open. Once the session that takes over the task is
+  linked to it, the Board rings that session from ring 1 and clears the item. No session takes
+  over: pass the answer on yourself, then close the item.
+- Closing the item ends the answer for good: no later session is rung with it. Close it only
+  when the answer is obsolete.
 - The answer is no longer needed: run `board item close <item> --key <key>`.
 - Spur refused the doorbell: run `board doctor` and fix what `spur.send` reports, for example
   a Spur too old for the send route. Spur was down for over 30 minutes: wait until it answers
