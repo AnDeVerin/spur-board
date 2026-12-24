@@ -181,9 +181,11 @@ listing (see [cli.md](cli.md)) show the open block and whether the answer is sti
 
 - The worker session is alive: in that session, read the inbox and run
   `board inbox ack <entries> --key <key>` for the answer. The ack clears the item.
-- The session has ended: leave the item open. Once the session that takes over the task is
-  linked to it and not busy, the Board rings that session from ring 1 and clears the item. No
-  session takes over: pass the answer on yourself, then close the item.
+- The session has ended: for an answer on a task, leave the item open. Once the session that
+  takes over the task is linked to it and not busy, the Board rings that session from ring 1
+  and clears the item. No session takes over: pass the answer on yourself, then close the
+  item. For an answer on a project-level block, pass the answer on yourself, then close the
+  item.
 - Closing the item ends the answer for good: no later session is rung with it. Close it only
   when the answer is obsolete.
 - The answer is no longer needed: run `board item close <item> --key <key>`.
