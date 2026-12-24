@@ -256,7 +256,9 @@ How the Board reads the answer:
   worker from ring 1 and clears the item.
 - A worker ring still picks a session that the list shows with `status: completed`: for it that
   session has not ended. A retried answer is retried for the full 30 minutes, then the ring ends
-  with an operator item. To end a session, leave it out of the list and answer its detail request
+  with an operator item; a refused token (`401` or `403` with `auth: token`) restarts that window
+  on each refusal, so the ring stays pending with no item, and a send refusal does not make the
+  provider blind. To end a session, leave it out of the list and answer its detail request
   (What ends a session, below). Other paths read `completed` as final: the Board refuses every
   command of the session's agent, local or remote, as an ended session, and a ring that picks
   any session of a project, such as the curator's, skips it. The
@@ -322,11 +324,12 @@ x-board-version: 2.0.1
   request, links the session when exactly one task matches: as the worker when the task has no
   worker, otherwise as other.
 - A session of an `orchestrator` project links as other, never as the worker.
-- "When the task has no worker" counts the link of a worker that has ended too. After a worker
-  ends, a new session becomes the worker only by its `board-worker` link, not by its branch or
-  pull request, until
-  `board unlink <task> --session <id> --reason <value> --key <key>` removes the ended worker's
-  link.
+- "When the task has no worker" counts the link of a worker that has ended too, so a new session
+  that links by its branch or pull request while that link stands links as other, and a link
+  keeps its first role: a later `board-worker` label, `board unlink` of the ended worker or
+  `board link` of the new session does not make it the worker. To get a new worker, give the new
+  session its `board-worker` link before it first links, or remove the ended worker's link with
+  `board unlink <task> --session <id> --reason <value> --key <key>` before then.
 - The full rules, roles and order: [session links](configuration.md#session-links).
 
 ## Identity
