@@ -45,8 +45,9 @@ Step numbers are the Loop steps in `references/gates.md`.
   lists the acceptance-gates job as the only counted failed job, the ci run is completed, and
   `gh run view <its ci run id> --log-failed` once shows `ci-ok: acceptance-gates failure FAIL`
   and no other `ci-ok: ... FAIL` line except `ci-ok: FAIL`; otherwise wait for the next
-  notification. `ci:status` neither counts ci-ok nor prints its log, `--log-failed` prints nothing
-  for an unfinished run, and on a PR edit ci-ok also carries the reused code run's failures.
+  notification. `ci:status` counts ci-ok and prints its log only when ci-ok fails alone,
+  `--log-failed` prints nothing for an unfinished run, and on a PR edit ci-ok also carries the
+  reused code run's failures.
   Otherwise, per gate, `<passed head>` is the head of its last tester PASS or designer APPROVED,
   never a FAIL or CHANGES_REQUESTED head. No passed head, or
   `git diff --no-renames --name-only <passed head>..HEAD` (as CI) has a path under
