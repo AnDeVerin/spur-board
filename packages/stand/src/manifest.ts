@@ -35,6 +35,8 @@ export const standManifest = z.strictObject({
   webUrl: z.url().optional(),
   /** The loopback listener for integration tokens; its port changes with every daemon start. */
   integrationsUrl: z.url().optional(),
+  /** The loopback listener for agents on another machine, when the scenario turns it on. */
+  remoteAgentsUrl: z.url().optional(),
   controlUrl: z.url(),
   controlToken: z.string().min(1),
   tokenPath: z.string().min(1),
