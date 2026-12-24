@@ -29,7 +29,7 @@ checks, rebasing): work holding the turn, so a stall reaches the operator; a wai
 Not on what the Board watches (CI runs in any state, reviews, approvals, mergeability, merges):
 submit the head and stop; red checks or other needs bring a new Dev turn.
 If your next step needs it (you merge, or shadow mode), wait for it.
-Rerun of a red check with `checksGate` at `dev`:
+Rerun of a red check on a Dev turn:
 [keep the turn](references/how-board-works-waits.md#a-red-check-and-its-rerun).
 A person's answer to your question in the task's PR is not that: hold (below).
 Keyed `board wait <turn> --for <min> --reason <text>`; a ring wakes you.

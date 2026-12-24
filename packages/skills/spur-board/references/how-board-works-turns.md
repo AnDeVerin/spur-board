@@ -120,7 +120,7 @@ Dev turn opens at once; a pending submit opens nothing until a poll confirms it.
 `checks_pending` (`checksGate` at `dev`), `mergeable_unknown` or `comment_history_incomplete`
 left, the task waits in Dev with no turn.
 
-Rerun of a red check with `checksGate` at `dev`:
+Rerun of a red check on a Dev turn:
 [A red check and its rerun](how-board-works-waits.md#a-red-check-and-its-rerun).
 
 `returned` stays on every turn of its Dev visit, also after its block closed `done`.
