@@ -364,7 +364,8 @@ remoteAgents:
   npm, and no `flock`, systemd or `config.yaml`. Without `config.yaml` it sends no skill reload
   request; with `BOARD_DAEMON_URL` set it prints one line on stderr saying the sessions were not
   asked. To tell a running agent what changed, read the install stamp of each copy: the files
-  whose `changedIn` equals its `version` changed in that install
+  whose `changedAt` equals its `installedAt` changed in that install, every file on a first
+  install; `changedIn` names the release that last changed each file
   ([`sessions.stale`](../TROUBLESHOOTING.md#sessionsstale)).
 - The provider publishes the `board-worker` and `pr` links of the session itself, through its
   session list, as for any session it runs ([linking](#linking-a-session-to-a-task)).

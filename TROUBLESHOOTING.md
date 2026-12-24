@@ -208,9 +208,11 @@ in which version, so an install that only changes the version flags no session. 
 `installedAt` of that install, and `files`, keyed by path relative to the copy, where each file
 has its `sha256`, `changedAt` and `changedIn`. A file whose hash matches the copy the install
 replaced keeps its old `changedAt` and `changedIn`; any other file takes the time and version of
-this install. So the files whose `changedIn` equals `version` are the ones that install changed,
-and a first install marks every file. A stamp written before 0.116.1 has no `files`: treat
-every file in that copy as changed. A session does not reload new skill files on its own. When
+this install. So the files whose `changedAt` equals `installedAt` are the ones that install
+changed, and a first install marks every file. `changedIn` names the release that last changed
+the file, so after a rollback or a reinstall it need not equal `version`. A stamp written before
+0.116.1 has no `files`: treat every file in that copy as changed. A session does not reload new
+skill files on its own. When
 an install on a machine with `config.yaml` changes the version, `board skills install` asks the
 daemon to message each live session of a configured project that has a file changed
 after the session was first seen or after its last delivered reload message. The message names
