@@ -26,7 +26,9 @@ administrators of the host, who can read and change any of its files. A report t
 one of the limits below is not a vulnerability; a way around a guarantee below is.
 
 - **Single-user host.** One operator runs one daemon under their own OS account. The daemon,
-  the CLI, the MCP server and every agent session the board serves run as that user.
+  the CLI, the MCP server and every agent session the board serves run as that user. The one
+  exception is an agent of a session provider's session on another machine, served only with
+  `remoteAgents.port` set: see [Optional remote agents listener](#optional-remote-agents-listener).
 - **Agent API.** The daemon listens on `127.0.0.1` (port 4777 by default, set by
   `http.port`) and has no option to bind another address. It refuses a request whose `Host`
   header is not `127.0.0.1:<port>`, and any request that carries an `Origin` header, so a web

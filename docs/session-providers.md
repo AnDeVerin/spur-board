@@ -309,8 +309,10 @@ remoteAgents:
   `secrets.env` and in its own store, named as the token: source `my-remote` reads
   `SESSION_SOURCE_AGENT_SECRET_MY_REMOTE`. It is at least 32 characters with no whitespace and
   differs from `SESSION_SOURCE_TOKEN_<NAME>`. Without a usable one the source has no remote
-  agents, and the daemon logs `remote agent secret unusable` at start with the key and the
-  reason, never the value. The Board reads it at start; a new secret needs a restart.
+  agents: its credentials get the one `403 forbidden` answer below. A missing key is not logged.
+  With `remoteAgents.port` set, a key that is set but unusable makes the daemon log
+  `remote agent secret unusable` at start with the key and the reason, never the value. The
+  Board reads it at start; a new secret needs a restart.
 - The credential of session `<id>` is `sbra_<id>.<mac>`. `<id>` is the whole session id,
   `idPrefix` included. `<mac>` is HMAC-SHA256 with the UTF-8 bytes of the secret as the key and
   the UTF-8 bytes of `<id>` as the message, with no prefix, `sbra_` or newline, encoded as
