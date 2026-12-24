@@ -356,6 +356,13 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
     });
   }
 
+  /** A session provider's raw state for the ring hold; Spur's batch stays without it. */
+  function reported(wire: SessionWire): { reportedState?: SessionFacts['health'] } {
+    return id === SPUR_SOURCE_ID
+      ? {}
+      : { reportedState: sessionFactsSchema.shape.health.parse(wire.state) };
+  }
+
   return {
     id,
     intervalMs: options.intervalMs,
@@ -471,7 +478,11 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
       for (const wire of listed) {
         const state = smooth(wire, observedAt, previous.get(wire.id));
         next.set(wire.id, state);
-        items.push({ kind: 'session', facts: facts(wire, observedAt, state, null) });
+        items.push({
+          kind: 'session',
+          facts: facts(wire, observedAt, state, null),
+          ...reported(wire),
+        });
       }
       for (const wire of detail.values()) {
         if (wire === null) continue;
@@ -482,6 +493,7 @@ export function createSpurAdapter(options: SpurAdapterOptions): Adapter {
         items.push({
           kind: 'session',
           facts: facts(wire, observedAt, state, endReason),
+          ...reported(wire),
         });
       }
       // A requested session is ok only when an accepted list entry or detail answer carries it.
