@@ -112,6 +112,30 @@ The token does not protect the Board from a process that can reach the web liste
 has no login, so such a process acts as the operator. Do not run an integration where it can
 connect to `web.port` without authentication.
 
+### Optional remote agents listener
+
+Off by default. Setting `remoteAgents.port` starts a separate listener on `remoteAgents.bind`,
+`127.0.0.1` by default, for agents of session provider sessions on another machine. It serves the
+catalog schema and every operation, each to the agent of the one session its credential proves,
+with that session's grants; every other route answers `not_found`. The credential is
+`sbra_<session id>.<mac>`, an HMAC-SHA256 of the session id under the provider's
+`SESSION_SOURCE_AGENT_SECRET_<NAME>` from `secrets.env`. It works on this listener only, and the
+listener refuses `x-board-session`, operator tokens and integration tokens. `Host`, `Origin` and
+JSON checks are those of the integration listener, with `remoteAgents.hosts`.
+
+The credential is as strong as the provider's secret and lasts as long as its session: anyone
+who holds it acts as that agent until the session ends. A provider keeps it in the worker's
+environment only and stops the worker before it reports the session ended. The listener serves
+plain HTTP: keep it on `127.0.0.1` and reach it through an SSH tunnel or another encrypted
+forward, or bind the address of one trusted network only. `board doctor` warns about any bind
+that is not loopback.
+
+The listener caps connections, slow headers, body size, requests and concurrent requests per
+session, and refused credentials per client address (`remoteAgents.limits`). The connection cap
+is shared by all sessions, so one agent behind a tunnel can fill it until its connections close;
+raise `remoteAgents.limits.connections` (up to 1024) for many agents. No timer or limit cuts an
+operation that has started, and shutdown waits for it.
+
 ### Other OS users on the same host
 
 This subsection is about unprivileged users; root is out of scope. Another local user can

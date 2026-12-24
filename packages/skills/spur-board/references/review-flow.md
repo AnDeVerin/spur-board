@@ -10,7 +10,8 @@ your reviewer posts the review there. Rules of the rounds:
 On start and on each ring, read `board inbox`, then for each `agent-review` turn, in this order:
 
 1. Take it. A turn whose `taken` is null: keyed `board inbox ack <entries>`. Your own (`taken.by`
-   is `agent:<project>/$SPUR_SESSION`) needs no ack. Leave a turn held by a live session: your
+   is `agent:<project>/$SPUR_SESSION`, or `agent:<project>/<id>` for the session id `<id>` in a
+   remote agent credential `sbra_<id>.<mac>`) needs no ack. Leave a turn held by a live session: your
    ack would take it from them. A turn whose holder session has ended stays taken, and the
    operator gets an item for it; a session of your Spur project started as the replacement
    retakes it with the same keyed ack.
