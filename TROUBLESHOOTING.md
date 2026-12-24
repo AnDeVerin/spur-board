@@ -203,9 +203,16 @@ first, then rerun.
 Lists live Spur sessions whose `SPUR_PROJECT` is a configured `spurProjects` name and that
 started before the `spur-board` skill files last changed; sessions of other projects, or with no
 project, are left out. Each install stamp records, per file, when its content last changed and
-in which version, so an install that only changes the version flags no session. A session does
-not reload new skill files on its own. When an install changes the version, `board skills install`
-asks the daemon to message each live session of a configured project that has a file changed
+in which version, so an install that only changes the version flags no session. The stamp is
+`.spur-board-install.json` at the top of each installed copy. It holds `version` and
+`installedAt` of that install, and `files`, keyed by path relative to the copy, where each file
+has its `sha256`, `changedAt` and `changedIn`. A file whose hash matches the copy the install
+replaced keeps its old `changedAt` and `changedIn`; any other file takes the time and version of
+this install. So the files whose `changedIn` equals `version` are the ones that install changed,
+and a first install marks every file. A stamp written before 0.116.1 has no `files`: treat
+every file in that copy as changed. A session does not reload new skill files on its own. When
+an install on a machine with `config.yaml` changes the version, `board skills install` asks the
+daemon to message each live session of a configured project that has a file changed
 after the session was first seen or after its last delivered reload message. The message names
 only those files, `SKILL.md` first; with more than six it asks for `SKILL.md` and every file in
 the `references/` folder. A session already told about every change gets no message, and the next
