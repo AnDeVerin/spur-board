@@ -21,7 +21,8 @@ One issue, one branch, one PR. Explain why in the PR body.
   surfaces: `developer`, Docs.
 - Leave the session marker out of commits and PR titles.
 - Run `pnpm check` before opening the PR as `AGENTS.md` requires; use it again when a wider local
-  check is needed. Never wait for or poll remote CI.
+  check is needed. Never wait for or poll remote CI, except to watch a rerun you started on an
+  open PR (`.agents/skills/testing-and-ci/references/red-check.md`).
 - The pre-push hook checks the refs being pushed: changed-file format and lint plus types and unit
   tests for changed packages (all packages for shared root changes). Push only the checked-out
   HEAD. CI runs `check:full`, including startup and process tests.

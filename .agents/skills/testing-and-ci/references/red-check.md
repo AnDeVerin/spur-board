@@ -1,0 +1,36 @@
+# A red or cancelled check on an open PR
+
+Use on a Dev turn whose reason names `checks_red`, with the PR already open. Steps in order.
+
+1. Read the state once: `pnpm ci:status <N>`; exit codes and the superseded rule in `AGENTS.md`,
+   Reading a red CI run.
+2. Tell a cancel from a failure:
+   - Exit 4, or a job `cancelled`: a cancel. A body edit never cancels a running code run
+     (`concurrency`, `.github/workflows/ci.yml`); a job past its `timeout-minutes` also shows
+     `cancelled` (`stand`: 10).
+   - Exit 1 whose only failed job is an edit run's `ci-ok`: read its
+     `ci-ok: code run <id> <job> <conclusion> FAIL` lines. The reused code run, listed as
+     superseded, still decides it; read its failed job with
+     `gh run view --job <job-id> --log-failed`.
+   - Any other failed job: a failure.
+3. A failure in code or tests -> reproduce with the printed `repro:` command and fix it (step 7).
+4. A cancel or infrastructure failure -> `gh run rerun <code-run-id> --failed`, on the run whose
+   code job failed.
+   - An edit run reused that code run (its `ci-ok` lines name it in step 2): wait until the code
+     rerun has finished, then rerun the latest edit run `ci:status` reports, once and as a whole:
+     `gh run rerun <edit-run-id>`. Its `ci-ok` judged the code run only once (`okCommand`,
+     `scripts/ci.ts`).
+   - No edit run reused it: the code rerun alone decides; rerun nothing else.
+5. A `pr-title`, `guardrails` or `acceptance-gates` failure -> fix the title or body as `gitflow`
+   says; a rerun replays the old event payload and cannot clear it.
+6. While a rerun goes, keep the Board turn and do not `board wait`
+   (`packages/skills/spur-board/references/how-board-works-waits.md`, A red check and its rerun).
+   - Collect and answer new reviews and threads with `pr-comments-fix`.
+   - Watch the rerun yourself, at most once a minute: `gh run watch <run-id> -i 60` in the
+     background, or `gh run view <run-id> --json status,conclusion`.
+7. Commit every fix made meanwhile and push once; time the body edit as `gitflow`, Commits, says.
+   After a push, the Board skill's rule for a pushed head applies.
+8. No push: submit once `pnpm ci:status <N>` reports neither a failure nor a cancel and the `dev`
+   entry of `why.gates` in `board task <task> --refresh --why` has no `checks_red` condition.
+   Read that entry, not the turn's own reason
+   (`packages/skills/spur-board/references/how-board-works-waits.md`, same section).
