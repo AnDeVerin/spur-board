@@ -6,6 +6,7 @@ import {
   SPUR_MIN_VERSION,
   configSchema,
   doctorReportSchema,
+  sessionSourceTokenKey,
   type DoctorCheck,
 } from '@spur-board/contracts';
 import { openStore, type Store } from '@spur-board/core';
@@ -236,9 +237,107 @@ describe('provider doctor checks', () => {
     ]?.fix;
     expect(fix?.length ?? 0).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
     expect(fix).toBe(
-      "The provider refused the token: make the key's value match the provider's token, then restart the board: r1 (SESSION_SOURCE_TOKEN_R1), and 2 more. Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: m1 (SESSION_SOURCE_TOKEN_M1 is not set in secrets.env), and 2 more.",
+      "Token refused; make the key's value match the provider's token: r1 (SESSION_SOURCE_TOKEN_R1), r2 (SESSION_SOURCE_TOKEN_R2), and 1 more. Fix secrets.env, then restart the board: m1 (SESSION_SOURCE_TOKEN_M1 is not set in secrets.env), m2 (SESSION_SOURCE_TOKEN_M2 is not set in secrets.env), and 1 more.",
     );
     expect(fix).not.toContain(TOKEN_A);
+  });
+
+  // Each missing kind: no key, a short key, a key with whitespace; `refused` sources answer 401.
+  const MISSING = {
+    unset: undefined,
+    short: 'short-secret-value',
+    space: `${'w'.repeat(20)} ${'w'.repeat(20)}`,
+  } as const;
+  type Missing = keyof typeof MISSING;
+  const many = (prefix: string, kind: Missing): [string, Missing][] =>
+    [1, 2, 3, 4].map((i) => [`${prefix}-${String(i)}`, kind]);
+  const kinds = Object.keys(MISSING) as Missing[];
+  it.each([
+    { label: 'refused only', refused: ['provider'], missing: [] },
+    ...kinds.map((kind) => ({ label: `${kind} only`, refused: [], missing: [['far-away', kind]] })),
+    ...kinds.map((kind) => ({
+      label: `refused + ${kind}`,
+      refused: ['provider'],
+      missing: [['far-away', kind]],
+    })),
+    ...kinds.map((kind) => ({
+      label: `remote-east refused + remote-west ${kind}`,
+      refused: ['remote-east'],
+      missing: [['remote-west', kind]],
+    })),
+    ...kinds.map((kind) => ({
+      label: `many refused + many ${kind}`,
+      refused: ['remote-a', 'remote-b', 'remote-c', 'remote-d'],
+      missing: many('remote-m', kind),
+    })),
+    {
+      label: 'many refused + mixed missing',
+      refused: ['remote-a', 'remote-b', 'remote-c'],
+      missing: [
+        ['remote-x', 'short'],
+        ['remote-y', 'space'],
+        ['remote-z', 'unset'],
+      ],
+    },
+  ] as { label: string; refused: string[]; missing: [string, Missing][] }[])(
+    'fits and names each token case: $label',
+    async ({ refused, missing }) => {
+      const names = [...refused, ...missing.map(([name]) => name)];
+      const sources = names.map((name, i) => ({
+        name,
+        baseUrl: `http://127.0.0.1:${String(4500 + i)}`,
+        idPrefix: `${name}-`,
+      }));
+      const secrets: Record<string, string> = {};
+      for (const name of refused) secrets[sessionSourceTokenKey(name)] = TOKEN_A;
+      for (const [name, kind] of missing) {
+        const value = MISSING[kind];
+        if (value !== undefined) secrets[sessionSourceTokenKey(name)] = value;
+      }
+      const { fetcher } = providerFetch((_host, route) =>
+        route === 'sessions' ? new Response(null, { status: 401 }) : null,
+      );
+      const fix = byId(await providerChecks(context(sources, secrets), fetcher, 5_000))[
+        'provider.token'
+      ]?.fix;
+      expect(fix?.length ?? Infinity).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
+      if (refused.length > 0)
+        expect(
+          refused.some((name) => fix?.includes(`${name} (${sessionSourceTokenKey(name)})`)),
+        ).toBe(true);
+      if (missing.length > 0)
+        expect(
+          missing.some(([name]) => fix?.includes(`${name} (${sessionSourceTokenKey(name)} `)),
+        ).toBe(true);
+      for (const secret of [TOKEN_A, ...Object.values(MISSING)]) {
+        if (secret === undefined) continue;
+        for (let at = 0; at + 8 <= secret.length; at++)
+          expect(fix).not.toContain(secret.slice(at, at + 8));
+      }
+    },
+  );
+
+  it('names a short key beside a refused source with long names (#1123 review)', async () => {
+    const sources = ['remote-east', 'remote-west'].map((name, i) => ({
+      name,
+      baseUrl: `http://127.0.0.1:${String(4600 + i)}`,
+      idPrefix: `${name}-`,
+    }));
+    const { fetcher } = providerFetch((host, route) =>
+      host === '127.0.0.1:4600' && route === 'sessions'
+        ? new Response(null, { status: 401 })
+        : null,
+    );
+    const secrets = {
+      SESSION_SOURCE_TOKEN_REMOTE_EAST: TOKEN_A,
+      SESSION_SOURCE_TOKEN_REMOTE_WEST: 'short-secret-value',
+    };
+    const fix = byId(await providerChecks(context(sources, secrets), fetcher, 5_000))[
+      'provider.token'
+    ]?.fix;
+    expect(fix).toBe(
+      "Token refused; make the key's value match the provider's token: remote-east (SESSION_SOURCE_TOKEN_REMOTE_EAST). Fix secrets.env, then restart the board: remote-west (SESSION_SOURCE_TOKEN_REMOTE_WEST in secrets.env is shorter than 32 characters).",
+    );
   });
 
   it('sends nothing to Spur and no token to a source with auth none', async () => {

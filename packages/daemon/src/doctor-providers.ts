@@ -195,8 +195,8 @@ function tokenCheck(findings: readonly ProviderFinding[]): Check {
       token?.refused === refused ? [`${name} (${token.entry})`] : [],
     );
   const groups = [
-    { lead: TOKEN_REFUSED_LEAD, names: entries(true) },
-    { lead: TOKEN_MISSING_LEAD, names: entries(false) },
+    { lead: TOKEN_REFUSED_LEAD, short: TOKEN_REFUSED_SHORT, names: entries(true) },
+    { lead: TOKEN_MISSING_LEAD, short: TOKEN_MISSING_SHORT, names: entries(false) },
   ].filter(({ names }) => names.length > 0);
   if (groups.length === 0) {
     return { id: 'provider.token', status: 'pass', blocking: false, fix: null };
@@ -208,36 +208,52 @@ const TOKEN_REFUSED_LEAD =
   "The provider refused the token: make the key's value match the provider's token, then restart the board: ";
 const TOKEN_MISSING_LEAD =
   'Fix secrets.env, then restart the board. Set the key, 32+ characters, no whitespace: ';
+/** The leads when the full ones leave no room; each missing-key entry already says why. */
+const TOKEN_REFUSED_SHORT = "Token refused; make the key's value match the provider's token: ";
+const TOKEN_MISSING_SHORT = 'Fix secrets.env, then restart the board: ';
 
 /** A warning `lead` + the names, as many as fit in `DOCTOR_FIX_MAX`, then "and N more". */
 function fitted(id: string, names: readonly string[], lead: string): Check {
   return fittedGroups(id, [{ lead, names }]);
 }
 
+interface FixGroup {
+  lead: string;
+  /** The lead to use when the full leads do not fit; `lead` without one. */
+  short?: string;
+  names: readonly string[];
+}
+
 /**
- * A warning of each group's `lead` + its names, the groups joined by a space. While the fix is
- * over `DOCTOR_FIX_MAX`, the group listing the most names, the later one on a tie,
- * drops its last name for "and N more".
+ * A warning of each group's lead + its names, the groups joined by a space, within
+ * `DOCTOR_FIX_MAX`. It tries the full leads, then the short ones; then, with the short leads,
+ * the group listing the most names, the later one on a tie, drops its last name for "and N more":
+ * first while some group lists more than one name, so each group keeps a name while it can.
  */
-function fittedGroups(
-  id: string,
-  groups: readonly { lead: string; names: readonly string[] }[],
-): Check {
+function fittedGroups(id: string, groups: readonly FixGroup[]): Check {
+  const render = (short: boolean, kept: readonly number[]) =>
+    groups
+      .map(({ lead, short: brief, names }, at) => {
+        const shown = kept[at] ?? 0;
+        const more = names.length - shown;
+        const listed = names.slice(0, shown).join(', ');
+        const tail = more === 0 ? '.' : `${shown > 0 ? ', ' : ''}and ${String(more)} more.`;
+        return `${short ? (brief ?? lead) : lead}${listed}${tail}`;
+      })
+      .join(' ');
+  const warning = (fix: string): Check => ({ id, status: 'warning', blocking: false, fix });
   const kept = groups.map(({ names }) => names.length);
-  for (;;) {
-    const parts = groups.map(({ lead, names }, at) => {
-      const shown = kept[at] ?? 0;
-      const more = names.length - shown;
-      const listed = names.slice(0, shown).join(', ');
-      const tail = more === 0 ? '.' : `${shown > 0 ? ', ' : ''}and ${String(more)} more.`;
-      return `${lead}${listed}${tail}`;
-    });
-    const fix = parts.join(' ');
-    if (fix.length <= DOCTOR_FIX_MAX) return { id, status: 'warning', blocking: false, fix };
-    const most = Math.max(...kept);
-    if (most === 0) break;
-    kept[kept.lastIndexOf(most)] = most - 1;
+  const full = render(false, kept);
+  if (full.length <= DOCTOR_FIX_MAX) return warning(full);
+  for (const floor of [1, 0]) {
+    for (;;) {
+      const fix = render(true, kept);
+      if (fix.length <= DOCTOR_FIX_MAX) return warning(fix);
+      const most = Math.max(...kept);
+      if (most <= floor) break;
+      kept[kept.lastIndexOf(most)] = most - 1;
+    }
   }
-  const leads = groups.map(({ lead }) => lead).join(' ');
-  return { id, status: 'warning', blocking: false, fix: leads.slice(0, DOCTOR_FIX_MAX) };
+  const leads = groups.map(({ lead, short }) => short ?? lead).join(' ');
+  return warning(leads.slice(0, DOCTOR_FIX_MAX));
 }
