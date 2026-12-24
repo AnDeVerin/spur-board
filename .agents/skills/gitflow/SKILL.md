@@ -26,8 +26,8 @@ One issue, one branch, one PR. Explain why in the PR body.
   tests for changed packages (all packages for shared root changes). Push only the checked-out
   HEAD. CI runs `check:full`, including startup and process tests.
 - Edit an open PR's body before a push or after its code run has finished, never while it runs:
-  the edit run waits and takes that run's result as it ends, so a code job not green there
-  keeps `ci-ok` red until both are rerun. UI commits: before the push, set `## Acceptance gates`
+  the edit run waits and its `ci-ok` takes that run's code-job verdict as it ends; a red one:
+  `AGENTS.md`, Reading a red CI run. UI commits: before the push, set `## Acceptance gates`
   lines only to a passed head or the placeholder; `n/a` only once the new head's code run has
   finished: CI accepts `n/a` unchecked, on any head. The edit run on the old head does not count.
   Push refused -> restore the old lines: the edit run checks the published head.
