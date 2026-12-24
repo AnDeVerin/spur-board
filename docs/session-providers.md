@@ -62,7 +62,7 @@ probes. Calls to Spur carry no such header.
 - A `401` or `403` on a poll makes the provider blind with reason `auth`; the Board reads it
   again after `sources.authRetryMs`. On a send the ring is retried (below).
 - A poll reads the feed first, then the list, then the details, so a provider that refuses the
-  token sees the refusal first on the feed request.
+  token refuses it first on the feed request.
 - On a poll, a `403` with `Retry-After` or `x-ratelimit-remaining: 0` is a rate limit, like a
   `429`, not a refused token: the provider does not go blind with reason `auth`. On a send every
   `403` with `auth: token` counts as a refused token.
@@ -324,7 +324,9 @@ x-board-version: 2.0.1
 - A session of an `orchestrator` project links as other, never as the worker.
 - "When the task has no worker" counts the link of a worker that has ended too. After a worker
   ends, a new session becomes the worker only by its `board-worker` link, not by its branch or
-  pull request.
+  pull request, until
+  `board unlink <task> --session <id> --reason <value> --key <key>` removes the ended worker's
+  link.
 - The full rules, roles and order: [session links](configuration.md#session-links).
 
 ## Identity
