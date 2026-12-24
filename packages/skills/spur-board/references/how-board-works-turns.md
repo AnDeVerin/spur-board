@@ -12,8 +12,9 @@ Only the acknowledging session may submit or return: keyed
 shadow mode, use keyed `board submit <task> <sha>`.
 Outside Dev, a task with no linked PR closes the turn with keyed
 `board submit <turn> --reason <text>`, no SHA.
-Unseen heads answer `pending`: that submit is final; do not resubmit or raise a
-block. Confirm timeout: `projects[].dispatcher.submitConfirmMs`.
+Unseen heads, and outside Done a head GitHub still shows from before your push,
+answer `pending`: that submit is final; do not resubmit or raise a block.
+Old head past `projects[].dispatcher.submitConfirmMs`: `head_mismatch`.
 A submit reads the PR, its review threads included, from GitHub itself. When GitHub does not
 answer in time and the Board's last poll confirms the head, the submit counts with that poll's
 threads: one more Dev turn can hand a review whose threads you already resolved; submit the

@@ -937,7 +937,8 @@ function exhaustedItemKey(n: Pick<Notification, 'kind' | 'source_key'>): string 
 
 /**
  * Restart an exhausted, unacknowledged ring series at `at`. The recipient and last row stay, so
- * the next reconcile rings the same session under the next series key.
+ * the next reconcile rings the same session under the next series key. A worker series restarts
+ * by itself only when another session becomes its recipient (`restartsExhausted`).
  */
 export async function restartNotification(trx: Trx, sourceKey: string, at: Date): Promise<void> {
   const restarted = await trx
@@ -1292,8 +1293,10 @@ async function ringText(
 }
 
 /**
- * Notifications reconcile looks at: unacked, not exhausted, due, on a task not archived or on a
- * project-level block, and not held by a course check (`courseHold`).
+ * Notifications reconcile looks at: unacked, due, on a task not archived or on a project-level
+ * block, and not held by a course check (`courseHold`); not exhausted, or an exhausted worker
+ * turn, block or task-level answer that a new recipient may restart (`restartsExhausted`). An
+ * answer whose exhaustion item the operator closed (its `dismissal` row) is over and stays out.
  */
 function dueNotifications(db: Trx, at: Date) {
   // Archive cancels unsent rings (`archiveTask`); ringing again before `task.add` would undo that.
@@ -1302,7 +1305,32 @@ function dueNotifications(db: Trx, at: Date) {
     .leftJoin('task', 'task.id', 'notification.task_id')
     .where((eb) => eb.or([eb('task.id', 'is', null), eb('task.membership', '!=', 'archived')]))
     .where('notification.acked_at', 'is', null)
-    .where('notification.exhausted_at', 'is', null)
+    .where((eb) =>
+      eb.or([
+        eb('notification.exhausted_at', 'is', null),
+        eb.and([
+          eb('notification.role', '=', 'worker'),
+          eb('notification.kind', 'in', ['block', 'turn', 'answer']),
+          eb('notification.task_id', 'is not', null),
+          eb('notification.recipient_session', 'is not', null),
+          eb.or([
+            eb('notification.kind', '!=', 'answer'),
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom('dismissal')
+                  .select('dismissal.item_key')
+                  .where(
+                    'dismissal.item_key',
+                    '=',
+                    sql<string>`'answer_undelivered:' || ${sql.ref('notification.source_key')}`,
+                  ),
+              ),
+            ),
+          ]),
+        ]),
+      ]),
+    )
     .where('notification.next_at', '<=', at.toISOString())
     .where((eb) => eb.not(courseHold(eb)));
 }
@@ -1310,12 +1338,77 @@ function dueNotifications(db: Trx, at: Date) {
 /**
  * Reconciles due notifications in their own transaction. With none due it opens no transaction;
  * a due notification waiting on a working recipient, an unsent ring or a ring still in the
- * recipient's Spur queue still opens one.
+ * recipient's Spur queue still opens one. An exhausted series opens one only when its recipient
+ * changed (`restartsExhausted`), read here without the write lock.
  */
 export async function reconcileDueDoorbells(store: Store, config: Config, at: Date): Promise<void> {
-  const due = await dueNotifications(store.db, at).select('notification.id').executeTakeFirst();
-  if (due === undefined) return;
+  const ringing = await dueNotifications(store.db, at)
+    .where('notification.exhausted_at', 'is', null)
+    .select('notification.id')
+    .executeTakeFirst();
+  if (ringing === undefined && !(await anyExhaustedRestarts(store.db, at, config))) return;
   await scanTransaction(store, config, (trx) => reconcileDoorbells(trx, at, config));
+}
+
+/** Whether a due exhausted series has a new recipient to restart it. */
+async function anyExhaustedRestarts(db: Trx, at: Date, config: Config): Promise<boolean> {
+  const exhausted = await dueNotifications(db, at)
+    .where('notification.exhausted_at', 'is not', null)
+    .selectAll('notification')
+    .orderBy('notification.id')
+    .execute();
+  for (const n of exhausted) {
+    const session = await selectNotificationRecipient(db, n, config);
+    const next = await restartsExhausted(db, n, session, await keepsRings(db, n), config);
+    if (next !== undefined) return true;
+  }
+  return false;
+}
+
+/** A series for a role resolved by project, an operator ring or a conversation spans sessions. */
+async function keepsRings(trx: Trx, n: Notification): Promise<boolean> {
+  return (
+    resolvedByProject(n.role) || operatorRing(n) || (await conversationTarget(trx, n)) !== null
+  );
+}
+
+/**
+ * The session an exhausted series rings again from ring 1 on, if any: its selected session, when
+ * that is another one than the session it ran out on and can be rung in this pass (not
+ * `recipientHeld`). A busy one leaves the series and its item as they are until it is idle. The
+ * same session rings again only on Retry (`restartNotification`).
+ */
+async function restartsExhausted(
+  trx: Trx,
+  n: Notification,
+  session: Session | undefined,
+  keeps: boolean,
+  config: Config,
+): Promise<Session | undefined> {
+  if (session === undefined || keeps || session.id === n.recipient_session) return undefined;
+  return (await recipientHeld(trx, session, config)) ? undefined : session;
+}
+
+/**
+ * A recipient observed mid-turn is not rung until it stops. A blind source leaves its last health
+ * in the snapshot, so a stored `working` holds nothing while its own source is blind.
+ */
+async function recipientHeld(trx: Trx, session: Session, config: Config): Promise<boolean> {
+  return (
+    recipientBusy(session) &&
+    !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
+  );
+}
+
+/** Clears the open operator item an exhausted series raised, as `system`. */
+async function clearExhaustedItem(trx: Trx, n: Notification, at: Date): Promise<void> {
+  const item = await trx
+    .selectFrom('operator_item')
+    .select('id')
+    .where('item_key', '=', exhaustedItemKey(n))
+    .where('cleared_at', 'is', null)
+    .executeTakeFirst();
+  if (item !== undefined) await clearItem(trx, item.id, at);
 }
 
 /** Reconcile due semantic notifications in the caller's transaction. */
@@ -1326,8 +1419,24 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
     .execute();
   for (const n of due) {
     const session = await selectNotificationRecipient(trx, n, config);
-    const keepsRings =
-      resolvedByProject(n.role) || operatorRing(n) || (await conversationTarget(trx, n)) !== null;
+    const keeps = await keepsRings(trx, n);
+    let recipient = n.recipient_session;
+    let rings = n.rings;
+    let lastOutbox = n.last_outbox_id;
+    if (n.exhausted_at !== null) {
+      // With no session, the same one or a busy one, the exhausted row stays as it is.
+      const next = await restartsExhausted(trx, n, session, keeps, config);
+      if (next === undefined) continue;
+      await trx
+        .updateTable('notification')
+        .set({ exhausted_at: null, rings: 0, recipient_session: next.id, last_outbox_id: null })
+        .where('id', '=', n.id)
+        .execute();
+      await clearExhaustedItem(trx, n, at);
+      recipient = next.id;
+      rings = 0;
+      lastOutbox = null;
+    }
     if (session === undefined) {
       const reason = await noRecipientEnd(trx, n);
       if (reason !== null) {
@@ -1340,22 +1449,14 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       } else if (n.recipient_session !== null) {
         await trx
           .updateTable('notification')
-          .set({ recipient_session: null, rings: keepsRings ? n.rings : 0, last_outbox_id: null })
+          .set({ recipient_session: null, rings: keeps ? n.rings : 0, last_outbox_id: null })
           .where('id', '=', n.id)
           .execute();
       }
       continue;
     }
-    // A recipient observed mid-turn is not rung until it stops. A blind source leaves its last
-    // health in the snapshot, so a stored `working` holds nothing while its own source is blind.
-    if (
-      recipientBusy(session) &&
-      !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
-    )
-      continue;
-    let rings = n.rings;
-    let lastOutbox = n.last_outbox_id;
-    if (session.id !== n.recipient_session) {
+    if (await recipientHeld(trx, session, config)) continue;
+    if (session.id !== recipient) {
       if (lastOutbox !== null) {
         await trx
           .updateTable('outbox')
@@ -1365,7 +1466,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
           .execute();
       }
       // A series for a role resolved by project spans its sessions, so handovers cannot extend it.
-      if (!keepsRings) rings = 0;
+      if (!keeps) rings = 0;
       lastOutbox = null;
       await trx
         .updateTable('notification')
@@ -1585,10 +1686,7 @@ export async function ringStillCurrent(
     .where(courseHold)
     .executeTakeFirst();
   if (held !== undefined) return 'defer';
-  return recipientBusy(session) &&
-    !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
-    ? 'defer'
-    : 'send';
+  return (await recipientHeld(trx, session, config)) ? 'defer' : 'send';
 }
 
 /** The comment of an inbound author ring, named in its `doorbell:comment:<id>:` key. */
@@ -1655,13 +1753,7 @@ export async function acknowledgeNotification(
       .execute();
     if (notice.rings === 0) await releaseAfterCourseNote(trx, notice, input.at);
     await journal(trx, notice, 'doorbell_read', { doorbell: `N${String(notice.id)}` }, input.at);
-    const item = await trx
-      .selectFrom('operator_item')
-      .select('id')
-      .where('item_key', '=', exhaustedItemKey(notice))
-      .where('cleared_at', 'is', null)
-      .executeTakeFirst();
-    if (item !== undefined) await clearItem(trx, item.id, input.at);
+    await clearExhaustedItem(trx, notice, input.at);
   }
   return true;
 }

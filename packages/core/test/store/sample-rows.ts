@@ -128,6 +128,7 @@ export const sampleRows: SampleRows = {
     source_sha: null,
     basis_reason: null,
     tested_source_id: null,
+    stale_head_sha: null,
   },
   turn: {
     id: 1,

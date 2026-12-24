@@ -40,20 +40,22 @@ The numbers are the canonical gate order.
     `Missing: tester - external blocker: <reason>`, no `developer` fix, no rerun; the run goes on.
 12. Design review (UI or `ds/` diff) - `designer` (code) with its inputs in
     `references/runtime.md`, Handoff.
-13. Review - a PR exists: push, and bring its `## Changed checks` section up to date with the
-    developer's output per `gitflow`; when new commits touch a UI file, time the
-    `## Acceptance gates` edit around the push as `gitflow` says. Then `reviewer` with the spec,
-    every `developer` output of the run and `PR: <url> | none`.
+13. Review - a PR exists: push, and as `gitflow` says edit its body
+    only before the push or after its code run has finished: bring `## Changed checks` up to date
+    with the developer's output, and on UI commits set the `## Acceptance gates` lines. Then
+    `reviewer` with the spec, every `developer` output of the run and `PR: <url> | none`.
 14. Validate - `tester` when a modifier asks for it and step 11 did not run, with its `Head:` line
     (`references/runtime.md`, Handoff), recorded right before each spawn.
-15. PR - follow `gitflow`: push, then open the PR or update its body from the spec, the gate
-    outputs and the developer's `Changed checks`. After step 11, Testing gets a `<details>` block
-    with the report table, the screenshot names, the round path relative to the artifacts
-    directory and each `tester` and `designer` (code) verdict as `<verdict> (x<N>) on <sha>`; a
-    prototype or `ds/` API run fills `## Design System decisions` from the `developer` output,
-    and `## Acceptance gates` gets each gate's last passed head, or `n/a` for a gate the task
-    does not use; on an open PR whose new commits touch a UI file, time that edit as `gitflow`
-    says.
+15. PR - follow `gitflow`: no PR -> push, then open it. A PR exists -> push, and edit its body
+    only before the push or after its code run has finished; no new commits since the last push
+    -> `pnpm ci:status <N>` once, exit 3 or a pending job -> one
+    `gh run watch <run id> -i 60` on that run, then edit. Fill the body from the spec, the gate
+    outputs and the developer's `Changed checks`.
+    After step 11, Testing gets a `<details>` block with the report table, the screenshot names,
+    the round path relative to the artifacts directory and each `tester` and `designer` (code)
+    verdict as `<verdict> (x<N>) on <sha>`; a prototype or `ds/` API run fills
+    `## Design System decisions` from the `developer` output, and `## Acceptance gates` gets each
+    gate's last passed head, or `n/a` for a gate the task does not use.
     Skip only without commits or when the issue says no PR.
 16. Close-out - one evidence line per acceptance criterion, taken from a gate output (a reviewer
     Requirements row, a command with its observed result, a tester scenario). Work is committed;
