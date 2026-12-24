@@ -132,13 +132,22 @@ function sideAdvice(
   }
 }
 
+/** The text of `mismatchWarning` without its `warning: ` prefix; for the `--json` error's `advice`. */
+export function mismatchAdvice(
+  verdict: CatalogVerdict,
+  client: string | null,
+  daemon: string | null,
+): string {
+  return `the daemon catalog ${verdict.serverVersion.slice(0, 12)} differs from this CLI's ${verdict.clientVersion.slice(0, 12)}. ${sideAdvice(updateSide(false, client, daemon) ?? 'both', client, daemon, true)}`;
+}
+
 /** The one-line stderr warning for differing catalogs; releases must have passed `releaseOf`. */
 export function mismatchWarning(
   verdict: CatalogVerdict,
   client: string | null,
   daemon: string | null,
 ): string {
-  return `warning: the daemon catalog ${verdict.serverVersion.slice(0, 12)} differs from this CLI's ${verdict.clientVersion.slice(0, 12)}. ${sideAdvice(updateSide(false, client, daemon) ?? 'both', client, daemon, true)}`;
+  return `warning: ${mismatchAdvice(verdict, client, daemon)}`;
 }
 
 /** The one-line stderr notice for matching catalogs on different known releases. */

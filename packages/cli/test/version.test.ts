@@ -13,6 +13,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { OPERATIONS } from '@spur-board/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { runCli } from '../src/cli.ts';
+import { CliError, renderCliError } from '../src/exit-codes.ts';
 import { loadClientConfig } from '../src/config.ts';
 import { createMcpServer } from '../src/mcp.ts';
 import { clientCatalogVersion } from '../src/version.ts';
@@ -410,29 +411,44 @@ describe('catalog version check', () => {
     20_000,
   );
 
-  it('the CLI reports version_mismatch with its catalog hint for an operation the daemon does not know, and warns once naming the side', async () => {
-    const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
-    daemon.state.unknownOps = ['comment.add'];
-    const result = await cli(daemon.url, boardHome(), [
-      'comment',
-      'PROJ-123',
-      'Target v2.',
-      '--json',
-    ]);
-    expect(result.code).toBe(3);
-    expect(result.stdout).toBe('');
-    // The status.get example reports daemon 0.4.0, newer than this source CLI (0.1.0).
-    const lines = warnings(result.stderr);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('update this CLI');
-    expect(lines[0]).toContain('spur-board@0.4.0');
-    expect(lines[0]).not.toContain('board service restart');
-    const errorLine = result.stderr.split('\n').find((line) => line.startsWith('{')) ?? '';
-    const error = (JSON.parse(errorLine) as { error: { code: string; hint: string } }).error;
-    expect(error.code).toBe('version_mismatch');
-    expect(error.hint).toContain('board service restart');
-    expect(daemon.log).toEqual(['POST /v1/ops/comment.add', schemaGet, statusPost]);
-  });
+  it.each([
+    { case: 'human error, one warning line naming the side', json: false },
+    { case: '--json: one JSON error carrying the side as advice, no warning line', json: true },
+  ] as const)(
+    'the CLI reports version_mismatch with its catalog hint for an operation the daemon does not know: $case',
+    async ({ json }) => {
+      const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
+      daemon.state.unknownOps = ['comment.add'];
+      const argv = ['comment', 'PROJ-123', 'Target v2.', '--key', 'fixed-key'];
+      const result = await cli(daemon.url, boardHome(), json ? [...argv, '--json'] : argv);
+      expect(result.code).toBe(3);
+      expect(result.stdout).toBe('');
+      expect(daemon.log).toEqual(['POST /v1/ops/comment.add', schemaGet, statusPost]);
+      // The status.get example reports daemon 0.4.0, newer than this source CLI (0.1.0).
+      const hint =
+        'This daemon does not know the operation. Run `board service restart` to update the daemon, then retry.';
+      const refusal = new CliError('version_mismatch', undefined, 'req-old', hint);
+      if (!json) {
+        const lines = warnings(result.stderr);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('update this CLI');
+        expect(lines[0]).toContain('spur-board@0.4.0');
+        expect(lines[0]).not.toContain('board service restart');
+        expect(result.stderr).toContain(`${renderCliError(refusal, false, 'fixed-key')}\n`);
+        return;
+      }
+      // The mutation's key line predates this check; the error stays one parseable line.
+      const [keyLine, errorLine, ...rest] = result.stderr.split('\n');
+      expect(keyLine).toBe('key: fixed-key');
+      expect(rest).toEqual(['']);
+      expect(warnings(result.stderr)).toEqual([]);
+      const { advice, ...error } = JSON.parse(errorLine ?? '') as Record<string, unknown>;
+      expect(error).toEqual(JSON.parse(renderCliError(refusal, true, 'fixed-key')));
+      expect(advice).toContain('update this CLI');
+      expect(advice).toContain('spur-board@0.4.0');
+      expect(advice).not.toContain('board service restart');
+    },
+  );
 
   it('a value from a newer daemon that this client cannot parse fails as version_mismatch in board mcp and exits 5 in the CLI', async () => {
     const example = OPERATIONS.find((op) => op.id === 'status.get')?.examples[0].output;

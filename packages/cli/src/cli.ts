@@ -51,6 +51,7 @@ import {
   cliPackageVersion,
   fileVerdictCache,
   memoryVerdictCache,
+  mismatchAdvice,
   mismatchRelease,
   mismatchWarning,
   releaseNotice,
@@ -681,6 +682,12 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
         outcome = { error };
       }
       // A `version_mismatch` answer keeps its catalog hint; this one warning names the side.
+      // With --json that refusal carries the side as `advice` in its one JSON error instead.
+      let advice: string | undefined;
+      const refusal =
+        'error' in outcome &&
+        outcome.error instanceof CliError &&
+        outcome.error.code === 'version_mismatch';
       if (instance !== undefined) {
         const cliVersion = cliPackageVersion();
         const cacheDir = dirname(configFile(env, options.home ?? homedir()));
@@ -696,7 +703,9 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
             instance,
             join(cacheDir, 'daemon-release.json'),
           );
-          io.stderr(`${mismatchWarning(verdict, releaseOf(cliVersion), releaseOf(daemon))}\n`);
+          if (json && refusal)
+            advice = mismatchAdvice(verdict, releaseOf(cliVersion), releaseOf(daemon));
+          else io.stderr(`${mismatchWarning(verdict, releaseOf(cliVersion), releaseOf(daemon))}\n`);
         }
       }
       try {
@@ -713,7 +722,10 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
         );
       } catch (error) {
         if (error instanceof CliError) {
-          io.stderr(`${renderCliError(error, json, key)}\n`);
+          const rendered = renderCliError(error, json, key);
+          io.stderr(
+            `${advice === undefined ? rendered : JSON.stringify({ ...(JSON.parse(rendered) as object), advice })}\n`,
+          );
           throw new CommanderError(errorExitCode(error), 'board.error', error.message);
         }
         throw error;
