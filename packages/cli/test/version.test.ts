@@ -1,5 +1,12 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
@@ -9,7 +16,14 @@ import { runCli } from '../src/cli.ts';
 import { loadClientConfig } from '../src/config.ts';
 import { createMcpServer } from '../src/mcp.ts';
 import { clientCatalogVersion } from '../src/version.ts';
-import { boardHome, capture, cli, fakeDaemon, warnings } from './support/catalog-daemon.ts';
+import {
+  boardHome,
+  capture,
+  cli,
+  fakeDaemon,
+  spawnCli,
+  warnings,
+} from './support/catalog-daemon.ts';
 
 const otherVersion = 'f'.repeat(64);
 const restartHint = "Restart your agent session so `board mcp` loads the daemon's catalog";
@@ -251,81 +265,72 @@ describe('catalog version check', () => {
     expect(existsSync(join(home, 'version-check.json'))).toBe(true);
   });
 
+  const row = {
+    restart: false,
+    unwritable: false,
+    hold: 'none',
+    overlap: false,
+    processes: 0,
+    lockAgoMs: undefined as number | undefined,
+  } as const;
   it.each([
+    { ...row, case: 'one instance reads the release once', reads: 1, sides: ['client', 'client'] },
     {
-      case: 'one instance reads the release once',
-      restart: false,
-      unwritable: false,
-      hold: 'none',
-      overlap: false,
-      reservedAgoMs: undefined,
-      reads: 1,
-      sides: ['client', 'client'],
-    },
-    {
+      ...row,
       case: 'a new instance reads the release again',
       restart: true,
-      unwritable: false,
-      hold: 'none',
-      overlap: false,
-      reservedAgoMs: undefined,
       reads: 2,
       sides: ['client', 'client'],
     },
     {
+      ...row,
       case: 'an unwritable cache reads no release',
-      restart: false,
       unwritable: true,
-      hold: 'none',
-      overlap: false,
-      reservedAgoMs: undefined,
       reads: 0,
       sides: ['both', 'both'],
     },
     {
+      ...row,
       case: 'a slow release read gives up at its deadline',
-      restart: false,
-      unwritable: false,
       hold: 'deadline',
-      overlap: false,
-      reservedAgoMs: undefined,
       reads: 1,
       sides: ['both', 'both'],
     },
     {
+      ...row,
       case: 'overlapping commands on a cold cache read the release once',
-      restart: false,
-      unwritable: false,
       hold: 'first-done',
       overlap: true,
-      reservedAgoMs: undefined,
       reads: 1,
       // In finish order: the command without the read finishes while the read is held.
       sides: ['both', 'client'],
     },
     {
-      case: 'a stale reservation is taken over',
-      restart: false,
-      unwritable: false,
-      hold: 'none',
-      overlap: false,
-      reservedAgoMs: 60_000,
+      ...row,
+      case: 'separate CLI processes started together read the release once',
+      hold: 'deadline',
+      processes: 4,
+      reads: 1,
+      // The lock holder's read times out and is kept as null; the others read nothing.
+      sides: ['both', 'both', 'both', 'both'],
+    },
+    {
+      ...row,
+      case: 'a stale lock is taken over',
+      lockAgoMs: 60_000,
       reads: 1,
       sides: ['client', 'client'],
     },
     {
-      case: 'a live reservation from another process reads nothing',
-      restart: false,
-      unwritable: false,
-      hold: 'none',
-      overlap: false,
-      reservedAgoMs: 0,
+      ...row,
+      case: 'a live lock from another process reads nothing',
+      lockAgoMs: 0,
       reads: 0,
       sides: ['both', 'both'],
     },
   ] as const)(
     'the mismatch warning: $case',
-    async ({ restart, unwritable, hold, overlap, reservedAgoMs, reads, sides }) => {
+    async ({ restart, unwritable, hold, overlap, processes, lockAgoMs, reads, sides }) => {
       const instance = randomUUID();
       const daemon = await fakeDaemon({ version: otherVersion, instance });
       const release = hold === 'none' ? () => {} : daemon.holdOperation('status.get');
@@ -336,32 +341,37 @@ describe('catalog version check', () => {
         writeFileSync(home, 'file');
         home = join(home, 'home');
       }
-      if (reservedAgoMs !== undefined) {
-        // A reservation another process wrote before this test's commands.
-        const reservation = {
-          address: new URL(daemon.url).href,
-          instance,
-          release: null,
-          pendingSince: Date.now() - reservedAgoMs,
-        };
-        writeFileSync(
-          join(home, 'daemon-release.json'),
-          `${JSON.stringify({ entries: [reservation] })}\n`,
-        );
+      const key = `${new URL(daemon.url).href} ${instance}`;
+      const digest = createHash('sha256').update(key).digest('hex').slice(0, 16);
+      const lock = join(home, `daemon-release.json.${digest}.lock`);
+      if (lockAgoMs !== undefined) {
+        // A lock another process took before this test's commands.
+        writeFileSync(lock, 'other');
+        const at = new Date(Date.now() - lockAgoMs);
+        utimesSync(lock, at, at);
       }
       const env = { BOARD_HOME: home, BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'token' };
+      const argv = ['comment', 'PROJ-123', 'Target v2.', '--json'];
       const comment = OPERATIONS.find((op) => op.id === 'comment.add')?.examples[0].output;
       const run = async () => {
         const output = capture();
         const started = Date.now();
-        const code = await runCli(['comment', 'PROJ-123', 'Target v2.', '--json'], {
-          env,
-          io: output.io,
-        });
-        return { code, output, elapsed: Date.now() - started };
+        const code = await runCli(argv, { env, io: output.io });
+        return {
+          code,
+          stdout: output.stdout,
+          stderr: output.stderr,
+          elapsed: Date.now() - started,
+        };
       };
-      const results: Awaited<ReturnType<typeof run>>[] = [];
-      if (overlap) {
+      const results: { code: number | null; stdout: string; stderr: string; elapsed: number }[] =
+        [];
+      if (processes > 0) {
+        const started = Date.now();
+        const calls = Array.from({ length: processes }, () => spawnCli(argv, env));
+        for (const result of await Promise.all(calls))
+          results.push({ ...result, elapsed: Date.now() - started });
+      } else if (overlap) {
         const calls = [run(), run()].map((call) => call.then((result) => results.push(result)));
         await Promise.race(calls);
         release();
@@ -372,12 +382,14 @@ describe('catalog version check', () => {
           results.push(await run());
         }
       }
-      results.forEach(({ code, output, elapsed }, index) => {
-        // The command keeps the 30 s response timeout; the held release read stops at its 2 s deadline.
-        expect(elapsed).toBeLessThan(5_000);
-        expect(code, output.stderr).toBe(0);
-        expect(JSON.parse(output.stdout)).toEqual(comment);
-        const lines = warnings(output.stderr);
+      expect(results).toHaveLength(sides.length);
+      results.forEach(({ code, stdout, stderr, elapsed }, index) => {
+        // The command keeps the 30 s response timeout; the held release read stops at its 2 s
+        // deadline. Separate processes get 5 s more for their start.
+        expect(elapsed).toBeLessThan(processes > 0 ? 10_000 : 5_000);
+        expect(code, stderr).toBe(0);
+        expect(JSON.parse(stdout)).toEqual(comment);
+        const lines = warnings(stderr);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('update this CLI');
         if (sides[index] === 'client') {
@@ -390,21 +402,36 @@ describe('catalog version check', () => {
       });
       release();
       expect(daemon.log.filter((entry) => entry === statusPost)).toHaveLength(reads);
-      expect(existsSync(join(home, 'daemon-release.json'))).toBe(!unwritable);
+      expect(existsSync(join(home, 'daemon-release.json'))).toBe(reads > 0);
+      // Only the other process's live lock is left; a taken-over lock leaves no marker.
+      const left = unwritable ? [] : readdirSync(home).filter((name) => name.includes('.lock'));
+      expect(left).toEqual(lockAgoMs === 0 ? [`daemon-release.json.${digest}.lock`] : []);
     },
-    15_000,
+    20_000,
   );
 
-  it('the CLI reports version_mismatch with the board service restart hint for an operation the daemon does not know', async () => {
+  it('the CLI reports version_mismatch with its catalog hint for an operation the daemon does not know, and warns once naming the side', async () => {
     const daemon = await fakeDaemon({ version: otherVersion, instance: randomUUID() });
-    daemon.state.unknownOps = true;
-    const result = await cli(daemon.url, boardHome());
+    daemon.state.unknownOps = ['comment.add'];
+    const result = await cli(daemon.url, boardHome(), [
+      'comment',
+      'PROJ-123',
+      'Target v2.',
+      '--json',
+    ]);
     expect(result.code).toBe(3);
-    expect(warnings(result.stderr)).toEqual([]);
-    const error = (JSON.parse(result.stderr) as { error: { code: string; hint: string } }).error;
+    expect(result.stdout).toBe('');
+    // The status.get example reports daemon 0.4.0, newer than this source CLI (0.1.0).
+    const lines = warnings(result.stderr);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('update this CLI');
+    expect(lines[0]).toContain('spur-board@0.4.0');
+    expect(lines[0]).not.toContain('board service restart');
+    const errorLine = result.stderr.split('\n').find((line) => line.startsWith('{')) ?? '';
+    const error = (JSON.parse(errorLine) as { error: { code: string; hint: string } }).error;
     expect(error.code).toBe('version_mismatch');
     expect(error.hint).toContain('board service restart');
-    expect(daemon.log).toEqual([statusPost]);
+    expect(daemon.log).toEqual(['POST /v1/ops/comment.add', schemaGet, statusPost]);
   });
 
   it('a value from a newer daemon that this client cannot parse fails as version_mismatch in board mcp and exits 5 in the CLI', async () => {

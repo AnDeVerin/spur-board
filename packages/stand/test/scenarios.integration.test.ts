@@ -2636,7 +2636,7 @@ describe('dispatcher scenarios', () => {
       expect(first.report.daemon.version).toBe(expected);
       if (expected === null) {
         expect(first.report.sameRelease).toBeNull();
-        expect(first.report.update).toBeNull();
+        expect(first.report.update).toBe('both');
         expect(first.stderr).toBe('');
       } else {
         expect(first.report.sameRelease).toBe(expected === first.report.client.version);

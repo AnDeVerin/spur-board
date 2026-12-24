@@ -680,12 +680,8 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
       } catch (error) {
         outcome = { error };
       }
-      // The daemon already reported the mismatch with its own hint; do not warn twice.
-      const reportedMismatch =
-        'error' in outcome &&
-        outcome.error instanceof CliError &&
-        outcome.error.code === 'version_mismatch';
-      if (instance !== undefined && !reportedMismatch) {
+      // A `version_mismatch` answer keeps its catalog hint; this one warning names the side.
+      if (instance !== undefined) {
         const cliVersion = cliPackageVersion();
         const cacheDir = dirname(configFile(env, options.home ?? homedir()));
         const cache =

@@ -121,13 +121,19 @@ describe('board version', () => {
     const lines = warnings(result.stderr);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('update the daemon');
+    // Bare `board update` installs `latest`, which can carry yet another catalog.
+    expect(lines[0]).toContain(`board update ${cliPackageVersion() ?? ''}\``);
     expect(lines[0]).toContain('board service restart');
     expect(lines[0]).not.toContain('update this CLI');
   });
 
   it.each([
     { release: '1.0.0', update: 'client', markers: ['update this CLI', 'spur-board@1.0.0'] },
-    { release: '0.0.0', update: 'daemon', markers: ['update the daemon'] },
+    {
+      release: '0.0.0',
+      update: 'daemon',
+      markers: ['update the daemon', `board update ${cliPackageVersion() ?? ''}\``],
+    },
   ])(
     'T4: different releases with one catalog exit 0 with a notice to update the $update',
     async ({ release, update, markers }) => {
@@ -205,24 +211,28 @@ describe('board version', () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('update this CLI');
       expect(lines[0]).toContain('update the daemon');
+      expect(lines[0]).toContain(`board update ${cliPackageVersion() ?? ''}\``);
     },
   );
 
   it.each([
     { name: 'a dev daemon', output: () => reporting('dev') },
     { name: 'no daemon field', output: withoutDaemon },
-  ])('T8: one catalog with $name exits 0 with nothing to update', async ({ output }) => {
-    const daemon = await daemonAt(await clientCatalogVersion(), output());
-    const result = await versionAt(daemon.url);
-    expect(result.code, result.stderr).toBe(0);
-    expect(result.report).toMatchObject({
-      daemon: { version: null },
-      match: true,
-      sameRelease: null,
-      update: null,
-    });
-    expect(result.stderr).toBe('');
-  });
+  ])(
+    'T8: one catalog with $name exits 0, names both sides and prints no notice',
+    async ({ output }) => {
+      const daemon = await daemonAt(await clientCatalogVersion(), output());
+      const result = await versionAt(daemon.url);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.report).toMatchObject({
+        daemon: { version: null },
+        match: true,
+        sameRelease: null,
+        update: 'both',
+      });
+      expect(result.stderr).toBe('');
+    },
+  );
 
   it('T8: one catalog with an equal core and another release exits 0 with a notice naming both sides', async () => {
     const daemon = await daemonAt(await clientCatalogVersion(), reporting(preRelease()));
@@ -247,6 +257,7 @@ describe('board version', () => {
     const lines = warnings(result.stderr);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('update the daemon');
+    expect(lines[0]).toContain(`board update ${cliPackageVersion() ?? ''}\``);
     expect(lines[0]).not.toContain('update this CLI');
   });
 

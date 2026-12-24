@@ -1,5 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { OPERATIONS, buildCatalogSnapshot } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -88,21 +97,23 @@ export function releaseOf(value: string | null | undefined): string | null {
 export type UpdateSide = 'client' | 'daemon' | 'both';
 
 /**
- * The side to update. Matching catalogs need no update unless both releases are known and
- * differ; differing catalogs always need one, and name both when the older side is unknown.
+ * The side to update. Only one known release on both sides needs none; differing catalogs
+ * always need one, and an unknown release or order names both.
  */
 function updateSide(
   match: boolean,
   client: string | null,
   daemon: string | null,
 ): UpdateSide | null {
-  if (client === null || daemon === null || client === daemon) return match ? null : 'both';
+  if (client === daemon && client !== null) return match ? null : 'both';
+  if (client === null || daemon === null) return 'both';
   const order = compareCore(client, daemon);
   return order < 0 ? 'client' : order > 0 ? 'daemon' : 'both';
 }
 
-const daemonSteps =
-  "update the daemon with `board update` on the Board's machine, or `board service restart` there if its package is already updated; ask the operator if that machine is not yours";
+/** The daemon steps; `board update <client>` pins the client release, as bare `latest` may differ. */
+const daemonSteps = (client: string | null) =>
+  `update the daemon with \`board update${client === null ? '' : ` ${client}`}\` on the Board's machine, or \`board service restart\` there if its package is already updated; ask the operator if that machine is not yours`;
 
 function sideAdvice(
   side: UpdateSide,
@@ -115,9 +126,9 @@ function sideAdvice(
     case 'client':
       return `This CLI (${client ?? 'unknown'}) is older than the daemon (${daemon ?? 'unknown'}): update this CLI, such as with ${install}${retry ? ', then retry' : ''}.`;
     case 'daemon':
-      return `The daemon (${daemon ?? 'unknown'}) is older than this CLI (${client ?? 'unknown'}): ${daemonSteps}.`;
+      return `The daemon (${daemon ?? 'unknown'}) is older than this CLI (${client ?? 'unknown'}): ${daemonSteps(client)}.`;
     case 'both':
-      return `Which side is older is unknown (this CLI ${client ?? 'unknown'}, the daemon ${daemon ?? 'unknown'}): update the older one; either update this CLI, such as with ${install}, or ${daemonSteps}.`;
+      return `Which side is older is unknown (this CLI ${client ?? 'unknown'}, the daemon ${daemon ?? 'unknown'}): update the older one; either update this CLI, such as with ${install}, or ${daemonSteps(client)}.`;
   }
 }
 
@@ -268,25 +279,99 @@ const releaseEntrySchema = z.object({
   address: z.string(),
   instance: z.string(),
   release: z.string().nullable(),
-  /** Set while one invocation reads the release: when it reserved the entry, in epoch ms. */
-  pendingSince: z.number().optional(),
 });
 
 /** How long the catalog-mismatch warning waits for the daemon release. */
 const RELEASE_DEADLINE_MS = 2_000;
 
 /**
- * Age after which a reservation counts as left by a process that died. Above the worst-case
- * read: the 2 s connect timeout plus `RELEASE_DEADLINE_MS`.
+ * Age after which a lock counts as left by a process that died. Above the worst-case read: the
+ * 2 s connect timeout plus `RELEASE_DEADLINE_MS`.
  */
-const RESERVATION_STALE_MS = 10_000;
+const LOCK_STALE_MS = 10_000;
+
+const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+
+/** Creates `path` with `content` only when it does not exist; `false` when it exists or fails. */
+function createExclusive(path: string, content: string): boolean {
+  try {
+    const fd = openSync(path, 'wx', 0o600);
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readText(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+function removeFile(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch {
+    // Already gone.
+  }
+}
+
+/**
+ * Takes the lock at `path` for one release read, across processes; `release` removes it.
+ * `undefined` when another process holds a fresh lock or the directory cannot be written. A lock
+ * whose file time is `LOCK_STALE_MS` or more away from now is taken over once: the taker must
+ * first create a marker named after that lock's content, which only one process can.
+ */
+function takeReleaseLock(path: string): (() => void) | undefined {
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  } catch {
+    return undefined;
+  }
+  const token = `${String(Date.now())} ${randomUUID()}`;
+  const release = (marker?: string) => () => {
+    if (readText(path) === token) removeFile(path);
+    if (marker !== undefined) removeFile(marker);
+  };
+  if (createExclusive(path, token)) return release();
+  let held: string | undefined;
+  let age: number;
+  try {
+    // The file time, not its content: a holder may not have written its token yet.
+    age = Date.now() - statSync(path).mtimeMs;
+    held = readText(path);
+  } catch {
+    return undefined;
+  }
+  if (held === undefined || Math.abs(age) < LOCK_STALE_MS) return undefined;
+  const marker = `${path}.${digest(held)}`;
+  if (!createExclusive(marker, token)) return undefined;
+  // This process alone took over the stale lock `held`; replace it with its own token.
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, token, { mode: 0o600 });
+    renameSync(temporary, path);
+  } catch {
+    removeFile(temporary);
+    removeFile(marker);
+    return undefined;
+  }
+  return release(marker);
+}
 
 /**
  * The daemon release for the catalog-mismatch warning, read at most once per daemon address and
- * instance and kept in the file at `path`, failures included as `null`. Before the read the entry
- * is reserved in that file; an invocation that finds a live reservation reads nothing and returns
- * `null`. When the file cannot be written it reads nothing and returns `null`, so a stale client
- * never adds a request per command.
+ * instance and kept in the file at `path`, failures included as `null`. The read runs under an
+ * exclusive lock file next to `path`, one per address and instance; an invocation that cannot
+ * take it, because another process holds it or the directory cannot be written, reads nothing
+ * and returns `null`, so a stale client never adds a request per command.
  */
 export async function mismatchRelease(
   config: ClientConfig,
@@ -295,26 +380,27 @@ export async function mismatchRelease(
 ): Promise<string | null> {
   const matchesKey = (entry: { address: string; instance: string }) =>
     entry.address === config.address.href && entry.instance === instance;
-  const entries = readEntries(path, releaseEntrySchema);
-  const held = entries.find(matchesKey);
-  const now = Date.now();
-  if (held !== undefined) {
-    if (held.pendingSince === undefined) return held.release;
-    // Another invocation is reading it; a reservation past the limit was left by a dead one.
-    const age = now - held.pendingSince;
-    if (age >= 0 && age < RESERVATION_STALE_MS) return null;
+  const settled = () => readEntries(path, releaseEntrySchema).find(matchesKey);
+  const cached = settled();
+  if (cached !== undefined) return cached.release;
+  const unlock = takeReleaseLock(`${path}.${digest(`${config.address.href} ${instance}`)}.lock`);
+  // Another process holds the lock, or just settled the entry and let it go.
+  if (unlock === undefined) return settled()?.release ?? null;
+  try {
+    // A process that held the lock just before may have settled the entry.
+    const written = settled();
+    if (written !== undefined) return written.release;
+    const release = await fetchDaemonVersion({
+      ...config,
+      responseTimeoutMs: Math.min(config.responseTimeoutMs, RELEASE_DEADLINE_MS),
+    }).catch(() => null);
+    const kept = readEntries(path, releaseEntrySchema).filter((entry) => !matchesKey(entry));
+    writeEntries(
+      path,
+      [...kept, { address: config.address.href, instance, release }].slice(-MAX_ENTRIES),
+    );
+    return release;
+  } finally {
+    unlock();
   }
-  const others = entries.filter((entry) => !matchesKey(entry));
-  const reservation = { address: config.address.href, instance, release: null, pendingSince: now };
-  if (!writeEntries(path, [...others, reservation].slice(-MAX_ENTRIES))) return null;
-  const release = await fetchDaemonVersion({
-    ...config,
-    responseTimeoutMs: Math.min(config.responseTimeoutMs, RELEASE_DEADLINE_MS),
-  }).catch(() => null);
-  const kept = readEntries(path, releaseEntrySchema).filter((entry) => !matchesKey(entry));
-  writeEntries(
-    path,
-    [...kept, { address: config.address.href, instance, release }].slice(-MAX_ENTRIES),
-  );
-  return release;
 }

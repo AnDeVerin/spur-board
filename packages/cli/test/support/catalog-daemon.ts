@@ -1,8 +1,10 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { OPERATIONS, renderHttpProblem, type ErrorCode } from '@spur-board/contracts';
 import { afterEach } from 'vitest';
 import { runCli, type CliIo } from '../../src/cli.ts';
@@ -26,7 +28,8 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
     schemaReady: true,
     /** `/v1/schema` answers 200 with a body that is not JSON. */
     brokenSchema: false,
-    unknownOps: false,
+    /** Operation ids this daemon does not know, as an older daemon would. */
+    unknownOps: [] as string[],
     /** Replaces the catalog example output of every operation, as a newer daemon would. */
     output: undefined as unknown,
     /** Answers every operation with this problem instead of a value. */
@@ -77,7 +80,7 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
         }
         const id = decodeURIComponent((request.url ?? '').replace('/v1/ops/', ''));
         const op = OPERATIONS.find((item) => item.id === id);
-        if (request.method !== 'POST' || op === undefined || state.unknownOps) {
+        if (request.method !== 'POST' || op === undefined || state.unknownOps.includes(id)) {
           const problem = renderHttpProblem({ code: 'version_mismatch', requestId: 'req-old' });
           response.writeHead(problem.status, {
             'content-type': 'application/problem+json',
@@ -203,4 +206,26 @@ export async function cli(url: string, home: string, argv = ['status', '--json']
 
 export function warnings(stderr: string): string[] {
   return stderr.split('\n').filter((line) => line.startsWith('warning:'));
+}
+
+const binary = fileURLToPath(new URL('../../src/bin.mjs', import.meta.url));
+
+/** Runs the CLI binary as its own process, so the call shares no memory with this test. */
+export function spawnCli(argv: string[], env: Record<string, string>) {
+  const child = spawn(process.execPath, [binary, ...argv], {
+    env: { ...process.env, SPUR_SESSION: '', ...env },
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (text: string) => {
+    stdout += text;
+  });
+  child.stderr.setEncoding('utf8').on('data', (text: string) => {
+    stderr += text;
+  });
+  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+    child.on('close', (code) => {
+      resolve({ code, stdout, stderr });
+    });
+  });
 }
