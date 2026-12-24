@@ -35,6 +35,8 @@ const job = (name: string, conclusion = 'success', start = 0, end = 60): RunJob 
   steps: [],
 });
 
+const STAND_LEGS = ['stand (24, 1)', 'stand (24, 2)', 'stand (26, 1)', 'stand (26, 2)'];
+
 // Shaped like run 43556366309: expanded matrix legs, bare skipped `workflows` and release jobs.
 // `changes` records `revision` in its Revision step; null leaves the step out.
 function codeJobs(
@@ -50,12 +52,15 @@ function codeJobs(
     'workflows',
     'quality',
   ];
-  const legs = ['test', 'stand', 'package-smoke'].flatMap((id) => [`${id} (24)`, `${id} (26)`]);
+  const legs = ['test', 'stand', 'package-smoke'].flatMap((id) =>
+    id === 'stand' ? STAND_LEGS : [`${id} (24)`, `${id} (26)`],
+  );
   const jobs = [...names, ...legs, 'release-build', 'release-smoke', 'ci-ok'].map((name) =>
     job(name, /^(workflows|release)/.test(name) ? 'skipped' : 'success'),
   );
   jobs[jobs.findIndex((j) => j.name === 'test (24)')] = job('test (24)', 'success', 0, 126);
-  jobs[jobs.findIndex((j) => j.name === 'stand (24)')] = job('stand (24)', 'success', 0, 109);
+  jobs[jobs.findIndex((j) => j.name === 'stand (24, 1)')] = job('stand (24, 1)', 'success', 0, 109);
+  jobs[jobs.findIndex((j) => j.name === 'stand (24, 2)')] = job('stand (24, 2)', 'success', 0, 95);
   const steps = revision === null ? [] : [{ name: `Revision ${revision}`, conclusion: 'success' }];
   return jobs
     .filter((j) => overrides[j.name] !== null)
@@ -246,7 +251,7 @@ describe('judgeCodeRun', () => {
   });
 
   it.each(
-    ['changes', 'secrets', 'quality', 'test (24)', 'stand (26)'].flatMap((name) =>
+    ['changes', 'secrets', 'quality', 'test (24)', 'stand (26, 2)'].flatMap((name) =>
       ['failure', 'cancelled', ''].map((conclusion) => [name, conclusion]),
     ),
   )('fails when %s is "%s"', (name, conclusion) => {
@@ -254,7 +259,8 @@ describe('judgeCodeRun', () => {
   });
 
   it.each(['test', 'stand'])('fails on a bare skipped %s', (id) => {
-    const jobs = codeJobs({ [`${id} (24)`]: null, [`${id} (26)`]: null });
+    const legs = id === 'stand' ? STAND_LEGS : ['test (24)', 'test (26)'];
+    const jobs = codeJobs(Object.fromEntries(legs.map((name) => [name, null])));
     expect(judgeCodeRun(7, [...jobs, job(id, 'skipped')], MERGE).ok).toBe(false);
   });
 
@@ -340,27 +346,39 @@ describe('pickReusableRun', () => {
 });
 
 describe('standTiming', () => {
-  it('tabulates both legs of run 43556366309 without a warning', () => {
+  it('tabulates the slowest stand shard per Node version without a warning', () => {
     const { summary, warnings } = standTiming(codeJobs());
-    expect(summary).toContain('| Node | test | stand |');
-    expect(summary).toContain('| 24 | 126s | 109s |');
-    expect(summary).toContain('| 26 | 60s | 60s |');
+    expect(summary).toContain('| Node | test | slowest stand leg |');
+    expect(summary).toContain('| 24 | 126s | stand (24, 1) 109s |');
+    expect(summary).toContain('| 26 | 60s | stand (26, 1) 60s |');
     expect(warnings).toEqual([]);
   });
 
-  it('warns when stand took strictly longer', () => {
+  it('warns with the shard leg that took strictly longer', () => {
     const jobs = codeJobs().map((j) =>
-      j.name === 'stand (26)' ? job(j.name, 'success', 0, 61) : j,
+      j.name === 'stand (26, 2)' ? job(j.name, 'success', 0, 61) : j,
     );
     expect(standTiming(jobs).warnings).toEqual([
-      '::warning title=stand slower than test::stand (26) took 61s, test (26) 60s',
+      '::warning title=stand slower than test::stand (26, 2) took 61s, test (26) 60s',
     ]);
+  });
+
+  it('drops the Node version of a failed shard leg', () => {
+    const { summary } = standTiming(codeJobs({ 'stand (24, 2)': 'failure' }));
+    expect(summary).not.toContain('| 24 |');
+    expect(summary).toContain('| 26 | 60s | stand (26, 1) 60s |');
+  });
+
+  it('still reads an unsharded stand leg', () => {
+    const legs = { 'stand (26, 1)': null, 'stand (26, 2)': null };
+    const jobs = [...codeJobs(legs), job('stand (26)', 'success', 0, 70)];
+    expect(standTiming(jobs).summary).toContain('| 26 | 60s | stand (26) 70s |');
   });
 
   it.each([
     ['an edit run', editJobs()],
-    ['failed stand legs', codeJobs({ 'stand (24)': 'failure', 'stand (26)': 'cancelled' })],
-    ['missing stand legs', codeJobs({ 'stand (24)': null, 'stand (26)': null })],
+    ['failed stand legs', codeJobs({ 'stand (24, 1)': 'failure', 'stand (26, 2)': 'cancelled' })],
+    ['missing stand legs', codeJobs(Object.fromEntries(STAND_LEGS.map((name) => [name, null])))],
   ])('reports nothing for %s', (_name, jobs) => {
     expect(standTiming(jobs)).toEqual({ summary: null, warnings: [] });
   });
@@ -503,9 +521,9 @@ describe('ci.ts ok on an edit', () => {
   });
 
   it('fails when the reused run has a failed stand leg', () => {
-    const result = cli({ [JOBS(8)]: apiJobs(codeJobs({ 'stand (24)': 'failure' })) }, 'ok');
+    const result = cli({ [JOBS(8)]: apiJobs(codeJobs({ 'stand (24, 1)': 'failure' })) }, 'ok');
     expect(result.status).toBe(1);
-    expect(result.lines).toContain('ci-ok: code run 8 stand (24) failure FAIL');
+    expect(result.lines).toContain('ci-ok: code run 8 stand (24, 1) failure FAIL');
   });
 
   it('fails when gh fails', () => {
@@ -526,13 +544,13 @@ describe('ci.ts ok on an edit', () => {
 describe('ci.ts timing', () => {
   it('appends the table to the step summary and prints the warning', () => {
     const jobs = codeJobs().map((j) =>
-      j.name === 'stand (26)' ? job(j.name, 'success', 0, 90) : j,
+      j.name === 'stand (26, 2)' ? job(j.name, 'success', 0, 90) : j,
     );
     const result = cli({ [JOBS(9)]: apiJobs(jobs) }, 'timing');
     expect(result.status).toBe(0);
-    expect(result.summary).toContain('| 26 | 60s | 90s |');
+    expect(result.summary).toContain('| 26 | 60s | stand (26, 2) 90s |');
     expect(result.lines).toContain(
-      '::warning title=stand slower than test::stand (26) took 90s, test (26) 60s',
+      '::warning title=stand slower than test::stand (26, 2) took 90s, test (26) 60s',
     );
   });
 
