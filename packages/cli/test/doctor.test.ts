@@ -303,7 +303,9 @@ describe('board doctor', () => {
     const guide = readFileSync(new URL('../../../TROUBLESHOOTING.md', import.meta.url), 'utf8');
     const section = guide.split('## Doctor checks\n')[1]?.split('\n## ')[0] ?? '';
     const documented = [
-      ...section.matchAll(/^### ([a-z][a-z0-9_.]+|web\.spurUiOrigin|projects\.checksGate)$/gm),
+      ...section.matchAll(
+        /^### ([a-z][a-z0-9_.]+|web\.spurUiOrigin|projects\.checksGate|remoteAgents\.bind)$/gm,
+      ),
     ].map((match) => match[1]);
     expect(documented.length).toBe(new Set(documented).size);
     const web = await run(
@@ -434,6 +436,7 @@ describe('board doctor', () => {
       'web',
       'stand.port_range',
       'integrations.bind',
+      'remoteAgents.bind',
       'projects.checksGate',
       'service.installed',
       'service.node',
@@ -694,6 +697,7 @@ describe('board doctor', () => {
         { id: 'web', status: 'pass', blocking: false, fix: null, present: ['off'] },
         { id: 'stand.port_range', status: 'pass', blocking: false, fix: null },
         { id: 'integrations.bind', status: 'pass', blocking: false, fix: null },
+        { id: 'remoteAgents.bind', status: 'pass', blocking: false, fix: null },
         {
           id: 'projects.checksGate',
           status: 'pass',
@@ -799,6 +803,37 @@ describe('board doctor', () => {
       fix: null,
     });
   });
+
+  const remoteBind = (address: string) => `remoteAgents:\n  port: 7789\n  bind: '${address}'\n`;
+  it.each([remoteBind('0.0.0.0'), remoteBind('100.101.102.103'), remoteBind('8.8.8.8')])(
+    'warns offline without blocking about a remote agents bind that is not loopback (%j)',
+    async (settings) => {
+      const value = await run(
+        ['doctor', '--offline', '--json'],
+        ports({ readText: () => yaml + settings }),
+      );
+      expect(value.exitCode).toBe(0);
+      const check = value.checks.find(({ id }) => id === 'remoteAgents.bind');
+      expect(check).toMatchObject({ status: 'warning', blocking: false });
+      expect(check?.fix).toContain('is not loopback');
+    },
+  );
+
+  it.each(['', remoteBind('127.0.0.1'), remoteBind('::1'), "remoteAgents:\n  bind: '0.0.0.0'\n"])(
+    'passes a loopback or unused remote agents bind (%j)',
+    async (settings) => {
+      const value = await run(
+        ['doctor', '--offline', '--json'],
+        ports({ readText: () => yaml + settings }),
+      );
+      expect(value.checks.find(({ id }) => id === 'remoteAgents.bind')).toEqual({
+        id: 'remoteAgents.bind',
+        status: 'pass',
+        blocking: false,
+        fix: null,
+      });
+    },
+  );
 
   it.each([
     [

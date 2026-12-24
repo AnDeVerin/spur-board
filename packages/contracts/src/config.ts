@@ -1522,6 +1522,101 @@ const configObject = z.strictObject({
         .describe('Limits of the integration listener.'),
     })
     .prefault({}),
+  remoteAgents: z
+    .strictObject({
+      port: z
+        .int()
+        .min(0)
+        .max(65_535)
+        .optional()
+        .describe(
+          'Optional port of the listener for agents on another machine (0 assigns a free port); omitted means off. It accepts only the sbra_ credentials of session providers that have SESSION_SOURCE_AGENT_SECRET_<NAME>. A port other than 0 must differ from http.port, web.port and integrations.port.',
+        ),
+      bind: z
+        .string()
+        .refine((value) => ipAddress.safeParse(value).success, {
+          error: 'Expected an IPv4 or IPv6 address, such as 127.0.0.1 or ::1, without brackets',
+        })
+        .default('127.0.0.1')
+        .describe(
+          'IP address the remote agents listener binds, such as 127.0.0.1 behind a tunnel or a private address; never a hostname. It serves plain HTTP there. A failed bind is retried every 10 s, never on another address.',
+        ),
+      hosts: z
+        .array(
+          z
+            .string()
+            .refine((value) => hostName.safeParse(value).success, {
+              error: 'Expected a host name without a scheme, port or path',
+            })
+            .describe(
+              'A host name remote agents call the listener by, in canonical lower-case form without a port.',
+            ),
+        )
+        .optional()
+        .describe(
+          'Optional extra Host names the remote agents listener accepts, each with its bound port; the bind address itself is always accepted. A forward to another port never matches.',
+        ),
+      limits: z
+        .strictObject({
+          connections: z
+            .int()
+            .min(1)
+            .max(1024)
+            .default(64)
+            .describe(
+              'Open connections the remote agents listener holds, for all sessions together; the next gets 429 rate_limited with Retry-After: 1.',
+            ),
+          headersTimeoutMs: z
+            .int()
+            .min(100)
+            .max(600_000)
+            .default(10_000)
+            .describe(
+              'Time in milliseconds a connection may take to send its request headers before it gets 408; at most requestTimeoutMs.',
+            ),
+          requestTimeoutMs: z
+            .int()
+            .min(100)
+            .max(600_000)
+            .default(30_000)
+            .describe(
+              'Time in milliseconds a request may take to arrive, else 408. It never bounds the answer: a started operation is never cut.',
+            ),
+          bodyBytes: z
+            .int()
+            .min(1024)
+            .max(1_048_576)
+            .default(1_048_576)
+            .describe('Largest request body in bytes; a larger one gets 400 usage.'),
+          sessionRequestsPerMinute: z
+            .int()
+            .min(1)
+            .max(100_000)
+            .default(120)
+            .describe(
+              'Requests one session may make per minute; the next gets 429 rate_limited with Retry-After.',
+            ),
+          sessionConcurrent: z
+            .int()
+            .min(1)
+            .max(64)
+            .default(4)
+            .describe(
+              'Requests of one session answered at once; the next gets 429 rate_limited with Retry-After: 1.',
+            ),
+          addressRefusalsPerMinute: z
+            .int()
+            .min(1)
+            .max(100_000)
+            .default(60)
+            .describe(
+              'Refused credentials one client address may send per minute before it gets 429 rate_limited; requests with an accepted credential do not count.',
+            ),
+        })
+        .prefault({})
+        .describe('Limits of the remote agents listener.'),
+    })
+    .prefault({}),
   stand: z
     .strictObject({
       portRange: z
@@ -1541,7 +1636,7 @@ const configObject = z.strictObject({
         })
         .optional()
         .describe(
-          'Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port and integrations.port; an omitted range preserves legacy configs, and doctor warns when it overlaps http.port or web.port. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.',
+          'Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port, integrations.port and remoteAgents.port; an omitted range preserves legacy configs, and doctor warns when it overlaps http.port or web.port. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.',
         ),
     })
     .prefault({}),
@@ -1972,6 +2067,37 @@ export const configSchema = configObject
         message: 'headersTimeoutMs must be at most requestTimeoutMs',
       });
     }
+    const remote = config.remoteAgents;
+    const remotePort = remote.port;
+    if (remotePort !== undefined && remotePort !== 0) {
+      for (const [field, port] of [
+        ['http', config.http.port],
+        ['web', web.port],
+        ['integrations', integrationsPort],
+      ] as const) {
+        if (port !== remotePort) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: ['remoteAgents', 'port'],
+          message: `Remote agents port must differ from ${field}.port`,
+        });
+      }
+    }
+    remote.hosts?.forEach((host, index) => {
+      if (canonicalHost(host) === host.toLowerCase()) return;
+      ctx.addIssue({
+        code: 'custom',
+        path: ['remoteAgents', 'hosts', index],
+        message: 'Write the host in canonical form, e.g. 127.0.0.2 for an IPv4 address',
+      });
+    });
+    if (remote.limits.headersTimeoutMs > remote.limits.requestTimeoutMs) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['remoteAgents', 'limits', 'headersTimeoutMs'],
+        message: 'headersTimeoutMs must be at most requestTimeoutMs',
+      });
+    }
     const range = config.stand.portRange;
     if (range !== undefined) {
       if (range.min > range.max) {
@@ -1985,6 +2111,7 @@ export const configSchema = configObject
         ['http', config.http.port],
         ['web', web.port],
         ['integrations', integrationsPort],
+        ['remoteAgents', remotePort],
       ] as const) {
         if (port !== undefined && port >= range.min && port <= range.max) {
           ctx.addIssue({
@@ -2221,6 +2348,12 @@ export const SECRET_ENV_KEYS = [
     requiredWhen: 'sessionSources',
     purpose:
       'Bearer token for each adapters.sessionSources entry with auth: token, the default. <NAME> is the source name in upper case with - as _, so source my-remote reads SESSION_SOURCE_TOKEN_MY_REMOTE. At least 32 characters with no whitespace; without it the source is blind with reason config.',
+  },
+  {
+    name: 'SESSION_SOURCE_AGENT_SECRET_<NAME>',
+    requiredWhen: 'optional',
+    purpose:
+      'HMAC key the remote agents listener checks the sbra_ credentials of the sessions of adapters.sessionSources entry <NAME> with, named as SESSION_SOURCE_TOKEN_<NAME>. At least 32 characters with no whitespace, and not equal to SESSION_SOURCE_TOKEN_<NAME>; without a usable one that source has no remote agents.',
   },
 ] as const;
 

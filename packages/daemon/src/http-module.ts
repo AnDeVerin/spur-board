@@ -5,7 +5,10 @@ import {
   sessionSource,
   sessionSourceForId,
   sessionSourceHeaders,
+  sessionSourceAgentSecret,
+  sessionSourceAgentSecretKey,
   sessionSourceRedirectScope,
+  sessionSources,
   type Config,
   type RedirectScope,
 } from '@spur-board/contracts';
@@ -13,9 +16,11 @@ import type { ServerResponse } from 'node:http';
 import {
   createApiServer,
   createIntegrationServer,
+  createRemoteAgentServer,
   createWebServer,
   listenApiServer,
   listenIntegrationServer,
+  listenRemoteAgentServer,
   verifyIntegrationToken,
   verifyOperatorToken,
   type LiveSession,
@@ -242,39 +247,45 @@ const INTEGRATION_RETRY_MS = 10_000;
 const errorCode = (err: unknown): string | undefined =>
   err instanceof Error && 'code' in err ? String(err.code) : undefined;
 
+/** A Fastify listener as core builds it; the daemon does not depend on Fastify itself. */
+type FastifyInstance = ReturnType<typeof createIntegrationServer>;
+
 /**
- * Optional read-only listener for integration tokens: a bind failure must not stop the daemon.
- * A failed bind is retried every `retryMs` on `integrations.bind` only, and logged again only
- * when its error code changes, so an address that comes up later (a VPN interface) is served.
+ * Binds `server` with `listen` and, on failure, tries again every `retryMs` on the same address,
+ * logging `failedMessage` again only when the error code changes, so an address that comes up
+ * later (a VPN interface) is served. Not a `createJob`: a failed first run there would end the
+ * retries. `start` awaits the first attempt; `stop` clears the timer and awaits the one in flight.
  */
-export function createIntegrationModule(
+function bindWithRetry(
   ctx: ModuleContext<Store>,
   options: {
-    registry: OperationRegistry;
-    onListening?: (address: string) => void;
-    retryMs?: number;
+    host: string;
+    port: number;
+    retryMs: number;
+    listen: (server: FastifyInstance, port: number) => Promise<string>;
+    listening: string;
+    failed: string;
+    onListening?: ((address: string) => void) | undefined;
   },
-): Module {
-  const port = ctx.config.integrations.port ?? 0;
-  const host = ctx.config.integrations.bind;
-  const retryMs = options.retryMs ?? INTEGRATION_RETRY_MS;
-  let app: ReturnType<typeof createIntegrationServer> | undefined;
+) {
+  const { host, port, retryMs } = options;
+  let app: FastifyInstance | undefined;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let attempt: Promise<void> = Promise.resolve();
   let failed: { code: string | undefined } | undefined;
 
-  async function bind(server: ReturnType<typeof createIntegrationServer>): Promise<void> {
+  async function bind(server: FastifyInstance): Promise<void> {
     try {
-      const address = await listenIntegrationServer(server, port);
+      const address = await options.listen(server, port);
       if (stopped) return;
       options.onListening?.(address);
-      ctx.log.info({ host, port: listenerPort(address) }, 'integrations listening');
+      ctx.log.info({ host, port: listenerPort(address) }, options.listening);
     } catch (err) {
       if (stopped) return;
       const code = errorCode(err);
       if (failed === undefined || failed.code !== code)
-        ctx.log.error({ err, host, port }, 'integrations listener failed');
+        ctx.log.error({ err, host, port }, options.failed);
       failed = { code };
       timer = setTimeout(() => {
         timer = undefined;
@@ -294,10 +305,51 @@ export function createIntegrationModule(
   }
 
   return {
-    async start(signal) {
+    async start(signal: AbortSignal, create: () => FastifyInstance | Promise<FastifyInstance>) {
       if (signal.aborted) return;
       try {
-        app = createIntegrationServer({
+        app = await create();
+      } catch (err) {
+        ctx.log.error({ err, host, port }, options.failed);
+        return;
+      }
+      attempt = bind(app);
+      await attempt;
+      // A function, so the check is not narrowed by the one before the await.
+      const aborted = (): boolean => signal.aborted;
+      if (aborted()) await stop();
+    },
+    stop,
+  };
+}
+
+/**
+ * Optional read-only listener for integration tokens: a bind failure must not stop the daemon.
+ * A failed bind is retried every `retryMs` on `integrations.bind` only, and logged again only
+ * when its error code changes, so an address that comes up later (a VPN interface) is served.
+ */
+export function createIntegrationModule(
+  ctx: ModuleContext<Store>,
+  options: {
+    registry: OperationRegistry;
+    onListening?: (address: string) => void;
+    retryMs?: number;
+  },
+): Module {
+  const port = ctx.config.integrations.port ?? 0;
+  const binder = bindWithRetry(ctx, {
+    host: ctx.config.integrations.bind,
+    port,
+    retryMs: options.retryMs ?? INTEGRATION_RETRY_MS,
+    listen: listenIntegrationServer,
+    listening: 'integrations listening',
+    failed: 'integrations listener failed',
+    onListening: options.onListening,
+  });
+  return {
+    start: (signal) =>
+      binder.start(signal, () =>
+        createIntegrationServer({
           store: ctx.store,
           config: ctx.config,
           port,
@@ -318,17 +370,79 @@ export function createIntegrationModule(
           logConnectionLimit: (entry) => {
             ctx.log.warn(entry, 'integrations connection limit reached');
           },
-        });
-      } catch (err) {
-        ctx.log.error({ err, host, port }, 'integrations listener failed');
-        return;
+        }),
+      ),
+    stop: binder.stop,
+  };
+}
+
+/**
+ * Optional listener for agents on another machine: a bind failure must not stop the daemon, and
+ * is retried as the integration listener's is. Each agent secret that is set but unusable is
+ * logged once at start, by key and reason, never by value.
+ */
+export function createRemoteAgentModule(
+  ctx: ModuleContext<Store>,
+  options: {
+    registry: OperationRegistry;
+    instance: string;
+    runOperation?: ApiOptions['runOperation'];
+    afterOperation?: ApiOptions['afterOperation'];
+    fetcher?: typeof fetch;
+    onListening?: (address: string) => void;
+    retryMs?: number;
+  },
+): Module {
+  const port = ctx.config.remoteAgents.port ?? 0;
+  const binder = bindWithRetry(ctx, {
+    host: ctx.config.remoteAgents.bind,
+    port,
+    retryMs: options.retryMs ?? INTEGRATION_RETRY_MS,
+    listen: listenRemoteAgentServer,
+    listening: 'remote agents listening',
+    failed: 'remote agents listener failed',
+    onListening: options.onListening,
+  });
+  return {
+    start(signal) {
+      for (const source of sessionSources(ctx.config)) {
+        if (source.name === undefined) continue;
+        const key = sessionSourceAgentSecretKey(source.name);
+        if (ctx.secrets[key] === undefined) continue;
+        const secret = sessionSourceAgentSecret(ctx.config, source.id, ctx.secrets);
+        if (!secret.ok) ctx.log.warn({ key, reason: secret.error }, 'remote agent secret unusable');
       }
-      attempt = bind(app);
-      await attempt;
-      // A function, so the check is not narrowed by the one before the await.
-      const aborted = (): boolean => signal.aborted;
-      if (aborted()) await stop();
+      return binder.start(signal, () =>
+        createRemoteAgentServer({
+          store: ctx.store,
+          config: ctx.config,
+          secrets: ctx.secrets,
+          port,
+          instance: options.instance,
+          ready: () => ctx.state() === 'ready',
+          stopping: () => ctx.state() === 'stopping',
+          clock: ctx.clock,
+          registry: options.registry,
+          lookupSession: (id) =>
+            ctx.logCall('spur.session.lookup', () =>
+              lookupSessionInSources(ctx.config, ctx.secrets, id, options.fetcher),
+            ),
+          ...(options.runOperation === undefined ? {} : { runOperation: options.runOperation }),
+          ...(options.afterOperation === undefined
+            ? {}
+            : { afterOperation: options.afterOperation }),
+          logRequest: (entry) => {
+            ctx.log.info(entry, 'remote agent request');
+          },
+          logError: ({ requestId, err }) => {
+            ctx.log.error({ requestId, err }, 'remote agent request failed');
+          },
+          logConnectionLimit: (entry) => {
+            ctx.log.warn(entry, 'remote agents connection limit reached');
+          },
+        }),
+      );
     },
-    stop,
+    stop: binder.stop,
   };
 }

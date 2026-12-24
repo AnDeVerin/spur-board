@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +39,8 @@ async function fakeDaemon(initial: { version: string; instance?: string | undefi
     output: undefined as unknown,
   };
   const log: string[] = [];
+  /** Each request's `method url` with the authorization header it carried. */
+  const headers: { entry: string; authorization: string | undefined }[] = [];
   let held: Promise<void> | undefined;
   const server = createServer((request, response) => {
     request.resume();
@@ -46,6 +48,7 @@ async function fakeDaemon(initial: { version: string; instance?: string | undefi
       void (async () => {
         const entry = `${request.method ?? ''} ${request.url ?? ''}`;
         log.push(entry);
+        headers.push({ entry, authorization: request.headers.authorization });
         const instanceHeader: Record<string, string> =
           state.instance === undefined ? {} : { 'x-board-instance': state.instance };
         if (request.method === 'GET' && request.url === '/v1/schema') {
@@ -101,6 +104,7 @@ async function fakeDaemon(initial: { version: string; instance?: string | undefi
   return {
     url: `http://127.0.0.1:${String(address.port)}`,
     log,
+    headers,
     state,
     restart(version: string) {
       state.instance = randomUUID();
@@ -333,6 +337,49 @@ describe('catalog version check', () => {
       expect((await client.callTool(query())).isError).not.toBe(true);
       expect(daemon.log.slice(before)).toEqual([statusPost]);
     });
+  });
+
+  it('works with the credential when the config directory cannot be created', async () => {
+    const credential = 'sbra_prov-7.worker.mrrC0WI0bBf7hC5sKMTDVhIHYlvfbrCm6EmiKqVznPA';
+    // HOME and XDG_CONFIG_HOME sit under a regular file: mkdir fails with ENOTDIR, even as root.
+    const file = join(boardHome(), 'not-a-directory');
+    writeFileSync(file, 'file');
+    const daemon = await fakeDaemon({
+      version: await clientCatalogVersion(),
+      instance: randomUUID(),
+    });
+    const env = {
+      HOME: join(file, 'home'),
+      XDG_CONFIG_HOME: join(file, 'xdg'),
+      BOARD_DAEMON_URL: daemon.url,
+      BOARD_TOKEN: credential,
+    };
+    const status = capture();
+    expect(
+      await runCli(['status', '--json'], { env, home: env.HOME, io: status.io }),
+      status.stderr,
+    ).toBe(0);
+    expect(JSON.parse(status.stdout)).toEqual(OPERATIONS[0].examples[0].output);
+    const comment = capture();
+    expect(
+      await runCli(['comment', 'PROJ-123', 'Target v2.'], { env, home: env.HOME, io: comment.io }),
+      comment.stderr,
+    ).toBe(0);
+    const keys = daemon.headers.filter(({ entry }) => entry === 'POST /v1/ops/comment.add');
+    expect(keys).toHaveLength(1);
+    expect(comment.stderr).toMatch(/[0-9a-f-]{36}/);
+    expect(daemon.log).toEqual(
+      expect.arrayContaining([
+        'POST /v1/ops/status.get',
+        'POST /v1/ops/comment.add',
+        'GET /v1/schema',
+      ]),
+    );
+    const ops = daemon.headers.filter(({ entry }) => entry.startsWith('POST /v1/ops/'));
+    expect(ops).toHaveLength(2);
+    for (const { authorization } of ops) expect(authorization).toBe(`Bearer ${credential}`);
+    expect(statSync(file).isFile()).toBe(true);
+    expect(readFileSync(file, 'utf8')).toBe('file');
   });
 
   it('the CLI warns once per invocation on a mismatch and reuses the cached verdict', async () => {

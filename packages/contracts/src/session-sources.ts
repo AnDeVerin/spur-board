@@ -98,6 +98,54 @@ export function sessionSourceHeaders(
   return ok({ Authorization: `Bearer ${token}` });
 }
 
+/** The first characters of every remote agent credential: `sbra_<session id>.<mac>`. */
+export const REMOTE_AGENT_CREDENTIAL_PREFIX = 'sbra_';
+
+/**
+ * Whether a bearer value has the shape of a remote agent credential: the prefix, then a session
+ * id and a mac split at the last `.`, both non-empty. An operator token can start with `sbra_`,
+ * but it never contains a `.`.
+ */
+export function isRemoteAgentCredential(value: string): boolean {
+  if (!value.startsWith(REMOTE_AGENT_CREDENTIAL_PREFIX)) return false;
+  const rest = value.slice(REMOTE_AGENT_CREDENTIAL_PREFIX.length);
+  const dot = rest.lastIndexOf('.');
+  return dot > 0 && dot < rest.length - 1;
+}
+
+/** The `secrets.env` key holding a source's remote agent secret, named as its token key. */
+export function sessionSourceAgentSecretKey(name: string): string {
+  return `SESSION_SOURCE_AGENT_SECRET_${name.toUpperCase().replaceAll('-', '_')}`;
+}
+
+/**
+ * The secret the remote agent credentials of a session provider are checked with. An error names
+ * the key and why it is not usable, never its value; Spur has none.
+ */
+export function sessionSourceAgentSecret(
+  config: Pick<Config, 'adapters'>,
+  sourceId: string,
+  secrets: Readonly<Record<string, string>>,
+): Result<string, string> {
+  if (!sourceId.startsWith(SESSION_SOURCE_PREFIX))
+    return err('Spur sessions have no remote agent secret');
+  const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
+  if (!config.adapters.sessionSources.some((source) => source.name === name))
+    return err(`session source ${name} is not configured`);
+  const key = sessionSourceAgentSecretKey(name);
+  const secret = secrets[key];
+  if (secret === undefined || secret === '') return err(`${key} is not set in secrets.env`);
+  if (secret.length < SESSION_SOURCE_TOKEN_MIN) {
+    return err(
+      `${key} in secrets.env is shorter than ${String(SESSION_SOURCE_TOKEN_MIN)} characters`,
+    );
+  }
+  if (/\s/.test(secret)) return err(`${key} in secrets.env contains whitespace`);
+  if (secret === secrets[sessionSourceTokenKey(name)])
+    return err(`${key} in secrets.env equals ${sessionSourceTokenKey(name)}`);
+  return ok(secret);
+}
+
 /** The most redirects one session provider request follows. */
 export const SESSION_SOURCE_MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);

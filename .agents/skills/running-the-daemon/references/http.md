@@ -8,6 +8,8 @@ browser/proxy -> Web Fastify (web.port) -> shared ops route -> registry
                                          operator caller
 integration -> Integration Fastify (integrations.port) -> own ops route -> registry
                                          integration:<token name> caller
+remote agent -> Remote agents Fastify (remoteAgents.port) -> shared ops route -> registry
+                                         agent:<project>/<session> caller
 ```
 
 - Build one `createOperationRegistry` and share it with HTTP, web and inbound; share `runOperation`, `afterOperation` and first-poll callbacks across HTTP transports.
@@ -22,7 +24,7 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 ## Agent API
 
 - Use `listenApiServer` with `http.port`; require the actual loopback Host, reject every Origin and require JSON for POST.
-- Keep schema, doctor, token and skill routes on this instance only; health is shared by the agent API and web, and the integration listener does not serve it.
+- Keep doctor, token and skill routes on this instance only, and schema here and on the remote agents listener; health is shared by the agent API and web, and the integration listener does not serve it.
 - Resolve sessions through core snapshots and a bounded Spur lookup on a miss; wrap the lookup in `ctx.logCall` and verify bearer tokens against current storage on every request.
 - Keep token approval and denial in authenticated inbound handling, outside the catalog; require the configured gateway user and space.
 - Log accepted token names, never bearer values.
@@ -39,6 +41,10 @@ integration -> Integration Fastify (integrations.port) -> own ops route -> regis
 - Set CSP (`default-src 'self'; frame-ancestors 'none'`), DENY, nosniff and no-referrer on every response.
 - Default webRoot next to the daemon bundle; no request-path filesystem reads.
 - Treat network access as operator authority; browser guards do not authenticate network members or local OS users.
+
+## Remote agents listener
+
+Read references/remote-agents-listener.md for its routes, identity, limits and close.
 
 ## Integration listener
 
