@@ -15,8 +15,8 @@
   needs `reuse` with the guard (or `changes` with `needs.changes.result == 'success'`) and joins
   `CODE_JOBS`. To recheck an edit, rerun the edit run: a code run rerun replays its old payload
   (`scripts/ci-runs.ts`, `scripts/ci-runs.test.ts`, `describe('reuse gating in ci.yml',`).
-- `ci-ok` writes the test and stand wall time per Node leg to the job summary and warns when stand
-  is slower; the step never fails `ci-ok` (`scripts/ci-runs.ts`, `standTiming`).
+- `ci-ok` writes test and slowest stand shard time per Node to the job summary and warns when
+  stand is slower; the step never fails `ci-ok` (`scripts/ci-runs.ts`, `standTiming`).
 - CI `guardrails` runs on every PR event, edits included. It fails when `## Changed checks` misses
   a file it reports, each added, changed or deleted test file included, and warns on a named path
   the PR does not change (`scripts/guardrails.ts`, `scripts/guardrails.test.ts`,
