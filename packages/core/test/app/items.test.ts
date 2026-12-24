@@ -567,14 +567,15 @@ describe('item.retry and item.close', () => {
     }
   });
 
+  // A closed answer item ends the answer; a closed block or turn item still rings a new worker.
   it.each([
-    { kind: 'block', closed: false },
-    { kind: 'block', closed: true },
-    { kind: 'answer', closed: false },
-    { kind: 'answer', closed: true },
+    { kind: 'block', closed: false, rings: true },
+    { kind: 'block', closed: true, rings: true },
+    { kind: 'answer', closed: false, rings: true },
+    { kind: 'answer', closed: true, rings: false },
   ] as const)(
-    'rings a new worker after an exhausted $kind series, item closed: $closed',
-    async ({ kind, closed }) => {
+    'a new worker after an exhausted $kind series, item closed: $closed, is rung: $rings',
+    async ({ kind, closed, rings }) => {
       const ctx = await setup({ worker: true });
       const id = await exhaust(ctx, kind);
       if (closed) await ctx.close(`I${String(id)}`, 'close-bell');
@@ -612,11 +613,35 @@ describe('item.retry and item.close', () => {
           })
           .execute();
       });
-      await ctx.ring();
+      let transactions = 0;
+      const counted: Store = {
+        ...ctx.store,
+        transaction(fn) {
+          transactions += 1;
+          return ctx.store.transaction(fn);
+        },
+      };
+      await reconcileDueDoorbells(counted, config, new Date(ctx.clock.now()));
       await ctx.sender.tick();
-      expect(ctx.sent).toHaveLength(4);
-      expect(ctx.sent.at(-1)?.session).toBe('worker-2');
-      expect(ctx.sent.at(-1)?.text).toMatch(/\(N1-1\)$/);
+      const notice = () =>
+        ctx.store.db
+          .selectFrom('notification')
+          .select(['recipient_session', 'exhausted_at'])
+          .executeTakeFirstOrThrow();
+      if (rings) {
+        expect(ctx.sent).toHaveLength(4);
+        expect(ctx.sent.at(-1)?.session).toBe('worker-2');
+        expect(ctx.sent.at(-1)?.text).toMatch(/\(N1-1\)$/);
+        expect(await notice()).toEqual({ recipient_session: 'worker-2', exhausted_at: null });
+      } else {
+        // Nothing else is due, so the doorbell job opens no write transaction.
+        expect(transactions).toBe(0);
+        expect(ctx.sent).toHaveLength(3);
+        expect(await notice()).toEqual({
+          recipient_session: 'worker-1',
+          exhausted_at: expect.any(String) as unknown,
+        });
+      }
       expect((await item(ctx, id)).cleared_at).not.toBeNull();
       const cleared = (await rows(ctx, 'event')).filter((row) => row.kind === 'from_you_cleared');
       expect(cleared.map((row) => row.actor)).toEqual([closed ? 'operator' : 'system']);

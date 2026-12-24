@@ -1295,7 +1295,8 @@ async function ringText(
 /**
  * Notifications reconcile looks at: unacked, due, on a task not archived or on a project-level
  * block, and not held by a course check (`courseHold`); not exhausted, or an exhausted worker
- * turn, block or task-level answer that a new recipient may restart (`restartsExhausted`).
+ * turn, block or task-level answer that a new recipient may restart (`restartsExhausted`). An
+ * answer whose exhaustion item the operator closed (its `dismissal` row) is over and stays out.
  */
 function dueNotifications(db: Trx, at: Date) {
   // Archive cancels unsent rings (`archiveTask`); ringing again before `task.add` would undo that.
@@ -1312,6 +1313,21 @@ function dueNotifications(db: Trx, at: Date) {
           eb('notification.kind', 'in', ['block', 'turn', 'answer']),
           eb('notification.task_id', 'is not', null),
           eb('notification.recipient_session', 'is not', null),
+          eb.or([
+            eb('notification.kind', '!=', 'answer'),
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom('dismissal')
+                  .select('dismissal.item_key')
+                  .where(
+                    'dismissal.item_key',
+                    '=',
+                    sql<string>`'answer_undelivered:' || ${sql.ref('notification.source_key')}`,
+                  ),
+              ),
+            ),
+          ]),
         ]),
       ]),
     )
