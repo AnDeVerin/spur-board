@@ -121,8 +121,34 @@ export async function createRemoteAgentServer(
   const callers = new WeakMap<object, RemoteAgentCaller>();
   const states = new WeakMap<object, RequestSlot>();
   const slots = createRequestSlots(limiter);
-  /** The requests whose operation was dispatched and is not answered yet. */
+  /**
+   * The requests whose operation was dispatched and whose client still waits for the answer; an
+   * entry goes on the answer or once the connection closes.
+   */
   const dispatched = new Map<object, Promise<void>>();
+  /**
+   * The operations running, until each settles: a client that goes away does not end its
+   * operation, so close waits for these apart from the connections.
+   */
+  const running = new Set<Promise<unknown>>();
+  /**
+   * Holds `work` in `running` until a macrotask after it settles, so the handler's next step,
+   * `afterOperation`, is tracked before the operation leaves the set.
+   */
+  function track<T>(work: Promise<T>): Promise<T> {
+    const entry = work
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .then(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    running.add(entry);
+    void entry.then(() => running.delete(entry));
+    return work;
+  }
+  const runOperation: NonNullable<RemoteAgentOptions['runOperation']> = (id, input, run) =>
+    track(options.runOperation === undefined ? run() : options.runOperation(id, input, run));
+  const { afterOperation } = options;
   const answered = new WeakMap<object, () => void>();
 
   /**
@@ -135,7 +161,8 @@ export async function createRemoteAgentServer(
     draining = true;
     // Fastify runs this before it closes the connections, so no answer is cut. A request that
     // was dispatched while an earlier one drained is waited for too.
-    while (dispatched.size > 0) await Promise.all(dispatched.values());
+    while (dispatched.size > 0 || running.size > 0)
+      await Promise.all([...dispatched.values(), ...running]);
     gate.destroyLingering();
   });
 
@@ -252,6 +279,10 @@ export async function createRemoteAgentServer(
 
   createOpsRoute(app, {
     ...options,
+    runOperation,
+    ...(afterOperation === undefined
+      ? {}
+      : { afterOperation: (response) => track(Promise.resolve(afterOperation(response))) }),
     identify: (request) => {
       const caller = callers.get(request);
       if (caller === undefined)

@@ -255,6 +255,13 @@ describe('remote agents listener', () => {
           return run();
         },
       });
+      // The checkpoint: the late request is past onRequest (identity and admission), its body
+      // not yet read.
+      const passedOnRequest = deferred();
+      app.addHook('preParsing', (request, _reply, payload, done) => {
+        if (request.headers['x-test-late'] === '1') passedOnRequest.resolve();
+        done(null, payload);
+      });
       await seed(store, 'prov-1');
       await listenRemoteAgentServer(app, 0);
       const target = targetOf(app);
@@ -283,16 +290,17 @@ describe('remote agents listener', () => {
           `Authorization: Bearer ${credential('prov-1')}`,
           'Content-Type: application/json',
           'Connection: close',
+          'x-test-late: 1',
           `Content-Length: ${String(Buffer.byteLength(late))}`,
           '',
           '',
         ].join('\r\n'),
       );
-      // Its headers passed identity before the signal; its body comes after.
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await passedOnRequest.promise;
       const closed = signal === 'close' ? app.close() : undefined;
       if (signal === 'stop') daemon.ready = false;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Fastify starts the preClose hooks a few ticks after close().
+      if (closed !== undefined) await new Promise((resolve) => setTimeout(resolve, 100));
       socket.write(late);
       const answer = await read;
       expect(answer.text).toMatch(new RegExp(`^HTTP/1\\.1 ${String(expected)} `));
@@ -304,6 +312,36 @@ describe('remote agents listener', () => {
     },
     15_000,
   );
+
+  it('waits at close for an operation whose client went away', async () => {
+    let entered = 0;
+    const { app, store, actors } = await remoteApp({
+      runOperation: async (_id, _input, run) => {
+        entered += 1;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return run();
+      },
+    });
+    await seed(store, 'prov-1');
+    await listenRemoteAgentServer(app, 0);
+    const gone = send(targetOf(app), {
+      path: '/v1/ops/comment.add',
+      headers: bearer(credential('prov-1')),
+      body: JSON.stringify({ input: { task: 'PROJ-123', text: 'Target v2.' }, key: 'gone' }),
+      timeoutMs: 10_000,
+    });
+    gone.answer.catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(entered).toBe(1);
+    });
+    gone.abort();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await app.close();
+    // Closed only once the write was in: the daemon may close the store now.
+    expect(actors).toHaveLength(1);
+    const commands = await store.db.selectFrom('command').select('key').execute();
+    expect(commands.map(({ key }) => key)).toEqual(['gone']);
+  });
 
   it("keeps a keep-alive connection's close listeners flat across requests", async () => {
     const { app, store } = await remoteApp();
