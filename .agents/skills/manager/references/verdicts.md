@@ -19,7 +19,9 @@ Step numbers are the Loop steps in `references/gates.md`.
 - Spec gap (SPEC_CHANGES_REQUESTED, SPEC_REJECTED, tier 1-2 designer plan CHANGES_REQUESTED) ->
   `architect`, never `developer` -> the same gate reruns.
 - A reviewer MUST FIX only about the PR body -> the manager fixes it with `gh pr edit`, never
-  `developer` -> `reviewer` reruns.
+  `developer`, after the last push's code run has finished (`gitflow`): `pnpm ci:status <N>`
+  once, exit 3 or a pending job -> one `gh run watch <run id> -i 60` on that run, then edit ->
+  `reviewer` reruns.
 - Caps per task: `spec-critic` 3 runs -> `BLOCKED_SPEC`, stop before `developer`; `reviewer` 3
   (the third returns BLOCKED_REVIEW) -> open the PR and report it; `tester` 2; `designer` 2 per
   mode -> `BLOCKED_DESIGN`, listed under Missing, and the run goes on (tier 3: step 8);
@@ -43,8 +45,9 @@ Step numbers are the Loop steps in `references/gates.md`.
   lists the acceptance-gates job as the only counted failed job, the ci run is completed, and
   `gh run view <its ci run id> --log-failed` once shows `ci-ok: acceptance-gates failure FAIL`
   and no other `ci-ok: ... FAIL` line except `ci-ok: FAIL`; otherwise wait for the next
-  notification. `ci:status` neither counts ci-ok nor prints its log, `--log-failed` prints nothing
-  for an unfinished run, and on a PR edit ci-ok also carries the reused code run's failures.
+  notification. `ci:status` counts ci-ok and prints its log only when no other job failed or was
+  cancelled, `--log-failed` prints nothing for an unfinished run, and on a PR edit ci-ok also
+  carries the reused code run's failures.
   Otherwise, per gate, `<passed head>` is the head of its last tester PASS or designer APPROVED,
   never a FAIL or CHANGES_REQUESTED head. No passed head, or
   `git diff --no-renames --name-only <passed head>..HEAD` (as CI) has a path under
