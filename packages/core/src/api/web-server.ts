@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { resolveWebOrigin } from '@spur-board/contracts';
+import { BOARD_VERSION_HEADER, resolveWebOrigin } from '@spur-board/contracts';
 import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyReply } from 'fastify';
 import { CommandError } from '../app/commands.ts';
 import { withVia } from '../app/board-utils.ts';
@@ -216,7 +216,7 @@ export async function createWebServer(options: WebOptions): Promise<FastifyInsta
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     // The page compares it with its own `board-version` meta to see an update.
-    if (productVersion !== undefined) reply.header('x-board-version', productVersion);
+    if (productVersion !== undefined) reply.header(BOARD_VERSION_HEADER, productVersion);
   }
   // An aborted event stream never reaches `onResponse`; its close listener audits it instead.
   const audited = new WeakSet<FastifyRequest>();

@@ -86,6 +86,7 @@ import {
 import { questionToOperator, questionToParkedWorker } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
 import { readyMirror } from './ready-mirror.ts';
+import { remoteAgent } from './remote-agent.ts';
 import { reviewDiscovery } from './review-discovery.ts';
 import { reviewRequestEvents } from './review-request-events.ts';
 import { reviewRequests, reviewRequestsShadow } from './review-requests.ts';
@@ -161,8 +162,17 @@ export interface Board {
    * be any text: what the listener refuses is part of what a scenario checks.
    */
   integration(bearer: string, id: string, input: object): Promise<IntegrationAnswer>;
-  /** The agent API and the integration listener, which is undefined when it did not bind. */
-  readonly listeners: { daemonUrl: string; integrationsUrl: string | undefined };
+  /**
+   * `POST /v1/ops/<id>` on the remote agents listener with `credential` as the bearer and no
+   * other identity, as an agent on another machine sends it.
+   */
+  remote(credential: string, id: string, input: object, key?: string): Promise<IntegrationAnswer>;
+  /** The agent API and the optional listeners, each undefined when it did not bind. */
+  readonly listeners: {
+    daemonUrl: string;
+    integrationsUrl: string | undefined;
+    remoteAgentsUrl: string | undefined;
+  };
   /** A write no operation can make yet; `note` says why and lands in `scenario.direct`. */
   direct(note: string, write: (db: Db) => Promise<unknown>): Promise<void>;
   /** How often `text` occurs in the daemon log. */
@@ -223,8 +233,9 @@ export interface Scenario {
    * replaces the `columns`, `dispatcher`, `spurProjects`, `approvalWatch` and `flows` of the
    * `stand` project, `standJira` the `dispatcher` and `spurProjects` of the `stand-jira` project,
    * and
-   * `spurProjects` the top-level board-wide list, and `integrations` deep-merges over the stand's
-   * free integration port. Nothing else may change.
+   * `spurProjects` the top-level board-wide list, `integrations` deep-merges over the stand's
+   * free integration port, and `remoteAgents` turns the remote agents listener on. Nothing else
+   * may change.
    */
   config?: {
     thresholds?: Partial<Config['thresholds']>;
@@ -246,6 +257,8 @@ export interface Scenario {
       bind?: string;
       limits?: Partial<Config['integrations']['limits']>;
     };
+    /** `remote-agent` turns the remote agents listener on, on a free port. */
+    remoteAgents?: { port?: number };
     stand?: {
       columns?: object[];
       dispatcher?: { mode: 'shadow' | 'on' };
@@ -364,6 +377,7 @@ export const SCENARIOS: readonly Scenario[] = [
   spurTurnStall,
   sessionProvider,
   twoSessionSources,
+  remoteAgent,
   holdOutsideAnswer,
   holdWrongMode,
   holdTicketComment,
@@ -392,8 +406,8 @@ function merge(base: unknown, extra: unknown): unknown {
 
 /**
  * The stand's config with the scenario's `thresholds`, `adapters`, `slack` and `integrations`
- * deep-merged in, its `stand` and `standJira` keys written over those projects' own, and its
- * `spurProjects` as the top-level list.
+ * deep-merged in, its `stand` and `standJira` keys written over those projects' own, its
+ * `spurProjects` as the top-level list and its `remoteAgents` as the section.
  */
 export function mergeConfig(
   config: Record<string, unknown>,
@@ -422,6 +436,7 @@ export function mergeConfig(
     ...(extra.integrations === undefined
       ? {}
       : { integrations: merge(config['integrations'], extra.integrations) }),
+    ...(extra.remoteAgents === undefined ? {} : { remoteAgents: extra.remoteAgents }),
   };
 }
 
@@ -453,6 +468,8 @@ export function createBoardClient(options: {
   daemonUrl: string;
   /** The integration listener; undefined when it did not bind. */
   integrationsUrl: string | undefined;
+  /** The remote agents listener; undefined when it is off or did not bind. */
+  remoteAgentsUrl: string | undefined;
   operatorToken: string;
   roles: StandManifest['roles'];
   home: string;
@@ -528,7 +545,26 @@ export function createBoardClient(options: {
       stopped();
       return callIntegration(options.integrationsUrl, bearer, id, input, signal);
     },
-    listeners: { daemonUrl: options.daemonUrl, integrationsUrl: options.integrationsUrl },
+    async remote(credential, id, input, key) {
+      stopped();
+      if (options.remoteAgentsUrl === undefined)
+        throw new Error('The remote agents listener is not bound.');
+      const response = await fetch(`${options.remoteAgentsUrl}/v1/ops/${encodeURIComponent(id)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${credential}` },
+        body: JSON.stringify({ input, ...(key === undefined ? {} : { key }) }),
+        signal,
+      });
+      return {
+        status: response.status,
+        body: (await response.json()) as IntegrationAnswer['body'],
+      };
+    },
+    listeners: {
+      daemonUrl: options.daemonUrl,
+      integrationsUrl: options.integrationsUrl,
+      remoteAgentsUrl: options.remoteAgentsUrl,
+    },
     async direct(note, write) {
       stopped();
       await write(options.db);

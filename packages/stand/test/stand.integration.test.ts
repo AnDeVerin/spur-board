@@ -36,6 +36,7 @@ import { runCli, type CliIo } from '../../cli/src/cli.ts';
 import type {} from '../../testkit/src/global-setup.ts';
 import { readManifest, standManifest, type StandManifest } from '../src/manifest.ts';
 import { roleEnv, type StandRole } from '../src/roles.ts';
+import { PROVIDER_TOKEN } from '../src/scenarios/helpers.ts';
 import { SCENARIOS, type Scenario } from '../src/scenarios/index.ts';
 import {
   pickWebPort,
@@ -2489,20 +2490,55 @@ describe('fake Spur in a running stand', () => {
     expect(byId.get('spur.version')).toBe('pass');
   }, 60_000);
 
-  it('passes the provider doctor checks twice and warns about its plain HTTP', async () => {
+  it('passes the provider doctor checks twice, warns about its plain HTTP and a refused token', async () => {
     const manifest = await up();
     expect((await control(manifest, '/seed', { scenario: 'session-provider' })).status).toBe(200);
     const seeded = stand?.manifest() ?? manifest;
+    let version = '';
     for (let run = 0; run < 2; run++) {
       const response = await fetch(`${seeded.daemonUrl}/v1/doctor`);
       expect(response.status).toBe(200);
-      const { checks } = (await response.json()) as { checks: { id: string; status: string }[] };
+      const report = (await response.json()) as {
+        version: string;
+        checks: { id: string; status: string }[];
+      };
+      const { checks } = report;
+      if (run === 0) version = report.version;
       const byId = new Map(checks.map((check) => [check.id, check.status]));
       for (const id of ['provider.api', 'provider.token', 'provider.contract', 'provider.send'])
         expect(byId.get(id), id).toBe('pass');
       expect(byId.get('provider.plain_http')).toBe('warning');
       expect(byId.get('spur.version')).toBe('pass');
     }
+    // The probes name the board's release, the report's `version`, to the provider.
+    const probes = (
+      (await control(seeded, '/fake', { system: 'provider', verb: 'inspect', args: {} })).body as {
+        requests: { method: string; path: string; route: string; boardVersion?: string }[];
+      }
+    ).requests.filter(
+      ({ route, path }) =>
+        route === 'info' ||
+        route === 'list' ||
+        path === '/sessions/prov-spur-board-doctor-probe/send',
+    );
+    expect(probes.map(({ route }) => route)).toEqual(
+      expect.arrayContaining(['info', 'list', 'send']),
+    );
+    expect(version).not.toBe('');
+    expect(probes.filter(({ boardVersion }) => boardVersion !== version)).toEqual([]);
+    const wrong = 'wrong-token-wrong-token-wrong-token';
+    const set = { system: 'provider', verb: 'token', args: { value: wrong } };
+    expect((await control(seeded, '/fake', set)).status).toBe(200);
+    // The daemon serves a doctor report for 5 s of its clock before it probes again.
+    expect((await control(seeded, '/clock', { shiftMs: 6_000 })).status).toBe(200);
+    const refused = (await (await fetch(`${seeded.daemonUrl}/v1/doctor`)).json()) as {
+      checks: { id: string; status: string; fix: string | null }[];
+    };
+    expect(refused.checks.find(({ id }) => id === 'provider.token')).toMatchObject({
+      status: 'warning',
+      fix: "The provider refused the token: make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER).",
+    });
+    expect(JSON.stringify(refused)).not.toContain(PROVIDER_TOKEN);
     expect((await control(seeded, '/violations')).body).toMatchObject({ total: 0 });
   }, 120_000);
 

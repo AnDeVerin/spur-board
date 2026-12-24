@@ -2715,6 +2715,8 @@ describe('JSON Schema', () => {
       '.projects[].dispatcher.submitConfirmMs',
       '.projects[].flows.reviews.cancelAfterMs',
       '.projects[].flows.reviews.waitAfterMs',
+      '.remoteAgents.limits.headersTimeoutMs',
+      '.remoteAgents.limits.requestTimeoutMs',
       '.sources.authRetryMs',
       '.thresholds.blockOpenMs',
       '.thresholds.holdReminderMs',
@@ -2806,6 +2808,24 @@ describe('web and stand configuration', () => {
     ],
     [{ integrations: { limits: { connections: 0 } } }, 'integrations.limits.connections'],
     [{ integrations: { limits: { extra: 1 } } }, 'integrations.limits'],
+    ...[-1, 65536, 1.5].map<[Record<string, unknown>, string]>((port) => [
+      { remoteAgents: { port } },
+      'remoteAgents.port',
+    ]),
+    [{ remoteAgents: { extra: true } }, 'remoteAgents'],
+    [{ remoteAgents: { port: 4777 } }, 'remoteAgents.port'],
+    [{ http: { port: 4900 }, remoteAgents: { port: 4900 } }, 'remoteAgents.port'],
+    [{ web, remoteAgents: { port: 7777 } }, 'remoteAgents.port'],
+    [{ integrations: { port: 4779 }, remoteAgents: { port: 4779 } }, 'remoteAgents.port'],
+    [{ remoteAgents: { port: 4785 }, stand: { portRange: {} } }, 'stand.portRange'],
+    [{ remoteAgents: { bind: 'localhost' } }, 'remoteAgents.bind'],
+    [{ remoteAgents: { hosts: ['board.example.test', '127.2'] } }, 'remoteAgents.hosts[1]'],
+    [
+      { remoteAgents: { limits: { headersTimeoutMs: 20_000, requestTimeoutMs: 10_000 } } },
+      'remoteAgents.limits.headersTimeoutMs',
+    ],
+    [{ remoteAgents: { limits: { connections: 0 } } }, 'remoteAgents.limits.connections'],
+    [{ remoteAgents: { limits: { extra: 1 } } }, 'remoteAgents.limits'],
     [{ stand: { extra: true } }, 'stand'],
     [{ stand: { portRange: { extra: true } } }, 'stand.portRange'],
     ...[{ min: 1023 }, { max: 65536 }, { min: 4780.5 }, { min: 4800, max: 4799 }].map<
@@ -2858,6 +2878,40 @@ describe('web and stand configuration', () => {
     ],
   ])('accepts the integrations section of %j', (root, expected) => {
     expect(configSchema.parse(validConfig({}, root)).integrations).toEqual(expected);
+  });
+
+  const remoteLimits = {
+    connections: 64,
+    headersTimeoutMs: 10_000,
+    requestTimeoutMs: 30_000,
+    bodyBytes: 1_048_576,
+    sessionRequestsPerMinute: 120,
+    sessionConcurrent: 4,
+    addressRefusalsPerMinute: 60,
+  };
+  const remoteDefaults = { bind: '127.0.0.1', limits: remoteLimits };
+  it.each<[Record<string, unknown>, Record<string, unknown>]>([
+    [{}, remoteDefaults],
+    [{ remoteAgents: {} }, remoteDefaults],
+    [
+      { remoteAgents: { port: 4778 }, integrations: { port: 4779 }, web },
+      { ...remoteDefaults, port: 4778 },
+    ],
+    // Port 0 assigns a free port, so it never clashes.
+    [
+      { remoteAgents: { port: 0 }, integrations: { port: 0 }, http: { port: 0 } },
+      { ...remoteDefaults, port: 0 },
+    ],
+    [
+      { remoteAgents: { port: 0 }, stand: { portRange: {} } },
+      { ...remoteDefaults, port: 0 },
+    ],
+    [
+      { remoteAgents: { bind: '100.101.102.103', hosts: ['board.tail.ts.net'] } },
+      { ...remoteDefaults, bind: '100.101.102.103', hosts: ['board.tail.ts.net'] },
+    ],
+  ])('accepts the remoteAgents section of %j', (root, expected) => {
+    expect(configSchema.parse(validConfig({}, root)).remoteAgents).toEqual(expected);
   });
 
   it.each([undefined, 'worker'])(

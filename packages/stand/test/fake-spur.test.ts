@@ -510,6 +510,23 @@ describe('violations', () => {
     });
   });
 
+  it('logs a Spur request that names the board release and records none without it', async () => {
+    const { fake } = createFake();
+    expect(
+      (await fake.fetch(sessionsUrl, { headers: { 'x-board-version': '1.2.3' } })).status,
+    ).toBe(200);
+    expect(fake.violations()).toMatchObject({
+      total: 1,
+      items: [{ reason: 'header', method: 'GET', path: '/sessions' }],
+    });
+    expect((await fake.fetch(sessionsUrl)).status).toBe(200);
+    expect(fake.violations().total).toBe(1);
+    expect(inspect(fake).requests.map((request) => 'boardVersion' in request)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it('logs a body on a GET and answers normally', async () => {
     const { fake } = createFake();
     const response = await fake.fetch(sessionsUrl, { method: 'GET', body: 'surprise' });

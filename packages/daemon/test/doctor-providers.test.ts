@@ -1,125 +1,25 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import {
-  DOCTOR_FIX_MAX,
-  SESSION_PROVIDER_CONTRACT,
-  SPUR_MIN_VERSION,
-  configSchema,
-  doctorReportSchema,
-  type DoctorCheck,
-} from '@spur-board/contracts';
-import { openStore, type Store } from '@spur-board/core';
+import { DOCTOR_FIX_MAX, SPUR_MIN_VERSION, doctorReportSchema } from '@spur-board/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { providerChecks } from '../src/doctor-providers.ts';
 import { runDaemonDoctor } from '../src/doctor.ts';
-import type { ModuleContext } from '../src/lifecycle.ts';
-import { createLogger } from '../src/logger.ts';
-import { makeHome } from './home.ts';
+import {
+  byId,
+  closeStores,
+  context,
+  PROBE_NOT_FOUND,
+  providerFetch,
+  TOKEN_A,
+  TOKEN_B,
+  twoSources,
+} from './provider-fixture.ts';
 
-const TOKEN_A = 'a'.repeat(32);
-const TOKEN_B = 'b'.repeat(40);
-const PROBE_NOT_FOUND = { error: 'Session not found: spur-board-doctor-probe' };
-
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) await store.close();
-});
-
-interface SourceInput {
-  name: string;
-  baseUrl: string;
-  idPrefix: string;
-  auth?: 'token' | 'none';
-  allowPlainHttp?: boolean;
-}
-
-const twoSources: SourceInput[] = [
-  { name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' },
-  { name: 'far-away', baseUrl: 'https://far.example.test/api/', idPrefix: 'far-' },
-];
-
-function context(
-  sources: readonly SourceInput[],
-  secrets: Readonly<Record<string, string>> = {
-    GITHUB_TOKEN: 'github-secret-canary',
-    SESSION_SOURCE_TOKEN_PROVIDER: TOKEN_A,
-    SESSION_SOURCE_TOKEN_FAR_AWAY: TOKEN_B,
-  },
-  extra: Record<string, unknown> = {},
-): ModuleContext<Store> {
-  const store = openStore(join(makeHome(), 'board.sqlite'));
-  stores.push(store);
-  const config = configSchema.parse({
-    adapters: { sessionSources: sources },
-    projects: [
-      {
-        id: 'board',
-        tracker: { type: 'github-issues', repo: 'example/board', label: 'board' },
-        repos: ['example/board'],
-        operatorGithubLogin: 'operator',
-        spurProjects: [{ name: 'operator', role: 'operator' }],
-      },
-    ],
-    digest: { tz: 'UTC' },
-    ...extra,
-  });
-  return {
-    config,
-    store,
-    clock: { now: () => Date.parse('2026-11-04T08:00:00.000Z') },
-    log: createLogger({ write: () => undefined }, {}).child({ module: 'doctor' }),
-    state: () => 'ready',
-    secrets,
-    logCall: (_call, fn) => fn(),
-  };
-}
-
-interface Seen {
-  url: URL;
-  method: string;
-  headers: Headers;
-  redirect: RequestRedirect | undefined;
-  body: string | undefined;
-}
-
-/** A provider stub: `answer` may replace the reply for a host and route. */
-function providerFetch(
-  answer: (host: string, route: 'sessions' | 'info' | 'send') => Response | null = () => null,
-) {
-  const seen: Seen[] = [];
-  const fetcher: typeof fetch = (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    seen.push({
-      url,
-      method: init?.method ?? 'GET',
-      headers: new Headers(init?.headers),
-      redirect: init?.redirect,
-      body: typeof init?.body === 'string' ? init.body : undefined,
-    });
-    const route = url.pathname.endsWith('/send')
-      ? 'send'
-      : url.pathname.endsWith('/info')
-        ? 'info'
-        : 'sessions';
-    const replaced = answer(url.host, route);
-    if (replaced !== null) return Promise.resolve(replaced);
-    if (route === 'send') return Promise.resolve(Response.json(PROBE_NOT_FOUND, { status: 404 }));
-    if (route === 'info')
-      return Promise.resolve(
-        Response.json({ version: '1.0.0', contract: SESSION_PROVIDER_CONTRACT }),
-      );
-    return Promise.resolve(Response.json([]));
-  };
-  return { seen, fetcher };
-}
-
-const byId = (checks: readonly DoctorCheck[]) =>
-  Object.fromEntries(checks.map((check) => [check.id, check]));
+afterEach(closeStores);
 
 describe('provider doctor checks', () => {
   it('passes every provider check and sends each source its own token', async () => {
     const { seen, fetcher } = providerFetch();
-    const checks = await providerChecks(context(twoSources), fetcher, 5_000);
+    const checks = await providerChecks(context(twoSources), fetcher, 5_000, '1.2.3');
     expect(checks).toEqual(
       ['provider.api', 'provider.token', 'provider.contract', 'provider.send'].map((id) => ({
         id,
@@ -131,6 +31,7 @@ describe('provider doctor checks', () => {
     for (const request of seen) {
       const token = request.url.host === '127.0.0.1:4410' ? TOKEN_A : TOKEN_B;
       expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
+      expect(request.headers.get('x-board-version')).toBe('1.2.3');
       expect(request.redirect).toBe('manual');
     }
     expect(seen.map(({ method, url }) => `${method} ${url.href}`).sort()).toEqual([
@@ -175,11 +76,12 @@ describe('provider doctor checks', () => {
       return route === 'info' ? Response.json({ contract: `has ${TOKEN_A} spaces` }) : null;
     });
     const checks = byId(await providerChecks(context(twoSources), fetcher, 5_000));
-    expect(checks['provider.token']).toMatchObject({
+    expect(checks['provider.token']).toEqual({
+      id: 'provider.token',
       status: 'warning',
-      fix: expect.stringContaining('SESSION_SOURCE_TOKEN_<NAME>') as unknown,
+      blocking: false,
+      fix: "The provider refused the token: make the key's value match the provider's token, then restart the board: provider (SESSION_SOURCE_TOKEN_PROVIDER).",
     });
-    expect(checks['provider.token']?.fix).toMatch(/provider \(token refused\)\.$/);
     expect(checks['provider.api']?.status).toBe('pass');
     expect(checks['provider.contract']?.fix).toContain('provider answers an unreadable contract');
     expect(JSON.stringify(checks)).not.toContain(TOKEN_A);
@@ -190,9 +92,12 @@ describe('provider doctor checks', () => {
     const ctx = context(twoSources, { SESSION_SOURCE_TOKEN_PROVIDER: TOKEN_A });
     const checks = byId(await providerChecks(ctx, fetcher, 5_000));
     expect(seen.every(({ url }) => url.host === '127.0.0.1:4410')).toBe(true);
-    expect(checks['provider.token']?.fix).toContain(
-      'far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env)',
-    );
+    expect(checks['provider.token']).toEqual({
+      id: 'provider.token',
+      status: 'warning',
+      blocking: false,
+      fix: 'Fix secrets.env, then restart the board. Set the key to the token the provider accepts, 32+ characters, no whitespace: far-away (SESSION_SOURCE_TOKEN_FAR_AWAY is not set in secrets.env).',
+    });
     expect(checks['provider.api']?.fix).toContain('far-away (not checked without its token)');
   });
 
@@ -202,10 +107,11 @@ describe('provider doctor checks', () => {
       [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-', auth: 'none' }],
       {},
     );
-    const checks = await providerChecks(ctx, fetcher, 5_000);
+    const checks = await providerChecks(ctx, fetcher, 5_000, '1.2.3');
     expect(checks.every((check) => check.status === 'pass')).toBe(true);
     expect(seen.map(({ url }) => url.port)).toEqual(['4410', '4410', '4410']);
     expect(seen.every(({ headers }) => headers.get('authorization') === null)).toBe(true);
+    expect(seen.every(({ headers }) => headers.get('x-board-version') === '1.2.3')).toBe(true);
   });
 
   it('passes the send probe on a second run too', async () => {

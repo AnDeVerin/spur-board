@@ -299,7 +299,17 @@ function target(home: string | undefined): StandManifest {
 }
 
 function publicView(manifest: StandManifest): Record<string, unknown> {
-  const { id, home, pid, daemonUrl, webUrl, integrationsUrl, controlUrl, scenario } = manifest;
+  const {
+    id,
+    home,
+    pid,
+    daemonUrl,
+    webUrl,
+    integrationsUrl,
+    remoteAgentsUrl,
+    controlUrl,
+    scenario,
+  } = manifest;
   return {
     id,
     home,
@@ -307,6 +317,7 @@ function publicView(manifest: StandManifest): Record<string, unknown> {
     daemonUrl,
     ...(webUrl === undefined ? {} : { webUrl }),
     ...(integrationsUrl === undefined ? {} : { integrationsUrl }),
+    ...(remoteAgentsUrl === undefined ? {} : { remoteAgentsUrl }),
     controlUrl,
     ...(scenario === undefined ? {} : { scenario }),
   };

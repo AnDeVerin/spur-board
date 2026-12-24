@@ -930,12 +930,95 @@
       },
       "additionalProperties": false
     },
+    "remoteAgents": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "port": {
+          "description": "Optional port of the listener for agents on another machine (0 assigns a free port); omitted means off. It accepts only the sbra_ credentials of session providers that have SESSION_SOURCE_AGENT_SECRET_<NAME>. A port other than 0 must differ from http.port, web.port and integrations.port.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "bind": {
+          "default": "127.0.0.1",
+          "description": "IP address the remote agents listener binds, such as 127.0.0.1 behind a tunnel or a private address; never a hostname. It serves plain HTTP there. A failed bind is retried every 10 s, never on another address.",
+          "type": "string"
+        },
+        "hosts": {
+          "description": "Optional extra Host names the remote agents listener accepts, each with its bound port; the bind address itself is always accepted. A forward to another port never matches.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "A host name remote agents call the listener by, in canonical lower-case form without a port."
+          }
+        },
+        "limits": {
+          "description": "Limits of the remote agents listener.",
+          "default": {},
+          "type": "object",
+          "properties": {
+            "connections": {
+              "default": 64,
+              "description": "Open connections the remote agents listener holds, for all sessions together; the next gets 429 rate_limited with Retry-After: 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "headersTimeoutMs": {
+              "default": 10000,
+              "description": "Time in milliseconds a connection may take to send its request headers before it gets 408; at most requestTimeoutMs.",
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 600000
+            },
+            "requestTimeoutMs": {
+              "default": 30000,
+              "description": "Time in milliseconds a request may take to arrive, else 408. It never bounds the answer: a started operation is never cut.",
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 600000
+            },
+            "bodyBytes": {
+              "default": 1048576,
+              "description": "Largest request body in bytes; a larger one gets 400 usage.",
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 1048576
+            },
+            "sessionRequestsPerMinute": {
+              "default": 120,
+              "description": "Requests one session may make per minute; the next gets 429 rate_limited with Retry-After.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "sessionConcurrent": {
+              "default": 4,
+              "description": "Requests of one session answered at once; the next gets 429 rate_limited with Retry-After: 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "addressRefusalsPerMinute": {
+              "default": 60,
+              "description": "Refused credentials one client address may send per minute before it gets 429 rate_limited; requests with an accepted credential do not count.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "stand": {
       "default": {},
       "type": "object",
       "properties": {
         "portRange": {
-          "description": "Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port and integrations.port; an omitted range preserves legacy configs, and doctor warns when it overlaps http.port or web.port. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.",
+          "description": "Optional stand port range, effectively 4780..4799 when omitted. An explicit range (including {}) must exclude http.port, web.port, integrations.port and remoteAgents.port; an omitted range preserves legacy configs, and doctor warns when it overlaps http.port or web.port. pnpm stand takes its web port, and an explicit API port, from this range and refuses http.port and web.port.",
           "type": "object",
           "properties": {
             "min": {

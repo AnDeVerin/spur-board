@@ -15,6 +15,7 @@ interface Seen {
   contentType: string | null;
   authorization: string | null;
   key: string | null;
+  version: string | null;
   redirect: RequestRedirect | undefined;
 }
 
@@ -33,6 +34,7 @@ function stub(replies: Reply[]) {
       contentType: headers.get('content-type'),
       authorization: headers.get('authorization'),
       key: headers.get('idempotency-key'),
+      version: headers.get('x-board-version'),
       redirect: init?.redirect,
     });
     const reply = replies.shift();
@@ -46,7 +48,11 @@ const to =
   () =>
     new Response(null, { status, headers: location === null ? {} : { Location: location } });
 
-const auth = { Authorization: 'Bearer token-for-tests', 'Idempotency-Key': 'board:doorbell:1' };
+const auth = {
+  Authorization: 'Bearer token-for-tests',
+  'Idempotency-Key': 'board:doorbell:1',
+  'x-board-version': '1.2.3',
+};
 const get: RequestInit = { headers: auth };
 const post: RequestInit = {
   method: 'POST',
@@ -165,6 +171,7 @@ describe('fetchWithinBase', () => {
         contentType: posted ? 'application/json' : null,
         authorization: 'Bearer token-for-tests',
         key: 'board:doorbell:1',
+        version: '1.2.3',
         redirect: 'manual',
       });
     }

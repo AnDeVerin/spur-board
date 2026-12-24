@@ -177,7 +177,7 @@ function identityHint(
     return `${command} needs operator identity: run it in a Spur session of a project whose spurProjects role is operator, or run \`board token create --name <name> --into <folder>\` and ask the operator to approve the request in Slack.`;
   }
   if (!roleCanUseOperation(op, 'operator', mode)) {
-    return `${command} needs an agent identity: run it in a Spur session of a project listed in config.yaml.`;
+    return `${command} needs an agent identity: run it in a Spur session of a project listed in config.yaml, or on another machine with the remote agent credential (sbra_...) of a session provider's session in BOARD_TOKEN and the remote agents listener in BOARD_DAEMON_URL.`;
   }
   return undefined;
 }
@@ -515,6 +515,8 @@ function registerSetupCommands(
         'Start the MCP server for an agent on standard input and output. Stdout carries only JSON-RPC.',
         '',
         'Each tool call finds the caller: `SPUR_SESSION` inside a Spur session, otherwise `BOARD_TOKEN`, otherwise the first `.spur-board/token` found walking upward from the directory the agent starts it in, stopping at the root of its git worktree, or at home outside git; home itself is never searched.',
+        '',
+        'A `BOARD_TOKEN` that is a remote agent credential (`sbra_<session id>.<mac>`, from a session provider for an agent on another machine) runs agent mode, as `SPUR_SESSION` does: writes need `idempotencyKey`. Point `BOARD_DAEMON_URL` at the remote agents listener.',
         '',
         'It reaches the daemon at `BOARD_DAEMON_URL`, otherwise at `http.port` from `config.yaml`; with neither set nor a valid config, each call fails with `config` before any request.',
         '',

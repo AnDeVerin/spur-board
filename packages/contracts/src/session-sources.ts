@@ -69,20 +69,28 @@ export function sessionSourceTokenKey(name: string): string {
   return `SESSION_SOURCE_TOKEN_${name.toUpperCase().replaceAll('-', '_')}`;
 }
 
+/** The header naming the board's release: on web responses and on every session provider call. */
+export const BOARD_VERSION_HEADER = 'x-board-version';
+
 /**
- * The headers of every call to a session source: none for Spur or `auth: none`, else the
- * source's own Bearer token. An error names the missing or short key, never its value; a
- * config entry without `auth` counts as `token`.
+ * The headers of every call to a session source: none for Spur; for a provider, the board's
+ * release in `BOARD_VERSION_HEADER` when `boardVersion` is set, plus with `auth: token` the
+ * source's own Bearer token. An error names the missing or short key, never its value; a config
+ * entry without `auth` counts as `token`.
  */
 export function sessionSourceHeaders(
   config: Pick<Config, 'adapters'>,
   sourceId: string,
   secrets: Readonly<Record<string, string>>,
+  boardVersion: string | undefined,
 ): Result<Record<string, string>, string> {
   if (!sourceId.startsWith(SESSION_SOURCE_PREFIX)) return ok({});
   const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
   const entry = config.adapters.sessionSources.find((source) => source.name === name);
-  if (entry === undefined || (entry.auth as string | undefined) === 'none') return ok({});
+  if (entry === undefined) return ok({});
+  const version: Record<string, string> =
+    boardVersion === undefined ? {} : { [BOARD_VERSION_HEADER]: boardVersion };
+  if ((entry.auth as string | undefined) === 'none') return ok(version);
   const key = sessionSourceTokenKey(name);
   const token = secrets[key];
   if (token === undefined || token === '') {
@@ -95,7 +103,55 @@ export function sessionSourceHeaders(
   }
   // Fetch would strip outer whitespace from the header, so an echo would not match the value.
   if (/\s/.test(token)) return err(`${key} in secrets.env contains whitespace`);
-  return ok({ Authorization: `Bearer ${token}` });
+  return ok({ Authorization: `Bearer ${token}`, ...version });
+}
+
+/** The first characters of every remote agent credential: `sbra_<session id>.<mac>`. */
+export const REMOTE_AGENT_CREDENTIAL_PREFIX = 'sbra_';
+
+/**
+ * Whether a bearer value has the shape of a remote agent credential: the prefix, then a session
+ * id and a mac split at the last `.`, both non-empty. An operator token can start with `sbra_`,
+ * but it never contains a `.`.
+ */
+export function isRemoteAgentCredential(value: string): boolean {
+  if (!value.startsWith(REMOTE_AGENT_CREDENTIAL_PREFIX)) return false;
+  const rest = value.slice(REMOTE_AGENT_CREDENTIAL_PREFIX.length);
+  const dot = rest.lastIndexOf('.');
+  return dot > 0 && dot < rest.length - 1;
+}
+
+/** The `secrets.env` key holding a source's remote agent secret, named as its token key. */
+export function sessionSourceAgentSecretKey(name: string): string {
+  return `SESSION_SOURCE_AGENT_SECRET_${name.toUpperCase().replaceAll('-', '_')}`;
+}
+
+/**
+ * The secret the remote agent credentials of a session provider are checked with. An error names
+ * the key and why it is not usable, never its value; Spur has none.
+ */
+export function sessionSourceAgentSecret(
+  config: Pick<Config, 'adapters'>,
+  sourceId: string,
+  secrets: Readonly<Record<string, string>>,
+): Result<string, string> {
+  if (!sourceId.startsWith(SESSION_SOURCE_PREFIX))
+    return err('Spur sessions have no remote agent secret');
+  const name = sourceId.slice(SESSION_SOURCE_PREFIX.length);
+  if (!config.adapters.sessionSources.some((source) => source.name === name))
+    return err(`session source ${name} is not configured`);
+  const key = sessionSourceAgentSecretKey(name);
+  const secret = secrets[key];
+  if (secret === undefined || secret === '') return err(`${key} is not set in secrets.env`);
+  if (secret.length < SESSION_SOURCE_TOKEN_MIN) {
+    return err(
+      `${key} in secrets.env is shorter than ${String(SESSION_SOURCE_TOKEN_MIN)} characters`,
+    );
+  }
+  if (/\s/.test(secret)) return err(`${key} in secrets.env contains whitespace`);
+  if (secret === secrets[sessionSourceTokenKey(name)])
+    return err(`${key} in secrets.env equals ${sessionSourceTokenKey(name)}`);
+  return ok(secret);
 }
 
 /** The most redirects one session provider request follows. */
@@ -143,10 +199,10 @@ export function sessionSourceRedirectScope(
  * to a URL on the origin of `scope.base` and inside its path, and never into one of
  * `scope.refused`, at most `SESSION_SOURCE_MAX_REDIRECTS` hops, with fetch's method rules: a
  * 303, or a 301 or 302 on a POST, becomes a GET without the body and `Content-Type`; a 307 or 308
- * keeps the method and body. The other headers, `Authorization` and `Idempotency-Key` included,
- * go on every hop, and the final response is the answer. A target outside the scope, a missing
- * `Location` or one hop too many throws, so a token never reaches another provider. The error
- * names no URL.
+ * keeps the method and body. The other headers, `Authorization`, `Idempotency-Key` and
+ * `x-board-version` included, go on every hop, and the final response is the answer. A target
+ * outside the scope, a missing `Location` or one hop too many throws, so a token never reaches
+ * another provider. The error names no URL.
  */
 export async function fetchWithinBase(
   fetcher: typeof fetch,

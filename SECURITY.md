@@ -26,7 +26,9 @@ administrators of the host, who can read and change any of its files. A report t
 one of the limits below is not a vulnerability; a way around a guarantee below is.
 
 - **Single-user host.** One operator runs one daemon under their own OS account. The daemon,
-  the CLI, the MCP server and every agent session the board serves run as that user.
+  the CLI, the MCP server and every agent session the board serves run as that user. The one
+  exception is an agent of a session provider's session on another machine, served only with
+  `remoteAgents.port` set: see [Optional remote agents listener](#optional-remote-agents-listener).
 - **Agent API.** The daemon listens on `127.0.0.1` (port 4777 by default, set by
   `http.port`) and has no option to bind another address. It refuses a request whose `Host`
   header is not `127.0.0.1:<port>`, and any request that carries an `Origin` header, so a web
@@ -111,6 +113,30 @@ report and the title and branch name of a linked pull request are free text and 
 The token does not protect the Board from a process that can reach the web listener: that listener
 has no login, so such a process acts as the operator. Do not run an integration where it can
 connect to `web.port` without authentication.
+
+### Optional remote agents listener
+
+Off by default. Setting `remoteAgents.port` starts a separate listener on `remoteAgents.bind`,
+`127.0.0.1` by default, for agents of session provider sessions on another machine. It serves the
+catalog schema and every operation, each to the agent of the one session its credential proves,
+with that session's grants; every other route answers `not_found`. The credential is
+`sbra_<session id>.<mac>`, an HMAC-SHA256 of the session id under the provider's
+`SESSION_SOURCE_AGENT_SECRET_<NAME>` from `secrets.env`. It works on this listener only, and the
+listener refuses `x-board-session`, operator tokens and integration tokens. `Host`, `Origin` and
+JSON checks are those of the integration listener, with `remoteAgents.hosts`.
+
+The credential is as strong as the provider's secret and lasts as long as its session: anyone
+who holds it acts as that agent until the session ends. A provider keeps it in the worker's
+environment only and stops the worker before it reports the session ended. The listener serves
+plain HTTP: keep it on `127.0.0.1` and reach it through an SSH tunnel or another encrypted
+forward, or bind the address of one trusted network only. `board doctor` warns about any bind
+that is not loopback.
+
+The listener caps connections, slow headers, body size, requests and concurrent requests per
+session, and refused credentials per client address (`remoteAgents.limits`). The connection cap
+is shared by all sessions, so one agent behind a tunnel can fill it until its connections close;
+raise `remoteAgents.limits.connections` (up to 1024) for many agents. No timer or limit cuts an
+operation that has started, and shutdown waits for it.
 
 ### Other OS users on the same host
 

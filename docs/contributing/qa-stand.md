@@ -41,7 +41,15 @@ named scenarios only.
   The fake provider answers 401 to a request without the stand's dummy token
   (`SESSION_SOURCE_TOKEN_PROVIDER`), listed in `inspect` `rejected`; `fake provider token <value>`
   changes the token it accepts, and `fake provider fail lose --route send` delivers a send and
-  then drops its answer. `inspect` `deliveries` holds one entry per `Idempotency-Key`.
+  then drops its answer. `inspect` `deliveries` holds one entry per `Idempotency-Key`. Each
+  `inspect` `requests` entry of the provider holds the `x-board-version` it got as
+  `boardVersion`; a Spur request with that header is a `header` violation.
+- `remote-agent` turns the remote agents listener on (`remoteAgentsUrl`) with the provider of
+  `session-provider`, whose project `stand-remote` is the dispatcher board's only worker. Provider
+  session `prov-1` links issue 1 with `board-worker` and, with only its remote agent credential,
+  takes the Dev turn, asks a question, opens PR #1 and submits: issue 1 waits in Review, and every
+  worker event in its history is by `agent:stand-remote/prov-1`. The stand's dummy agent secret
+  is `SESSION_SOURCE_AGENT_SECRET_PROVIDER`.
 - `integration-scope` has two approved integration tokens limited to project `stand`: `stand-reader`,
   valid for two hours, and `stand-revoked`, revoked. Issue 1 of `stand` waits in Review with PR #1,
   and ticket STAND-1 of `stand-jira` is outside their scope. `integration-token-approval` stops at a
@@ -107,6 +115,23 @@ printf 'Authorization: Bearer %s\n' stand-reader-dummy-bearer |
 ```
 
 The answers and errors to expect: [Integration access](../integrations.md).
+
+### The remote agents listener by hand
+
+With a scenario that sets `remoteAgents`, such as `remote-agent`, `pnpm stand up` and
+`pnpm stand status` print `remoteAgentsUrl`; its port changes with every `reset` and `seed`. The
+credential of provider session `prov-1` is
+`sbra_prov-1.gRF1-9vHSGgkl6DA2uyBOFYNtJhR452Q64VV1S0uv1o`. Run the worktree's client with that
+credential as `BOARD_TOKEN` and without `SPUR_SESSION`, which would outrank it:
+
+```sh
+mac=gRF1-9vHSGgkl6DA2uyBOFYNtJhR452Q64VV1S0uv1o
+env -u SPUR_SESSION BOARD_DAEMON_URL=<remoteAgentsUrl> BOARD_TOKEN="sbra_prov-1.$mac" \
+  node packages/cli/src/bin.mjs inbox
+```
+
+`pnpm stand board` does not reach this listener: it calls the agent API as a stand role. What the
+listener serves and refuses: [Agents on another machine](../session-providers.md#agents-on-another-machine).
 
 ## Driving pnpm stand mcp from a shell
 

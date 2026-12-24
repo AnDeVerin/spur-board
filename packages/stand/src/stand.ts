@@ -80,6 +80,7 @@ import {
   type ScenarioEntities,
 } from './scenarios/index.ts';
 import {
+  PROVIDER_AGENT_SECRET,
   PROVIDER_BASE_URL,
   PROVIDER_PROJECT,
   PROVIDER_TOKEN,
@@ -123,6 +124,7 @@ const SECRETS = {
   SLACK_BOT_TOKEN: 'stand-dummy-slack-bot',
   SLACK_APP_TOKEN: 'stand-dummy-slack-app',
   SESSION_SOURCE_TOKEN_PROVIDER: PROVIDER_TOKEN,
+  SESSION_SOURCE_AGENT_SECRET_PROVIDER: PROVIDER_AGENT_SECRET,
 };
 const OPERATOR_SLACK = 'U0STANDOP';
 /** The Spur UI origin of the stand's config; no request goes to it. */
@@ -777,6 +779,8 @@ export async function startStand(options: StandOptions): Promise<Stand> {
   let webUrl: string | undefined;
   /** The current daemon's integration listener, set once it bound. */
   let integrationsUrl: string | undefined;
+  /** The current daemon's remote agents listener, set once it bound. */
+  let remoteAgentsUrl: string | undefined;
   // A function, so the check after the daemon's start reads the listener's write.
   const boundWebUrl = (): string | undefined => webUrl;
   /** Set by `reset --product-version`; this and every later daemon of the stand reports it. */
@@ -825,6 +829,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     const runner = runnerController(fakes.wrap(standFetch));
     webUrl = undefined;
     integrationsUrl = undefined;
+    remoteAgentsUrl = undefined;
     const daemon = await startInProcessDaemon({
       ...(options.shutdownTimeoutMs === undefined
         ? {}
@@ -849,6 +854,9 @@ export async function startStand(options: StandOptions): Promise<Stand> {
         },
         onIntegrationsListening: (address) => {
           integrationsUrl = address;
+        },
+        onRemoteAgentsListening: (address) => {
+          remoteAgentsUrl = address;
         },
       },
       registerFatal: (handler) => {
@@ -948,6 +956,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
       roles,
       ...(webUrl === undefined ? {} : { webUrl }),
       ...(integrationsUrl === undefined ? {} : { integrationsUrl }),
+      ...(remoteAgentsUrl === undefined ? {} : { remoteAgentsUrl }),
       ...(scenario?.entities === undefined
         ? {}
         : { scenario: { name: scenario.name, ...scenario.entities } }),
@@ -1409,6 +1418,7 @@ export async function startStand(options: StandOptions): Promise<Stand> {
     return createBoardClient({
       daemonUrl: running.daemon.address,
       integrationsUrl,
+      remoteAgentsUrl,
       operatorToken,
       roles,
       home,

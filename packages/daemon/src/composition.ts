@@ -19,6 +19,7 @@ import { createHostProbe, createHostSampler, type HostProbe } from './host-metri
 import {
   createHttpModule,
   createIntegrationModule,
+  createRemoteAgentModule,
   createWebModule,
   listenerPort,
 } from './http-module.ts';
@@ -42,6 +43,7 @@ export interface DaemonModulePorts {
   onListening?: (address: string) => void;
   onWebListening?: (address: string) => void;
   onIntegrationsListening?: (address: string) => void;
+  onRemoteAgentsListening?: (address: string) => void;
   webRoot?: string | URL;
   /**
    * One of the directories whose volumes `status.get` `host.volumes` measures: the database's
@@ -71,6 +73,9 @@ export function createDaemonModules(
     config: board.config,
     clock: board.clock,
     warn: (fields, message) => {
+      board.log.warn(fields, message);
+    },
+    warnSession: (fields, message) => {
       board.log.warn(fields, message);
     },
     ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
@@ -168,6 +173,7 @@ export function createDaemonModules(
     core,
     ...(ports.startAdapters === undefined ? {} : { startAdapters: ports.startAdapters }),
     ...(ports.tick === undefined ? {} : { tick: ports.tick }),
+    ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
     onTick: () => {
       lastDispatchAt = new Date(board.clock.now()).toISOString();
       notifier.watchdog();
@@ -183,6 +189,7 @@ export function createDaemonModules(
   const outbox = createOutboxModule(ctxFor('outbox'), gateway, {
     ...(ports.spur === undefined ? {} : { spur: ports.spur }),
     ...(ports.sessionFetcher === undefined ? {} : { fetch: ports.sessionFetcher }),
+    ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
   });
   if (gateway !== undefined)
     entries.push({
@@ -217,7 +224,8 @@ export function createDaemonModules(
     id === 'item.retry' && inbound !== undefined && isItemInput(input)
       ? inbound.retrying(input.item, run)
       : run();
-  // One daemon instance ID: the API's `x-board-instance` and the web stream's `hello`.
+  // One daemon instance ID: the API's and the remote agents listener's `x-board-instance`, and
+  // the web stream's `hello`.
   const instance = randomUUID();
   const web =
     board.config.web.port === undefined
@@ -245,6 +253,22 @@ export function createDaemonModules(
         ...(ports.onIntegrationsListening === undefined
           ? {}
           : { onListening: ports.onIntegrationsListening }),
+      }),
+    });
+  if (board.config.remoteAgents.port !== undefined)
+    entries.push({
+      name: 'remote-agents',
+      stopStage: 'final',
+      module: createRemoteAgentModule(ctxFor('remote-agents'), {
+        registry,
+        runOperation,
+        instance,
+        ...(ports.sessionFetcher === undefined ? {} : { fetcher: ports.sessionFetcher }),
+        ...(ports.productVersion === undefined ? {} : { productVersion: ports.productVersion }),
+        ...(ports.afterOperation === undefined ? {} : { afterOperation: ports.afterOperation }),
+        ...(ports.onRemoteAgentsListening === undefined
+          ? {}
+          : { onListening: ports.onRemoteAgentsListening }),
       }),
     });
   entries.push({

@@ -252,12 +252,15 @@ export {
 export { apiBaseUrl } from './urls.ts';
 export { formatDuration, formatDurationExact, formatInstant } from './time-text.ts';
 export {
+  BOARD_VERSION_HEADER,
+  REMOTE_AGENT_CREDENTIAL_PREFIX,
   SESSION_SOURCE_PREFIX,
   SESSION_SOURCE_MAX_REDIRECTS,
   SESSION_SOURCE_TOKEN_MIN,
   SPUR_SOURCE_ID,
   acceptsSession,
   fetchWithinBase,
+  isRemoteAgentCredential,
   isSessionSource,
   projectSessionSource,
   sessionSource,
@@ -266,6 +269,8 @@ export {
   sessionSourceRedirectScope,
   sessionSourceLabel,
   sessionSourceName,
+  sessionSourceAgentSecret,
+  sessionSourceAgentSecretKey,
   sessionSourceTokenKey,
   sessionSources,
   type RedirectScope,

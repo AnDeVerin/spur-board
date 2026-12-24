@@ -10,18 +10,18 @@ reached its agent, or a planned pause, follow the [runbook](docs/runbook.md).
 
 Warnings never block readiness or an update. Blocking failures retain these gates:
 
-| Checks                                                                                                                                                                                                                                                                                                                    | Policy and reason                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `config`                                                                                                                                                                                                                                                                                                                  | Blocking: invalid daemon config.                                                                              |
-| `service.installed`, `service.node`, `service.running`, `flock`, `http.port`, `daemon.available`                                                                                                                                                                                                                          | Blocking: runtime, lock, API and service prerequisites.                                                       |
-| `database.private`, `secrets`                                                                                                                                                                                                                                                                                             | Blocking: private storage and configured credentials.                                                         |
-| `jira.credentials`, `github.credentials`, `spur.api`, `spur.send`, `spur.version`                                                                                                                                                                                                                                         | Blocking when configured: polling, enrichment or doorbell work fails; GitHub throttle warnings stay advisory. |
-| `slack.auth`, `slack.orchestrators_member`, `slack.feed_member`, `slack.reviews_member`, known `slack.command` mismatch                                                                                                                                                                                                   | Blocking when configured: delivery and inbound commands; unknown or unconfigured results warn.                |
-| `operator.path`                                                                                                                                                                                                                                                                                                           | Blocking: no operator session or approved token for required operator work.                                   |
-| `web.listening`, `web.spurUiOrigin`, `path.current`, `path.spur`, `skills.codex_visibility`                                                                                                                                                                                                                               | Warning: optional browser or agent tooling; the daemon continues.                                             |
-| `versions`                                                                                                                                                                                                                                                                                                                | Blocking daemon/running CLI mismatch; warning auxiliary PATH binary or skill versions.                        |
-| `web`, `projects.checksGate`                                                                                                                                                                                                                                                                                              | Passing configured-state report; no independent failure gate.                                                 |
-| `stand.port_range`, `integrations.bind`, `link.rules`, `github.review_rule`, `github.mirror`, `sessions.codex_skill`, `sessions.stale`, `operator.tokens`, `curator.sessions`, `orchestrator.sessions`, `slack.configured`, `provider.api`, `provider.token`, `provider.contract`, `provider.send`, `provider.plain_http` | Advisory; preserve their warnings.                                                                            |
+| Checks                                                                                                                                                                                                                                                                                                                                         | Policy and reason                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `config`                                                                                                                                                                                                                                                                                                                                       | Blocking: invalid daemon config.                                                                              |
+| `service.installed`, `service.node`, `service.running`, `flock`, `http.port`, `daemon.available`                                                                                                                                                                                                                                               | Blocking: runtime, lock, API and service prerequisites.                                                       |
+| `database.private`, `secrets`                                                                                                                                                                                                                                                                                                                  | Blocking: private storage and configured credentials.                                                         |
+| `jira.credentials`, `github.credentials`, `spur.api`, `spur.send`, `spur.version`                                                                                                                                                                                                                                                              | Blocking when configured: polling, enrichment or doorbell work fails; GitHub throttle warnings stay advisory. |
+| `slack.auth`, `slack.orchestrators_member`, `slack.feed_member`, `slack.reviews_member`, known `slack.command` mismatch                                                                                                                                                                                                                        | Blocking when configured: delivery and inbound commands; unknown or unconfigured results warn.                |
+| `operator.path`                                                                                                                                                                                                                                                                                                                                | Blocking: no operator session or approved token for required operator work.                                   |
+| `web.listening`, `web.spurUiOrigin`, `path.current`, `path.spur`, `skills.codex_visibility`                                                                                                                                                                                                                                                    | Warning: optional browser or agent tooling; the daemon continues.                                             |
+| `versions`                                                                                                                                                                                                                                                                                                                                     | Blocking daemon/running CLI mismatch; warning auxiliary PATH binary or skill versions.                        |
+| `web`, `projects.checksGate`                                                                                                                                                                                                                                                                                                                   | Passing configured-state report; no independent failure gate.                                                 |
+| `stand.port_range`, `integrations.bind`, `remoteAgents.bind`, `link.rules`, `github.review_rule`, `github.mirror`, `sessions.codex_skill`, `sessions.stale`, `operator.tokens`, `curator.sessions`, `orchestrator.sessions`, `slack.configured`, `provider.api`, `provider.token`, `provider.contract`, `provider.send`, `provider.plain_http` | Advisory; preserve their warnings.                                                                            |
 
 ### config
 
@@ -114,6 +114,15 @@ resolves to a host that is not loopback, since the web console has no login. Pri
 tailnet addresses in 100.64.0.0/10 and link-local addresses count as not public. Bind the address
 of one trusted network and keep the console off it; see
 [the integration guide](docs/integrations.md#another-machine-on-a-trusted-network).
+
+### remoteAgents.bind
+
+Reports the risk of `remoteAgents.bind` from `config.yaml`, including offline. It passes when
+`remoteAgents.port` is unset or the bind is a loopback address. It warns, without blocking, for
+any other address: the remote agents listener runs every operation with a session's grants over
+plain HTTP. Keep `127.0.0.1` and reach it through an SSH tunnel or a forward that keeps the port,
+or bind the address of one trusted network only; see
+[the session provider guide](docs/session-providers.md#agents-on-another-machine).
 
 ### projects.checksGate
 
@@ -366,10 +375,14 @@ without a usable token is not asked and is named as not checked.
 
 Each provider with `auth: token`, the default, needs the `secrets.env` key
 `SESSION_SOURCE_TOKEN_<NAME>`: the source name in upper case with `-` as `_`, at least 32
-characters with no whitespace. The check warns and names each provider whose key is missing,
-short or contains whitespace, or that
-answered `401` or `403`: set the key to the token the provider accepts and restart the board.
-While the token is refused the provider is blind and its rings wait.
+characters with no whitespace. The check warns and names each failing provider, with its key when
+the fix has room, never the token, under one of two cases:
+
+- the provider answered `401` or `403`: it refused the token, so compare the key's value with
+  the token the provider holds and make them equal;
+- the key is missing, short or contains whitespace: set it to the token the provider accepts.
+
+Then restart the board. While the token is refused the provider is blind and its rings wait.
 
 ### provider.contract
 

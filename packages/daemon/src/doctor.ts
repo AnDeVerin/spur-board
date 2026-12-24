@@ -967,7 +967,7 @@ export async function runDaemonDoctor(
   const spurUi = spurUiCheck(ctx, fetcher, deadlineMs);
   // Started first and awaited last, so a slow /info overlaps every other probe.
   const spurVersion = readSpurVersion(ctx, fetcher, deadlineMs, config.adapters.spur.baseUrl);
-  const providers = providerChecks(ctx, fetcher, deadlineMs);
+  const providers = providerChecks(ctx, fetcher, deadlineMs, productVersion);
   if (config.web.port !== undefined)
     checks.push(
       webListening?.() === true

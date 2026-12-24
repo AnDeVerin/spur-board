@@ -1,6 +1,6 @@
 // An in-memory Spur behind an injected `fetch`: the routes the board and its doctor call, the
 // failures a scenario can inject, and a log of every request the board should not have made.
-import { SPUR_MIN_VERSION, apiBaseUrl } from '@spur-board/contracts';
+import { BOARD_VERSION_HEADER, SPUR_MIN_VERSION, apiBaseUrl } from '@spur-board/contracts';
 import { z } from 'zod';
 import type { RouteResult } from './control.ts';
 
@@ -189,14 +189,23 @@ export function createFakeSpur(options: {
   project?: string;
   /** The fake's name in its violation log lines; `spur` by default. */
   name?: string;
-  /** A token-checked provider: sends need `Idempotency-Key`; Spur requests carry neither header. */
+  /**
+   * A token-checked provider: sends need `Idempotency-Key` and each request records its
+   * `x-board-version` as `boardVersion`; Spur requests carry none of the three headers.
+   */
   provider?: boolean;
 }): FakeSpur {
   const fakeName = options.name ?? 'spur';
   const base = apiBaseUrl(options.baseUrl);
   const sessions = new Map<string, FakeSession>();
   const rules = new Map<RouteName, FailureRule>();
-  const requests: { at: string; method: string; path: string; route: RouteName }[] = [];
+  const requests: {
+    at: string;
+    method: string;
+    path: string;
+    route: RouteName;
+    boardVersion?: string;
+  }[] = [];
   const sends: { at: string; session: string; message: string }[] = [];
   const violations: Violation[] = [];
   const held = new Set<() => void>();
@@ -401,21 +410,29 @@ export function createFakeSpur(options: {
       violate({ method, path, reason: 'body', detail: 'Expected exactly { message }.' }, body);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
     const keyed = headers.has('idempotency-key');
+    const boardVersion = headers.get(BOARD_VERSION_HEADER);
     if (
       options.provider === true
         ? matched.name === 'send' && !keyed
-        : keyed || headers.has('authorization')
+        : keyed || headers.has('authorization') || boardVersion !== null
     )
       violate(
         {
           method,
           path,
           reason: 'header',
-          detail: 'Only a provider gets the token; its sends carry Idempotency-Key.',
+          detail:
+            'Only a provider gets the token and x-board-version; its sends carry Idempotency-Key.',
         },
         '',
       );
-    pushBounded(requests, { at: iso(), method, path, route: matched.name });
+    pushBounded(requests, {
+      at: iso(),
+      method,
+      path,
+      route: matched.name,
+      ...(options.provider === true && boardVersion !== null ? { boardVersion } : {}),
+    });
     const rule = rules.get(matched.name);
     if (rule?.mode === 'refuse') throw fetchFailed();
     if (rule?.mode === '5xx') return errorResponse(rule.status, 'Injected failure');

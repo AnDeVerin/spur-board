@@ -50,20 +50,39 @@ probes. Calls to Spur carry no such header.
   a directory (`baseUrl` `http://h/a` allows `/a/...`, not `/b/...` or `/`), and never into the
   deeper `baseUrl` of another configured source on that origin, at most 5 hops. The method rules
   are fetch's: a `303`, or a `301` or `302` on a `POST`, becomes a `GET` without the body and
-  `Content-Type`; a `307` or `308` keeps the method and body. `Authorization` and
-  `Idempotency-Key` go on every hop, and the last answer counts, so a send answered `303` to a
-  receipt that answers `2xx` is delivered. A redirect outside that scope, one without `Location`
-  or a sixth one fails the request, so the token never reaches another provider. A provider with
-  `auth: none` sends no secret and follows redirects as before, anywhere fetch follows them.
-  Spur requests are unchanged.
+  `Content-Type`; a `307` or `308` keeps the method and body. `Authorization`,
+  `Idempotency-Key` and `x-board-version` go on every hop, and the last answer counts, so a send
+  answered `303` to a receipt that answers `2xx` is delivered. A redirect outside that scope, one
+  without `Location` or a sixth one fails the request, so the token never reaches another
+  provider. A provider with `auth: none` sends no secret and follows redirects as before,
+  anywhere fetch follows them. Spur requests are unchanged.
 - Without the key, or with a key under 32 characters, the Board sends the provider nothing. The
   daemon still starts, the provider is blind with reason `config`, and its
   `source:sessions:<name>` item names the key. Other sources go on.
 - A `401` or `403` on a poll makes the provider blind with reason `auth`; the Board reads it
   again after `sources.authRetryMs`. On a send the ring is retried (below).
+- Sources on one origin need base paths that do not contain each other, such as `/a/` and
+  `/b/`, not `/` and `/b/`: the redirect scope above refuses only the deeper base, and the lookup
+  of a session asks only the source whose prefix owns its id. The Board does not check it.
 - The Board reads the token at start. A new token needs a restart.
 - The token never appears in the log, a delivery error, an operator item or a `board doctor` fix,
   also when the provider echoes it in an error.
+
+## Board version
+
+Every call the Board makes to a provider, with `auth: token` or `auth: none`, carries
+`x-board-version: <version>`: polls, the identity lookup, sends and the `board doctor` probes.
+Calls to Spur carry no such header. The other two headers are narrower: `Authorization` comes
+only with `auth: token`, and `Idempotency-Key` only on sends.
+
+- The value is the Board's release, the one `board --version` prints, as plain
+  `MAJOR.MINOR.PATCH` such as `2.0.1`, so `npm install spur-board@<value>` installs the same
+  release. Use it to keep the provider's Board client and skill at the release of the Board that
+  calls it.
+- The header is informational. Never refuse a request because of it, and ignore any other header
+  you do not know.
+- With `auth: token` it goes only where the token goes (Token, above). With `auth: none` it
+  follows redirects as fetch does; it is no secret.
 
 ## Plain HTTP in a trusted network
 
@@ -198,6 +217,7 @@ POST /sessions/rem-1/send
 Content-Type: application/json
 Authorization: Bearer <token>
 Idempotency-Key: <board id>:doorbell:17:rem-1:1
+x-board-version: 2.0.1
 
 { "message": "Board: turn T3 is yours ..." }
 
@@ -245,6 +265,7 @@ The daemon never reads it at run time.
 ```http
 GET /info
 Authorization: Bearer <token>
+x-board-version: 2.0.1
 
 200 OK
 { "version": "2.4.0", "contract": "session-provider/0" }
@@ -285,6 +306,89 @@ has not stored yet, it asks `GET sessions/<id>` at the provider whose prefix the
 Spur. The command is accepted when that answer is live, not `completed` or `killed`, and its
 project is listed in the config and takes its sessions from that provider. The actor is `agent:<project>/<id>`.
 
+An agent on another machine cannot send `x-board-session` to the Board: it sends its session's
+remote agent credential as `BOARD_TOKEN` instead ([below](#agents-on-another-machine)).
+
+## Agents on another machine
+
+An agent whose session runs on another machine than the Board cannot reach the agent API, which
+listens on `127.0.0.1` only. With `remoteAgents.port` set, the Board opens a second listener for
+such agents. It takes one credential per session and nothing else, and runs every operation as
+`agent:<project>/<id>`, with the grants and the journal actor that `x-board-session` would give
+the same session locally. Spur sessions are not served: Spur has no agent secret.
+
+```yaml
+remoteAgents:
+  port: 4778
+  bind: 127.0.0.1
+```
+
+- The provider holds the secret `SESSION_SOURCE_AGENT_SECRET_<NAME>` in the Board's
+  `secrets.env` and in its own store, named as the token: source `my-remote` reads
+  `SESSION_SOURCE_AGENT_SECRET_MY_REMOTE`. It is at least 32 characters with no whitespace and
+  differs from `SESSION_SOURCE_TOKEN_<NAME>`. Without a usable one the source has no remote
+  agents: its credentials get the one `403 forbidden` answer below. A missing key is not logged.
+  With `remoteAgents.port` set, a key that is set but unusable makes the daemon log
+  `remote agent secret unusable` at start with the key and the reason, never the value. The
+  Board reads it at start; a new secret needs a restart.
+- The credential of session `<id>` is `sbra_<id>.<mac>`. `<id>` is the whole session id,
+  `idPrefix` included. `<mac>` is HMAC-SHA256 with the UTF-8 bytes of the secret as the key and
+  the UTF-8 bytes of `<id>` as the message, with no prefix, `sbra_` or newline, encoded as
+  base64url without padding: 43 characters of `A-Z`, `a-z`, `0-9`, `-` and `_`. The Board splits
+  the credential at its last `.`, so an id may hold dots.
+- Check an implementation against this vector. With the secret
+  `test-vector-agent-secret-32-chars-min` and the id `prov-7.worker`:
+
+  ```sh
+  printf '%s' 'prov-7.worker' \
+    | openssl dgst -sha256 -hmac 'test-vector-agent-secret-32-chars-min' -binary \
+    | base64 | tr '+/' '-_' | tr -d '='
+  ```
+
+  prints `mrrC0WI0bBf7hC5sKMTDVhIHYlvfbrCm6EmiKqVznPA`, so the credential of that session is
+  `sbra_prov-7.worker.mrrC0WI0bBf7hC5sKMTDVhIHYlvfbrCm6EmiKqVznPA`. The same value with `=`
+  appended is refused.
+
+- The credential lives only in the worker's environment, never in a file the agent can share.
+  It stays valid for the session's whole life, so the provider stops the agent's process before
+  it reports the session `completed` or `killed`.
+- The worker's environment is `BOARD_DAEMON_URL=http://127.0.0.1:<remoteAgents.port>` (the
+  worker's end of the tunnel) and `BOARD_TOKEN=sbra_<id>.<mac>`, with no `SPUR_SESSION`, which
+  would outrank the token. The worker needs no `config.yaml` and no token file; a config
+  directory that cannot be written is fine. `board mcp` with such a token runs as an agent:
+  writes need `idempotencyKey`. `board` and `board mcp` refuse a plain `http:` address that is
+  not loopback, so reach the listener through a tunnel or over `https:`.
+- The provider publishes the `board-worker` and `pr` links of the session itself, through its
+  session list, as for any session it runs ([linking](#linking-a-session-to-a-task)).
+- The listener checks `Host` as the integration listener does: it must be the bind address, or a
+  `remoteAgents.hosts` name, with the bound port. A forward that changes the port never matches,
+  so keep the port the same at both ends (`ssh -L 4778:127.0.0.1:4778`). Any `Origin` is refused.
+- It serves `GET /v1/schema` and `POST /v1/ops/<id>`, nothing else: no doctor, health, token,
+  skill reload or event stream route, so a remote agent gets no skill reload notice. It refuses
+  `x-board-session`, an operator token and an integration token. The credential works on this
+  listener only.
+- A credential that is malformed, padded, of an id no source with a usable secret owns, has a
+  wrong mac, or names an id that was never stored and the provider answers `404` gets one
+  `403 forbidden` answer. A session that has ended, is stored under another source or whose
+  project no longer takes sessions from this provider is refused too. For a stored session the
+  last complete list left out, the Board asks `GET sessions/<id>`: a `404` ends it as vanished, a
+  failure still lets it act. For an id never stored, a failed lookup is `503 identity_unavailable`.
+- Limits, per session: `remoteAgents.limits.sessionRequestsPerMinute` (120) and
+  `sessionConcurrent` (4); past either, `429 rate_limited` with `Retry-After` and
+  `Connection: close`. They are taken once the mac proves the session, before any lookup at the
+  provider. Refused credentials count per client address
+  (`addressRefusalsPerMinute`, 60); an accepted one never does, so agents behind one tunnel do
+  not lock each other out. `connections` (64, up to 1024) caps the open connections of all
+  sessions together; past it a raw `429` with `Retry-After: 1`. A connection still sending its
+  headers is closed after `headersTimeoutMs`, an idle one after 5 s, and the CLI and `board mcp`
+  open one connection per call.
+- `requestTimeoutMs` bounds only how long a request takes to arrive. A started operation is never
+  cut by a timer or a limit, and the daemon's shutdown waits for it. A request whose body is
+  still arriving when shutdown starts gets `503 stopping` before its operation runs, so it can be
+  sent again.
+- `board doctor` warns, without blocking, when `remoteAgents.bind` is not loopback
+  ([troubleshooting](../TROUBLESHOOTING.md#remoteagentsbind)).
+
 ## What ends a session
 
 - A detail answer with `status: completed` or `killed`.
@@ -297,8 +401,16 @@ project is listed in the config and takes its sessions from that provider. The a
 - Removing a provider from the config: at the next start its live sessions end as vanished and
   its source row is removed, so no item names it.
 
+- A `404` from `GET sessions/<id>` when a remote agent of a stored session the last complete
+  list left out calls the Board: it ends as vanished, unless it was listed again meanwhile.
+
 Only a session's own provider ends it. A failed or expired poll of one provider moves no other
-source's cursor.
+source's cursor. A session stored under a source that is still configured stays that source's:
+a report of the same id from another source is dropped and logged once per source and id as
+`session report dropped: another session source owns it`, so a Spur session ended when its
+project moved to a provider is never reopened by that provider. A session stored under a source
+that is no longer configured is taken over by the source that lists it, as
+[renaming a source](#renaming-a-source) needs.
 
 ## Health
 
@@ -364,7 +476,8 @@ A source on `https:` or loopback `http:` that keeps the token needs only step 1.
 
 An older release does not know these keys. Before `board rollback`:
 
-1. Remove `adapters.sessionSources` and every `sessionSource` from the config.
+1. Remove `remoteAgents` from the config first: a release before the remote agents listener
+   refuses the section. Then remove `adapters.sessionSources` and every `sessionSource`.
 2. Restart the Board on this release, so the removed providers are retired and their sessions
    ended.
 3. Run `board rollback`.
