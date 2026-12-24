@@ -316,3 +316,103 @@ describe('per-source host load', () => {
     expect(status.hostLoad).toBe('Host under load');
   });
 });
+
+describe('a provider session is held by the state of its latest poll', () => {
+  const working = { health: 'working' } as const;
+  const rungTo = (board: Board, id: string) => board.sent.filter(([to]) => to === id).length;
+  const snapshot = (board: Board, id: string) =>
+    board.store.db
+      .selectFrom('session_snapshot')
+      .select(['observed_at', 'detail'])
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+  const putMeta = (board: Board, key: string, value: string) =>
+    board.store.db
+      .insertInto('meta')
+      .values({ key, value })
+      .onConflict((oc) => oc.column('key').doUpdateSet({ value }))
+      .execute();
+
+  /** Both workers linked to their tasks with open Dev turns, after the provider's `reported` poll. */
+  async function linked(
+    board: Board,
+    provider: Parameters<typeof far>[1],
+    reported?: 'working' | 'waiting',
+  ) {
+    await started(board, [local('worker-1', working)], [far('provider-1', provider)]);
+    await board.sessions(
+      PROVIDER,
+      [far('provider-1', provider)],
+      [],
+      reported === undefined ? {} : { 'provider-1': reported },
+    );
+    await board.tick();
+  }
+
+  it('rings a provider session whose latest poll read waiting while its health still reads working', async () => {
+    const board = twoSources(provided());
+    await linked(board, working, 'waiting');
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(1);
+    expect(rungTo(board, 'worker-1')).toBe(0);
+  });
+
+  it('holds a provider session whose latest poll read working while its health reads waiting, until a poll reads waiting', async () => {
+    const board = twoSources(provided());
+    await linked(board, {}, 'working');
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(0);
+    await board.sessions(PROVIDER, [far('provider-1')], [], { 'provider-1': 'waiting' });
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(1);
+  });
+
+  it('rings a provider session whose latest poll read working while its provider is blind', async () => {
+    const board = twoSources(provided());
+    await linked(board, working, 'working');
+    await board.blind(PROVIDER);
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(1);
+  });
+
+  it('holds by health when the snapshot is from a later poll than the reported state', async () => {
+    const board = twoSources(provided());
+    await linked(board, working, 'waiting');
+    const { detail } = await snapshot(board, 'provider-1');
+    await board.store.db
+      .updateTable('session_snapshot')
+      .set({
+        observed_at: board.at(),
+        detail: JSON.stringify({ ...(JSON.parse(detail) as object), health: 'working' }),
+      })
+      .where('id', '=', 'provider-1')
+      .execute();
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(0);
+  });
+
+  it.each([
+    ['text that is not JSON', 'not json'],
+    ['a value of the wrong shape', '{"state":"waiting"}'],
+  ])('holds by health when the reported state row holds %s', async (_name, value) => {
+    const board = twoSources(provided());
+    await linked(board, working);
+    await putMeta(board, 'session_reported_state:provider-1', value);
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(0);
+    await board.sessions(PROVIDER, [far('provider-1')]);
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(1);
+  });
+
+  it('holds a working Spur session by its health whatever a reported state row says', async () => {
+    const board = twoSources(provided());
+    await linked(board, {});
+    const { observed_at } = await snapshot(board, 'worker-1');
+    const value = JSON.stringify({ state: 'waiting', observedAt: observed_at });
+    await putMeta(board, 'session_reported_state:worker-1', value);
+    await board.ring();
+    expect(rungTo(board, 'provider-1')).toBe(1);
+    expect(rungTo(board, 'worker-1')).toBe(0);
+  });
+});

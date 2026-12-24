@@ -9,7 +9,9 @@ import {
   sessionSourceForId,
   sessionSources,
   type Config,
+  type SessionFacts,
 } from '@spur-board/contracts';
+import { z } from 'zod';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
 import type { Store } from '../store/store.ts';
@@ -54,6 +56,57 @@ export async function readSessionBlind(trx: Trx, sources: readonly string[]): Pr
     .where('source', 'in', sources)
     .execute();
   return blindSessionSource(new Map(rows.map((row) => [row.source, row])), sources) !== undefined;
+}
+
+const reportedStateSchema = z.strictObject({
+  state: sessionFactsSchema.shape.health,
+  observedAt: z.iso.datetime(),
+});
+
+const reportedStateKey = (sessionId: string) => `session_reported_state:${sessionId}`;
+
+/**
+ * Keeps the state a session provider's poll read for the session before smoothing, bound to the
+ * poll's `observedAt`. Only the ring hold reads it (`readReportedState`); it journals nothing.
+ */
+export async function recordReportedState(
+  trx: Trx,
+  sessionId: string,
+  state: SessionFacts['health'],
+  observedAt: string,
+): Promise<void> {
+  const value = toJson(reportedStateSchema, { state, observedAt });
+  await trx
+    .insertInto('meta')
+    .values({ key: reportedStateKey(sessionId), value })
+    .onConflict((oc) => oc.column('key').doUpdateSet({ value }))
+    .execute();
+}
+
+/**
+ * The state the session's provider read in the poll that wrote its snapshot; `undefined` when no
+ * row is kept, the row does not parse, or it is from another poll than `session.observed_at`.
+ */
+export async function readReportedState(
+  trx: Trx,
+  session: Pick<Row<'session_snapshot'>, 'id' | 'observed_at'>,
+): Promise<SessionFacts['health'] | undefined> {
+  const row = await trx
+    .selectFrom('meta')
+    .select('value')
+    .where('key', '=', reportedStateKey(session.id))
+    .executeTakeFirst();
+  if (row === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(row.value);
+  } catch {
+    return undefined;
+  }
+  const parsed = reportedStateSchema.safeParse(value);
+  return parsed.success && parsed.data.observedAt === session.observed_at
+    ? parsed.data.state
+    : undefined;
 }
 
 /** Meaning 2: a session source is blind or has had no complete poll since start (`blindSources`). */

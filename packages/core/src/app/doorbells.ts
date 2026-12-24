@@ -4,6 +4,7 @@ import {
   parseActorId,
   ringMarker,
   sessionFactsSchema,
+  SPUR_SOURCE_ID,
   type ActorId,
   type AddresseeRole,
   type Config,
@@ -22,7 +23,7 @@ import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
 import { enqueueDoorbell, promoteWorkerDoorbells } from './outbox.ts';
 import { scanTransaction } from './secrets.ts';
-import { readSessionBlind, sessionSourceOf } from './session-sources.ts';
+import { readReportedState, readSessionBlind, sessionSourceOf } from './session-sources.ts';
 import { blockSubject, rowSubject, taskSubject, type BlockSubject } from './subject.ts';
 import type { Store } from '../store/store.ts';
 
@@ -1375,8 +1376,9 @@ async function keepsRings(trx: Trx, n: Notification): Promise<boolean> {
 /**
  * The session an exhausted series rings again from ring 1 on, if any: its selected session, when
  * that is another one than the session it ran out on and can be rung in this pass (not
- * `recipientHeld`). A busy one leaves the series and its item as they are until it is idle. The
- * same session rings again only on Retry (`restartNotification`).
+ * `recipientHeld`; a session provider's by its latest reported state). A busy one leaves the
+ * series and its item as they are until it is idle. The same session rings again only on Retry
+ * (`restartNotification`).
  */
 async function restartsExhausted(
   trx: Trx,
@@ -1390,14 +1392,14 @@ async function restartsExhausted(
 }
 
 /**
- * A recipient observed mid-turn is not rung until it stops. A blind source leaves its last health
- * in the snapshot, so a stored `working` holds nothing while its own source is blind.
+ * A recipient observed mid-turn is not rung until it stops (`recipientWorking`): a Spur session
+ * by its smoothed health, a session provider's by the state its latest poll reported. A blind
+ * source leaves its last report in the snapshot, so a stored `working` holds nothing while its own
+ * source is blind.
  */
 async function recipientHeld(trx: Trx, session: Session, config: Config): Promise<boolean> {
-  return (
-    recipientBusy(session) &&
-    !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
-  );
+  const source = sessionSourceOf(config, session.id, session);
+  return (await recipientWorking(trx, session, source)) && !(await readSessionBlind(trx, [source]));
 }
 
 /** Clears the open operator item an exhausted series raised, as `system`. */
@@ -1575,6 +1577,17 @@ export function observedFacts(session: Session): SessionFacts | null {
  */
 function recipientBusy(session: Session): boolean {
   return observedFacts(session)?.health === 'working';
+}
+
+/**
+ * Whether the recipient is mid-turn for the ring hold. A Spur session: `recipientBusy`. A session
+ * provider's: the state its latest poll reported, so a ring leaves at the next poll after it stops
+ * working, without waiting for health smoothing; `recipientBusy` when that poll kept no state.
+ */
+async function recipientWorking(trx: Trx, session: Session, source: string): Promise<boolean> {
+  if (source === SPUR_SOURCE_ID) return recipientBusy(session);
+  const reported = await readReportedState(trx, session);
+  return reported === undefined ? recipientBusy(session) : reported === 'working';
 }
 
 /**
