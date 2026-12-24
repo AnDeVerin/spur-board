@@ -84,7 +84,7 @@ Exit codes: see the table above; setup errors are reported by the CLI.
 
 ### `board skills install`
 
-Install bundled skills for Claude Code and Codex, and ask running sessions to re-read the spur-board skill files that changed.
+Install bundled skills for Claude Code and Codex and, on a machine with config.yaml, ask running sessions to re-read the spur-board skill files that changed.
 
 Arguments: none.
 
