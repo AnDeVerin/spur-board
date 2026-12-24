@@ -188,6 +188,12 @@ export interface SubmissionTable {
   source_sha: Generated<string | null>;
   basis_reason: Generated<string | null>;
   tested_source_id: Generated<number | null>;
+  /**
+   * For a pending turn submit made while GitHub still showed the head the board had stored before
+   * the submit: that head, lowercased. Past `pending_until`, a PR still at it hands the turn back
+   * with the `head_mismatch` hint. Null for every other submit and every row before migration 0043.
+   */
+  stale_head_sha: Generated<string | null>;
 }
 
 /** A column executor's turn of one column visit; `seq` counts the turns of the visit. */

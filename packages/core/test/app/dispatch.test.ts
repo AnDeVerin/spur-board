@@ -13378,6 +13378,76 @@ describe('pending submit', () => {
     expect((await submissions(ctx))[0]?.voided_at).toBe(ctx.at());
   });
 
+  /** The worker took the Dev turn on PR #7 at A and submitted B while GitHub still showed A. */
+  async function pendingOnStaleHead() {
+    const ctx = await inDev();
+    await expect(ctx.submit(WORKER, 'T1', B)).resolves.toMatchObject({ status: 'pending' });
+    expect(
+      await ctx.store.db
+        .selectFrom('submission')
+        .select(['commit_sha', 'stale_head_sha', 'voided_at'])
+        .execute(),
+    ).toEqual([{ commit_sha: B, stale_head_sha: A, voided_at: null }]);
+    return ctx;
+  }
+
+  it('confirms a just-pushed head once a poll shows it, after polls that still show the old head', async () => {
+    const ctx = await pendingOnStaleHead();
+
+    await ctx.pr();
+    await ctx.tick();
+
+    expect((await ctx.task()).column).toBe('dev');
+    expect(await ctx.openTurn()).toBeNull();
+    expect((await ctx.why()).holds).toEqual(['submit_pending']);
+
+    await ctx.pr({ headSha: B });
+
+    expect((await ctx.task()).column).toBe('review');
+    expect((await submissions(ctx))[0]).toMatchObject({
+      commit_sha: B,
+      pending_until: null,
+      voided_at: null,
+    });
+  });
+
+  it('hands the turn back with the head_mismatch hint when the head stays old past the bound', async () => {
+    const ctx = await pendingOnStaleHead();
+
+    // Each step moves the clock a minute: this poll starts before the bound, the tick at it.
+    ctx.wait(BOUND - 120_000);
+    await ctx.pr();
+    await ctx.tick();
+    expect(await ctx.openTurn()).toBeNull();
+    expect((await ctx.why()).holds).toEqual(['submit_pending']);
+
+    // A complete poll starts past the bound; it changes no facts, so the tick settles the submit.
+    await ctx.pr();
+    await ctx.tick();
+    const settledAt = ctx.at();
+
+    expect((await ctx.task()).column).toBe('dev');
+    expect(await ctx.openTurn()).toEqual(
+      turnOf(
+        'dev',
+        'worker',
+        `dev: no_submit_on_head (submit of bbbbbbb: The head of o/r#7 is ${A}; push the commit, then submit the head.)`,
+      ),
+    );
+    expect((await submissions(ctx))[0]?.voided_at).toBe(settledAt);
+  });
+
+  it('hands a just-pushed submit back at once when a poll shows a third head', async () => {
+    const ctx = await pendingOnStaleHead();
+
+    await ctx.pr({ headSha: C });
+
+    expect(await ctx.openTurn()).toEqual(
+      turnOf('dev', 'worker', 'dev: no_submit_on_head (submit of bbbbbbb: head moved to ccccccc)'),
+    );
+    expect((await submissions(ctx))[0]?.voided_at).toBe(ctx.at());
+  });
+
   it('hands the turn back when a poll after the submit sees the PR closed', async () => {
     const { ctx } = await pendingOnPr();
 

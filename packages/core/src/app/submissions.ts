@@ -70,7 +70,13 @@ export type SubmitPrepared =
       readonly number: number;
       /** Null when the daemon has no poller. */
       readonly result: PollPrResult | null;
+      /** The head the board had stored for the PR before this poll, lowercased; null if none. */
+      readonly knownHead: string | null;
     };
+
+/** The refusal hint, and the hand-back reason, for a PR head that is not the submitted one. */
+export const headMismatchHint = (label: string, head: string) =>
+  `The head of ${label} is ${head}; push the commit, then submit the head.`;
 
 /** Polls the task's PR on demand for a submit; `skipped` when the task has none. */
 export async function pollTaskPr(
@@ -81,6 +87,12 @@ export async function pollTaskPr(
   const pr = await taskPr(db, task.id);
   if (pr === null) return { kind: 'skipped' };
   const repo = pr.repo.toLowerCase();
+  const known = await db
+    .selectFrom('pr_snapshot')
+    .select('head_sha')
+    .where(sql<boolean>`lower(repo) = ${repo}`)
+    .where('number', '=', pr.number)
+    .executeTakeFirst();
   const result =
     poll === undefined
       ? null
@@ -89,7 +101,13 @@ export async function pollTaskPr(
           { kind: 'pr', repo: pr.repo, number: pr.number },
           { timeoutMs: SUBMIT_POLL_TIMEOUT_MS },
         );
-  return { kind: 'polled', repo, number: pr.number, result };
+  return {
+    kind: 'polled',
+    repo,
+    number: pr.number,
+    result,
+    knownHead: known?.head_sha.toLowerCase() ?? null,
+  };
 }
 
 type Db = Kysely<Tables>;

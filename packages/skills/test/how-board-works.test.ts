@@ -128,6 +128,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /shadow mode, use keyed `board submit <task> <sha>`/,
         /Outside Dev, a task with no linked PR closes the turn with keyed\s+`board submit <turn> --reason <text>`, no SHA/,
         /answer `pending`: that submit is final/,
+        /a head GitHub still shows from before your push,\s+answer `pending`/,
         /Leaving QA closes its turn; a late submit with a new key gets `turn_closed`/,
         /Confirmation survives upstream revalidation[\s\S]*no second QA submit/,
         /Correction into QA clears even pending QA evidence:\s*with upstream gates passing, a QA orchestrator or operator gets a fresh turn\./,

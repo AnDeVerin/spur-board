@@ -72,6 +72,7 @@ import { linkedSession } from './doorbells.ts';
 import { CommandError } from './commands.ts';
 import { raiseCycleLimit } from './fromYou.ts';
 import { writeTaskColumn } from './task-column.ts';
+import { headMismatchHint } from './submissions.ts';
 import { dispatchReviewTask } from './review-tasks.ts';
 import {
   carriedFeedback,
@@ -879,13 +880,14 @@ function handedOf(pr: PrFacts, entry: NonNullable<PrFacts['feedback']>[number]):
 /**
  * A turn submit accepted before the board could confirm its head, and what it turned into:
  * `pending` while nothing settles it, `confirmed` once a poll observed the PR at `sha` after the
- * submit, `failed` when the head moved, the PR closed, or no PR appeared within the bound, and
+ * submit, `failed` when the head moved, the PR closed, no PR appeared within the bound, or the PR
+ * still showed the submit's `stale_head_sha` past the bound, and
  * `superseded` when the PR merged at another head: the merge decides the task, no turn.
  */
 type PendingSubmit = {
   id: number;
   sha: string;
-  /** `submitted_at + submitConfirmMs`: when an absent PR counts as none. */
+  /** `submitted_at + submitConfirmMs`: when an absent PR, or a head still stale, counts as final. */
   until: string;
 } & (
   | { state: 'pending' }
@@ -927,7 +929,7 @@ async function readPendingSubmit(
 ): Promise<PendingSubmit | undefined> {
   const current = await trx
     .selectFrom('submission')
-    .select(['id', 'commit_sha', 'author', 'submitted_at', 'pending_until'])
+    .select(['id', 'commit_sha', 'author', 'submitted_at', 'pending_until', 'stale_head_sha'])
     .where('task_id', '=', task.id)
     .where('column', '=', task.column)
     .where('epoch', '=', task.column_epoch)
@@ -941,7 +943,15 @@ async function readPendingSubmit(
   if (!input.carry) return undefined;
   const newest = await trx
     .selectFrom('submission')
-    .select(['id', 'commit_sha', 'author', 'submitted_at', 'pending_until', 'voided_at'])
+    .select([
+      'id',
+      'commit_sha',
+      'author',
+      'submitted_at',
+      'pending_until',
+      'stale_head_sha',
+      'voided_at',
+    ])
     .where('task_id', '=', task.id)
     .orderBy('id', 'desc')
     .executeTakeFirst();
@@ -965,8 +975,9 @@ interface SettleInput {
 /**
  * Settles a pending submit from stored facts: the linked PR's snapshot observed at or after the
  * submit decides it, and so does a merged one observed before; a closed one observed before fails
- * it, and no PR linked fails it, only once the bound passed and a complete poll of the PR's repo,
- * or of every project repo, started at or after the bound. Nothing settles while GitHub is blind.
+ * it, an open one still at the row's `stale_head_sha` fails it, and no PR linked fails it, only
+ * once the bound passed and a complete poll of the PR's repo, or of every project repo, started at
+ * or after the bound. Nothing settles while GitHub is blind.
  */
 async function settlePending(
   trx: Trx,
@@ -976,6 +987,8 @@ async function settlePending(
     author: string;
     submitted_at: string;
     pending_until: string;
+    /** The head GitHub still showed when the submit was accepted (#1012); null otherwise. */
+    stale_head_sha: string | null;
   },
   project: Project,
   input: SettleInput,
@@ -1007,6 +1020,14 @@ async function settlePending(
     if (snap.head_sha.toLowerCase() === sha) return { ...pending, state: 'confirmed', pr: link };
     if (snap.state === 'merged') {
       return { ...pending, state: 'superseded', head: snap.head_sha.toLowerCase() };
+    }
+    if (snap.head_sha.toLowerCase() === row.stale_head_sha) {
+      if (!pastBound(project, row.pending_until, input, [link.repo])) return pending;
+      return {
+        ...pending,
+        state: 'failed',
+        failure: headMismatchHint(`${link.repo}#${String(link.number)}`, snap.head_sha),
+      };
     }
     return {
       ...pending,
