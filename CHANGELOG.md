@@ -2,6 +2,16 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.0.0](https://github.com/AnDeVerin/spur-board/compare/v1.46.0...v2.0.0) (2026-12-24)
+
+### ⚠ BREAKING CHANGES
+
+* **core:** #1112 authenticate session providers, key each ring and check their contract (#1120)
+
+### Features
+
+* **core:** [#1112](https://github.com/AnDeVerin/spur-board/issues/1112) authenticate session providers, key each ring and check their contract ([#1120](https://github.com/AnDeVerin/spur-board/issues/1120)) ([3d1b74d](https://github.com/AnDeVerin/spur-board/commit/3d1b74dd3074efed25ef4505d000234dc23d3d38))
+
 ## [1.46.0](https://github.com/AnDeVerin/spur-board/compare/v1.45.0...v1.46.0) (2026-12-23)
 
 ### Features
