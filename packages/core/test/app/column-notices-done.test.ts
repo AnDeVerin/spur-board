@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CUR,
   ended,
   noticeBoard,
   sessionFacts,
@@ -82,6 +83,28 @@ describe('done column notices', () => {
     expect(await b.notices()).toMatchObject([{ acked_at: null }]);
     await b.tick();
     expect(await b.notices()).toHaveLength(1);
+  });
+
+  it('holds the weekly Done archive until the done notice is raised and read', async () => {
+    const b = await inDone();
+    const turn = await wrapUp(b);
+    await b.ack(WORKER, `T${String(turn)}`);
+    const archived = async () => (await b.task()).membership === 'archived';
+    // The archive slot passes while the worker still wraps up: no notice yet, so no archive.
+    b.wait(8 * 24 * 60 * 60 * 1000);
+    await b.github();
+    await b.spur([LIVE, CURATOR]);
+    await b.tick();
+    expect(await archived()).toBe(false);
+    await b.spur([ended('worker-1', 'worker'), CURATOR]);
+    await b.github();
+    await b.tick();
+    const [notice] = await b.notices();
+    expect(notice).toMatchObject({ acked_at: null });
+    expect(await archived()).toBe(false);
+    await b.ack(CUR, `N${String(notice?.id)}`);
+    await b.tick();
+    expect(await archived()).toBe(true);
   });
 
   it('raises no done notice while the worker session stays live and raises the stuck-turn item as before', async () => {

@@ -205,3 +205,25 @@ export async function raiseColumnNotices(
       }
     }
 }
+
+/**
+ * Whether the Done archive slot must wait for this task: it sits in a ringing `done` notify column
+ * and its visit's notice is not raised yet (its worker may still be wrapping up) or not read.
+ * Seeded and withdrawn notices are read, so they never hold the archive.
+ */
+export async function awaitsDoneNotice(
+  trx: Trx,
+  config: Config,
+  task: Row<'task'>,
+): Promise<boolean> {
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (project === undefined || task.flow !== 'dev' || task.column !== 'done') return false;
+  if (activeNotice(config, project, 'done') === null) return false;
+  if (!(await hasMarker(trx, markerKey(project.id, 'done')))) return false;
+  const notice = await trx
+    .selectFrom('notification')
+    .select('acked_at')
+    .where('source_key', '=', noticeKey(task.id, 'done', task.column_epoch))
+    .executeTakeFirst();
+  return notice === undefined || notice.acked_at === null;
+}
