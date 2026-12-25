@@ -562,9 +562,16 @@ describe('task.submit', () => {
           reason: 'Declared basis',
         });
         expect((await ctx.get()).submission).toMatchObject({ basis, pending: !shadow });
+        const row = async () =>
+          (await ctx.status()).tasks.find((task) => task.key === 'o/r#9')?.submission;
+        for (const submission of [(await ctx.get()).submission, await row()])
+          if (shadow) expect(submission).not.toHaveProperty('pendingUntil');
+          else expect(submission?.pendingUntil).toBe(PENDING_UNTIL);
         if (!shadow) expect(await ctx.turn()).toMatchObject({ closed_reason: 'submitted' });
         await ctx.store.db.updateTable('submission').set({ voided_at: AT }).execute();
         expect((await ctx.get()).submission).toMatchObject({ basis, pending: false, voided: true });
+        for (const submission of [(await ctx.get()).submission, await row()])
+          expect(submission).not.toHaveProperty('pendingUntil');
       }
     },
   );

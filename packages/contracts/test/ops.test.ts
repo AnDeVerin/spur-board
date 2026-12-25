@@ -14,7 +14,7 @@ import {
   prFactsSchema,
   roleCanUseOperation,
 } from '../src/index.ts';
-import { browserOperations } from '../src/browser.ts';
+import { browserOperations, taskGetOutputSchema } from '../src/browser.ts';
 import { inboxEntrySchema, inboxHandledSchema } from '../src/ops/inbox-schemas.ts';
 import { defineOperation } from '../src/ops/define.ts';
 import { SCHEMA_ROLES } from '../src/ops/schema-get-schema.ts';
@@ -112,6 +112,29 @@ describe('catalog', () => {
     const property = schema.properties?.['columnEnteredAt'];
     if (!isObject(property)) throw new Error('Missing column entry schema');
     expect(property['description']).toContain('original add');
+  });
+  it('keeps the optional submission pendingUntil on status rows and task.get', () => {
+    const submission = {
+      column: 'dev',
+      sha: 'a'.repeat(40),
+      at: '2026-11-04T08:00:00.000Z',
+      basis: 'tested',
+      from: null,
+      testedOrigin: null,
+      reason: null,
+      pending: true,
+      voided: false,
+    };
+    const pendingUntil = '2026-11-04T08:30:00.000Z';
+    for (const field of [
+      statusTaskSchema.shape.submission,
+      statusTaskSchema.shape.qaSubmission,
+      taskGetOutputSchema.shape.submission,
+    ]) {
+      expect(field.parse({ ...submission, pendingUntil })).toEqual({ ...submission, pendingUntil });
+      expect(field.parse(submission)).not.toHaveProperty('pendingUntil');
+      expect(field.safeParse({ ...submission, pendingUntil: 'soon' }).success).toBe(false);
+    }
   });
   it('lists optional approvals on status prSummary and task.get PR links', () => {
     const summary = statusTaskSchema.shape.prSummary.unwrap().element;
@@ -1521,8 +1544,11 @@ describe('snapshot', () => {
     // #1167 adds the optional projects[].columns[].notify output of config.get, the column notice
     // recipient, null without notify and absent from an older daemon, its example values, and
     // names notice recipients in its description. The columns.describe notify is outside this pin.
+    // #1169 adds the optional submission and qaSubmission pendingUntil output of status.get and
+    // the submission pendingUntil of task.get, present only while the submit is pending and
+    // absent from an older daemon. The integration outputs leave it out.
     expect(await catalogVersion(baseline)).toBe(
-      '8f1c376c87ee5f8ec5a1b6579d69854f7f43d6dd8d44eb552122c45b20b9f254',
+      '12b52fa982735ade6110d797ec2da5d2fd84241c0a3433c546ae43a13135a426',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

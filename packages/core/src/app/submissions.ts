@@ -213,6 +213,9 @@ export async function latestSubmissions(
         reason: row.basis_reason,
         pending: row.pending_until !== null && row.voided_at === null,
         voided: row.voided_at !== null,
+        ...(row.pending_until !== null && row.voided_at === null
+          ? { pendingUntil: row.pending_until }
+          : {}),
       },
     ]),
   );

@@ -284,6 +284,12 @@ const submissionViewSchema = z
       .describe('Literal explanation supplied by the submitter.'),
     pending: z.boolean().describe('Whether head confirmation is pending.'),
     voided: z.boolean().describe('Whether this submission has been voided for gate purposes.'),
+    pendingUntil: z.iso
+      .datetime()
+      .optional()
+      .describe(
+        'When the board stops waiting for the submitted head, ISO 8601 UTC, as task.get why.pendingSubmit.until; present only while pending, absent otherwise and from an older daemon.',
+      ),
   })
   .describe('Latest accepted submission by row order, including pending and voided submissions.');
 export type SubmissionView = z.output<typeof submissionViewSchema>;

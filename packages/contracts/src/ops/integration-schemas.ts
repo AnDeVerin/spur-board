@@ -120,7 +120,7 @@ const linkedPrFactsSchema = taskPrFactsSchema
 const submissionSchema = latestSubmissionSchema
   .unwrap()
   .unwrap()
-  .omit({ reason: true })
+  .omit({ reason: true, pendingUntil: true })
   .nullable()
   .describe('Latest accepted submission, pending and voided included; null when none.');
 
