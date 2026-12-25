@@ -26,12 +26,12 @@ import { openTempStore } from './store.ts';
 // per step.
 
 export const KEY = 'o/r#9';
-export const TRACKER = 'github-issues:proj:o/r';
-export const GITHUB = 'github:proj:o/r';
-export const MIRROR = 'github-project:proj:acme/7';
+const TRACKER = 'github-issues:proj:o/r';
+const GITHUB = 'github:proj:o/r';
+const MIRROR = 'github-project:proj:acme/7';
 export const WORKER: ActorId = 'agent:worker/worker-1';
 export const CUR: ActorId = 'agent:cur/cur-1';
-export const BASE = Date.parse('2026-11-04T08:00:00.000Z');
+const BASE = Date.parse('2026-11-04T08:00:00.000Z');
 
 export interface NoticeOptions {
   readonly mode?: 'on' | 'shadow';
@@ -43,7 +43,7 @@ export interface NoticeOptions {
   readonly noRecipientAfterMs?: number;
 }
 
-export function noticeConfig(options: NoticeOptions = {}): Config {
+function noticeConfig(options: NoticeOptions = {}): Config {
   const ready = {
     id: 'ready-for-dev',
     ...(options.ready === undefined ? {} : { notify: options.ready }),
