@@ -12,6 +12,20 @@ const configRows = new Set(
 );
 
 describe('how the Board works guide: column notices', () => {
+  it('names the column notice in the worker_not_reading inbox row', () => {
+    const inbox = readFileSync(
+      new URL('../../../docs/how-board-works-inbox.md', import.meta.url),
+      'utf8',
+    );
+    const row = inbox.split('\n').find((line) => line.startsWith('| `worker_not_reading` |')) ?? '';
+    expect(row).toMatch(
+      /the recipient session of a \[column notice\]\(how-board-works-columns\.md#column-notices\) does not read it/,
+    );
+    expect(row).toMatch(
+      /a column notice item: also when the notice is withdrawn \(the task leaves the column or is archived, or `notify` is removed or mode `on` is left\)/,
+    );
+  });
+
   it.each([
     {
       section: 'Addressees',
