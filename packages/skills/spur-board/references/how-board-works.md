@@ -30,7 +30,8 @@ Choose the topic for the decision or action in front of you:
 Read effective project configuration with `board config get`, then the current overview with
 `board status`. Configuration lists enabled columns in order, their executors (with `quietTurnAfterMs` and
 `noRecipientAfterMs` on columns with a named orchestrator, and `quietAfterMs` on External Review
-when above 0), dispatcher mode, each flow with its mode (`flows`: `dev`, and `reviews` when the
+when above 0), each column's notice recipient (`notify`: the Spur project and `active`, false
+while `dispatcher.mode` is not `on`; `board columns describe` adds when it fires in `text`), dispatcher mode, each flow with its mode (`flows`: `dev`, and `reviews` when the
 project has the block),
 effective Spur projects with display names, each project's `ticketBrowseBase`
 (`<tracker baseUrl>/browse/` for Jira, else null), each project's `checksGate`

@@ -2544,6 +2544,7 @@ it.each([
                 : kind,
             name: binding === 'none' || binding === 'operator' ? null : name,
           },
+          notify: null,
           ...(column.id === 'todo' || column.id === 'ready-for-dev'
             ? { group: 'todo', source: { kind: 'manual' } }
             : {}),
@@ -2636,6 +2637,7 @@ it('allowlists effective configuration and applies status project visibility', a
           {
             id: 'todo',
             executor: { kind: 'orchestrator', name: 'reviewer' },
+            notify: null,
             group: 'todo',
             source: { kind: 'manual' },
             quietTurnAfterMs: 1_800_000,
@@ -2644,11 +2646,12 @@ it('allowlists effective configuration and applies status project visibility', a
           {
             id: 'dev',
             executor: { kind: 'curator', name: 'curator' },
+            notify: null,
             quietTurnAfterMs: 1_800_000,
             noRecipientAfterMs: 600_000,
           },
-          { id: 'external-review', executor: { kind: 'dispatcher', name: null } },
-          { id: 'done', executor: { kind: 'operator', name: null } },
+          { id: 'external-review', executor: { kind: 'dispatcher', name: null }, notify: null },
+          { id: 'done', executor: { kind: 'operator', name: null }, notify: null },
         ],
         dispatcher: { mode: 'shadow' },
         flows: [

@@ -92,4 +92,5 @@ Removing `notify`, or leaving mode `on`, withdraws the column's unread notices. 
 `notify`, or a switch of `dispatcher.mode` to `on` that moves tasks into the column, rings no task
 already there; its next entry rings. Rings, the "not reading" item and `notice-no-session:`
 follow [Doorbells](how-board-works-doorbells.md#doorbells); the task history shows the comment
-and its `doorbell_*` events.
+and its `doorbell_*` events. `board config get` and `board columns describe` show each column's
+recipient under `notify`, `null` when unset; `active: false` means no notice fires.

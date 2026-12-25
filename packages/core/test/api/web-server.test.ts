@@ -129,7 +129,13 @@ describe('web listener', () => {
           {
             id: 'proj',
             columns: [
-              ...['todo', 'ready-for-dev'].map((id) => ({ id, executor, group: 'todo', source })),
+              ...['todo', 'ready-for-dev'].map((id) => ({
+                id,
+                executor,
+                notify: null,
+                group: 'todo',
+                source,
+              })),
               ...[
                 ['dev', 'worker'],
                 ['review', 'operator'],
@@ -138,7 +144,7 @@ describe('web listener', () => {
                 ['qa', 'operator'],
                 ['ready-to-merge', 'operator'],
                 ['done', 'worker'],
-              ].map(([id, kind]) => ({ id, executor: { kind, name: null } })),
+              ].map(([id, kind]) => ({ id, executor: { kind, name: null }, notify: null })),
             ],
             dispatcher: { mode: 'shadow' },
             flows: [{ id: 'dev', mode: 'shadow' }],
