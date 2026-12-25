@@ -222,28 +222,41 @@ export function findTokenFile(
   return undefined;
 }
 
+/** Where the caller identity came from, in resolution order; never the value itself. */
+export type CallerSource = 'SPUR_SESSION' | 'BOARD_TOKEN' | '.spur-board/token';
+
+/**
+ * The caller identity: `SPUR_SESSION`, else `BOARD_TOKEN` when defined, else the operator token
+ * file found upward from `paths.cwd`. Throws `config` for an empty `BOARD_TOKEN` and
+ * `identity_missing` when there is none.
+ */
+export function resolveCaller(
+  env: NodeJS.ProcessEnv,
+  paths: { cwd: string; home: string },
+): { session: string | undefined; token: string | undefined; source: CallerSource } {
+  const session = env['SPUR_SESSION'] || undefined;
+  if (session) return { session, token: undefined, source: 'SPUR_SESSION' };
+  const fromEnv = env['BOARD_TOKEN'] !== undefined;
+  const token = fromEnv ? env['BOARD_TOKEN'] : findTokenFile(paths.cwd, paths.home);
+  if (token) {
+    return { session: undefined, token, source: fromEnv ? 'BOARD_TOKEN' : '.spur-board/token' };
+  }
+  // An explicit empty BOARD_TOKEN is a configuration mistake; no identity at all is not.
+  if (env['BOARD_TOKEN'] === '') {
+    throw new CliError('config', { environmentVariable: 'BOARD_TOKEN' });
+  }
+  // Slack state unknown (no config.yaml, or BOARD_DAEMON_URL set): the catalog hint covers both.
+  const slack = boardSlackState(env, paths.home);
+  const hint = slack === undefined ? undefined : slack ? SLACK_IDENTITY_HINT : SPUR_IDENTITY_HINT;
+  throw new CliError('identity_missing', undefined, undefined, hint);
+}
+
 export function loadClientConfig(
   env: NodeJS.ProcessEnv = process.env,
   paths: { cwd: string; home: string } = { cwd: process.cwd(), home: homedir() },
 ): ClientConfig {
   const address = resolveDaemonAddress(env, paths.home);
-  const session = env['SPUR_SESSION'] || undefined;
-  const token = session
-    ? undefined
-    : env['BOARD_TOKEN'] === undefined
-      ? findTokenFile(paths.cwd, paths.home)
-      : env['BOARD_TOKEN'];
-  if (!session && !token) {
-    // An explicit empty BOARD_TOKEN is a configuration mistake; no identity at all is not.
-    if (env['BOARD_TOKEN'] === '') {
-      throw new CliError('config', { environmentVariable: 'BOARD_TOKEN' });
-    }
-    // Slack state unknown (no config.yaml, or BOARD_DAEMON_URL set): the catalog hint covers both.
-    const slack = boardSlackState(env, paths.home);
-    const hint = slack === undefined ? undefined : slack ? SLACK_IDENTITY_HINT : SPUR_IDENTITY_HINT;
-    throw new CliError('identity_missing', undefined, undefined, hint);
-  }
-
+  const { session, token } = resolveCaller(env, paths);
   return {
     address,
     session,

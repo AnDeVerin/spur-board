@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
-import { SLACK_OFF_FIX } from '@spur-board/contracts';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createTcpServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DOCTOR_FIX_MAX, SLACK_OFF_FIX } from '@spur-board/contracts';
 import { runCli, type CliIo } from '../src/cli.ts';
 import type { DoctorCheck, DoctorPorts } from '../src/doctor.ts';
 import { bindLoopback } from '../src/port.ts';
+import { clientCatalogVersion } from '../src/version.ts';
+import { fakeDaemon } from './support/catalog-daemon.ts';
 import { holder, trickler } from './http-holder.ts';
 
 const yaml = `projects:
@@ -125,9 +130,70 @@ function ports(overrides: Partial<DoctorPorts> = {}): DoctorPorts {
     fetcher: (input) => Promise.resolve(isSpur(input) ? spurResponse(input) : daemonResponse()),
     productVersion: () => '1.2.3',
     bind: () => Promise.resolve(null),
+    // The run's home, so a token lookup stops at once and never walks the real worktree.
+    cwd: () => '/home',
     ...overrides,
   };
 }
+
+const folders: string[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+/** A temp folder that serves as both home and working directory of a client-mode run. */
+function folder(): string {
+  const path = mkdtempSync(join(tmpdir(), 'cli-doctor-client-'));
+  folders.push(path);
+  return path;
+}
+
+/** Ports of a machine with no config.yaml; every port client mode must not use throws. */
+function clientPorts(cwd: string): DoctorPorts {
+  const refuse = (name: string) => () => {
+    throw new Error(`client mode called ${name}`);
+  };
+  return {
+    readText(path) {
+      if (path.endsWith('config.yaml'))
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      throw new Error(`client mode read ${path}`);
+    },
+    secretFile: refuse('secretFile'),
+    listDir: refuse('listDir'),
+    exists: refuse('exists'),
+    realPath: refuse('realPath'),
+    run: refuse('run'),
+    sessions: refuse('sessions'),
+    fetcher: refuse('fetcher'),
+    productVersion: refuse('productVersion'),
+    bind: refuse('bind'),
+    cwd: () => cwd,
+  };
+}
+
+async function client(
+  env: NodeJS.ProcessEnv,
+  options: { home?: string; cwd?: string; json?: boolean } = {},
+) {
+  const home = options.home ?? folder();
+  const output = capture();
+  const exitCode = await runCli(['doctor', ...(options.json === false ? [] : ['--json'])], {
+    io: output.io,
+    env: { BOARD_HOME: join(home, 'board'), ...env },
+    home,
+    doctor: clientPorts(options.cwd ?? home),
+  });
+  return {
+    exitCode,
+    text: output.output(),
+    errors: output.errors(),
+    checks: options.json === false ? [] : (JSON.parse(output.output()) as DoctorCheck[]),
+  };
+}
+
+const clientIds = ['config', 'daemon.available', 'versions', 'identity'];
+const remoteAgentCredential = 'sbra_prov-7.worker.mrrC0WI0bBf7hC5sKMTDVhIHYlvfbrCm6EmiKqVznPA';
 
 async function run(
   args: string[],
@@ -308,6 +374,9 @@ describe('board doctor', () => {
       ),
     ].map((match) => match[1]);
     expect(documented.length).toBe(new Set(documented).size);
+    // No config.yaml: the client checks, without a request to the plain-http address.
+    const clientOnly = await client({ BOARD_DAEMON_URL: 'http://192.0.2.1:4777' });
+    expect(clientOnly.checks.map(({ id }) => id)).toEqual(clientIds);
     const web = await run(
       ['doctor', '--json'],
       ports({
@@ -338,7 +407,7 @@ describe('board doctor', () => {
     );
     expect(web.checks.some((check) => check.id === 'web.listening')).toBe(true);
     expect(documented.sort()).toEqual(
-      [...new Set([...emitted, ...web.checks.map(({ id }) => id)])].sort(),
+      [...new Set([...emitted, ...web.checks.map(({ id }) => id), ...clientIds])].sort(),
     );
   });
 
@@ -2561,4 +2630,334 @@ it('preserves remote web.listening failure alongside the offline web configurati
   expect(value.checks.find((check) => check.id === 'web')?.status).toBe('pass');
   expect(value.checks.find((check) => check.id === 'web.listening')?.status).toBe('fail');
   expect(value.exitCode).toBe(1);
+});
+
+describe('board doctor without config.yaml', () => {
+  it.each([
+    ['BOARD_TOKEN', { BOARD_TOKEN: 'operator-token-value' }, 'operator-token-value'],
+    ['SPUR_SESSION', { SPUR_SESSION: 'session-id-value' }, 'session-id-value'],
+  ] as const)(
+    'runs only the client checks against BOARD_DAEMON_URL with %s',
+    async (source, credential, secret) => {
+      const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+      const port = new URL(daemon.url).port;
+      const env = { BOARD_DAEMON_URL: daemon.url, ...credential };
+      const value = await client(env);
+      expect(value.exitCode).toBe(0);
+      expect(value.checks.map(({ id }) => id)).toEqual(clientIds);
+      expect(value.checks.every((check) => check.status === 'pass')).toBe(true);
+      expect(value.checks[0]?.fix).toContain('only the client checks run');
+      expect(value.checks.find((check) => check.id === 'identity')?.present).toEqual([source]);
+      expect(daemon.log).toEqual(['GET /v1/schema', 'POST /v1/ops/status.get']);
+      const human = await client(env, { json: false });
+      expect(human.exitCode).toBe(0);
+      expect(human.text.split('\n')[0]).toMatch(/^PASS config: No config\.yaml/);
+      expect(human.text).toContain(`PASS identity (present: ${source})`);
+      for (const output of [value.text, value.errors, human.text, human.errors]) {
+        expect(output).not.toContain(secret);
+        expect(output).not.toContain(port);
+      }
+    },
+  );
+
+  it('finds the token file upward from the working directory', async () => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    const home = folder();
+    const project = join(home, 'project');
+    const cwd = join(project, 'sub');
+    mkdirSync(join(project, '.spur-board'), { recursive: true, mode: 0o700 });
+    mkdirSync(cwd);
+    writeFileSync(join(project, '.spur-board', 'token'), 'file-token-value\n', { mode: 0o600 });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url }, { home, cwd });
+    expect(value.exitCode).toBe(0);
+    expect(value.checks.find((check) => check.id === 'identity')).toEqual({
+      id: 'identity',
+      status: 'pass',
+      blocking: false,
+      fix: null,
+      present: ['.spur-board/token'],
+    });
+    expect(daemon.headers.at(-1)?.authorization).toBe('Bearer file-token-value');
+    expect(value.text).not.toContain('file-token-value');
+    expect(value.errors).not.toContain('file-token-value');
+  });
+
+  it('fails daemon.available when nothing answers and leaves the rest as warnings', async () => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    await daemon.close();
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'operator-token' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      expect.objectContaining({ id: 'config', status: 'pass' }),
+      {
+        id: 'daemon.available',
+        status: 'fail',
+        blocking: true,
+        fix: expect.stringContaining('Nothing answered at BOARD_DAEMON_URL') as string,
+      },
+      expect.objectContaining({ id: 'versions', status: 'warning', blocking: false }),
+      expect.objectContaining({ id: 'identity', status: 'warning', present: ['BOARD_TOKEN'] }),
+    ]);
+  });
+
+  it('sends nothing to a plain-http address off this machine', async () => {
+    const value = await client({ BOARD_DAEMON_URL: 'http://192.0.2.1:4777', BOARD_TOKEN: 'x' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks[1]).toEqual({
+      id: 'daemon.available',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringContaining('use http: only on a loopback host') as string,
+    });
+    expect(value.text).not.toContain('192.0.2.1');
+  });
+
+  // Both listeners serve /v1/schema, so a refused token or session is told the rule of each.
+  const listenerRules = [
+    "only the session provider's remote agent credential (sbra_...) is accepted",
+    'unset SPUR_SESSION',
+    'an approved token from the operator',
+  ];
+  const sessionSource = 'takes its sessions from this provider (sessionSource';
+  /** A reachable but unhealthy daemon: wait first, change BOARD_DAEMON_URL only as the last step. */
+  const waitFirst =
+    /wait and rerun board doctor; then check the tunnel's far end and ask the operator whether the daemon runs; change BOARD_DAEMON_URL last/;
+  const operator = ['BOARD_TOKEN', 'operator-token-value'] as const;
+  /** A daemon that is starting or stopping is waited for; the address is not to be changed. */
+  const wait = true;
+  it.each([
+    // The client reports a 503 `starting` as `daemon_unavailable`; the `starting` table rows guard
+    // a future client that keeps the code.
+    [
+      'schema 503 starting',
+      { schema: 'starting' },
+      operator,
+      'daemon.available',
+      ['the daemon is still starting: wait until it is ready and rerun board doctor'],
+      false,
+    ],
+    [
+      'schema 503 stopping',
+      { schema: 'stopping' },
+      operator,
+      'daemon.available',
+      ['is stopping or restarting: wait for it to come back'],
+      wait,
+    ],
+    [
+      'schema not JSON',
+      { broken: true },
+      operator,
+      'daemon.available',
+      ["the answer broke off or was not a Board's", waitFirst],
+      false,
+    ],
+    [
+      'schema 429 rate_limited',
+      { schema: 'rate_limited' },
+      operator,
+      'daemon.available',
+      ['is busy (rate limited): wait a moment, then rerun board doctor'],
+      wait,
+    ],
+    // `ssh -L` accepts the connection while the far daemon is down, then drops it.
+    [
+      'connection dropped after connect',
+      { drop: true },
+      operator,
+      'daemon.available',
+      ["the answer broke off or was not a Board's", waitFirst],
+      false,
+    ],
+    [
+      'forbidden operator token',
+      { problem: 'forbidden' },
+      operator,
+      'identity',
+      listenerRules,
+      false,
+    ],
+    [
+      'forbidden session',
+      { problem: 'forbidden' },
+      ['SPUR_SESSION', 'session-id-value'],
+      'identity',
+      [...listenerRules, sessionSource],
+      false,
+    ],
+    [
+      'forbidden remote agent credential',
+      { problem: 'forbidden' },
+      ['BOARD_TOKEN', remoteAgentCredential],
+      'identity',
+      ["the Board's remote agents listener", sessionSource],
+      false,
+    ],
+    [
+      'status.get stopping',
+      { problem: 'stopping' },
+      operator,
+      'identity',
+      ['wait until it is ready, then rerun board doctor'],
+      wait,
+    ],
+    [
+      'status.get starting',
+      { problem: 'starting' },
+      operator,
+      'identity',
+      ['wait until it is ready, then rerun board doctor'],
+      wait,
+    ],
+    [
+      'identity_unavailable',
+      { problem: 'identity_unavailable' },
+      operator,
+      'identity',
+      ['could not verify the identity right now'],
+      false,
+    ],
+    [
+      'status.get rate_limited',
+      { problem: 'rate_limited' },
+      operator,
+      'identity',
+      ['is busy (rate limited): wait a moment, then rerun board doctor'],
+      wait,
+    ],
+    [
+      'another refusal',
+      { problem: 'not_found' },
+      operator,
+      'identity',
+      ['The daemon did not confirm the identity'],
+      false,
+    ],
+  ] as const)(
+    'picks the %s fix from the daemon answer',
+    async (_name, answer, [source, secret], id, fixes, waits) => {
+      const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+      if ('schema' in answer) {
+        daemon.state.schemaReady = false;
+        daemon.state.schemaProblem = answer.schema;
+      }
+      if ('broken' in answer) daemon.state.brokenSchema = true;
+      if ('problem' in answer) daemon.state.problem = answer.problem;
+      const dropper = createTcpServer((socket) => socket.destroy());
+      await new Promise<void>((resolve) => dropper.listen(0, '127.0.0.1', resolve));
+      const dropped = dropper.address();
+      if (dropped === null || typeof dropped === 'string') throw new Error('no dropper port');
+      const url = 'drop' in answer ? `http://127.0.0.1:${String(dropped.port)}` : daemon.url;
+      const value = await client({ BOARD_DAEMON_URL: url, [source]: secret }).finally(
+        () => new Promise((resolve) => dropper.close(resolve)),
+      );
+      expect(value.exitCode).toBe(1);
+      const check = value.checks.find((item) => item.id === id);
+      expect(check).toEqual({
+        id,
+        status: 'fail',
+        blocking: true,
+        fix: expect.any(String) as string,
+        ...(id === 'identity' ? { present: [source] } : {}),
+      });
+      for (const fix of fixes) {
+        if (typeof fix === 'string') expect(check?.fix).toContain(fix);
+        else expect(check?.fix).toMatch(fix);
+      }
+      expect(check?.fix?.length).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
+      if (waits) {
+        expect(check?.fix).not.toMatch(
+          /correct the address|point it at|Point BOARD|change BOARD_DAEMON_URL|set BOARD_TOKEN|new credential|approved token/,
+        );
+      }
+      if (id === 'identity') {
+        expect(value.checks.find((item) => item.id === 'versions')?.status).toBe('pass');
+        expect(daemon.log).toEqual(['GET /v1/schema', 'POST /v1/ops/status.get']);
+      } else {
+        expect(daemon.log).toEqual('drop' in answer ? [] : ['GET /v1/schema']);
+      }
+      expect(value.text).not.toContain(secret);
+      expect(value.errors).not.toContain(secret);
+      expect(value.text).not.toContain(new URL(url).port);
+    },
+  );
+
+  it('fails versions when the catalogs differ and still checks the identity', async () => {
+    const daemon = await fakeDaemon({ version: 'f'.repeat(64) });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'operator-token' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks.find((check) => check.id === 'versions')).toEqual({
+      id: 'versions',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringMatching(/^The daemon catalog f{12} differs from this CLI's /) as string,
+    });
+    expect(value.checks.find((check) => check.id === 'identity')).toMatchObject({
+      status: 'pass',
+      present: ['BOARD_TOKEN'],
+    });
+    expect(daemon.log.filter((entry) => entry === 'POST /v1/ops/status.get')).toHaveLength(1);
+  });
+
+  it.each([
+    ['no credential', {}, 'set BOARD_TOKEN to the remote agent credential'],
+    ['an empty BOARD_TOKEN', { BOARD_TOKEN: '' }, 'BOARD_TOKEN is set but empty'],
+  ] as const)('fails identity with %s', async (_name, credential, fix) => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, ...credential });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks.map(({ id }) => id)).toEqual(clientIds);
+    expect(value.checks.find((check) => check.id === 'identity')).toEqual({
+      id: 'identity',
+      status: 'fail',
+      blocking: true,
+      fix: expect.stringContaining(fix) as string,
+    });
+    expect(daemon.log).toEqual(['GET /v1/schema']);
+  });
+
+  it('fails config naming BOARD_DAEMON_URL without the variable or with --offline', async () => {
+    const value = await client({});
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: expect.stringContaining('set BOARD_DAEMON_URL') as string,
+      },
+    ]);
+    const home = folder();
+    const output = capture();
+    const exitCode = await runCli(['doctor', '--offline', '--json'], {
+      io: output.io,
+      env: { BOARD_HOME: home, BOARD_DAEMON_URL: 'http://127.0.0.1:4311' },
+      home,
+      doctor: clientPorts(home),
+    });
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(output.output())).toEqual([
+      expect.objectContaining({
+        id: 'config',
+        status: 'fail',
+        fix: expect.stringContaining('do not run with --offline') as string,
+      }),
+    ]);
+  });
+
+  it('keeps the invalid config.yaml failure when BOARD_DAEMON_URL is set', async () => {
+    const value = await run(
+      ['doctor', '--json'],
+      ports({ readText: (path) => (path.endsWith('config.yaml') ? '{' : ports().readText(path)) }),
+    );
+    expect(value.exitCode).toBe(1);
+    expect(value.checks).toEqual([
+      {
+        id: 'config',
+        status: 'fail',
+        blocking: true,
+        fix: 'Create or correct config.yaml using the configuration schema.',
+      },
+    ]);
+  });
 });

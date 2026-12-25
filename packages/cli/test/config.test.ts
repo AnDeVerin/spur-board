@@ -7,6 +7,7 @@ import {
   dataDirectory,
   findTokenFile,
   loadClientConfig,
+  resolveCaller,
   resolveDaemonAddress,
 } from '../src/config.ts';
 
@@ -183,6 +184,11 @@ describe('operator token lookup', () => {
     token(paths.project, 'project-token');
     expect(findTokenFile(paths.cwd, paths.home)).toBe('project-token');
     expect(loadClientConfig(env, paths).token).toBe('project-token');
+    expect(resolveCaller(env, paths)).toEqual({
+      session: undefined,
+      token: 'project-token',
+      source: '.spur-board/token',
+    });
     expect(findTokenFile(paths.home, paths.home)).toBeUndefined();
     expect(findTokenFile(join(paths.home, 'other'), paths.home)).toBeUndefined();
   });
@@ -276,10 +282,23 @@ describe('operator token lookup', () => {
     const paths = setup();
     token(paths.project, 'file-token');
     expect(loadClientConfig({ ...env, BOARD_TOKEN: 'explicit' }, paths).token).toBe('explicit');
+    expect(resolveCaller({ ...env, BOARD_TOKEN: 'explicit' }, paths)).toEqual({
+      session: undefined,
+      token: 'explicit',
+      source: 'BOARD_TOKEN',
+    });
     expect(
       loadClientConfig({ ...env, BOARD_TOKEN: 'explicit', SPUR_SESSION: 's1' }, paths),
     ).toMatchObject({ session: 's1', token: undefined });
+    expect(resolveCaller({ ...env, BOARD_TOKEN: 'explicit', SPUR_SESSION: 's1' }, paths)).toEqual({
+      session: 's1',
+      token: undefined,
+      source: 'SPUR_SESSION',
+    });
     expect(() => loadClientConfig({ ...env, BOARD_TOKEN: '' }, paths)).toThrow(
+      expect.objectContaining({ code: 'config', context: { environmentVariable: 'BOARD_TOKEN' } }),
+    );
+    expect(() => resolveCaller({ ...env, BOARD_TOKEN: '' }, paths)).toThrow(
       expect.objectContaining({ code: 'config', context: { environmentVariable: 'BOARD_TOKEN' } }),
     );
   });

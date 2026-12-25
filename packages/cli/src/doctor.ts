@@ -20,6 +20,7 @@ import {
   configSchema,
   DEFAULT_STAND_PORT_RANGE,
   DOCTOR_FIX_MAX,
+  isRemoteAgentCredential,
   resolveWebOrigin,
   remoteDoctorReportSchema,
   requiredSecretKeys,
@@ -27,6 +28,7 @@ import {
   SLACK_OFF_FIX,
   SLACK_PARTLY_FIX,
   slackConfigured,
+  type ErrorCode,
   sortSkillFiles,
   successEnvelopeSchema,
   type Config,
@@ -34,10 +36,20 @@ import {
 } from '@spur-board/contracts';
 import YAML from 'yaml';
 import { z } from 'zod';
-import { configFile, dataDirectory, resolveDaemonAddress } from './config.ts';
+import { fetchDaemonVersion } from './client.ts';
+import {
+  configFile,
+  dataDirectory,
+  loadEnrollmentConfig,
+  resolveCaller,
+  resolveDaemonAddress,
+  type ClientConfig,
+} from './config.ts';
+import { CliError } from './exit-codes.ts';
 import { bindLoopback, checkHttpPort } from './port.ts';
 import { stampFilesSchema } from './skills.ts';
 import { escapeTerminalControls } from './terminal.ts';
+import { cliPackageVersion, compareCatalogs, mismatchAdvice, releaseOf } from './version.ts';
 
 export interface DoctorCheck extends DaemonCheck {
   present?: string[];
@@ -70,6 +82,8 @@ export interface DoctorPorts {
   fetcher: typeof fetch;
   productVersion(): string;
   bind(port: number): Promise<string | null>;
+  /** The folder the operator token file is searched upward from. */
+  cwd(): string;
 }
 
 function systemRun(command: string, args: readonly string[], env?: NodeJS.ProcessEnv) {
@@ -160,6 +174,7 @@ const defaultPorts: DoctorPorts = {
     throw new Error('Invalid package version');
   },
   bind: bindLoopback,
+  cwd: () => process.cwd(),
 };
 
 function result(id: string, ok: boolean, fix: string): DoctorCheck {
@@ -692,6 +707,144 @@ function spurProjectEntry(
   return null;
 }
 
+function isMissingFile(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT';
+}
+
+const CLIENT_MODE_FIX =
+  "No config.yaml, so only the client checks run, against BOARD_DAEMON_URL; run board doctor on the Board's machine for the daemon, adapter and provider checks.";
+const CLIENT_RETRY_FIX =
+  'Reach the daemon at BOARD_DAEMON_URL, then rerun board doctor to complete this check.';
+const UNCONFIRMED_FIX = 'The daemon did not confirm the identity; rerun board doctor.';
+
+/**
+ * Both listeners serve `/v1/schema`, so a refusal fix states the rule of each. A live session is
+ * refused too when its project takes its sessions from another source. Each fix stays within
+ * `DOCTOR_FIX_MAX`.
+ */
+const LISTENER_RULE =
+  "At the remote agents listener only the session provider's remote agent credential (sbra_...) is accepted: unset SPUR_SESSION, set BOARD_TOKEN.";
+
+/** The fix for a caller the daemon refused; it names where the caller came from, never its value. */
+function refusedFix(caller: ReturnType<typeof resolveCaller>): string {
+  if (caller.source === 'SPUR_SESSION')
+    return `Refused SPUR_SESSION. ${LISTENER_RULE} At the Board's API: an approved token from the operator; ask them if the project takes its sessions from this provider (sessionSource).`;
+  if (caller.token !== undefined && isRemoteAgentCredential(caller.token))
+    return "The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener while its session is live. Point BOARD_DAEMON_URL there, or ask the operator for a new credential and whether the project takes its sessions from this provider (sessionSource).";
+  return `The daemon refused the token from ${caller.source}. ${LISTENER_RULE} At the Board's API use an approved token from the operator or a live session of a configured project.`;
+}
+
+const BUSY_FIX =
+  'The daemon at BOARD_DAEMON_URL is busy (rate limited): wait a moment, then rerun board doctor.';
+
+/**
+ * The `daemon.available` fix per error of `GET /v1/schema`. The client reports a 503 `starting`
+ * as `daemon_unavailable`, so that text covers a starting daemon too; the `starting` row guards a
+ * future client that keeps the code. Behind `ssh -L` the local end accepts the connection while
+ * the far daemon is down, and the client reports the dropped request as `outcome_unknown`, as it
+ * does a body that is not JSON.
+ */
+const REACH_FIXES: Partial<Record<ErrorCode, string>> = {
+  daemon_unavailable:
+    "Nothing answered at BOARD_DAEMON_URL, or the daemon is still starting: wait until it is ready and rerun board doctor; if nothing answers then, start the tunnel to the Board's port or correct the address.",
+  starting:
+    'The daemon at BOARD_DAEMON_URL is still starting: wait until it is ready, then rerun board doctor.',
+  outcome_unknown:
+    "The connection to BOARD_DAEMON_URL opened, then the answer broke off or was not a Board's: wait and rerun board doctor; then check the tunnel's far end and ask the operator whether the daemon runs; change BOARD_DAEMON_URL last, only if it points at another service.",
+  rate_limited: BUSY_FIX,
+  stopping:
+    'The daemon at BOARD_DAEMON_URL is stopping or restarting: wait for it to come back, then rerun board doctor.',
+};
+const NOT_A_BOARD_FIX =
+  "The service at BOARD_DAEMON_URL did not answer as a Board daemon: point it at the Board's API or its remote agents listener.";
+
+const IDENTITY_WAIT_FIX =
+  'The daemon stopped answering, or is starting or restarting: wait until it is ready, then rerun board doctor.';
+/** The `identity` fix per error of `status.get`, other than `forbidden`. */
+const IDENTITY_FIXES: Partial<Record<ErrorCode, string>> = {
+  daemon_unavailable: IDENTITY_WAIT_FIX,
+  starting: IDENTITY_WAIT_FIX,
+  stopping: IDENTITY_WAIT_FIX,
+  identity_unavailable: 'The daemon could not verify the identity right now; rerun board doctor.',
+  rate_limited: BUSY_FIX,
+};
+
+function fixFor(fixes: Partial<Record<ErrorCode, string>>, error: unknown, fallback: string) {
+  return (error instanceof CliError ? fixes[error.code] : undefined) ?? fallback;
+}
+
+/**
+ * The checks of a machine with no config.yaml that reaches a Board at BOARD_DAEMON_URL: the
+ * daemon answers, its catalog matches this CLI's, and it accepts the caller. Fix texts never hold
+ * the address, the credential or text from the daemon.
+ */
+async function clientChecks(
+  env: NodeJS.ProcessEnv,
+  home: string,
+  ports: DoctorPorts,
+): Promise<DoctorCheck[]> {
+  let base: ClientConfig | undefined;
+  let reachFix =
+    "Set BOARD_DAEMON_URL to the Board's http: or https: address, such as http://127.0.0.1:<port> at your end of the tunnel.";
+  try {
+    base = loadEnrollmentConfig(env);
+  } catch (error) {
+    if (error instanceof CliError && error.hint !== undefined) reachFix = error.hint;
+  }
+  let caller: ReturnType<typeof resolveCaller> | undefined;
+  let identityFix =
+    'The CLI could not read the identity on this machine; check the current folder and BOARD_TOKEN, then rerun board doctor.';
+  try {
+    caller = resolveCaller(env, { cwd: ports.cwd(), home });
+  } catch (error) {
+    if (error instanceof CliError && error.code === 'identity_missing')
+      identityFix =
+        'No identity: set BOARD_TOKEN to the remote agent credential (sbra_...) or an approved token, or run in a Spur session that sets SPUR_SESSION.';
+    if (error instanceof CliError && error.code === 'config')
+      identityFix =
+        'BOARD_TOKEN is set but empty: set it to the remote agent credential or an approved token, or unset it.';
+  }
+  let verdict: Awaited<ReturnType<typeof compareCatalogs>> | undefined;
+  if (base !== undefined) {
+    try {
+      verdict = await compareCatalogs(base);
+    } catch (error) {
+      reachFix = fixFor(REACH_FIXES, error, NOT_A_BOARD_FIX);
+    }
+  }
+  let release: string | null = null;
+  let identity: DoctorCheck;
+  if (caller === undefined) {
+    identity = result('identity', false, identityFix);
+  } else if (base === undefined || verdict === undefined) {
+    identity = { ...warning('identity', CLIENT_RETRY_FIX), present: [caller.source] };
+  } else {
+    try {
+      release = await fetchDaemonVersion({ ...base, session: caller.session, token: caller.token });
+      identity = { ...result('identity', true, ''), present: [caller.source] };
+    } catch (error) {
+      const fix =
+        error instanceof CliError && error.code === 'forbidden'
+          ? refusedFix(caller)
+          : fixFor(IDENTITY_FIXES, error, UNCONFIRMED_FIX);
+      identity = { ...result('identity', false, fix), present: [caller.source] };
+    }
+  }
+  let versions: DoctorCheck;
+  if (verdict === undefined) versions = warning('versions', CLIENT_RETRY_FIX);
+  else if (verdict.matches) versions = result('versions', true, '');
+  else {
+    const advice = mismatchAdvice(verdict, releaseOf(cliPackageVersion()), releaseOf(release));
+    versions = result('versions', false, `${advice.charAt(0).toUpperCase()}${advice.slice(1)}`);
+  }
+  return [
+    { id: 'config', status: 'pass', blocking: false, fix: CLIENT_MODE_FIX },
+    result('daemon.available', verdict !== undefined, reachFix),
+    versions,
+    identity,
+  ];
+}
+
 /** Local preflight remains useful even when the daemon is stopped. */
 export async function runDoctor(
   options: {
@@ -728,9 +881,21 @@ export async function runDoctor(
     }
     config = validated.data;
     checks.push(result('config', true, 'Correct config.yaml.'));
-  } catch {
+  } catch (error) {
+    const missing = isMissingFile(error);
+    if (missing && env['BOARD_DAEMON_URL'] && !options.offline) {
+      return clientChecks(env, home, ports);
+    }
     checks.push(
-      result('config', false, 'Create or correct config.yaml using the configuration schema.'),
+      result(
+        'config',
+        false,
+        !missing
+          ? 'Create or correct config.yaml using the configuration schema.'
+          : env['BOARD_DAEMON_URL']
+            ? 'No config.yaml: create it using the configuration schema; the client checks against BOARD_DAEMON_URL do not run with --offline, so rerun board doctor without it.'
+            : "No config.yaml: create it using the configuration schema, or on a machine that only runs the client set BOARD_DAEMON_URL to the Board's address to run the client checks.",
+      ),
     );
     return checks;
   }

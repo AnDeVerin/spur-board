@@ -20,6 +20,7 @@ Warnings never block readiness or an update. Blocking failures retain these gate
 | `operator.path`                                                                                                                                                                                                                                                                                                                                | Blocking: no operator session or approved token for required operator work.                                   |
 | `web.listening`, `web.spurUiOrigin`, `path.current`, `path.spur`, `skills.codex_visibility`                                                                                                                                                                                                                                                    | Warning: optional browser or agent tooling; the daemon continues.                                             |
 | `versions`                                                                                                                                                                                                                                                                                                                                     | Blocking daemon/running CLI mismatch; warning auxiliary PATH binary or skill versions.                        |
+| `identity`                                                                                                                                                                                                                                                                                                                                     | Blocking on a machine without `config.yaml`: the daemon must accept the client's credential.                  |
 | `web`, `projects.checksGate`                                                                                                                                                                                                                                                                                                                   | Passing configured-state report; no independent failure gate.                                                 |
 | `stand.port_range`, `integrations.bind`, `remoteAgents.bind`, `link.rules`, `github.review_rule`, `github.mirror`, `sessions.codex_skill`, `sessions.stale`, `operator.tokens`, `curator.sessions`, `orchestrator.sessions`, `slack.configured`, `provider.api`, `provider.token`, `provider.contract`, `provider.send`, `provider.plain_http` | Advisory; preserve their warnings.                                                                            |
 
@@ -29,6 +30,12 @@ Create or correct `config.yaml` using the [configuration reference](docs/configu
 [JSON Schema](packages/contracts/config.schema.json). The reported path points to the first
 invalid field, and an offline fix adds that field's issue message when it fits. An offline pass
 checks this file only. A Spur project can have one role in each Board project.
+
+With no `config.yaml` and `BOARD_DAEMON_URL` set, as on a machine that only runs the client for
+a remote agent, `config` passes and says that only the client checks run: `daemon.available`,
+`versions` and `identity`, against that address. Run `board doctor` on the Board's machine for
+the daemon, adapter and provider checks. With no `config.yaml` and no `BOARD_DAEMON_URL`,
+`config` fails and its fix names the variable; with `--offline` the client checks do not run.
 
 ### web
 
@@ -273,6 +280,18 @@ Without the variable, a missing, malformed or invalid `config.yaml` also fails w
 before any request: the CLI does not guess the default port. Set `BOARD_DAEMON_URL` to the
 daemon address, or fix `config.yaml` with `board doctor --offline` and set `http.port`.
 
+Without `config.yaml` ([`config`](#config)) this check reads the daemon's `GET /v1/schema` at
+`BOARD_DAEMON_URL`, which the remote agents listener also serves. A daemon that is still
+starting fails this check as nothing answering does: wait until it is ready and rerun
+`board doctor`; if nothing answers then, the tunnel is down or the address is wrong. A daemon that
+is stopping or restarting fails it too: wait for it to come back and rerun `board doctor`, without
+changing the address. A connection that opens and then breaks off, as the local end of an
+`ssh -L` tunnel does while the far daemon is down or restarting, or an answer that is not a
+Board's, fails with a fix to wait and rerun `board doctor` first: the CLI cannot tell the two
+apart. Then check the tunnel's far end and ask the operator whether the daemon runs; change
+`BOARD_DAEMON_URL` last, only if it points at another service. A busy listener answers
+`rate_limited`: wait a moment and rerun `board doctor`. A plain-http address off this machine fails with no request sent.
+
 ### secrets
 
 Keep `secrets.env` a regular private file with mode `0600` beside `config.yaml`. Add the key
@@ -498,6 +517,30 @@ Install matching CLI and skill versions with `board update`: it restarts the dae
 reinstalls the skills. Then check `board --version` in both the current and live Spur session
 `PATH`, and ask sessions that still use an older skill to re-read the `spur-board` skill. If the
 service unit points to an old Node or package path, run `board service install` again.
+
+Without `config.yaml` this check compares this CLI's catalog with the daemon's, as
+`board version` does, and fails when they differ; its fix names the side to update.
+
+### identity
+
+Runs only without `config.yaml` ([`config`](#config)): one authenticated read (`status.get`)
+confirms that the daemon accepts the caller. `present` names where the caller came from, in the
+order the CLI picks it: `SPUR_SESSION`, `BOARD_TOKEN`, or `.spur-board/token` found upward from
+the current folder; the report never shows the value. A failure without a source means no
+credential, or an empty `BOARD_TOKEN`: set `BOARD_TOKEN` to the remote agent credential or an
+approved token. A refused remote agent credential works only at the Board's remote agents
+listener and only while its session is live. Both the listener and the Board's own API serve
+`GET /v1/schema`, so the fix for a refused token or `SPUR_SESSION` states the rule of each: at the
+remote agents listener only the session provider's remote agent credential (`sbra_...`) is
+accepted, in `BOARD_TOKEN` with `SPUR_SESSION` unset; at the Board's own API an approved token or a
+live session of a project in the Board's config. A live session with a valid credential is
+refused too when its Spur project takes its sessions from another source: the fix for a refused
+remote agent credential or `SPUR_SESSION` asks the operator to check the project's
+`sessionSource` in the Board's config. A daemon that is starting, stopping or restarting fails
+this check with a fix to wait and rerun `board doctor`, as does `rate_limited` when the session
+is over a listener limit; `identity_unavailable` means the daemon could not verify the caller right
+now. When the daemon cannot be reached at all, this check
+warns.
 
 ## Refused Spur session
 
