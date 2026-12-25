@@ -462,6 +462,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       'filter:',
       'health:',
       'no-session:',
+      'notice-no-session:',
       'review-rule:',
       'external-quiet:',
       'review-wait:',

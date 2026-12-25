@@ -1,4 +1,5 @@
 import {
+  columnNotice,
   columnOrchestrator,
   columnTurnTimings,
   entityRefSchema,
@@ -36,6 +37,7 @@ import {
   itemBlockRef,
   NO_SESSION_KEY,
   noSessionSummary,
+  NOTICE_NO_SESSION_KEY,
   OPERATOR_BLOCK_KEY,
   orderItems,
   RECONCILED_KINDS,
@@ -77,9 +79,11 @@ import {
   LINKED_FINISHED_STATES,
   linkedSession,
   moveBlockToAddressee,
+  parseNoticeKey,
   ringableSession,
   selectNotificationRecipient,
 } from './doorbells.ts';
+import { raiseColumnNotices } from './column-notices.ts';
 import { taskCurator } from './block-thread.ts';
 import {
   TASKLESS_ITEM_URL,
@@ -266,25 +270,8 @@ async function turnsWithoutSession(
     if (timings === null || columnUnobserved(task.project, ring.column)) continue;
     if ((await selectNotificationRecipient(trx, ring, config)) !== undefined) continue;
     const spur = timings.orchestrator;
-    let gone = spurGone.get(spur);
-    if (gone === undefined) {
-      gone = lastLoss(
-        await trx
-          .selectFrom('session_snapshot')
-          .select(['ended_at', 'absent_since', 'finished_at', 'first_seen', 'state'])
-          .where('spur_project', '=', spur)
-          .where((eb) =>
-            eb.or([
-              eb('ended_at', 'is not', null),
-              eb('absent_since', 'is not', null),
-              eb('finished_at', 'is not', null),
-            ]),
-          )
-          .execute(),
-        false,
-      );
-      spurGone.set(spur, gone);
-    }
+    const gone = spurGone.get(spur) ?? (await spurLastLoss(trx, spur));
+    spurGone.set(spur, gone);
     let linked = linkedGone.get(task.id);
     if (linked === undefined) {
       linked = lastLoss(
@@ -344,11 +331,119 @@ async function turnsWithoutSession(
   return { candidates, held };
 }
 
+/** When the last session of Spur project `spur` stopped being a recipient (`lastLoss`). */
+async function spurLastLoss(trx: Trx, spur: string): Promise<number> {
+  return lastLoss(
+    await trx
+      .selectFrom('session_snapshot')
+      .select(['ended_at', 'absent_since', 'finished_at', 'first_seen', 'state'])
+      .where('spur_project', '=', spur)
+      .where((eb) =>
+        eb.or([
+          eb('ended_at', 'is not', null),
+          eb('absent_since', 'is not', null),
+          eb('finished_at', 'is not', null),
+        ]),
+      )
+      .execute(),
+    false,
+  );
+}
+
+/**
+ * One `notice-no-session:<project>:<column>` item per notify column whose unread column notices
+ * have had no session of the notify project to ring for its `noRecipientAfterMs`. A notice's wait
+ * runs from the later of its creation and the moment the last session of that project stopped
+ * being a recipient (`lastLoss`); the column's earliest wait start is the item's `factAt`. While
+ * that project's source is stale or unobserved the item holds and none is raised.
+ */
+async function noticesWithoutSession(
+  trx: Trx,
+  config: Config,
+  now: number,
+  taskById: ReadonlyMap<number, Row<'task'>>,
+  unobserved: (sources: readonly string[]) => boolean,
+): Promise<{ candidates: ItemCandidate[]; held: string[] }> {
+  const recipientUnobserved = (project: string, column: string) => {
+    const notice = columnNotice(config, project, column);
+    return notice !== null && unobserved(recipientSources(config, notice.recipient));
+  };
+  const open = await trx
+    .selectFrom('operator_item')
+    .select('item_key')
+    .where('item_key', 'like', `${NOTICE_NO_SESSION_KEY}%`)
+    .where('cleared_at', 'is', null)
+    .execute();
+  const held = open
+    .map((item) => item.item_key)
+    .filter((key) => {
+      const rest = key.slice(NOTICE_NO_SESSION_KEY.length);
+      const split = rest.lastIndexOf(':');
+      return recipientUnobserved(rest.slice(0, Math.max(split, 0)), rest.slice(split + 1));
+    });
+  const notices = await trx
+    .selectFrom('notification')
+    .selectAll()
+    .where('kind', '=', 'notice')
+    .where('acked_at', 'is', null)
+    .where('exhausted_at', 'is', null)
+    .execute();
+  const dated = notices
+    .map((n) => ({ n, at: Date.parse(n.created_at) }))
+    .filter(({ at }) => !Number.isNaN(at))
+    .sort((left, right) => left.at - right.at || left.n.id - right.n.id);
+  const spurGone = new Map<string, number>();
+  const columns = new Map<
+    string,
+    { task: Row<'task'>; spur: string; afterMs: number; earliest: number; createdAt: string }
+  >();
+  for (const { n, at } of dated) {
+    const task = n.task_id === null ? undefined : taskById.get(n.task_id);
+    const column = parseNoticeKey(n.source_key)?.column;
+    if (task === undefined || column === undefined) continue;
+    const notice = columnNotice(config, task.project, column);
+    if (notice === null || recipientUnobserved(task.project, column)) continue;
+    if ((await selectNotificationRecipient(trx, n, config)) !== undefined) continue;
+    const spur = notice.recipient;
+    const gone = spurGone.get(spur) ?? (await spurLastLoss(trx, spur));
+    spurGone.set(spur, gone);
+    const since = Math.max(at, gone);
+    const key = `${NOTICE_NO_SESSION_KEY}${task.project}:${column}`;
+    const group = columns.get(key);
+    if (group === undefined)
+      columns.set(key, {
+        task,
+        spur,
+        afterMs: notice.noRecipientAfterMs,
+        earliest: since,
+        createdAt: n.created_at,
+      });
+    else group.earliest = Math.min(group.earliest, since);
+  }
+  const candidates = [...columns].flatMap(([key, group]) =>
+    now - group.earliest < group.afterMs
+      ? []
+      : [
+          {
+            key,
+            kind: 'board_observation' as const,
+            taskId: group.task.id,
+            summary: `${group.task.project} ${key.slice(key.lastIndexOf(':') + 1)}: notices wait for a live session of Spur project ${group.spur}; oldest ${group.task.key} since ${group.createdAt}`,
+            factAt: new Date(group.earliest).toISOString(),
+            source: null,
+            priority: 4,
+          },
+        ],
+  );
+  return { candidates, held };
+}
+
 /**
  * Reconciles every item in the caller's observation or tick transaction. It first closes each
  * Done wrap-up turn whose holder session ended (`closeEndedDoneTurns`), so no stall item is
  * raised for it, and each untaken one left with no recipient while the task's worker sources are
- * current (`closeUnaddressedDoneTurns`). Session-derived checks ask each session's own source.
+ * current (`closeUnaddressedDoneTurns`). Then it raises the column notices those closes allow
+ * (`raiseColumnNotices`). Session-derived checks ask each session's own source.
  */
 export async function reconcileItems(
   trx: Trx,
@@ -381,6 +476,7 @@ export async function reconcileItems(
     set.some((source) => perSource.get(source)?.unobserved === true);
   await closeEndedDoneTurns(trx, new Date(now));
   await closeUnaddressedDoneTurns(trx, config, new Date(now), unobserved);
+  await raiseColumnNotices(trx, config, new Date(now), unobserved);
   const candidates: ItemCandidate[] = [];
   for (const source of sources) {
     if (source.blind_reason === null) continue;
@@ -1214,6 +1310,9 @@ export async function reconcileItems(
   const noSession = await turnsWithoutSession(trx, config, now, taskById, unobserved);
   candidates.push(...noSession.candidates);
   heldKeys.push(...noSession.held);
+  const noticeWait = await noticesWithoutSession(trx, config, now, taskById, unobserved);
+  candidates.push(...noticeWait.candidates);
+  heldKeys.push(...noticeWait.held);
   candidates.push(...(await reviewRuleItems(trx, config, now, tasks)));
   const quiet = await externalQuietItems(trx, config, now, tasks, sourceById);
   candidates.push(...quiet.candidates);

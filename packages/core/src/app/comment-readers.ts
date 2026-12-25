@@ -68,6 +68,7 @@ function sessionReader(
  * The readers each comment without a block is addressed to, by comment ID: the linked workers of
  * a dev task, and on an active reviews task its orchestrator or the operator. The author is none
  * of them, except by a ring: a course note is also read by the session its unread ring goes to.
+ * A column notice's comment is read only by the session its unread ring goes to.
  */
 async function addressedReaders(
   trx: Trx,
@@ -96,10 +97,22 @@ async function addressedReaders(
     .selectFrom('notification')
     .selectAll()
     .where('task_id', 'in', taskIds)
-    .where('kind', '=', 'answer')
+    .where('kind', 'in', ['answer', 'notice'])
     .where('acked_at', 'is', null)
     .orderBy('id', 'desc')
     .execute();
+  // A column notice's comment, read or not, is never the linked workers' to read.
+  const noticed = new Set(
+    (
+      await trx
+        .selectFrom('notification')
+        .select('comment_id')
+        .where('task_id', 'in', taskIds)
+        .where('kind', '=', 'notice')
+        .where('comment_id', 'is not', null)
+        .execute()
+    ).map((row) => row.comment_id),
+  );
   const ids = [
     ...links.map((link) => link.session_id),
     ...notices.map((notice) => notice.recipient_session),
@@ -131,6 +144,20 @@ async function addressedReaders(
     const readers: CommentReader[] = [];
     const notice = newest.get(comment.id);
     const rung = notice?.recipient_session ?? null;
+    if (noticed.has(comment.id)) {
+      // Only the session its ring went to reads it; none before the first ring.
+      const reader = rung === null ? null : sessionReader(project, rung, snapshots.get(rung));
+      const actor = actorIdSchema.safeParse(reader?.name);
+      if (
+        notice !== undefined &&
+        reader !== null &&
+        actor.success &&
+        (await notificationAddressedTo(trx, notice, actor.data, config))
+      )
+        readers.push(reader);
+      result.set(comment.id, readers);
+      continue;
+    }
     const author = parseActorId(comment.author);
     for (const id of rung === null ? linked : new Set([...linked, rung])) {
       const reader = sessionReader(project, id, snapshots.get(id));
@@ -236,7 +263,7 @@ export async function unreadComments(
             .selectFrom('notification')
             .innerJoin('comment', 'comment.id', 'notification.comment_id')
             .select('comment.task_id')
-            .where('notification.kind', '=', 'answer')
+            .where('notification.kind', 'in', ['answer', 'notice'])
             .where('notification.acked_at', 'is', null)
             .where('notification.recipient_session', '=', session)
             .where('comment.block_id', 'is', null),

@@ -1761,7 +1761,12 @@ export function createBlockMutations(
     if (notice.kind === 'turn' && notice.turn_id !== null) return ackTurn(trx, notice.turn_id, ctx);
     if (!(await notificationAddressedTo(trx, notice, ctx.actor, config)))
       throw new CommandError('forbidden', 'Only the addressed task role can acknowledge.');
-    if (notice.kind === 'answer' && notice.acked_at === null && notice.comment_id !== null) {
+    // A column notice is read through its comment, as an answer is.
+    if (
+      (notice.kind === 'answer' || notice.kind === 'notice') &&
+      notice.acked_at === null &&
+      notice.comment_id !== null
+    ) {
       const comment = found(await commentById(trx, commentId(notice.comment_id)));
       await ackComment(trx, comment, comment.revision, ctx);
       return 'acked';

@@ -4,6 +4,7 @@ import type { Store } from '../store/store.ts';
 import type { WarnSkipped } from '../store/json.ts';
 import { archiveTask } from './archive.ts';
 import { reconcileQuestionAddressees } from './blocks.ts';
+import { awaitsDoneNotice } from './column-notices.ts';
 import { dispatchJournaled, dispatchPendingSubmits } from './dispatch.ts';
 import { reconcileItems } from './fromYou.ts';
 import { remindStuckTurns } from './quiet-turns.ts';
@@ -65,6 +66,8 @@ export async function tickBoard(deps: {
           })
         )
           continue;
+        // A Done notice still due or unread holds the slot; a later tick archives the task.
+        if (await awaitsDoneNotice(trx, config, task)) continue;
         await trx
           .updateTable('task')
           .set({ archive_slot_at: slot })

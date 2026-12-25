@@ -423,10 +423,13 @@ export interface SpaceSlotTable {
 export interface NotificationTable {
   id: Generated<number>;
   source_key: string;
-  kind: 'answer' | 'block' | 'hold_comment' | 'removed' | 'turn' | 'turn_reminder';
+  kind: 'answer' | 'block' | 'hold_comment' | 'notice' | 'removed' | 'turn' | 'turn_reminder';
   /** Null for a notification on a project-level block. */
   task_id: number | null;
-  /** Null exactly for kinds `turn` and `turn_reminder`, which have `turn_id` instead. */
+  /**
+   * Null exactly for kinds `turn` and `turn_reminder`, which have `turn_id` instead, and for
+   * `notice`, a column notice that names only its task and comment (migration 0044).
+   */
   block_id: number | null;
   comment_id: number | null;
   revision: number | null;

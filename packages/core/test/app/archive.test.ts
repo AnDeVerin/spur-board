@@ -960,6 +960,67 @@ describe('task archive', () => {
     });
   });
 
+  it('archive withdraws an open column notice', async () => {
+    const ctx = setup();
+    await ctx.poll(tracker, true);
+    const at = new Date(now).toISOString();
+    const notice = await ctx.store.transaction(async (trx) => {
+      const task = await trx.selectFrom('task').selectAll().executeTakeFirstOrThrow();
+      const comment = await trx
+        .insertInto('comment')
+        .values({
+          task_id: task.id,
+          block_id: null,
+          author: 'system',
+          text: `Ready to start: ${KEY} entered ready-for-dev.`,
+          revision: 1,
+          conversation_ref: null,
+          message_ref: null,
+          acked_revision: null,
+          created_at: at,
+          delivery_state: null,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      return trx
+        .insertInto('notification')
+        .values({
+          source_key: `notice:${String(task.id)}:${task.column}:${String(task.column_epoch)}`,
+          kind: 'notice',
+          task_id: task.id,
+          block_id: null,
+          turn_id: null,
+          comment_id: comment.id,
+          revision: 1,
+          role: 'curator',
+          author_session: null,
+          recipient_session: null,
+          next_at: at,
+          last_outbox_id: null,
+          acked_at: null,
+          exhausted_at: null,
+          created_at: at,
+        })
+        .returning(['id', 'comment_id'])
+        .executeTakeFirstOrThrow();
+    });
+
+    await ctx.apply(ctx.ops.archive, { task: KEY }, 'operator');
+
+    const row = await ctx.store.db
+      .selectFrom('notification')
+      .select('acked_at')
+      .where('id', '=', notice.id)
+      .executeTakeFirstOrThrow();
+    expect(row.acked_at).not.toBeNull();
+    const comment = await ctx.store.db
+      .selectFrom('comment')
+      .select(['revision', 'acked_revision'])
+      .where('id', '=', Number(notice.comment_id))
+      .executeTakeFirstOrThrow();
+    expect(comment).toEqual({ revision: 1, acked_revision: 1 });
+  });
+
   it('Done archive clears open blocks', async () => {
     const ctx = setup();
     await ctx.poll(tracker, true);

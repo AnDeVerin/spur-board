@@ -410,7 +410,12 @@ const columnConfig = z.strictObject({
     .min(1)
     .optional()
     .describe(
-      "How long an untaken turn of this column may wait with no live session to ring before the board raises one operator item for the project and column, in milliseconds. The time runs from the later of the turn ring's creation and the moment the last session that could take it stopped being a recipient: the first of its end, leaving Spur's list or reaching a finished state (stopped, killed, errored or completed), so later changes in the same gap do not move it. Sessions that could take it are those of the column's Spur project and the task's linked orchestrator; a linked orchestrator Spur stopped for silence (stop reason stale_timeout) stays one, since a send relaunches it. Defaults to 600000 (10 minutes). Named orchestrator only: allowed on an enabled column whose orchestrator is a Spur project, set here or filled board-wide.",
+      "How long an untaken turn of this column may wait with no live session to ring before the board raises one operator item for the project and column, in milliseconds. The time runs from the later of the turn ring's creation and the moment the last session that could take it stopped being a recipient: the first of its end, leaving Spur's list or reaching a finished state (stopped, killed, errored or completed), so later changes in the same gap do not move it. Sessions that could take it are those of the column's Spur project and the task's linked orchestrator; a linked orchestrator Spur stopped for silence (stop reason stale_timeout) stays one, since a send relaunches it. Defaults to 600000 (10 minutes). Allowed on an enabled column whose orchestrator is a Spur project, set here or filled board-wide, and on a column that sets notify, where it is how long a column notice may wait with no session of the notify project to ring before the board raises a notice-no-session: operator item.",
+    ),
+  notify: nonEmpty
+    .optional()
+    .describe(
+      "The Spur project the board tells when a dev-flow task enters this column: a spurProjects name of this project with role curator or orchestrator; a board-wide orchestrator is refused. Only on the ready-for-dev and done columns, and only in dispatcher mode on. Each visit of the column gets one notice: a system comment on the task and a ring to a session of that Spur project (one linked to the task as orchestrator, else its newest live session), which reads it in board inbox and acks it there. On ready-for-dev the notice comes on entry; on done once no live worker session is linked to the task and the worker's wrap-up turn, if any, is closed. A notice is not a turn: there is nothing to submit and it holds nothing. Leaving the column or an archive withdraws an unread one. Setting notify, or switching dispatcher.mode to on, rings no task already in the column. Unset by default. A board CLI or daemon older than this release cannot read a config file that sets it: remove it before board rollback to such a release, or the restored daemon refuses the config, and also remove noRecipientAfterMs from this column when notify is the only reason it is allowed there.",
     ),
   source: z
     .union([
@@ -498,6 +503,9 @@ export function readyMirrorOf(project: {
 /** Columns a task never leaves through the Dev gate, so they cannot require resolved threads. */
 const NO_THREAD_GATE: ReadonlySet<ColumnConfig['id']> = new Set([...TODO_GROUP_COLUMN_IDS, 'done']);
 
+/** The columns that may set `notify`. */
+const NOTICE_COLUMNS: ReadonlySet<ColumnConfig['id']> = new Set(['ready-for-dev', 'done']);
+
 /**
  * The board rules: required columns present and enabled, resolved threads required only from Dev
  * to Ready to Merge, built-ins in canonical order.
@@ -550,6 +558,13 @@ function checkBoard(items: readonly ColumnConfig[], ctx: z.RefinementCtx): void 
         code: 'custom',
         path: [i, 'source'],
         message: `Column ${JSON.stringify(item.id)} cannot set source: source is allowed only on the ready-for-dev column`,
+      });
+    }
+    if (item.notify !== undefined && !NOTICE_COLUMNS.has(item.id)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [i, 'notify'],
+        message: `Column ${JSON.stringify(item.id)} cannot set notify: notify is allowed only on the ready-for-dev and done columns`,
       });
     }
     if (item.id === 'ready-for-dev' && typeof item.source === 'object' && !item.enabled) {
@@ -949,6 +964,20 @@ const projectSchema = z
         message: known
           ? `courseCheckTo ${name} is not the curator and orchestrates no column: use operator, the curator or a column orchestrator`
           : `Unknown courseCheckTo ${name}: use operator or a spurProjects name`,
+      });
+    });
+    project.columns.forEach(({ notify }, j) => {
+      if (notify === undefined) return;
+      const role = project.spurProjects.find((spur) => spur.name === notify)?.role;
+      if (role === 'curator' || role === 'orchestrator') return;
+      const use = 'use a spurProjects name of this project with role curator or orchestrator';
+      ctx.addIssue({
+        code: 'custom',
+        path: ['columns', j, 'notify'],
+        message:
+          role === undefined
+            ? `Unknown notify recipient ${JSON.stringify(notify)}: ${use}`
+            : `notify recipient ${JSON.stringify(notify)} has role ${role}: ${use}`,
       });
     });
   });
@@ -1981,7 +2010,10 @@ function namedOrchestratorColumn(
   return config.spurProjects.some((entry) => entry.role !== 'operator' && fills(entry, column));
 }
 
-/** `quietTurnAfterMs` and `noRecipientAfterMs` only on enabled named-orchestrator columns. */
+/**
+ * `quietTurnAfterMs` and `noRecipientAfterMs` only on enabled named-orchestrator columns;
+ * `noRecipientAfterMs` also on a column that sets `notify`.
+ */
 function checkTurnTimings(config: ConfigObject, ctx: z.RefinementCtx): void {
   config.projects.forEach((project, i) => {
     const allowed = project.columns
@@ -1991,6 +2023,8 @@ function checkTurnTimings(config: ConfigObject, ctx: z.RefinementCtx): void {
       if (namedOrchestratorColumn(config, column)) return;
       for (const key of TURN_TIMING_KEYS) {
         if (column[key] === undefined) continue;
+        // A column notice waits for a recipient like a turn ring does.
+        if (key === 'noRecipientAfterMs' && column.notify !== undefined) continue;
         ctx.addIssue({
           code: 'custom',
           path: ['projects', i, 'columns', j, key],
@@ -2221,6 +2255,37 @@ export function columnTurnTimings(
   return {
     orchestrator: entry.orchestrator,
     quietTurnAfterMs: entry.quietTurnAfterMs ?? config.health.idleInDevAfterMs,
+    noRecipientAfterMs: entry.noRecipientAfterMs ?? DEFAULT_NO_RECIPIENT_AFTER_MS,
+  };
+}
+
+/** Who a project column's notice goes to (`projects[].columns[].notify`). */
+export interface ColumnNotice {
+  /** The Spur project rung. */
+  readonly recipient: string;
+  /** Its role in the board project, which the notice is addressed to. */
+  readonly role: 'curator' | 'orchestrator';
+  readonly noRecipientAfterMs: number;
+}
+
+/**
+ * The notice setting of a project column, defaults applied; null when the project or column is
+ * missing, the column is disabled or sets no `notify`. The dispatcher mode is the caller's check.
+ */
+export function columnNotice(
+  config: Pick<Config, 'projects'>,
+  projectId: string,
+  column: string,
+): ColumnNotice | null {
+  const project = config.projects.find((candidate) => candidate.id === projectId);
+  const entry = project?.columns.find((candidate) => candidate.id === column);
+  if (entry?.enabled !== true || entry.notify === undefined) return null;
+  const recipient = entry.notify;
+  const role = project?.spurProjects.find((spur) => spur.name === recipient)?.role;
+  if (role !== 'curator' && role !== 'orchestrator') return null;
+  return {
+    recipient,
+    role,
     noRecipientAfterMs: entry.noRecipientAfterMs ?? DEFAULT_NO_RECIPIENT_AFTER_MS,
   };
 }

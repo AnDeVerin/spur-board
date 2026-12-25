@@ -1987,6 +1987,7 @@ describe('board rollback', () => {
     { what: 'the hold pull request watch', file: /^\d{4}_block_pr_watch\.sql$/ },
     { what: 'integration tokens', file: /^\d{4}_integration_token\.sql$/ },
     { what: 'the stale live head submission', file: /^\d{4}_submission_stale_head\.sql$/ },
+    { what: 'the column notice', file: /^\d{4}_notification_notice\.sql$/ },
   ])('R2: restores the database when leaving the release that added $what', async ({ file }) => {
     // The real migrations of this package. The release before the change has the ones before
     // its migration; without that migration both counts match and the database stays.

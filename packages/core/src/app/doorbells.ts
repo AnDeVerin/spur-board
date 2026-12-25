@@ -1,11 +1,14 @@
 import {
   assertNever,
+  COLUMN_IDS,
+  columnNotice,
   columnOrchestrator,
   parseActorId,
   ringMarker,
   sessionFactsSchema,
   type ActorId,
   type AddresseeRole,
+  type ColumnId,
   type Config,
   type EventPayload,
   type SessionFacts,
@@ -331,7 +334,39 @@ export async function registerTurnReminder(
     .execute();
 }
 
-/** The block of a block-owned notification; the store CHECK gives every non-turn kind one. */
+/**
+ * The source key of a column notice: one per visit of a task to a notify column, the visit being
+ * the task's `column_epoch` there.
+ */
+export function noticeKey(taskId: number, column: ColumnId, epoch: number): string {
+  return `notice:${String(taskId)}:${column}:${String(epoch)}`;
+}
+
+/** The column and visit a `noticeKey` names, or undefined for another key. */
+export function parseNoticeKey(
+  key: string,
+): { taskId: number; column: ColumnId; epoch: number } | undefined {
+  const match = /^notice:(\d+):([a-z-]+):(\d+)$/.exec(key);
+  const column = COLUMN_IDS.find((id) => id === match?.[2]);
+  if (match === null || column === undefined) return undefined;
+  return { taskId: Number(match[1]), column, epoch: Number(match[3]) };
+}
+
+/** The Spur project a column notice goes to, from config; null once its column sets no notify. */
+async function noticeRecipient(
+  trx: Trx,
+  n: Pick<Notification, 'task_id'> & Partial<Pick<Notification, 'source_key'>>,
+  config: Config,
+): Promise<string | null> {
+  const parsed = n.source_key === undefined ? undefined : parseNoticeKey(n.source_key);
+  if (parsed === undefined || n.task_id === null) return null;
+  return columnNotice(config, await noticeProject(trx, n), parsed.column)?.recipient ?? null;
+}
+
+/**
+ * The block of a block-owned notification; the store CHECK gives every kind but turns and column
+ * notices one.
+ */
 function noticeBlockId(n: Pick<Notification, 'kind' | 'block_id'>): number {
   if (n.block_id === null) throw new Error(`notification of kind ${n.kind} has no block`);
   return n.block_id;
@@ -339,6 +374,8 @@ function noticeBlockId(n: Pick<Notification, 'kind' | 'block_id'>): number {
 
 /** What a notification is about, as the operator item names it. */
 function noticeRef(n: Notification, subject: BlockSubject): string {
+  if (n.kind === 'notice')
+    return `notice N${String(n.id)} (${parseNoticeKey(n.source_key)?.column ?? 'unknown'}) on ${subject.key}`;
   return isTurnKind(n.kind)
     ? `turn T${String(n.turn_id)} on ${subject.key}`
     : `block B${String(noticeBlockId(n))} on ${subject.key}`;
@@ -873,11 +910,12 @@ function operatorRing(n: Pick<Notification, 'role' | 'kind'>): boolean {
 export async function selectNotificationRecipient(
   trx: Trx,
   n: Pick<Notification, 'task_id' | 'role' | 'author_session'> &
-    Partial<Pick<Notification, 'kind' | 'block_id'>>,
+    Partial<Pick<Notification, 'kind' | 'block_id' | 'source_key'>>,
   config: Config,
 ): Promise<Session | undefined> {
   if (n.kind === 'turn_reminder')
     return n.author_session === null ? undefined : ringableSession(trx, n.author_session);
+  if (n.kind === 'notice') return noticeSession(trx, n, config);
   const target = await conversationTarget(trx, n);
   if (target !== null) return bestProjectSession(trx, target);
   const addressee = parseAddressee(n.role);
@@ -921,6 +959,31 @@ export async function selectNotificationRecipient(
     default:
       return assertNever(addressee);
   }
+}
+
+/**
+ * The session a column notice rings, as a turn ring picks one: a live session linked to the task
+ * as orchestrator that belongs to the notify project, else that project's newest live session,
+ * else such a linked session Spur parked for silence.
+ */
+async function noticeSession(
+  trx: Trx,
+  n: Pick<Notification, 'task_id'> & Partial<Pick<Notification, 'source_key'>>,
+  config: Config,
+): Promise<Session | undefined> {
+  const recipient = await noticeRecipient(trx, n, config);
+  if (recipient === null) return undefined;
+  const of =
+    (pick: (trx: Trx, id: string) => Promise<Session | undefined>) =>
+    async (inner: Trx, id: string) => {
+      const session = await pick(inner, id);
+      return session?.spur_project === recipient ? session : undefined;
+    };
+  return (
+    (await linkedSession(trx, n.task_id, 'orchestrator', of(liveSession))) ??
+    (await bestProjectSession(trx, recipient)) ??
+    linkedSession(trx, n.task_id, 'orchestrator', of(parkedSession))
+  );
 }
 
 /** The operator item kind raised when a notification's rings are exhausted. */
@@ -1130,7 +1193,9 @@ async function holdEndCause(trx: Trx, blockId: number): Promise<string> {
  * Why a notification with no recipient ends now, or null when it stays due for a next session. A
  * curator block, and an orchestrator block of a course check, end with `session: null`, which
  * `endNotification` turns into a move to the operator. A worker's answer on a project-level block
- * goes only to the session that asked. An operator conversation's notification never ends here.
+ * goes only to the session that asked. An operator conversation's notification never ends here,
+ * nor does a column notice: it waits for a session of its notify project, and the operator gets a
+ * `notice-no-session:` item meanwhile.
  */
 async function noRecipientEnd(trx: Trx, n: Notification): Promise<string | null> {
   // An operator conversation waits for a live session of its Spur project.
@@ -1279,6 +1344,8 @@ async function ringText(
   }
   if (n.kind === 'turn_reminder')
     return `${key} turn T${String(n.turn_id)} is still open: check board inbox ${suffix}`;
+  if (n.kind === 'notice')
+    return `${key} ${parseNoticeKey(n.source_key)?.column ?? 'column'} notice: check board inbox ${suffix}`;
   const blockId = noticeBlockId(n);
   if (n.kind === 'hold_comment') return `${await holdCommentText(trx, blockId, key)} ${suffix}`;
   if (n.kind !== 'removed') {
@@ -1732,7 +1799,9 @@ export async function acknowledgeNotification(
   if (input.blockId !== undefined)
     query = query.where('block_id', '=', input.blockId).where('kind', '=', 'block');
   else if (input.commentId !== undefined)
-    query = query.where('comment_id', '=', input.commentId).where('kind', '=', 'answer');
+    query = query
+      .where('comment_id', '=', input.commentId)
+      .where('kind', 'in', ['answer', 'notice']);
   else if (input.turnId !== undefined)
     query = query.where('turn_id', '=', input.turnId).where('kind', '=', 'turn');
   else return false;
@@ -1770,6 +1839,8 @@ export async function notificationAddressedTo(
   const parsed = parseActorId(actor);
   if (parsed?.actor !== 'agent') return false;
   const { project, session } = parsed.actorRef;
+  // A column notice is read by any session of its notify project.
+  if (n.kind === 'notice') return project === (await noticeRecipient(trx, n, config));
   const target = await conversationTarget(trx, n);
   if (target !== null) return project === target;
   const addressee = parseAddressee(n.role);
@@ -1886,6 +1957,84 @@ export async function closeTaskHoldCommentNotifications(
 }
 
 /**
+ * Withdraws the open column notices of task `taskId` whose visit is over: the task left the column,
+ * entered it again (a new `column_epoch`) or was archived. Each is acked, its comment marked read
+ * at its revision and its `worker_not_reading` item cleared by the system.
+ */
+export async function withdrawStaleNotices(trx: Trx, taskId: number, at: Date): Promise<void> {
+  const task = await trx
+    .selectFrom('task')
+    .select(['column', 'column_epoch', 'membership'])
+    .where('id', '=', taskId)
+    .executeTakeFirst();
+  if (task === undefined) return;
+  await withdrawNotices(trx, taskId, at, 'system', (key) => {
+    const visit = parseNoticeKey(key);
+    return (
+      task.membership === 'archived' ||
+      visit?.column !== task.column ||
+      visit.epoch !== task.column_epoch
+    );
+  });
+}
+
+/** Withdraws every open column notice of task `taskId`, as an archive ends its visit. */
+export async function closeTaskNoticeNotifications(
+  trx: Trx,
+  taskId: number,
+  at: Date,
+  actor: ActorId,
+): Promise<void> {
+  await withdrawNotices(trx, taskId, at, actor, () => true);
+}
+
+/** Withdraws the open column notices of the task whose key `stale` picks. */
+async function withdrawNotices(
+  trx: Trx,
+  taskId: number,
+  at: Date,
+  actor: ActorId,
+  stale: (key: string) => boolean,
+): Promise<void> {
+  const open = await trx
+    .selectFrom('notification')
+    .selectAll()
+    .where('task_id', '=', taskId)
+    .where('kind', '=', 'notice')
+    .where('acked_at', 'is', null)
+    .execute();
+  for (const n of open.filter((row) => stale(row.source_key)))
+    await withdrawNotice(trx, n, at, actor);
+}
+
+/** Acks a column notice no one needs to read now, marks its comment read and clears its item. */
+export async function withdrawNotice(
+  trx: Trx,
+  n: Notification,
+  at: Date,
+  actor: ActorId,
+): Promise<void> {
+  await trx
+    .updateTable('notification')
+    .set({ acked_at: at.toISOString() })
+    .where('id', '=', n.id)
+    .execute();
+  if (n.comment_id !== null)
+    await trx
+      .updateTable('comment')
+      .set((eb) => ({ acked_revision: eb.ref('revision') }))
+      .where('id', '=', n.comment_id)
+      .execute();
+  const item = await trx
+    .selectFrom('operator_item')
+    .select('id')
+    .where('item_key', '=', exhaustedItemKey(n))
+    .where('cleared_at', 'is', null)
+    .executeTakeFirst();
+  if (item !== undefined) await clearItem(trx, item.id, at, actor);
+}
+
+/**
  * Ends an operator conversation's block and follow-up rings, whoever answered or closed it: the
  * operation's grant already chose the actor. Exhaustion items are cleared by `actor`, and each
  * follow-up comment is marked read at its current revision.
@@ -1919,7 +2068,7 @@ const OWNED_KINDS = {
   block: ['block'],
   conversation: ['block', 'answer'],
   turn: ['turn', 'turn_reminder'],
-  task: ['answer', 'block', 'hold_comment', 'removed', 'turn', 'turn_reminder'],
+  task: ['answer', 'block', 'hold_comment', 'notice', 'removed', 'turn', 'turn_reminder'],
   hold_comment: ['hold_comment'],
 } as const satisfies Record<string, readonly Notification['kind'][]>;
 

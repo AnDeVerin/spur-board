@@ -1129,6 +1129,53 @@ describe('migrate', () => {
     expect(raw.pragma('foreign_key_check')).toEqual([]);
   });
 
+  it('rebuilds notification with a notice kind', () => {
+    const dir = tempDir();
+    const { raw } = rawDb(join(dir, 'board.db'));
+    migrate(raw, real.slice(0, 43));
+    insertRaw(raw, 'task', sampleRows.task);
+    insertRaw(raw, 'block', sampleRows.block);
+    insertRaw(raw, 'comment', sampleRows.comment);
+    insertRaw(raw, 'turn', sampleRows.turn);
+    const block = { ...sampleRows.notification, last_outbox_id: null };
+    const turn = { ...block, id: 7, source_key: 'turn:1:worker', kind: 'turn', block_id: null };
+    insertRaw(raw, 'notification', block);
+    insertRaw(raw, 'notification', { ...turn, turn_id: 1 });
+    raw.prepare("UPDATE sqlite_sequence SET seq = 70 WHERE name = 'notification'").run();
+
+    migrate(raw, real);
+
+    expect(rows(raw, 'notification')).toEqual([block, { ...turn, turn_id: 1 }]);
+    const insert = (row: Record<string, unknown>) => {
+      insertRaw(raw, 'notification', without({ ...block, ...row }, ['id']));
+    };
+    const notice = {
+      source_key: 'notice:1:done:2',
+      kind: 'notice',
+      block_id: null,
+      comment_id: sampleRows.comment.id,
+      revision: 1,
+      role: 'curator',
+    };
+    insert(notice);
+    expect(
+      raw.prepare("SELECT id FROM notification WHERE source_key = 'notice:1:done:2'").pluck().get(),
+    ).toBe(71);
+    expect(() => {
+      insert({ ...notice, source_key: 'notice:1:done:3', block_id: 1 });
+    }).toThrow(/CHECK constraint failed/);
+    expect(() => {
+      insert({ ...notice, source_key: 'notice:1:done:4', turn_id: 1 });
+    }).toThrow(/CHECK constraint failed/);
+    expect(() => {
+      insert({ ...notice, source_key: 'notice:1:done:5', task_id: null });
+    }).toThrow(/CHECK constraint failed/);
+    expect(() => {
+      insert({ source_key: 'block:1:e', block_id: null });
+    }).toThrow(/CHECK constraint failed/);
+    expect(raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
   it('upgrades current-main project blocks and PR snapshots with only the polling migration', () => {
     const dir = tempDir();
     const { raw } = rawDb(join(dir, 'board.db'));
@@ -1173,6 +1220,7 @@ describe('migrate', () => {
       '0041_block_pr_watch',
       '0042_integration_token',
       '0043_submission_stale_head',
+      '0044_notification_notice',
     ]);
     expect(rows(raw, 'pr_snapshot')).toEqual([{ ...pr, merged_seen_at: null }]);
     expect(rows(raw, 'ticket_snapshot')).toEqual([{ ...ticket, last_read_at: null }]);
@@ -1210,6 +1258,7 @@ describe('migrate', () => {
       '0041_block_pr_watch',
       '0042_integration_token',
       '0043_submission_stale_head',
+      '0044_notification_notice',
     ]);
     expect(rows(raw, 'task')).toEqual([
       { ...review, flow: 'dev', review_owner: 'agent', round_queued: 0 },
@@ -1235,6 +1284,7 @@ describe('migrate', () => {
       '0041_block_pr_watch',
       '0042_integration_token',
       '0043_submission_stale_head',
+      '0044_notification_notice',
     ]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, started_by: null, cancel_confirmed_at: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1269,6 +1319,7 @@ describe('migrate', () => {
       '0041_block_pr_watch',
       '0042_integration_token',
       '0043_submission_stale_head',
+      '0044_notification_notice',
     ]);
     expect(raw.prepare('SELECT id, flow, review_owner FROM task ORDER BY id').all()).toEqual([
       { id: 1, flow: 'dev', review_owner: 'agent' },
@@ -1295,6 +1346,7 @@ describe('migrate', () => {
       '0041_block_pr_watch',
       '0042_integration_token',
       '0043_submission_stale_head',
+      '0044_notification_notice',
     ]);
     expect(rows(raw, 'task')).toEqual([{ ...task, round_queued: 0 }]);
     expect(rows(raw, 'turn')).toEqual([{ ...turn, cancel_confirmed_at: null }]);
@@ -1316,6 +1368,7 @@ describe('migrate', () => {
       '0041_block_pr_watch',
       '0042_integration_token',
       '0043_submission_stale_head',
+      '0044_notification_notice',
     ]);
     expect(rows(raw, 'outbox')).toEqual([{ ...outbox, space: null }]);
     expect(raw.pragma('foreign_key_check')).toEqual([]);
@@ -1568,6 +1621,8 @@ describe('migration pins', () => {
     '0041_block_pr_watch.sql': '3c9f5ec16c2069c497b33a4ce83be3ebf3327a7cb354ad5fd674f09ad2b01939',
     '0043_submission_stale_head.sql':
       'ea603d8b079702583c08df829ca1163946f6a61ff6168823c67988b519ecd13c',
+    '0044_notification_notice.sql':
+      'af6dc32f92adb1ac7b98c2c4a36161ac6b0be6f6e089a5507be380d9d0193648',
     '0019_pr_polling.sql': '17e2b7964c72320f484ae05ae54e68f5964ebc06ea6c5e014013d13f2060d198',
     '0001_init.sql': 'b92894c23ff9a04e97e034ff9b2787f7be48660538dd861119e570ce1ab86f10',
     '0002_delivery.sql': '52180cad0a4577d8ad6a60eca748116f4ccd61142115581a3c9ea3a72d2cfa1d',
