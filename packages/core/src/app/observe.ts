@@ -899,11 +899,21 @@ async function resolveSessionLabels(trx: Trx, config: Config, links: SessionFact
     role = label === 'board-worker' ? 'worker' : 'other';
     if (key !== undefined) break;
   }
-  const task =
-    key === undefined || projectForKey(config, key) === null
-      ? undefined
-      : await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
-  return { key, role, task };
+  const project = key === undefined ? null : projectForKey(config, key);
+  if (key === undefined || project === null) return { key, role, task: undefined };
+  const exact = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
+  if (exact !== undefined || project.tracker.type !== 'github-issues' || !key.includes('#'))
+    return { key, role, task: exact };
+  // GitHub owner and repository names ignore letter case: one project task in another spelling
+  // matches, and the task keeps its stored key.
+  const cased = await trx
+    .selectFrom('task')
+    .selectAll()
+    .where('project', '=', project.id)
+    .where(sql<boolean>`lower(key) = ${key.toLowerCase()}`)
+    .limit(2)
+    .execute();
+  return { key, role, task: cased.length === 1 ? cased[0] : undefined };
 }
 
 /** History is journaled without changing snapshots, links or task change times. */
