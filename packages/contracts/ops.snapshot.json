@@ -1,5 +1,5 @@
 {
-  "version": "cfca8ea63f71caddc615349e1f2a1c35ef748bfb74015a29be65850f691e3538",
+  "version": "11c73a7d88b1c1af7070e86acbf10e95e8258c5745930a166967aca5cdc36355",
   "grants": [
     "operator",
     "project-agent",
@@ -10925,7 +10925,7 @@
             "description": "A task on the board."
           },
           "otherSpelling": {
-            "description": "Present only when the GitHub key you passed names a task already on the board in another letter case of its owner or repository: no task was created and task.key is the stored key. Absent on any other add and from an older daemon.",
+            "description": "Present only when the full owner/repo#N GitHub key you passed names a task already on the board in another letter case of its owner or repository: no task was created and task.key is the stored key. Absent on any other add and from an older daemon.",
             "type": "boolean",
             "const": true
           }

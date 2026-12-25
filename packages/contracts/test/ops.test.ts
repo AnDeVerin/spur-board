@@ -1515,7 +1515,7 @@ describe('snapshot', () => {
     // #1159 adds the optional otherSpelling output and the CLI notice of task.add and rewords its
     // description.
     expect(await catalogVersion(baseline)).toBe(
-      'd95e8f9897bb9d7fde69b6731563ee1578bee07b8e3f6b09fbe5115cab2324ab',
+      '93fe86b5ecec3b52421474e6bfeea126875267f2b293d4b82e201100279c689e',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -290,7 +290,7 @@ const taskAddOutput = z.strictObject({
     .literal(true)
     .optional()
     .describe(
-      'Present only when the GitHub key you passed names a task already on the board in another letter case of its owner or repository: no task was created and task.key is the stored key. Absent on any other add and from an older daemon.',
+      'Present only when the full owner/repo#N GitHub key you passed names a task already on the board in another letter case of its owner or repository: no task was created and task.key is the stored key. Absent on any other add and from an older daemon.',
     ),
 });
 const blockOutput = z.strictObject({ block: blockViewSchema });

@@ -15,9 +15,9 @@ key exactly as `board inbox` prints it (`owner/repo#12`, `PROJ-12`), else `not_f
 reviews task's short key reaches its pull request only when no tracker takes that repo name: give
 a reviews task its full key. `board link` and `board task add` take a tracker task only, never a
 reviews task, whatever the key form. `board task add` stores a new GitHub key in the
-`tracker.repo` spelling; a key that names a Board task in another letter case of owner or repo
-returns that task with `otherSpelling: true`, and on a terminal its first line says the task is
-already on the Board and names its stored key.
+`tracker.repo` spelling. A full `owner/repo#N` key that names a Board task in another letter case
+of owner or repo returns that task with `otherSpelling: true`; only then does terminal output
+lead with a line that says the task is already on the Board and names its stored key.
 
 A `code` block goes to the worker; `dependency` or `external` block stays with
 its author's role. Escalation: column orchestrator to curator to
