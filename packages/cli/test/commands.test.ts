@@ -1131,7 +1131,20 @@ describe('catalog commands', () => {
       ...example,
       projects: example.projects.map((project) => ({
         ...project,
-        columns: project.columns.map((column) => ({ ...column, name: 'To Do\u001b[2J' })),
+        columns: project.columns.flatMap((column) => [
+          { ...column, name: 'To Do\u001b[2J' },
+          {
+            ...column,
+            id: 'done' as const,
+            notify: {
+              project: 'web-curator',
+              role: 'curator' as const,
+              displayName: 'Web Curator',
+              active: false,
+              text: 'No notice fires while dispatcher.mode is shadow; notices need mode on.',
+            },
+          },
+        ]),
       })),
     };
     const url = await fakeServer(() => value);
@@ -1151,6 +1164,9 @@ describe('catalog commands', () => {
       if (tty && args.length === 0) {
         expect(output.stdout).toContain('Work has started');
         expect(output.stdout).toContain('No executor turn opens');
+        // The column notice recipient prints under notify, and an unset one as null.
+        expect(output.stdout).toMatch(/notify:\n\s+project: web-curator\n/);
+        expect(output.stdout).toContain('notify: null');
         expect(output.stdout).not.toContain('\u001b');
       } else expect(JSON.parse(output.stdout)).toEqual(value);
     }
@@ -1552,7 +1568,20 @@ describe('catalog commands', () => {
     expect(json.stdout).not.toContain('already on the board');
   });
 
-  it('reads config get from an older daemon without projects[].flows or operatorGithubLogin', async () => {
+  it('prints the column notice recipient of config get on a TTY', async () => {
+    const example = OPERATIONS.find((op) => op.id === 'config.get')?.examples[0]?.output;
+    if (!example) throw new Error('Missing the config.get example.');
+    const url = await fakeServer(() => example);
+    const output = capture(true);
+    expect(await runCli(['config', 'get'], { env: env(url), io: output.io })).toBe(0);
+    expect(output.stdout).toContain('notify: null');
+    expect(output.stdout).toMatch(/notify:\n\s+kind: curator\n\s+name: web-curator\n/);
+    const json = capture(true);
+    expect(await runCli(['config', 'get', '--json'], { env: env(url), io: json.io })).toBe(0);
+    expect(JSON.parse(json.stdout)).toEqual(example);
+  });
+
+  it('reads config get from an older daemon without projects[].flows, operatorGithubLogin or columns[].notify', async () => {
     const configGet = OPERATIONS.find((op) => op.id === 'config.get');
     const example = configGet?.examples[0]?.output;
     if (!example) throw new Error('Missing the config.get example.');
@@ -1560,8 +1589,14 @@ describe('catalog commands', () => {
       const older: Partial<typeof project> = { ...project };
       delete older.flows;
       delete older.operatorGithubLogin;
+      older.columns = project.columns.map((column) => {
+        const before: Partial<typeof column> = { ...column };
+        delete before.notify;
+        return before as typeof column;
+      });
       return older;
     });
+    expect(projects[0]?.columns?.[0]).not.toHaveProperty('notify');
     expect(projects[0]).not.toHaveProperty('flows');
     expect(projects[0]).not.toHaveProperty('operatorGithubLogin');
     const url = await fakeServer(() => ({ ...example, projects }));

@@ -1,5 +1,6 @@
 import {
   buildCatalogSnapshot,
+  columnNotice,
   columnTurnTimings,
   externalQuietAfterMs,
   COLUMNS,
@@ -222,6 +223,7 @@ export function createOperationRegistry(deps: {
                   : project.spurProjects.find((spur) => spur.name === column.orchestrator);
               const group = COLUMNS.find((c) => c.id === column.id)?.group ?? null;
               const timings = columnTurnTimings(config, project.id, column.id);
+              const notice = columnNotice(config, project.id, column.id);
               return {
                 id: column.id,
                 executor: {
@@ -239,6 +241,14 @@ export function createOperationRegistry(deps: {
                               : ('worker' as const),
                   name: named?.name ?? null,
                 },
+                notify:
+                  notice === null
+                    ? null
+                    : {
+                        kind: notice.role,
+                        name: notice.recipient,
+                        active: modeOf(project, 'dev') === 'on',
+                      },
                 ...(group === null
                   ? {}
                   : {

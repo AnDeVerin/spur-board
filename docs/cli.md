@@ -828,7 +828,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board config get`
 
-Show effective project columns, executors, Spur bindings, PR author logins and web origins.
+Show effective project columns, executors, notice recipients, Spur bindings, PR author logins and web origins.
 
 Arguments: none.
 
@@ -843,7 +843,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board columns describe`
 
-Describe effective column exit rules, returns, executors and escalation.
+Describe effective column exit rules, returns, executors, notice recipients and escalation.
 
 Arguments: none.
 

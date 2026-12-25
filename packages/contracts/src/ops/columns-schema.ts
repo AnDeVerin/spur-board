@@ -194,6 +194,31 @@ export const columnsDescribeOutputSchema = z.strictObject({
                 .describe(
                   'Effective executor; Todo does not open turns, Done may open an agent wrap-up turn.',
                 ),
+              notify: z
+                .strictObject({
+                  project: z.string().min(1).describe('Spur project the column notice rings.'),
+                  role: configProject.shape.columns.element.shape.notify
+                    .unwrap()
+                    .unwrap()
+                    .shape.kind.describe('Role of the notice recipient in this board project.'),
+                  displayName: z
+                    .string()
+                    .min(1)
+                    .describe('Configured display name, falling back to project name.'),
+                  active: z
+                    .boolean()
+                    .describe(
+                      'Whether the notice fires: true only while projects[].dispatcher.mode is on.',
+                    ),
+                  text: z
+                    .string()
+                    .describe('When the notice comes, or why it cannot fire in the current mode.'),
+                })
+                .nullable()
+                .optional()
+                .describe(
+                  'Column notice recipient, apart from the executor; null when the column has no notify; absent only from an older daemon.',
+                ),
               escalation: z
                 .strictObject({
                   chain: z

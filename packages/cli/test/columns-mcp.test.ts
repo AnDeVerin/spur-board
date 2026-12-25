@@ -7,7 +7,29 @@ import { fakeDaemon, withClient } from './support/mcp.ts';
 it('returns the column policy unchanged as structured content and validates its shared schema', async () => {
   const operation = OPERATIONS.find((operation) => operation.id === 'columns.describe');
   if (!operation) throw new Error('missing columns operation');
-  const value = operation.examples[0].output;
+  const example = operation.examples[0].output;
+  // One column without a notice recipient, as in the example, and one with it.
+  const value = {
+    ...example,
+    projects: example.projects.map((project) => ({
+      ...project,
+      columns: project.columns.flatMap((column) => [
+        column,
+        {
+          ...column,
+          id: 'done' as const,
+          notify: {
+            project: 'web-curator',
+            role: 'curator' as const,
+            displayName: 'Web Curator',
+            active: true,
+            text: 'Each visit of a dev-flow task gets one notice once no live worker is linked.',
+          },
+        },
+      ]),
+    })),
+  };
+  expect(value.projects[0]?.columns[0]?.notify).toBeNull();
   const daemon = await fakeDaemon((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ ok: true, requestId: 'req-columns', value }));

@@ -47,6 +47,7 @@ describe('how the Board works guide: column notices', () => {
         /Leaving the column or an archive withdraws an unread notice; the next visit gets a\s+new one/,
         /The\s+weekly\s+Done\s+archive,\s+and\s+the\s+archive\s+of\s+a\s+task\s+out\s+of\s+the\s+tracker\s+filter,\s+skip\s+a\s+task\s+whose\s+`done`\s+notice\s+is\s+not\s+raised\s+or\s+not\s+read\s+yet,\s+and\s+archive\s+it\s+on\s+a\s+later\s+pass\s+once\s+it\s+is\s+read/,
         /Enabling\s+`notify`, or a switch of `dispatcher\.mode` to `on` that moves tasks into the column, rings no task\s+already there; its next entry rings/,
+        /`board config get` and `board columns describe` show each column's\s+recipient under `notify`, `null` when unset; `active: false` means no notice fires/,
       ],
       keys: ['projects[].columns[].notify'],
     },

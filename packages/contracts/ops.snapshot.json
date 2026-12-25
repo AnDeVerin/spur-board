@@ -1,5 +1,5 @@
 {
-  "version": "11c73a7d88b1c1af7070e86acbf10e95e8258c5745930a166967aca5cdc36355",
+  "version": "90a5e7982bf4ea66537aa4dd7ab979fe603911b39b9d9a16dad8fde356bb41ec",
   "grants": [
     "operator",
     "project-agent",
@@ -16722,7 +16722,7 @@
     {
       "id": "config.get",
       "kind": "query",
-      "description": "Show effective project columns, executors, Spur bindings, PR author logins and web origins.",
+      "description": "Show effective project columns, executors, notice recipients, Spur bindings, PR author logins and web origins.",
       "grants": [{ "grant": "operator" }, { "grant": "project-agent" }],
       "preconditions": null,
       "errors": [
@@ -16752,11 +16752,19 @@
             "projects": [
               {
                 "id": "web",
-                "columns": [{ "id": "dev", "executor": { "kind": "worker", "name": null } }],
+                "columns": [
+                  { "id": "dev", "executor": { "kind": "worker", "name": null }, "notify": null },
+                  {
+                    "id": "done",
+                    "executor": { "kind": "worker", "name": null },
+                    "notify": { "kind": "curator", "name": "web-curator", "active": true }
+                  }
+                ],
                 "dispatcher": { "mode": "on" },
                 "flows": [{ "id": "dev", "mode": "on" }],
                 "spurProjects": [
-                  { "name": "web-worker", "role": "worker", "displayName": "web-worker" }
+                  { "name": "web-worker", "role": "worker", "displayName": "web-worker" },
+                  { "name": "web-curator", "role": "curator", "displayName": "web-curator" }
                 ],
                 "ticketBrowseBase": "https://jira.example.com/browse/",
                 "checksGate": "dev",
@@ -16827,6 +16835,33 @@
                         "required": ["kind", "name"],
                         "additionalProperties": false,
                         "description": "Effective column executor."
+                      },
+                      "notify": {
+                        "description": "Column notice recipient, apart from the executor; null when the column has no notify; absent only from an older daemon.",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["curator", "orchestrator"],
+                                "description": "Role of the notice recipient in this board project."
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Spur project the column notice rings."
+                              },
+                              "active": {
+                                "type": "boolean",
+                                "description": "Whether the notice fires: true only while projects[].dispatcher.mode is on."
+                              }
+                            },
+                            "required": ["kind", "name", "active"],
+                            "additionalProperties": false
+                          },
+                          { "type": "null" }
+                        ]
                       },
                       "group": {
                         "description": "Column group; present only on Todo-group columns.",
@@ -17072,7 +17107,7 @@
     {
       "id": "columns.describe",
       "kind": "query",
-      "description": "Describe effective column exit rules, returns, executors and escalation.",
+      "description": "Describe effective column exit rules, returns, executors, notice recipients and escalation.",
       "grants": [{ "grant": "operator" }, { "grant": "project-agent" }],
       "preconditions": null,
       "errors": [
@@ -17134,6 +17169,7 @@
                       "session": null,
                       "text": "No executor turn opens in the Todo group, even with a configured binding."
                     },
+                    "notify": null,
                     "escalation": {
                       "chain": [],
                       "noRecipient": null,
@@ -17537,6 +17573,42 @@
                         "required": ["kind", "project", "role", "displayName", "session", "text"],
                         "additionalProperties": false,
                         "description": "Effective executor; Todo does not open turns, Done may open an agent wrap-up turn."
+                      },
+                      "notify": {
+                        "description": "Column notice recipient, apart from the executor; null when the column has no notify; absent only from an older daemon.",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "project": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Spur project the column notice rings."
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": ["curator", "orchestrator"],
+                                "description": "Role of the notice recipient in this board project."
+                              },
+                              "displayName": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Configured display name, falling back to project name."
+                              },
+                              "active": {
+                                "type": "boolean",
+                                "description": "Whether the notice fires: true only while projects[].dispatcher.mode is on."
+                              },
+                              "text": {
+                                "type": "string",
+                                "description": "When the notice comes, or why it cannot fire in the current mode."
+                              }
+                            },
+                            "required": ["project", "role", "displayName", "active", "text"],
+                            "additionalProperties": false
+                          },
+                          { "type": "null" }
+                        ]
                       },
                       "escalation": {
                         "type": "object",

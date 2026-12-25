@@ -230,3 +230,95 @@ it.each<{ name: string; quietAfterMs: number | undefined }>([
       expect(other).not.toHaveProperty('quietAfterMs');
   },
 );
+
+it.each(['on', 'shadow'] as const)(
+  'shows the column notice recipient apart from the executor with dispatcher mode %s',
+  async (mode) => {
+    const store = openTempStore('board-column-notify-').store;
+    stores.push(store);
+    const config = configSchema.parse({
+      projects: [
+        {
+          id: 'policy',
+          tracker: { type: 'github-issues', repo: 'o/r', label: 'board' },
+          repos: ['o/r'],
+          operatorGithubLogin: 'operator',
+          dispatcher: { mode },
+          spurProjects: [
+            { name: 'cur', role: 'curator', displayName: 'Cur' },
+            { name: 'orch', role: 'orchestrator' },
+          ],
+          columns: [
+            { id: 'todo' },
+            { id: 'ready-for-dev', notify: 'orch' },
+            { id: 'dev' },
+            { id: 'done', notify: 'cur' },
+          ],
+        },
+      ],
+      operator: { slack: 'operator' },
+      digest: { tz: 'UTC' },
+    });
+    const registry = createOperationRegistry({
+      config,
+      clock: { now: () => 0 },
+      completeSince: new Map(),
+    });
+    const query = createQuery({ store, config, clock: { now: () => 0 } });
+    const active = mode === 'on';
+    const compact = (await query(registry['config.get'], {}, 'operator')).projects[0]?.columns;
+    expect(compact?.map(({ id, executor, notify }) => ({ id, executor, notify }))).toStrictEqual([
+      { id: 'todo', executor: { kind: 'worker', name: null }, notify: null },
+      {
+        id: 'ready-for-dev',
+        executor: { kind: 'worker', name: null },
+        notify: { kind: 'orchestrator', name: 'orch', active },
+      },
+      { id: 'dev', executor: { kind: 'worker', name: null }, notify: null },
+      // Done without an executor binding keeps the worker executor; the curator only gets notices.
+      {
+        id: 'done',
+        executor: { kind: 'worker', name: null },
+        notify: { kind: 'curator', name: 'cur', active },
+      },
+    ]);
+    const described = (await query(registry['columns.describe'], {}, 'operator')).projects[0]
+      ?.columns;
+    const notices = described?.map(({ id, executor, notify }) => ({
+      id,
+      executor: executor.kind,
+      notify: notify === null || notify === undefined ? notify : { ...notify, text: undefined },
+    }));
+    expect(notices).toStrictEqual([
+      { id: 'todo', executor: 'worker', notify: null },
+      {
+        id: 'ready-for-dev',
+        executor: 'worker',
+        notify: {
+          project: 'orch',
+          role: 'orchestrator',
+          displayName: 'orch',
+          active,
+          text: undefined,
+        },
+      },
+      { id: 'dev', executor: 'worker', notify: null },
+      {
+        id: 'done',
+        executor: 'worker',
+        notify: { project: 'cur', role: 'curator', displayName: 'Cur', active, text: undefined },
+      },
+    ]);
+    const text = (id: ColumnId) => described?.find((entry) => entry.id === id)?.notify?.text;
+    if (active) {
+      expect(text('ready-for-dev')).toContain('one notice on entry');
+      expect(text('done')).toContain('once no live worker is linked');
+      for (const id of ['ready-for-dev', 'done'] as const)
+        expect(text(id)).toContain('A notice is not a turn');
+    } else
+      for (const id of ['ready-for-dev', 'done'] as const)
+        expect(text(id)).toBe(
+          'No notice fires while dispatcher.mode is shadow; notices need mode on.',
+        );
+  },
+);

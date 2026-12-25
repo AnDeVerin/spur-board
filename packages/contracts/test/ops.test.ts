@@ -220,6 +220,10 @@ describe('catalog', () => {
         ".projects[].columns[].executor",
         ".projects[].columns[].executor.kind",
         ".projects[].columns[].executor.name",
+        ".projects[].columns[].notify",
+        ".projects[].columns[].notify|0.kind",
+        ".projects[].columns[].notify|0.name",
+        ".projects[].columns[].notify|0.active",
         ".projects[].columns[].group",
         ".projects[].columns[].source",
         ".projects[].columns[].source|0.kind",
@@ -1514,8 +1518,11 @@ describe('snapshot', () => {
     // older daemon, its example value, and names PR author logins in its description.
     // #1159 adds the optional otherSpelling output and the CLI notice of task.add and rewords its
     // description.
+    // #1167 adds the optional projects[].columns[].notify output of config.get, the column notice
+    // recipient, null without notify and absent from an older daemon, its example values, and
+    // names notice recipients in its description. The columns.describe notify is outside this pin.
     expect(await catalogVersion(baseline)).toBe(
-      '93fe86b5ecec3b52421474e6bfeea126875267f2b293d4b82e201100279c689e',
+      '8f1c376c87ee5f8ec5a1b6579d69854f7f43d6dd8d44eb552122c45b20b9f254',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -2113,7 +2113,7 @@ export const OPERATIONS = [
     web: true,
     kind: 'query',
     description:
-      'Show effective project columns, executors, Spur bindings, PR author logins and web origins.',
+      'Show effective project columns, executors, notice recipients, Spur bindings, PR author logins and web origins.',
     mcp: {
       whenToUse: 'Read configuration before rendering the Board overview.',
       whenNotToUse: 'Use status_get for task state and freshness.',
@@ -2132,10 +2132,20 @@ export const OPERATIONS = [
           projects: [
             {
               id: 'web',
-              columns: [{ id: 'dev', executor: { kind: 'worker', name: null } }],
+              columns: [
+                { id: 'dev', executor: { kind: 'worker', name: null }, notify: null },
+                {
+                  id: 'done',
+                  executor: { kind: 'worker', name: null },
+                  notify: { kind: 'curator', name: 'web-curator', active: true },
+                },
+              ],
               dispatcher: { mode: 'on' },
               flows: [{ id: 'dev', mode: 'on' }],
-              spurProjects: [{ name: 'web-worker', role: 'worker', displayName: 'web-worker' }],
+              spurProjects: [
+                { name: 'web-worker', role: 'worker', displayName: 'web-worker' },
+                { name: 'web-curator', role: 'curator', displayName: 'web-curator' },
+              ],
               ticketBrowseBase: 'https://jira.example.com/browse/',
               checksGate: 'dev',
               operatorGithubLogin: 'web-bot',
@@ -2150,7 +2160,8 @@ export const OPERATIONS = [
     id: 'columns.describe',
     web: true,
     kind: 'query',
-    description: 'Describe effective column exit rules, returns, executors and escalation.',
+    description:
+      'Describe effective column exit rules, returns, executors, notice recipients and escalation.',
     mcp: {
       whenToUse:
         'Read the project column policy before deciding how to progress work; selected sessions are project-level choices, not task-specific recipients.',
@@ -2203,6 +2214,7 @@ export const OPERATIONS = [
                     session: null,
                     text: 'No executor turn opens in the Todo group, even with a configured binding.',
                   },
+                  notify: null,
                   escalation: { chain: [], noRecipient: null, silent: null, quiet: null },
                   movedBy: {
                     kind: 'manual',

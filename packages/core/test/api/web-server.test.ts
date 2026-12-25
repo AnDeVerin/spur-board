@@ -139,7 +139,7 @@ describe('web listener', () => {
                 ['ready-to-merge', 'operator'],
                 ['done', 'worker'],
               ].map(([id, kind]) => ({ id, executor: { kind, name: null } })),
-            ],
+            ].map((column) => ({ ...column, notify: null })),
             dispatcher: { mode: 'shadow' },
             flows: [{ id: 'dev', mode: 'shadow' }],
             spurProjects: [],

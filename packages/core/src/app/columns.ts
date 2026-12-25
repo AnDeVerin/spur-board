@@ -3,6 +3,7 @@ import {
   COLUMNS,
   COLUMN_IDS,
   FLOW_COLUMN_IDS,
+  columnNotice,
   columnOrchestrator,
   columnTurnTimings,
   encodeActorId,
@@ -71,6 +72,28 @@ export function createColumnsQuery(config: Config): Query<'columns.describe'> {
       }
       return { projects };
     },
+  };
+}
+
+/** Who a column's notice rings and when, or null when the column sets no `notify`. */
+function noticeView(config: Config, project: Project, column: ColumnId) {
+  const notice = columnNotice(config, project.id, column);
+  if (notice === null) return null;
+  const spur = project.spurProjects.find((entry) => entry.name === notice.recipient);
+  const mode = modeOf(project, 'dev');
+  const when =
+    column === 'done'
+      ? 'once no live worker is linked and its wrap-up turn, if any, is closed'
+      : 'on entry';
+  return {
+    project: notice.recipient,
+    role: notice.role,
+    displayName: spur?.displayName ?? notice.recipient,
+    active: mode === 'on',
+    text:
+      mode === 'on'
+        ? `Each visit of a dev-flow task gets one notice ${when}: a system comment and a ring to a session of this Spur project. A notice is not a turn.`
+        : `No notice fires while dispatcher.mode is ${mode}; notices need mode on.`,
   };
 }
 
@@ -251,6 +274,7 @@ async function describeProject(trx: Trx, config: Config, project: Project) {
                   ? 'The task-linked live worker gets a wrap-up turn; without one no turn opens. Done has no exit gate.'
                   : `${executorDestination.text}${column.id === 'done' ? ' Done may open an agent wrap-up turn; it has no exit gate.' : ''}`,
       },
+      notify: noticeView(config, project, column.id),
       escalation: {
         chain,
         noRecipient:
