@@ -33,6 +33,12 @@ const UNBOUND = 'o/f#5';
 const GONE_DEV = 'o/g#6';
 const GONE_REVIEWS = 'o/g#7';
 
+const NOTIFY = [
+  { id: 'todo' },
+  { id: 'ready-for-dev', notify: 'cur' },
+  { id: 'dev' },
+  { id: 'done' },
+];
 const project = (id: string, repo: string, spur: string, orchestrator?: string) => ({
   id,
   tracker: { type: 'github-issues', repo, label: 'board' },
@@ -43,7 +49,9 @@ const project = (id: string, repo: string, spur: string, orchestrator?: string) 
     { name: 'rev', role: 'orchestrator' },
     { name: 'rev-b', role: 'orchestrator' },
     { name: 'boss', role: 'operator' },
+    { name: 'cur', role: 'curator' },
   ],
+  ...(id === 'proj' ? { columns: NOTIFY } : {}),
   flows: { reviews: { mode: 'on', ...(orchestrator === undefined ? {} : { orchestrator }) } },
 });
 const proj = (orchestrator?: string) => project('proj', 'o/r', 'web', orchestrator);
@@ -344,6 +352,31 @@ describe('readers of a comment on a dev task', () => {
     expect(await b.marks(DEV)).toEqual({ [toOther]: [W1, 'agent:web/unlinked'], [toAuthor]: [W1] });
     await b.ack('agent:web/unlinked', toOther);
     expect(await b.marks(DEV)).toEqual({ [toOther]: [], [toAuthor]: [W1] });
+  });
+
+  it('names only the session a column notice rings, never a linked worker', async () => {
+    const b = await board({ [DEV]: ['w-1'] });
+    await liveSession(b.store, 'cur-1', 'cur');
+    const id = await b.add('operator', DEV);
+    await b.store.db
+      .insertInto('notification')
+      .values({
+        ...sampleRows.notification,
+        source_key: 'notice:1:ready-for-dev:2',
+        kind: 'notice',
+        block_id: null,
+        comment_id: Number(id.slice(1)),
+        role: 'curator',
+        recipient_session: null,
+        last_outbox_id: null,
+      })
+      .execute();
+    expect((await b.comments(DEV))[0]).not.toHaveProperty('unreadBy');
+    await b.store.db.updateTable('notification').set({ recipient_session: 'cur-1' }).execute();
+    expect((await b.comments(DEV))[0]?.unreadBy).toEqual(['agent:cur/cur-1']);
+    expect([await b.inbox(W1), await b.inbox('agent:cur/cur-1')]).toEqual([[], [id]]);
+    await b.ack('agent:cur/cur-1', id);
+    expect((await b.comments(DEV))[0]?.unreadBy).toEqual([]);
   });
 });
 

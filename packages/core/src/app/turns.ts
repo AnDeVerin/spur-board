@@ -21,6 +21,7 @@ import {
   linkedSession,
   notificationAddressedTo,
   registerTurnNotification,
+  withdrawStaleNotices,
 } from './doorbells.ts';
 import { clearItem, raiseItem } from './feed.ts';
 import { closeTaskHold } from './holds.ts';
@@ -219,7 +220,8 @@ export async function takeTurn(
 /**
  * Closes every unclosed turn of a task: its wait ends (`submitted` for a submit, else `closed`),
  * its rings stop and its items end as "condition ended".
- * The task's open hold ends with it (`closeTaskHold`).
+ * The task's open hold ends with it (`closeTaskHold`), and so does a column notice of a visit that
+ * is over (`withdrawStaleNotices`).
  * A ring already queued is dropped by the sender (`ringStillCurrent`). `turn_closed` names
  * `actor` when given, else `system`.
  */
@@ -237,6 +239,8 @@ export async function closeTurns(
     .where('closed_at', 'is', null)
     .returning('id')
     .execute();
+  // Every column write closes turns right after it, so a column notice whose visit ended goes too.
+  await withdrawStaleNotices(trx, taskId, at);
   if (closed.length === 0) return;
   const project = await taskProject(trx, taskId);
   for (const { id } of closed) {

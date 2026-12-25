@@ -73,3 +73,21 @@ requirement.
 
 PR closed without merge with no open PR, or closed
 ticket with live work and no merged PR. `board status` lists them as operator block threads.
+
+## Column notices
+
+`projects[].columns[].notify` on `ready-for-dev` or `done` names a Spur project of the board
+project with role curator or orchestrator; a board-wide orchestrator is refused. With
+`projects[].dispatcher.mode: on`, each visit of a dev-flow task to that column gets one notice: a
+`system` task comment and a ring to a session of that Spur project, one linked to the task as
+orchestrator first, else its newest live session. On `ready-for-dev` it comes on entry, by the
+mirror or by hand (a hand move rings at the next tick); on `done` once no live worker is linked
+and the worker's wrap-up turn, if any, is closed. The session reads it in `board inbox`, with the
+task key and the column, and acks it there by `N…` or `C…`; any session of that Spur project may
+ack it. A notice is not a turn: nothing to submit, no hold, and course checks and cycle limits do
+not count it. Leaving the column or an archive withdraws an unread notice; the next visit gets a
+new one. Removing `notify`, or leaving mode `on`, withdraws the column's unread notices. Enabling
+`notify`, or a switch of `dispatcher.mode` to `on` that moves tasks into the column, rings no task
+already there; its next entry rings. Rings, the "not reading" item and `notice-no-session:`
+follow [Doorbells](how-board-works-doorbells.md#doorbells); the task history shows the comment
+and its `doorbell_*` events.

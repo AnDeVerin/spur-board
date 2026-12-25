@@ -306,6 +306,10 @@ describe('inbox.operator actions', () => {
           'start a session in Spur project first-orch, or take over its turns with board inbox ack',
         ],
         [
+          await raise('notice-no-session:first:ready-for-dev', 'board_observation'),
+          'start a session in the Spur project the item names',
+        ],
+        [
           await raise('answer_author_unavailable:2', 'answer_author_unavailable'),
           'comment on the task so a live session reads the answer, then close the item',
         ],

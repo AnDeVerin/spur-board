@@ -36,6 +36,7 @@ import {
   turnReason,
 } from '../domain/dispatch.ts';
 import { flowOf, flowsOf, modeOf } from '../domain/flows.ts';
+import { syncNoticeColumns } from './column-notices.ts';
 import { countCycles, type GateMark } from '../domain/gates.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row } from '../store/schema.ts';
@@ -308,11 +309,14 @@ export async function moveLeft(
  * only stores the mode. A switch to `on` copies the shadow column of each task of the flow into its
  * column as a new visit; a switch to `shadow` closes the flow's unclosed turns. Turns either
  * switch closes record `mode_changed`. Either switch then clears the flow's shadow columns and
- * journals `dispatcher_mode_changed` with the flow. Tasks of other flows stay untouched.
+ * journals `dispatcher_mode_changed` with the flow. Tasks of other flows stay untouched. Then the
+ * notify columns follow the modes and config (`syncNoticeColumns`).
  */
 async function syncModes(trx: Trx, config: Config, at: Date): Promise<void> {
   for (const project of config.projects)
     for (const flow of flowsOf(project)) await syncMode(trx, project, flow, at);
+  // After the moves of a switch to on, so the tasks they bring into a notify column ring nothing.
+  await syncNoticeColumns(trx, config, at);
 }
 
 async function syncMode(trx: Trx, project: Project, flow: FlowId, at: Date): Promise<void> {

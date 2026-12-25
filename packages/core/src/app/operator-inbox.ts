@@ -24,7 +24,7 @@ import {
   NO_SESSION_KEY,
   OPERATOR_BLOCK_KEY,
   SOURCE_KEY,
-  stalledReviewAction,
+  keyedObservationAction,
   stalledReviewKind,
   type ItemKind,
 } from '../domain/fromYou.ts';
@@ -144,7 +144,7 @@ function observationAction(item: Item, { agentHeld }: ActionContext): string {
       ? WORKER_ENDED
       : `check session ${session} in ${sessionSourceLabel(item.source ?? SPUR_SOURCE_ID)}`;
   }
-  return stalledReviewAction(key) ?? OBSERVATION_FALLBACK;
+  return keyedObservationAction(key) ?? OBSERVATION_FALLBACK;
 }
 
 /**

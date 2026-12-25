@@ -165,6 +165,8 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
         /Exhaustion alerts the operator/,
         /curator questions move to operator/,
         /except removals, quiet-turn reminders and operator rings/,
+        /column notice\]\(how-board-works-columns\.md#column-notices\) rings like other doorbells/,
+        /the operator gets one `notice-no-session:` item per\s+column/,
       ],
       keys: ['board inbox'],
     },
@@ -298,6 +300,28 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       keys: ['board inbox operator'],
     },
     {
+      section: 'Addressees',
+      topic: 'blocks',
+      clauses: [
+        /column\s+notice\]\(how-board-works-columns\.md#column-notices\)\s+comment\s+is\s+read\s+only\s+by\s+the\s+session\s+its\s+ring\s+goes\s+to,\s+never\s+by\s+a\s+linked\s+worker[\s\S]*only\s+a\s+session\s+of\s+that\s+Spur\s+project\s+acks\s+it\s+while\s+the\s+ring\s+is\s+unread/,
+      ],
+      keys: [],
+    },
+    {
+      section: 'Column notices',
+      topic: 'columns',
+      clauses: [
+        /`projects\[\]\.columns\[\]\.notify` on `ready-for-dev` or `done` names a Spur project of the board\s+project with role curator or orchestrator; a board-wide orchestrator is refused/,
+        /each visit of a dev-flow task to that column gets one notice: a\s+`system` task comment and a ring/,
+        /one linked to the task as\s+orchestrator first, else its newest live session/,
+        /on `done` once no live worker is linked\s+and the worker's wrap-up turn, if any, is closed/,
+        /A notice is not a turn: nothing to submit, no hold, and course checks and cycle limits do\s+not count it/,
+        /Leaving the column or an archive withdraws an unread notice; the next visit gets a\s+new one/,
+        /Enabling\s+`notify`, or a switch of `dispatcher\.mode` to `on` that moves tasks into the column, rings no task\s+already there; its next entry rings/,
+      ],
+      keys: ['projects[].columns[].notify'],
+    },
+    {
       section: 'Done follows the ticket',
       topic: 'done',
       clauses: [
@@ -311,6 +335,8 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       topic: 'done',
       clauses: [
         /opens one wrap-up turn \(`done: wrap up`\)/,
+        /for the Done column's orchestrator\s+\(`projects\[\]\.columns\[\]\.orchestrator`, set there or filled board-wide\) when it has one, and the\s+worker gets none; else for the live worker; none for an operator Done, or when Done has no\s+orchestrator and no worker is live/,
+        /With `projects\[\]\.columns\[\]\.notify` on `done`, its Spur project gets a\s+\[column notice\]\(how-board-works-columns\.md#column-notices\), not a turn/,
         /closes like any turn \(submit, the task leaving Done, archive\), and\s+also when its holder session ends/,
         /`turn_closed` outcome `moved`/,
         /On a task with no linked PR, its holder closes the wrap-up turn with keyed\s+`board submit <turn> --reason <text>`; with a linked PR, submit the PR head/,
@@ -460,6 +486,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
       'filter:',
       'health:',
       'no-session:',
+      'notice-no-session:',
       'review-rule:',
       'external-quiet:',
       'review-wait:',

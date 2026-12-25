@@ -82,9 +82,10 @@ stored merge time), else `no PR`.
 
 ## Done wrap-up
 
-Entering Done opens one wrap-up turn (`done: wrap up`) for the live worker, or for the Done
-column's orchestrator (`projects[].columns[].orchestrator`); none for an operator Done or when
-neither a live worker nor a Done orchestrator is available. It closes like any turn (submit, the task leaving Done, archive), and
+Entering Done opens one wrap-up turn (`done: wrap up`): for the Done column's orchestrator
+(`projects[].columns[].orchestrator`, set there or filled board-wide) when it has one, and the
+worker gets none; else for the live worker; none for an operator Done, or when Done has no
+orchestrator and no worker is live. It closes like any turn (submit, the task leaving Done, archive), and
 also when its holder session ends: that close shows `turn_closed` outcome `moved`, and the
 holder's end raises no stall block on it. An untaken wrap-up turn closes the same way when no
 recipient is left: no live worker is linked to the task (its worker ended, stopped without an
@@ -95,8 +96,10 @@ and waits for a complete Spur read, not while Spur is blind or stale; a turn alr
 closes on the first such read. A worker Spur still lists as completed or errored without an end
 time counts as linked and live here, so its wrap-up stays open until Spur reports the end or the
 worker is unlinked. If wrap-up work remains, resume or relink a worker. After an
-end, a live worker
-still linked to the task, or the Done orchestrator, gets a new one.
+end, the next pass opens a new one by the same rule: the Done orchestrator, else a live worker
+still linked to the task. With `projects[].columns[].notify` on `done`, its Spur project gets a
+[column notice](how-board-works-columns.md#column-notices), not a turn, once no live worker is
+linked and the worker's wrap-up turn, if any, is closed.
 
 On a task with no linked PR, its holder closes the wrap-up turn with keyed
 `board submit <turn> --reason <text>`; with a linked PR, submit the PR head the turn

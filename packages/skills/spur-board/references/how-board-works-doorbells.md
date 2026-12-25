@@ -51,6 +51,10 @@ a named column orchestrator's turn uses the column's
 orchestrator Spur parked for silence still counts) for
 its `noRecipientAfterMs` (default 10 minutes, from the later of the ring's creation and the
 loss of the last eligible recipient: its first end, absence or finished state), the operator gets one `no-session:` inbox item per column.
+A [column notice](how-board-works-columns.md#column-notices) rings like other doorbells, up to
+three delivered rings, then raises a "not reading" item; with no session of its `notify` Spur
+project for the column's `noRecipientAfterMs`, the operator gets one `notice-no-session:` item per
+column.
 An open hold addressed to the turn's role stops the reminder and the stuck flag.
 So does an open block other than a hold that the holder opened on the task (its question, or a
 `code`, `dependency` or `external` block); its close restarts the quiet time. That block stops

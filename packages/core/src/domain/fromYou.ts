@@ -203,6 +203,8 @@ export const BLOCK_KEY = 'block:';
 export const CONVERSATION_KEY = 'conversation:';
 /** The item of a named-orchestrator column whose untaken turns have no live session to ring. */
 export const NO_SESSION_KEY = 'no-session:';
+/** The item of a notify column whose column notices have no live session of its Spur project. */
+export const NOTICE_NO_SESSION_KEY = 'notice-no-session:';
 /** The operator's reminder of an open hold, `hold:<block id>`, raised again each period. */
 export const HOLD_KEY = 'hold:';
 
@@ -255,7 +257,7 @@ export function stalledReviewKind(key: string): StalledReview | undefined {
 }
 
 /** The operator's action on a stalled-review item, or undefined for another item's key. */
-export function stalledReviewAction(key: string): string | undefined {
+function stalledReviewAction(key: string): string | undefined {
   switch (stalledReviewKind(key)) {
     case 'wait':
       return 'check the agent-review orchestrator, or take the review over';
@@ -268,6 +270,16 @@ export function stalledReviewAction(key: string): string | undefined {
     case undefined:
       return undefined;
   }
+}
+
+/**
+ * The operator's action on a board observation this module names by key: a notice-no-session
+ * item or a stalled review; undefined for any other key.
+ */
+export function keyedObservationAction(key: string): string | undefined {
+  if (key.startsWith(NOTICE_NO_SESSION_KEY))
+    return 'start a session in the Spur project the item names';
+  return stalledReviewAction(key);
 }
 
 /** The text of an item's feed line: its text, and for an external-quiet item its action. */

@@ -64,7 +64,9 @@ a worker, which through `board link` needs the dead worker's link removed first.
 read for all, an edit new again. Any project agent
 may ack it, even its author; but while a course note's ring is unread, only the session that ring
 is addressed to. The operator token acks only comments addressed to the operator; the operator's
-`board inbox` lists them.
+`board inbox` lists them. A [column notice](how-board-works-columns.md#column-notices) comment is
+read only by the session its ring goes to, never by a linked worker: `unreadBy` names that session
+once it is rung, and only a session of that Spur project acks it while the ring is unread.
 
 The operator cannot take a reviews turn over: `board inbox ack <entries>` on its `T<n>` fails
 with `takeover_required` and changes nothing; the web [Turn](web-ui-task-turn.md) section has
