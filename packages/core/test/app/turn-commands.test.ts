@@ -19,6 +19,7 @@ import {
   createOperationRegistry,
   createQuery,
   createSender,
+  SpurRejectedError,
   reconcileDueDoorbells,
   type Store,
 } from '../../src/index.ts';
@@ -65,6 +66,8 @@ function board(
   devOrchestrator = 'none',
   /** Adds project `other`, which alone lists the operator Spur project `other-ops`. */
   otherProject = false,
+  /** Without Slack, block and turn rings to the operator go to its Spur project `ops`. */
+  slack = true,
 ) {
   const other = {
     id: 'other',
@@ -101,7 +104,7 @@ function board(
       ...(otherProject ? [other] : []),
     ],
     operator: { slack: 'operator' },
-    slack: SLACK_ON,
+    ...(slack ? { slack: SLACK_ON } : {}),
     digest: { tz: 'UTC' },
   });
 }
@@ -149,6 +152,8 @@ async function setup(
     completeAt?: string;
     pr?: Partial<PrFacts>;
     otherProject?: boolean;
+    /** No Slack: the operator gets block and turn rings in its Spur project `ops`. */
+    noSlack?: boolean;
   } = {},
 ) {
   const config = board(
@@ -157,6 +162,7 @@ async function setup(
     options.qaOrchestrator,
     options.devOrchestrator,
     options.otherProject,
+    options.noSlack !== true,
   );
   const clock = { now: () => Date.parse(AT) };
   const store = openTempStore('board-turn-').store;
@@ -1853,9 +1859,15 @@ describe('task.return', () => {
    * A review turn on a board with the dispatcher on, returned to Dev by rev-1: T2, B1. `noWorker`
    * drops the worker's session link before the return, so the Dev turn goes to the operator.
    * `complete: false` leaves GitHub and Spur unpolled, so the return's dispatch opens no Dev turn.
+   * `noSlack` adds session `ops-1` of the operator Spur project, which then gets operator rings.
    */
   async function returnedToDev(
-    options: { devOrchestrator?: string; noWorker?: boolean; complete?: boolean } = {},
+    options: {
+      devOrchestrator?: string;
+      noWorker?: boolean;
+      complete?: boolean;
+      noSlack?: boolean;
+    } = {},
   ) {
     const green = { name: 'ci', state: 'success' as const, completedAt: AT };
     const ctx = await taken({
@@ -1865,7 +1877,29 @@ describe('task.return', () => {
       ...(options.devOrchestrator === undefined
         ? {}
         : { devOrchestrator: options.devOrchestrator }),
+      ...(options.noSlack === true ? { noSlack: true } : {}),
     });
+    if (options.noSlack === true) {
+      const worker = await ctx.store.db
+        .selectFrom('session_snapshot')
+        .selectAll()
+        .where('id', '=', 'worker-1')
+        .executeTakeFirstOrThrow();
+      const { detail } = worker;
+      await ctx.store.db
+        .insertInto('session_snapshot')
+        .values({
+          ...worker,
+          id: 'ops-1',
+          spur_project: 'ops',
+          detail: JSON.stringify({
+            ...(JSON.parse(detail) as object),
+            id: 'ops-1',
+            spurProject: 'ops',
+          }),
+        })
+        .execute();
+    }
     if (options.noWorker === true)
       await ctx.store.db.deleteFrom('link').where('session_id', '=', 'worker-1').execute();
     const clock = { now: () => Date.parse(AT) };
@@ -1911,8 +1945,12 @@ describe('task.return', () => {
   /**
    * A Spur sender over `ctx` with its own clock. `sent` holds every delivered ring; `tick(at)`
    * reconciles doorbells at `at` and runs two sender ticks, as each sends at most one doorbell.
+   * Spur refuses for good each ring whose text `rejects` matches.
    */
-  function returnRinger(ctx: Awaited<ReturnType<typeof returnedToDev>>['ctx']) {
+  function returnRinger(
+    ctx: Awaited<ReturnType<typeof returnedToDev>>['ctx'],
+    rejects: (text: string) => boolean = () => false,
+  ) {
     const sent: { session: string; text: string }[] = [];
     let now = Date.parse(AT);
     const sender = createSender({
@@ -1920,6 +1958,7 @@ describe('task.return', () => {
       config: ctx.config,
       spur: {
         send(session, text) {
+          if (rejects(text)) return Promise.reject(new SpurRejectedError('session gone'));
           sent.push({ session, text });
           return Promise.resolve();
         },
@@ -2052,6 +2091,50 @@ describe('task.return', () => {
     expect(
       ringer.sent.filter((entry) => entry.text.includes('turn T2:')).map(({ session }) => session),
     ).toEqual(['qa-1']);
+  });
+
+  it('a Dev turn ring Spur refused before any delivery lets the code block ring', async () => {
+    const { ctx } = await returnedToDev();
+    const ringer = returnRinger(ctx, (text) => text.includes('turn T2:'));
+
+    await ringer.tick();
+    await ringer.tick(at(1_000));
+
+    expect((await ctx.turnNotice(2)).exhausted_at).not.toBeNull();
+    const id = String((await ringer.blockNotice()).id);
+    expect(await ringer.blockRings()).toEqual([
+      { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
+    ]);
+  });
+
+  it("an escalated return block rings its new addressee though the operator's Dev turn is untaken", async () => {
+    const { ctx, registry, apply } = await returnedToDev({
+      devOrchestrator: 'operator',
+      noSlack: true,
+    });
+    const ringer = returnRinger(ctx);
+    await ringer.tick();
+    expect(ringer.sent.filter((entry) => entry.text.includes('turn T2:'))).toEqual([
+      { session: 'ops-1', text: expect.stringContaining('turn T2:') as string },
+    ]);
+
+    await apply(registry['block.escalate'], { block: 'B1' }, WORKER_1, 'esc-b1');
+    await ringer.tick(at(1_000));
+
+    const escalated = await ctx.store.db
+      .selectFrom('notification')
+      .select('id')
+      .where('source_key', '=', 'block:1:operator')
+      .executeTakeFirstOrThrow();
+    expect(
+      ringer.sent.filter((entry) => entry.text.includes(`(N${String(escalated.id)}-`)),
+    ).toEqual([
+      {
+        session: 'ops-1',
+        text: expect.stringContaining(`block B1:`) as string,
+      },
+    ]);
+    expect((await ctx.turnNotice(2)).acked_at).toBeNull();
   });
 
   it('a return whose dispatch opened no Dev turn rings the code block at once', async () => {

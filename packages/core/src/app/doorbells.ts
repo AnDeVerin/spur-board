@@ -1493,13 +1493,27 @@ async function clearExhaustedItem(trx: Trx, n: Notification, at: Date): Promise<
   if (item !== undefined) await clearItem(trx, item.id, at);
 }
 
+/** Whether a ring of notification `id` was ever delivered: a `done` row under `doorbell:<id>:`. */
+async function ringDelivered(trx: Trx, id: number): Promise<boolean> {
+  const row = await trx
+    .selectFrom('outbox')
+    .select('id')
+    .where(sql<string>`+outbox.state`, '=', 'done')
+    .where('dedupe_key', '>', `doorbell:${String(id)}:`)
+    .where('dedupe_key', '<', `doorbell:${String(id)};`)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /**
  * Whether a return's `code` block waits for the Dev turn ring the same `task.return` opened, so
- * the return rings its worker once. The move names the block and shares its command key
- * (`request_id`) with the dispatch's `turn_opened`; the turn must still read that block on take
- * (`openReturnBlock`), its `turn` ring be unacked, exhausted or not, and go to `session` too. A
- * block whose ring was once delivered (a `done` row under `doorbell:<id>:`) is not held, though a
- * handover or an exhausted restart set `rings` to 0.
+ * the return rings its worker once. Only the block's first notification, the one the return
+ * registered, waits: an escalation's rings its new addressee. The move names the block and shares
+ * its command key (`request_id`) with the dispatch's `turn_opened`; the turn must still read that
+ * block on take (`openReturnBlock`), and its `turn` ring be unacked and go to `session` too. An
+ * exhausted turn ring holds only once one of its rings was delivered, so a turn ring Spur refused
+ * leaves the block to ring. A block whose ring was once delivered is not held, though a handover
+ * or an exhausted restart set `rings` to 0.
  */
 async function returnTurnHolds(
   trx: Trx,
@@ -1508,14 +1522,13 @@ async function returnTurnHolds(
   config: Config,
 ): Promise<boolean> {
   if (n.kind !== 'block' || n.block_id === null || n.task_id === null) return false;
-  const rung = await trx
-    .selectFrom('outbox')
-    .select('id')
-    .where(sql<string>`+outbox.state`, '=', 'done')
-    .where('dedupe_key', '>', `doorbell:${String(n.id)}:`)
-    .where('dedupe_key', '<', `doorbell:${String(n.id)};`)
+  const first = await trx
+    .selectFrom('notification')
+    .select((eb) => eb.fn.min('id').as('id'))
+    .where('block_id', '=', n.block_id)
+    .where('kind', '=', 'block')
     .executeTakeFirst();
-  if (rung !== undefined) return false;
+  if (first?.id !== n.id || (await ringDelivered(trx, n.id))) return false;
   const label = `B${String(n.block_id)}`;
   const moves = await trx
     .selectFrom('event')
@@ -1558,6 +1571,7 @@ async function returnTurnHolds(
       .orderBy('id', 'desc')
       .executeTakeFirst();
     if (notice === undefined || notice.acked_at !== null) continue;
+    if (notice.exhausted_at !== null && !(await ringDelivered(trx, notice.id))) continue;
     if ((await selectNotificationRecipient(trx, notice, config))?.id === session.id) return true;
   }
   return false;

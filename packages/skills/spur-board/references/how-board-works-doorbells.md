@@ -23,8 +23,8 @@ queue defer repeats. Queues can exhaust their waiting window.
 
 A return to Dev rings its worker once. While the ring of the Dev turn the return opened waits
 for a session, the return's `code` block does not ring that session. `board inbox` lists both,
-and taking the turn reads the block. If the turn closes untaken or goes to another session
-while the block is unread, the block rings then.
+and taking the turn reads the block. If the turn closes untaken, goes to another session or
+its ring could not be delivered while the block is unread, the block rings then.
 
 Most notices await recipients; taskless worker, orchestrator and operator-agent
 answers end without a live asking session. Curator and course-check orchestrator
