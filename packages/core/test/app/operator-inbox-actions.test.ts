@@ -310,6 +310,10 @@ describe('inbox.operator actions', () => {
           'start a session in the Spur project the item names',
         ],
         [
+          await raise('worker_not_reading:notice:1:done:2', 'worker_not_reading'),
+          'check the session that was rung, then retry the item',
+        ],
+        [
           await raise('answer_author_unavailable:2', 'answer_author_unavailable'),
           'comment on the task so a live session reads the answer, then close the item',
         ],

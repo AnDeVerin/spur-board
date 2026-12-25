@@ -158,7 +158,7 @@ const ACTIONS: Record<Exclude<ItemKind, 'turn'>, (item: Item, at: ActionContext)
   inbound_failure: () => 'check the daemon log, then retry the item',
   inbound_gap: () => 'check the conversation for missed messages',
   answer_undelivered: () => 'check the asking session, then retry the item',
-  worker_not_reading: () => 'check the worker session, then retry the item',
+  worker_not_reading: () => 'check the session that was rung, then retry the item',
   token_request: () => 'approve or deny it in Slack within 15 minutes of the request',
   post_blocked: () => 'close the item once you have read it',
   answer_author_unavailable: (_item, { task }) =>
