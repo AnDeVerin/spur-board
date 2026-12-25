@@ -275,6 +275,33 @@ export function noticeBoard(options: NoticeOptions = {}) {
       (await query(registry['task.history'], { task: KEY }, 'operator')).events.map(
         (event) => event.kind,
       ),
+    /** Links `session` to the task in `role` by hand, as `board link` does. */
+    link: async (session: string, role: 'worker' | 'orchestrator') => {
+      const task = await store.db
+        .selectFrom('task')
+        .select('id')
+        .where('key', '=', KEY)
+        .executeTakeFirstOrThrow();
+      await store.db
+        .insertInto('link')
+        .values({
+          task_id: task.id,
+          entity: 'session',
+          repo: null,
+          number: null,
+          pr_state: null,
+          pr_open: null,
+          session_id: session,
+          role,
+          source: 'manual',
+          banned: 0,
+          created_at: new Date(now).toISOString(),
+          ticket_key: null,
+          reopen_hidden_at: null,
+          reopen_pending_at: null,
+        })
+        .execute();
+    },
     task: () =>
       store.db.selectFrom('task').selectAll().where('key', '=', KEY).executeTakeFirstOrThrow(),
     notices: () =>

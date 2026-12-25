@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   CUR,
   KEY,
+  WORKER,
   noticeBoard,
   sessionFacts,
   type NoticeBoard,
@@ -176,16 +177,18 @@ describe('column notices', () => {
     ]);
   });
 
-  it("lists the notice in the recipient's inbox.get with task key and column; N and C acks by any session of the notify project clear it; a worker ack is forbidden", async () => {
+  it("lists the notice in the recipient's inbox.get with task key and column; N and C acks by any session of the notify project clear it; a linked worker's ack is forbidden", async () => {
     const b = await started({ ready: 'cur' }, [
       sessionFacts('cur-1', 'cur'),
       sessionFacts('cur-2', 'cur'),
-      sessionFacts('worker-2', 'worker', { links: {} }),
+      sessionFacts('worker-1', 'worker', { links: {} }),
     ]);
     await b.move('ready-for-dev');
     await b.tick();
     await b.ring();
     await b.deliver();
+    // A worker linked within the visit neither lists nor acks the notice.
+    await b.link('worker-1', 'worker');
     const [listed] = await b.inbox(CUR);
     expect(listed).toMatchObject({
       task: KEY,
@@ -198,10 +201,16 @@ describe('column notices', () => {
     expect(await unreadBy(listed?.id ?? '')).toEqual([CUR]);
     const [first] = await b.notices();
     const ring = `N${String(first?.id)}`;
-    await expect(b.ack('agent:worker/worker-2', ring)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(await b.inbox(WORKER)).toEqual([]);
+    for (const [id, revision] of [
+      [ring, undefined],
+      [listed?.id ?? '', 1],
+    ] as const)
+      await expect(b.ack(WORKER, id, revision)).rejects.toMatchObject({ code: 'forbidden' });
     await b.ack(CUR, ring);
     expect(await unreadBy(listed?.id ?? '')).toEqual([]);
     expect(await b.inbox(CUR)).toEqual([]);
+    await b.store.db.updateTable('link').set({ banned: 1 }).execute();
 
     await b.move('todo');
     await b.move('ready-for-dev');
@@ -284,33 +293,12 @@ describe('column notices', () => {
       sessionFacts('cur-2', 'cur'),
       sessionFacts('orch-1', 'orch'),
     ]);
-    const task = await b.task();
-    const link = (session: string) =>
-      b.store.db
-        .insertInto('link')
-        .values({
-          task_id: task.id,
-          entity: 'session',
-          repo: null,
-          number: null,
-          pr_state: null,
-          pr_open: null,
-          session_id: session,
-          role: 'orchestrator',
-          source: 'manual',
-          banned: 0,
-          created_at: b.at(),
-          ticket_key: null,
-          reopen_hidden_at: null,
-          reopen_pending_at: null,
-        })
-        .execute();
-    await link('orch-1');
+    await b.link('orch-1', 'orchestrator');
     await b.move('ready-for-dev');
     await b.tick();
     await b.ring();
     expect((await b.sends()).map((send) => send.session)).toEqual(['cur-1']);
-    await link('cur-2');
+    await b.link('cur-2', 'orchestrator');
     await b.move('todo');
     await b.move('ready-for-dev');
     await b.tick();
