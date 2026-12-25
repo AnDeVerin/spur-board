@@ -1493,14 +1493,18 @@ async function clearExhaustedItem(trx: Trx, n: Notification, at: Date): Promise<
   if (item !== undefined) await clearItem(trx, item.id, at);
 }
 
-/** Whether a ring of notification `id` was ever delivered: a `done` row under `doorbell:<id>:`. */
-async function ringDelivered(trx: Trx, id: number): Promise<boolean> {
+/**
+ * Whether a ring of notification `id` was ever delivered, to any session or only to `session`: a
+ * `done` row under `doorbell:<id>:` or `doorbell:<id>:<session>:` (`enqueueDoorbell` keys).
+ */
+async function ringDelivered(trx: Trx, id: number, session?: string): Promise<boolean> {
+  const prefix = `doorbell:${String(id)}:${session === undefined ? '' : `${session}:`}`;
   const row = await trx
     .selectFrom('outbox')
     .select('id')
     .where(sql<string>`+outbox.state`, '=', 'done')
-    .where('dedupe_key', '>', `doorbell:${String(id)}:`)
-    .where('dedupe_key', '<', `doorbell:${String(id)};`)
+    .where('dedupe_key', '>', prefix)
+    .where('dedupe_key', '<', `${prefix.slice(0, -1)};`)
     .executeTakeFirst();
   return row !== undefined;
 }
@@ -1511,8 +1515,8 @@ async function ringDelivered(trx: Trx, id: number): Promise<boolean> {
  * registered, waits: an escalation's rings its new addressee. The move names the block and shares
  * its command key (`request_id`) with the dispatch's `turn_opened`; the turn must still read that
  * block on take (`openReturnBlock`), and its `turn` ring be unacked and go to `session` too. An
- * exhausted turn ring holds only once one of its rings was delivered, so a turn ring Spur refused
- * leaves the block to ring. A block whose ring was once delivered is not held, though a handover
+ * exhausted turn ring holds only once one of its rings was delivered to `session`, so a turn ring
+ * Spur refused to it leaves the block to ring, whatever an earlier recipient got. A block whose ring was once delivered is not held, though a handover
  * or an exhausted restart set `rings` to 0.
  */
 async function returnTurnHolds(
@@ -1571,7 +1575,8 @@ async function returnTurnHolds(
       .orderBy('id', 'desc')
       .executeTakeFirst();
     if (notice === undefined || notice.acked_at !== null) continue;
-    if (notice.exhausted_at !== null && !(await ringDelivered(trx, notice.id))) continue;
+    if (notice.exhausted_at !== null && !(await ringDelivered(trx, notice.id, session.id)))
+      continue;
     if ((await selectNotificationRecipient(trx, notice, config))?.id === session.id) return true;
   }
   return false;

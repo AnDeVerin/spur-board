@@ -2093,20 +2093,6 @@ describe('task.return', () => {
     ).toEqual(['qa-1']);
   });
 
-  it('a Dev turn ring Spur refused before any delivery lets the code block ring', async () => {
-    const { ctx } = await returnedToDev();
-    const ringer = returnRinger(ctx, (text) => text.includes('turn T2:'));
-
-    await ringer.tick();
-    await ringer.tick(at(1_000));
-
-    expect((await ctx.turnNotice(2)).exhausted_at).not.toBeNull();
-    const id = String((await ringer.blockNotice()).id);
-    expect(await ringer.blockRings()).toEqual([
-      { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
-    ]);
-  });
-
   it("an escalated return block rings its new addressee though the operator's Dev turn is untaken", async () => {
     const { ctx, registry, apply } = await returnedToDev({
       devOrchestrator: 'operator',
@@ -2186,25 +2172,83 @@ describe('task.return', () => {
     });
   });
 
-  it('an exhausted Dev turn ring keeps holding its unread code block', async () => {
+  it.each([
+    {
+      name: 'delivered to the current session, its series exhausted',
+      refused: false,
+      oldRing: false,
+      offsets: RING_OFFSETS,
+      exhausted: true,
+      rings: false,
+    },
+    {
+      name: 'refused for good before any delivery',
+      refused: true,
+      oldRing: false,
+      offsets: [1_000],
+      exhausted: true,
+      rings: true,
+    },
+    {
+      name: 'delivered to an old session, refused for good to the current one',
+      refused: true,
+      oldRing: true,
+      offsets: [1_000],
+      exhausted: true,
+      rings: true,
+    },
+    {
+      name: 'delivered to the current session, not yet exhausted',
+      refused: false,
+      oldRing: false,
+      offsets: [],
+      exhausted: false,
+      rings: false,
+    },
+  ])('a Dev turn ring $name: the code block rings $rings', async (row) => {
     const { ctx } = await returnedToDev();
-    const ringer = returnRinger(ctx);
+    const turnNotice = await ctx.turnNotice(2);
+    if (row.oldRing)
+      await ctx.store.db
+        .insertInto('outbox')
+        .values({
+          kind: 'doorbell',
+          dedupe_key: `doorbell:${String(turnNotice.id)}:worker-old:1`,
+          payload: JSON.stringify({ session: 'worker-old', text: 'earlier ring' }),
+          state: 'done',
+          next_at: AT,
+          last_error: null,
+          external_ref: null,
+          parent_outbox_id: null,
+          first_attempt_at: null,
+        })
+        .execute();
+    const ringer = returnRinger(ctx, (text) => row.refused && text.includes('turn T2:'));
 
     await ringer.tick();
-    for (const offset of RING_OFFSETS) await ringer.tick(at(offset));
+    for (const offset of row.offsets) await ringer.tick(at(offset));
 
-    expect((await ctx.turnNotice(2)).exhausted_at).not.toBeNull();
-    expect(
-      await ctx.store.db
-        .selectFrom('operator_item')
-        .select('kind')
-        .where('kind', '=', 'worker_not_reading')
-        .where('cleared_at', 'is', null)
-        .execute(),
-    ).toHaveLength(1);
-    expect(await ringer.blockRings()).toEqual([]);
-    expect(await ringer.blockNotice()).toMatchObject({ rings: 0 });
-    expect(await ringer.blockRows()).toEqual([]);
+    expect((await ctx.turnNotice(2)).exhausted_at !== null).toBe(row.exhausted);
+    expect(ringer.sent.some((entry) => entry.text.includes('turn T2:'))).toBe(!row.refused);
+    const id = String((await ringer.blockNotice()).id);
+    expect(await ringer.blockRings()).toEqual(
+      row.rings
+        ? [{ session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` }]
+        : [],
+    );
+    if (!row.rings) {
+      expect(await ringer.blockNotice()).toMatchObject({ rings: 0 });
+      expect(await ringer.blockRows()).toEqual([]);
+    }
+    if (row.offsets === RING_OFFSETS)
+      expect(
+        await ctx.store.db
+          .selectFrom('operator_item')
+          .select('kind')
+          .where('kind', '=', 'worker_not_reading')
+          .where('cleared_at', 'is', null)
+          .execute(),
+      ).toHaveLength(1);
   });
 
   it('a code block whose ring was once delivered is not held', async () => {
