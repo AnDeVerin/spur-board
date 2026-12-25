@@ -240,8 +240,9 @@ How the Board reads the answer:
 - An unknown session answers `404` with an `error` that starts with `Session not found`.
 
 The Board holds a ring while the session's latest poll reads `state: working`, and sends it once
-a poll shows another state. After a session stops working, a held ring leaves at the next poll of
-its provider (`intervalMs`); it does not wait for health smoothing (`health.flipSmoothingMs`).
+a poll shows another state. After a session stops working, a held ring leaves within about two
+seconds of the next poll of its provider (`intervalMs`): the Board checks held rings and sends
+once a second. It does not wait for health smoothing (`health.flipSmoothingMs`).
 While the provider is blind, the last state it reported holds nothing and the ring is sent. A
 session that reports `status: stopped` with `stopReason: stale_timeout` is still rung, unless its
 health, the state after smoothing, is `error`, and the send is expected to resume it.
