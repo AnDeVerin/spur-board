@@ -149,7 +149,7 @@ async function seed(store: Store, rows: [project: string, key: string][]) {
       .insertInto('task')
       .values({
         project,
-        tracker_kind: project === 'web' ? 'jira' : 'github-issues',
+        tracker_kind: key.includes('#') ? 'github-issues' : 'jira',
         tracker_id: null,
         key,
         membership: 'active',
