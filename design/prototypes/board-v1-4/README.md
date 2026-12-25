@@ -12,7 +12,7 @@ and the app keeps its own. The board above the bar is a placeholder.
 
 ## Kit
 
-Built on the kit of commit `c3a86fc` (`BUILD.json`: `"dirty": false`). Exports used: `HoverMenu`,
+Built on the kit of commit `89bfdf9` (`BUILD.json`: `"dirty": false`). Exports used: `HoverMenu`,
 `Icon`, `KeyValueBox`, `Meter`, `React`, `ReactDOM`, `SidePanel`, `StatusDot`, `focusRing`,
 `quiet`.
 
