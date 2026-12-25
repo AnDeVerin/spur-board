@@ -59,7 +59,7 @@ import {
 } from './doorbells.ts';
 import { clearItem, dismissItem } from './feed.ts';
 import { feedbackKey, heldTurnRecipient, newestFeedback, openHoldBlock } from './holds.ts';
-import { storedKey } from './membership.ts';
+import { findTaskByKey, storedKey, type KeyLookup } from './membership.ts';
 import {
   blockSubject,
   projectSubject,
@@ -92,10 +92,6 @@ function rule<T>(fn: () => T): T {
     if (error instanceof BlockRuleError) throw new CommandError(error.code, error.message);
     throw error;
   }
-}
-
-async function taskByKey(trx: Trx, key: string): Promise<Task | undefined> {
-  return trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
 }
 
 async function taskById(trx: Trx, id: number): Promise<Task> {
@@ -174,8 +170,12 @@ export async function authorizationTarget(
   return subjectTarget(trx, task === undefined ? undefined : taskSubject(task), block);
 }
 
-export async function taskTarget(trx: Trx, key: string): Promise<readonly ResolvedTarget[]> {
-  return [await authorizationTarget(trx, await taskByKey(trx, key))];
+export async function taskTarget(
+  trx: Trx,
+  key: string,
+  lookup: KeyLookup,
+): Promise<readonly ResolvedTarget[]> {
+  return [await authorizationTarget(trx, await findTaskByKey(trx, key, lookup))];
 }
 
 export async function blockTarget(trx: Trx, id: string): Promise<readonly ResolvedTarget[]> {
@@ -1161,18 +1161,18 @@ export function createBlockMutations(
   }
   const ask: Mutation<'block.ask'> = {
     id: 'block.ask',
-    resolveTargets: (trx, input) => taskTarget(trx, input.task),
+    resolveTargets: (trx, input) => taskTarget(trx, input.task, { typed: input.task }),
     async run(trx, input, ctx) {
-      const task = found(await taskByKey(trx, input.task));
+      const task = found(await findTaskByKey(trx, input.task, { typed: input.task }));
       active(task);
       return askOn(trx, taskSubject(task), input.text, ctx);
     },
   };
   const create: Mutation<'block.create'> = {
     id: 'block.create',
-    resolveTargets: (trx, input) => taskTarget(trx, input.task),
+    resolveTargets: (trx, input) => taskTarget(trx, input.task, { typed: input.task }),
     async run(trx, input, ctx) {
-      const task = found(await taskByKey(trx, input.task));
+      const task = found(await findTaskByKey(trx, input.task, { typed: input.task }));
       active(task);
       const subject = taskSubject(task);
       const block = await openBlock(trx, subject, input.type, input.reason, ctx, config);
@@ -1190,10 +1190,11 @@ export function createBlockMutations(
    */
   const hold: Mutation<'block.hold', HoldPrepared> = {
     id: 'block.hold',
-    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    resolveTargets: (trx, input) =>
+      taskTarget(trx, storedKey(config, input.task), { typed: input.task }),
     async prepare(db, input) {
       if (input.watch === undefined) return { kind: 'none' };
-      const task = await taskByKey(db, storedKey(config, input.task));
+      const task = await findTaskByKey(db, storedKey(config, input.task), { typed: input.task });
       if (task === undefined) return { kind: 'none' };
       if (input.watch === 'pr-comment') {
         const pr = await watchablePr(db, task);
@@ -1226,7 +1227,9 @@ export function createBlockMutations(
       return { kind: 'read', trackerId: task.tracker_id, result };
     },
     async run(trx, input, ctx) {
-      const task = found(await taskByKey(trx, storedKey(config, input.task)));
+      const task = found(
+        await findTaskByKey(trx, storedKey(config, input.task), { typed: input.task }),
+      );
       active(task);
       const read = input.watch === 'comment' ? watchRead(task, ctx.prepared) : undefined;
       const prRead =
@@ -1574,9 +1577,9 @@ export function createBlockMutations(
   };
   const add: Mutation<'comment.add'> = {
     id: 'comment.add',
-    resolveTargets: (trx, input) => taskTarget(trx, input.task),
+    resolveTargets: (trx, input) => taskTarget(trx, input.task, { typed: input.task }),
     async run(trx, input, ctx) {
-      const task = found(await taskByKey(trx, input.task));
+      const task = found(await findTaskByKey(trx, input.task, { typed: input.task }));
       active(task);
       const block =
         input.block === undefined ? undefined : found(await blockById(trx, input.block));

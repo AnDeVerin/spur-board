@@ -169,7 +169,7 @@ export function commandReply(
     const request = operation.input.parse(input);
     if (request.why === true && result.why !== undefined) {
       return {
-        cliHint: `board ${operation.cli.command} ${request.task} --why`,
+        cliHint: `board ${operation.cli.command} ${result.task.key} --why`,
         body: [
           ...whyLines(result.task.key, result.why, result.blocks, tz),
           ...submissionLines(result.submission, tz),
@@ -177,7 +177,7 @@ export function commandReply(
       };
     }
     return {
-      cliHint: `board ${operation.cli.command} ${request.task}`,
+      cliHint: `board ${operation.cli.command} ${result.task.key}`,
       body: [
         line(`Task ${result.task.key}: ${result.task.column} (${result.task.membership})`),
         turnLine(result.turn, tz),
@@ -201,9 +201,8 @@ export function commandReply(
   const operation = OPERATIONS.find((entry) => entry.id === 'task.history');
   if (operation === undefined) throw new Error('task.history is missing from the catalog');
   const history = operation.output.parse(value);
-  const request = operation.input.parse(input);
   return {
-    cliHint: `board ${operation.cli.command} ${request.task}`,
+    cliHint: `board ${operation.cli.command} ${history.task.key}`,
     body: [
       line(`Task ${history.task.key} history:`),
       ...history.events.map((event) =>

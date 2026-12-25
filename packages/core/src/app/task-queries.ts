@@ -32,7 +32,7 @@ import { unreadBy, unreadComments } from './comment-readers.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
-import { storedKey } from './membership.ts';
+import { findTaskByKey, storedKey, type KeyLookup } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
 import { linkedPrFacts } from './status-views.ts';
 import { inboxCancellations, otherFlowTasks } from './review-rounds.ts';
@@ -103,17 +103,8 @@ export function projectTargets(
     : projects.map((entry) => projectTarget(entry.id));
 }
 
-/** The task with this key; with `scope`, of those projects: two may track one repository. */
-const findTask = (trx: Trx, key: string, scope?: ReadonlySet<string>) =>
-  trx
-    .selectFrom('task')
-    .selectAll()
-    .where('key', '=', key)
-    .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
-    .executeTakeFirst();
-
-async function taskByKey(trx: Trx, key: string, scope?: ReadonlySet<string>) {
-  const task = await findTask(trx, key, scope);
+async function taskByKey(trx: Trx, key: string, lookup: KeyLookup) {
+  const task = await findTaskByKey(trx, key, lookup);
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
   return task;
 }
@@ -137,7 +128,10 @@ export function createTaskQueries(deps: {
       key,
     );
   const keyTargets = async (trx: Trx, key: string, scope?: ReadonlySet<string>) => [
-    await authorizationTarget(trx, await findTask(trx, taskKey(key, scope), scope)),
+    await authorizationTarget(
+      trx,
+      await findTaskByKey(trx, taskKey(key, scope), { typed: key, scope }),
+    ),
   ];
   /**
    * Why the task is where it is, read as the next dispatcher pass will see it: from the column it
@@ -297,7 +291,7 @@ export function createTaskQueries(deps: {
     resolveTargets: (trx, input, _actor, scope) => keyTargets(trx, input.task, scope),
     async prepare(db, input) {
       if (input.refresh !== true) return;
-      const task = await taskByKey(db, taskKey(input.task));
+      const task = await taskByKey(db, taskKey(input.task), { typed: input.task });
       const links = await db
         .selectFrom('link')
         .select(['repo', 'number'])
@@ -317,7 +311,7 @@ export function createTaskQueries(deps: {
       );
     },
     async run(trx, input, _actor, scope) {
-      const task = await taskByKey(trx, taskKey(input.task, scope), scope);
+      const task = await taskByKey(trx, taskKey(input.task, scope), { typed: input.task, scope });
       const [blocks, comments, links] = await Promise.all([
         taskBlockViews(trx, task),
         trx
@@ -392,7 +386,7 @@ export function createTaskQueries(deps: {
     id: 'task.history',
     resolveTargets: (trx, input, _actor, scope) => keyTargets(trx, input.task, scope),
     async run(trx, input, _actor, scope) {
-      const task = await taskByKey(trx, taskKey(input.task, scope), scope);
+      const task = await taskByKey(trx, taskKey(input.task, scope), { typed: input.task, scope });
       const rows = await trx
         .selectFrom('event')
         .selectAll()

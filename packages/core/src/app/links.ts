@@ -7,7 +7,7 @@ import { emit, pastReopenFloor, projectForKey, ticketDone, type Trx } from './bo
 import { taskTarget } from './blocks.ts';
 import { CommandError, type Mutation } from './commands.ts';
 import { rerouteDemotedWorkerTurn } from './turns.ts';
-import { canonicalKey, storedKey } from './membership.ts';
+import { canonicalKey, findTaskByKey, storedKey, type KeyLookup } from './membership.ts';
 import { tasksWithPr } from './review-rounds.ts';
 import { reviewsTaskLive } from './review-tasks.ts';
 import type { Config, PrPoller } from '@spur-board/contracts';
@@ -161,6 +161,15 @@ async function reviewsConflict(
     );
 }
 
+/** A link takes a tracker task only: a fallback stays in the project the key resolves to. */
+function linkLookup(config: Config, typed: string): [string, KeyLookup] {
+  const { key, project } = canonicalKey(config, typed);
+  return [key, { typed, tracker: project }];
+}
+
+const linkTask = (trx: Trx, config: Config, typed: string) =>
+  findTaskByKey(trx, ...linkLookup(config, typed));
+
 async function run(
   trx: Trx,
   input: LinkInput,
@@ -168,9 +177,11 @@ async function run(
   config: Config,
   remove: boolean,
 ) {
-  const key = remove ? storedKey(config, input.task) : canonicalKey(config, input.task).key;
-  const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
+  const task = remove
+    ? await findTaskByKey(trx, storedKey(config, input.task), { typed: input.task })
+    : await linkTask(trx, config, input.task);
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
+  const { key } = task;
   if (task.membership === 'archived') throw new CommandError('task_archived', 'Task is archived.');
   const ticket = input.mode === 'ticket' ? ticketIdentity(config, input.ticket) : null;
   const target = ticket ?? ref(input);
@@ -383,15 +394,10 @@ export function createLinkMutations(
   return {
     add: {
       id: 'link.add',
-      resolveTargets: (trx, input) => taskTarget(trx, canonicalKey(config, input.task).key),
+      resolveTargets: (trx, input) => taskTarget(trx, ...linkLookup(config, input.task)),
       async prepare(db, input) {
         if (input.mode !== 'pr') return;
-        const key = canonicalKey(config, input.task).key;
-        const task = await db
-          .selectFrom('task')
-          .selectAll()
-          .where('key', '=', key)
-          .executeTakeFirst();
+        const task = await linkTask(db, config, input.task);
         if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
         if (task.membership === 'archived')
           throw new CommandError('task_archived', 'Task is archived.');
@@ -403,7 +409,8 @@ export function createLinkMutations(
     remove: {
       id: 'link.remove',
       // As `task.get` reads it: the key of a reviews task names no tracker ticket.
-      resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+      resolveTargets: (trx, input) =>
+        taskTarget(trx, storedKey(config, input.task), { typed: input.task }),
       run: (trx, input, ctx) => run(trx, input, ctx, config, true),
     },
   };
