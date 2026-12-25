@@ -171,6 +171,26 @@ describe('catalog', () => {
     ])
       expect(field.safeParse([bad]).success, JSON.stringify(bad)).toBe(false);
   });
+  it('keeps the optional merged or closed state on status prSummary', () => {
+    const rows = browserOperations['status.get'].output.shape.tasks.element;
+    const summary = rows.shape.prSummary.unwrap().element;
+    const base = {
+      repo: 'acme/web',
+      number: 7,
+      checks: { pass: 1, fail: 0, pending: 0 },
+      mergeable: 'mergeable',
+      threads: { unresolved: 0, total: 0 },
+      reviewsOnHead: { approved: [], changesRequested: [] },
+      draft: false,
+      factAt: '2026-11-04T08:00:00.000Z',
+      unconfirmed: false,
+    };
+    for (const state of ['merged', 'closed'])
+      expect(summary.parse({ ...base, state })).toEqual({ ...base, state });
+    expect(summary.parse(base)).not.toHaveProperty('state');
+    for (const state of ['open', 'draft'])
+      expect(summary.safeParse({ ...base, state }).success, state).toBe(false);
+  });
   it('defaults web off and exposes exactly the screen reads and twelve operator writes', () => {
     expect(
       OPERATIONS.filter((op) => op.web !== null)
@@ -1547,9 +1567,11 @@ describe('snapshot', () => {
     // #1169 adds the optional submission and qaSubmission pendingUntil output of status.get and
     // the submission pendingUntil of task.get, present only while the submit is pending and
     // absent from an older daemon, and describes when a still-pending submit is overdue. The
-    // integration outputs leave it out.
+    // integration outputs leave it out. It also adds the optional prSummary state output of
+    // status.get and task.get prFacts, present only for a merged or closed pull request and absent
+    // from an older daemon; the integration outputs leave it out.
     expect(await catalogVersion(baseline)).toBe(
-      '62436ed99619440793de6a226d6ee81d80083a894b7682dd06dd19e9d1f93db4',
+      'bbf38885f8f2869d861c62523edcd9103aae9599ba6bc5e8b84ee06a45efb082',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

@@ -376,5 +376,11 @@ export const prSummarySchema = z
       .describe(
         'Latest approvals in review order with what changed after each; present only for an open pull request with at least one approval.',
       ),
+    state: prFactsSchema.shape.state
+      .exclude(['open'])
+      .optional()
+      .describe(
+        'Whether the pull request is merged or closed; present only for a merged or closed pull request, absent for an open one and from an older daemon.',
+      ),
   })
   .describe('Compact observed pull request facts.');

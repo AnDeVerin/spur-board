@@ -69,6 +69,14 @@ async function integrationPrFacts(
   return view;
 }
 
+/** A pull request summary without its state, which integrations do not read. */
+type PrSummary = NonNullable<TaskGet['prFacts']>[number]['summary'];
+function prSummaryView(summary: NonNullable<PrSummary>) {
+  const view = { ...summary };
+  delete view.state;
+  return view;
+}
+
 const prRef = (repo: string, number: number) => `${repo.toLowerCase()}#${String(number)}`;
 
 /** The pull requests linked to `task` now, as `prRef` names them; an unlinked one stays out. */
@@ -105,7 +113,7 @@ const statusView: View<'status.get'> = async (trx, value, config) => {
     tasks.push({
       ...identity(task),
       turn: task.turn && { id: task.turn.id, column: task.turn.column, head: task.turn.head },
-      prSummary: task.prSummary ?? null,
+      prSummary: task.prSummary?.map(prSummaryView) ?? null,
       links: { prs: task.links.prs },
       prs: task.prs && prs,
       review: task.review,
@@ -183,7 +191,7 @@ const taskView: View<'task.get'> = async (trx, value) => {
       repo,
       number,
       facts: facts && (await integrationPrFacts(trx, facts, value.task.project)),
-      summary,
+      summary: summary && prSummaryView(summary),
     });
   return {
     task: identity(value.task),

@@ -143,3 +143,48 @@ describe('unconfirmed of a shared pull request', () => {
     expect(await operator(facts.repo, 8)).toBe(true);
   });
 });
+
+describe('state of a merged pull request', () => {
+  it('shows in the operator summaries and stays out of the integration ones', async () => {
+    const store = await seededStore();
+    await approvedToken(store);
+    const { call, clock, registry } = integrationApp(store);
+    const query = createQuery({ store, clock, config });
+    const taskInput = { task: DEV_KEY, includePrFacts: true };
+    /** The `state` of o/shared#7 in `status.get` and in `task.get` prFacts; `-` when absent. */
+    const states = (
+      status: Pick<Output<'status.get'>, 'tasks'>,
+      task: Pick<Output<'task.get'>, 'prFacts'>,
+    ) =>
+      [
+        status.tasks.find(({ key }) => key === DEV_KEY)?.prSummary?.find((pr) => pr.number === 7),
+        task.prFacts?.find((pr) => pr.number === 7)?.summary,
+      ].map((summary) => {
+        if (summary == null) throw new Error('no summary of o/shared#7');
+        return 'state' in summary ? summary.state : '-';
+      });
+    const operator = async () =>
+      states(
+        await query(registry['status.get'], {}, 'operator'),
+        await query(registry['task.get'], taskInput, 'operator'),
+      );
+    const integration = async () =>
+      states(
+        valueOf(await call('status.get', {})) as Output<'status.get'>,
+        valueOf(await call('task.get', taskInput)) as Output<'task.get'>,
+      );
+    expect([await operator(), await integration()]).toEqual([
+      ['-', '-'],
+      ['-', '-'],
+    ]);
+    await store.db
+      .updateTable('pr_snapshot')
+      .set({ detail: JSON.stringify(prFacts({ state: 'merged' })) })
+      .where('number', '=', 7)
+      .execute();
+    expect([await operator(), await integration()]).toEqual([
+      ['merged', 'merged'],
+      ['-', '-'],
+    ]);
+  });
+});

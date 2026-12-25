@@ -1,5 +1,5 @@
 {
-  "version": "576c6464fd1f711bb586b8193fa56d8fca960fa0045ff428c36541f45023026d",
+  "version": "fb5ace7ff27d7a0da1fae4826cf2613c43fc89e917d6dc6e8487a82a5c5d7155",
   "grants": [
     "operator",
     "project-agent",
@@ -4006,6 +4006,11 @@
                               "additionalProperties": false,
                               "description": "A latest approval. commitsAfter, changedAfter and watchedAfter come together; notCounted replaces them; none of them means not read yet. A hint, never a gate."
                             }
+                          },
+                          "state": {
+                            "description": "Whether the pull request is merged or closed; present only for a merged or closed pull request, absent for an open one and from an older daemon.",
+                            "type": "string",
+                            "enum": ["closed", "merged"]
                           }
                         },
                         "required": [
@@ -7196,6 +7201,11 @@
                             "additionalProperties": false,
                             "description": "A latest approval. commitsAfter, changedAfter and watchedAfter come together; notCounted replaces them; none of them means not read yet. A hint, never a gate."
                           }
+                        },
+                        "state": {
+                          "description": "Whether the pull request is merged or closed; present only for a merged or closed pull request, absent for an open one and from an older daemon.",
+                          "type": "string",
+                          "enum": ["closed", "merged"]
                         }
                       },
                       "required": [

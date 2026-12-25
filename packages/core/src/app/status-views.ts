@@ -38,7 +38,10 @@ export function columnGroupViews() {
   }));
 }
 
-/** Factual PR rollup; the caller owns snapshot freshness and all reads, `approvals` included. */
+/**
+ * Factual PR rollup; the caller owns snapshot freshness and all reads, `approvals` included.
+ * `state` is set only for a merged or closed PR.
+ */
 function summarizePr(
   fact: PrFacts,
   factAt: string,
@@ -73,6 +76,7 @@ function summarizePr(
     factAt,
     unconfirmed,
     ...(approvals.length === 0 ? {} : { approvals }),
+    ...(fact.state === 'open' ? {} : { state: fact.state }),
   };
 }
 

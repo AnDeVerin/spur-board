@@ -40,7 +40,8 @@ It counts required checks when present, otherwise all reported checks except ski
 neutral and a skipped required check pass, expected and pending wait, and every other state fails.
 It preserves unknown mergeability, counts review threads and lists only latest reviews on the current head.
 These are facts, not gate verdicts. `factAt` is the observation time; `unconfirmed` marks stale
-facts or a blind or missing source. Use `board task PROJ-123 --why` for gate explanations.
+facts or a blind or missing source. `state` is `merged` or `closed`, absent for an open PR.
+Use `board task PROJ-123 --why` for gate explanations.
 An open PR with an approval also has `approvals[]`, one per latest approval in review order:
 `author`, `sha` and `onHead`. An approval on the head has `commitsAfter: 0`. For an older one,
 `commitsAfter` counts the single-parent commits after it (merges left out), `changedAfter`
