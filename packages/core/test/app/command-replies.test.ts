@@ -163,19 +163,6 @@ describe('commandReply', () => {
     expect(JSON.stringify(history.body)).toContain('Added to Dev.');
   });
 
-  it.each([
-    ['task.get', false, 'board task o/r#9'],
-    ['task.get', true, 'board task o/r#9 --why'],
-    ['task.history', false, 'board task history o/r#9'],
-  ] as const)('%s why=%s hints the stored key, not the typed one', (id, why, hint) => {
-    const output = OPERATIONS.find((entry) => entry.id === id)?.examples[why ? 1 : 0]?.output;
-    if (output === undefined) throw new Error(`Missing ${id} example`);
-    const value = structuredClone(output) as { task: { key: string } };
-    value.task.key = 'o/r#9';
-    for (const typed of ['O/R#9', 'r#9'])
-      expect(commandReply(id, value, { task: typed, ...(why ? { why } : {}) }).cliHint).toBe(hint);
-  });
-
   it('shows the times of a reply in the given time zone', () => {
     const [task, history] = (['task.get', 'task.history'] as const).map((id) => {
       const output = OPERATIONS.find((entry) => entry.id === id)?.examples[0]?.output;

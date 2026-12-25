@@ -7,6 +7,7 @@ import {
 } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import { projectForKey, reviewsProjectForKey, taskUrl } from '../../src/app/board-utils.ts';
+import { commandReply } from '../../src/app/command-replies.ts';
 import { storedKey } from '../../src/app/membership.ts';
 import { dispatchOperation } from '../../src/app/operations.ts';
 import { scanTransaction } from '../../src/app/secrets.ts';
@@ -473,6 +474,20 @@ describe('task key letter case', () => {
       await store.close();
     },
   );
+
+  it.each([
+    ['task.get', {}, 'board task o/r#9'],
+    ['task.get', { why: true }, 'board task o/r#9 --why'],
+    ['task.history', {}, 'board task history o/r#9'],
+  ] as const)('a Slack reply to %s %o hints the stored key', async (id, flags, hint) => {
+    const { store, outcome } = storeOf(single);
+    await seed(store, SINGLE);
+    for (const task of ['O/R#9', 'r#9']) {
+      const input = { task, ...flags };
+      expect(commandReply(id, await outcome(id, input), input, 'UTC').cliHint).toBe(hint);
+    }
+    await store.close();
+  });
 
   it('replays a stored call by its idempotency key and input as sent', async () => {
     const { store, outcome } = storeOf(single);
