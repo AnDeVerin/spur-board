@@ -20,6 +20,7 @@ import {
   OPERATIONS,
   requestHashOf,
   roleCanUseOperation,
+  type CliNotice,
   type CliView,
 } from '@spur-board/contracts';
 import { z } from 'zod';
@@ -296,6 +297,15 @@ export function formatView(result: unknown, view: CliView, all: boolean): string
   return typeof lead === 'string'
     ? `${escapeTerminalControls(view.lead.label)}: ${escapeTerminalControls(lead)}\n${body}`
     : body;
+}
+
+/** The lead line of a catalog `cli.notice` when its output field is true, else nothing. */
+function formatNotice(result: unknown, notice: CliNotice | undefined): string {
+  if (notice === undefined || valueAt(result, [notice.when]) !== true) return '';
+  const text = valueAt(result, notice.path);
+  return typeof text === 'string'
+    ? `${escapeTerminalControls(notice.label)}: ${escapeTerminalControls(text)}\n`
+    : '';
 }
 
 function commandFor(root: CommandUnknownOpts, path: string): CommandUnknownOpts {
@@ -718,9 +728,8 @@ export function createProgram(options: CliOptions = {}): CommandUnknownOpts {
           `${
             json || !io.isTTY
               ? JSON.stringify(result)
-              : view !== undefined && viewOn
-                ? formatView(result, view, all)
-                : formatHuman(result)
+              : formatNotice(result, op.cli.notice) +
+                (view !== undefined && viewOn ? formatView(result, view, all) : formatHuman(result))
           }\n`,
         );
       } catch (error) {

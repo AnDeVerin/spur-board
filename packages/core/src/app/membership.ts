@@ -58,6 +58,40 @@ const reviewsTask = (trx: Trx, key: string) =>
     .where('tracker_kind', '=', 'pr')
     .executeTakeFirst();
 
+/**
+ * The row `task.add` finds for a key and the key it stores when there is none. A GitHub Issues key
+ * is stored in the `tracker.repo` spelling the poll writes, and matches a row of the project in any
+ * letter case: the typed spelling first, then the tracker spelling, then the oldest row.
+ */
+async function addTarget(
+  trx: Trx,
+  project: Config['projects'][number],
+  typed: string,
+  key: string,
+) {
+  const tracker = project.tracker;
+  if (tracker.type !== 'github-issues') {
+    const task = await trx
+      .selectFrom('task')
+      .selectAll()
+      .where('project', '=', project.id)
+      .where('key', '=', key)
+      .executeTakeFirst();
+    return { task, key };
+  }
+  const trackerKey = `${tracker.repo}#${key.split('#')[1] ?? ''}`;
+  const rows = await trx
+    .selectFrom('task')
+    .selectAll()
+    .where('project', '=', project.id)
+    .where(sql<boolean>`lower(key) = ${trackerKey.toLowerCase()}`)
+    .orderBy('id')
+    .execute();
+  const task =
+    rows.find((row) => row.key === typed) ?? rows.find((row) => row.key === trackerKey) ?? rows[0];
+  return { task, key: trackerKey };
+}
+
 const REVIEWS_KEY = 'The key names a pull request on the reviews flow, not a tracker ticket.';
 
 async function target(trx: Trx, key: string) {
@@ -99,26 +133,19 @@ export function createMembershipMutations(config: Config): {
         }
         const reviews = await reviewsTask(trx, canonical.key);
         if (reviews !== undefined) return [await authorizationTarget(trx, reviews)];
-        const task = await trx
-          .selectFrom('task')
-          .selectAll()
-          .where('project', '=', canonical.project.id)
-          .where('key', '=', canonical.key)
-          .executeTakeFirst();
+        const { task } = await addTarget(trx, canonical.project, input.task, canonical.key);
         return task === undefined
           ? [projectTarget(canonical.project.id)]
           : [await authorizationTarget(trx, task)];
       },
       async run(trx, input, ctx) {
-        const { project, key } = canonicalKey(config, input.task);
-        if ((await reviewsTask(trx, key)) !== undefined)
+        const canonical = canonicalKey(config, input.task);
+        const { project } = canonical;
+        if ((await reviewsTask(trx, canonical.key)) !== undefined)
           throw new CommandError('not_found', REVIEWS_KEY);
-        let task = await trx
-          .selectFrom('task')
-          .selectAll()
-          .where('project', '=', project.id)
-          .where('key', '=', key)
-          .executeTakeFirst();
+        const found = await addTarget(trx, project, input.task, canonical.key);
+        const { key } = found;
+        let task = found.task;
         if (task === undefined) {
           const inserted = await trx
             .insertInto('task')
@@ -182,7 +209,14 @@ export function createMembershipMutations(config: Config): {
             .executeTakeFirstOrThrow();
         }
         await reconcileTaskPrs(trx, config, task.id, ctx.at);
-        return { task: taskView(task) };
+        const parsed = parseRef(input.task, 'task');
+        const otherSpelling =
+          found.task !== undefined &&
+          parsed.ok &&
+          parsed.value.kind === 'task' &&
+          parsed.value.form === 'github' &&
+          task.key !== input.task;
+        return otherSpelling ? { task: taskView(task), otherSpelling } : { task: taskView(task) };
       },
     },
     archive: {

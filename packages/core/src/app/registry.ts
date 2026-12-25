@@ -60,8 +60,8 @@ function ticketBrowseBase(tracker: Config['projects'][number]['tracker']): strin
 
 /**
  * An operation's CLI binding as `schema.get` returns it, with mutable copies of its lists. The
- * terminal `view` stays out: the CLI reads it from its own catalog, and an older CLI's strict
- * `schema.get` parse does not know it.
+ * terminal `view` and `notice` stay out: the CLI reads them from its own catalog, and an older
+ * CLI's strict `schema.get` parse does not know them.
  */
 function catalogCli(cli: (typeof OPERATIONS)[number]['cli']) {
   return {
