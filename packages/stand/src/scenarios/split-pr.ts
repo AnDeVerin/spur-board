@@ -1,8 +1,26 @@
 // The split-PR scenarios: a merged PR whose issue changes after it and stays open, and an issue
-// closed after the merge; and an issue closed with no PR, wrapped up by a Done orchestrator.
-import { openIssues, settledUnless } from './helpers.ts';
+// closed after the merge, also with a Done column notice; and an issue closed with no PR, wrapped
+// up by a Done orchestrator.
+import {
+  curatorNoticeProblems,
+  openIssues,
+  ringCuratorNotice,
+  settledUnless,
+  STAND_CURATOR,
+  STAND_SPUR_PROJECTS,
+} from './helpers.ts';
 import type { Scenario } from './index.ts';
-import { awaitTurn, check, entities, flow, ISSUE, PR, REPO, toReadyToMerge } from './dispatcher.ts';
+import {
+  awaitTurn,
+  check,
+  entities,
+  flow,
+  ISSUE,
+  PR,
+  REPO,
+  take,
+  toReadyToMerge,
+} from './dispatcher.ts';
 
 const SPLIT_NOTE = `dev: no_pr (PR ${PR} merged, ticket still open)`;
 const SPLIT = { column: 'dev', role: 'worker', reason: SPLIT_NOTE, taken: false } as const;
@@ -98,6 +116,42 @@ export const dispatchCloseAfterMerge: Scenario = {
     const last = why?.moves.at(-1);
     const move = `${last?.from ?? ''} -> ${last?.to ?? ''} (${last?.reason ?? ''})`;
     if (move !== 'ready-to-merge -> done (merged)') problems.push(`last move ${move}`);
+    return settledUnless(problems);
+  },
+};
+
+/** The flow with stand-curator as curator and `notify: stand-curator` on Done, no Done executor. */
+const doneNotice = () => {
+  const { stand } = flow({}, [...STAND_SPUR_PROJECTS, STAND_CURATOR]);
+  const columns = stand.columns.map((entry) =>
+    entry.id === 'done' ? { id: 'done', notify: 'stand-curator' } : entry,
+  );
+  return { stand: { ...stand, columns } };
+};
+
+export const dispatchDoneNotice: Scenario = {
+  name: 'dispatch-done-notice',
+  summary: `PR #1 closes ${ISSUE} and Done sets notify: stand-curator with no Done executor: the worker takes the wrap-up turn, its session is killed, and the curator gets one column notice.`,
+  config: { ...doneNotice(), adapters: { githubIssues: { intervalMs: 60_000 } } },
+  async seed(board, fakes) {
+    await toReadyToMerge(board, fakes, CLOSES);
+    await fakes.github('merge', { repo: REPO, number: 1 });
+    await board.poll();
+    await fakes.github('issue-close', { repo: REPO, number: 1 });
+    await board.poll();
+    const wrapUp = await awaitTurn(board, 'worker', 'done: wrap up');
+    await take(board, 'worker', wrapUp.id);
+    await fakes.spur('session', { id: board.roles.worker, status: 'killed', state: 'killed' });
+    await board.poll();
+    await ringCuratorNotice(board, fakes, ISSUE, 'done');
+    return entities(board, { sessions: { curator: board.roles.curator } });
+  },
+  async settled({ board }) {
+    const problems = await check(board, { column: 'done' });
+    // The worker session is killed, so the operator reads whether a turn is still open.
+    const { turn } = await board.call('operator', 'task.get', { task: ISSUE });
+    if (turn !== null) problems.push(`open turn ${turn.id} in ${turn.column}`);
+    problems.push(...(await curatorNoticeProblems(board, ISSUE, 'done')));
     return settledUnless(problems);
   },
 };

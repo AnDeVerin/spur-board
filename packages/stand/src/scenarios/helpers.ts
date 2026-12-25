@@ -91,3 +91,46 @@ export async function turnOn(
   if (id === undefined) throw new Error(`no ${role} turn ${reason} on ${task}`);
   return id;
 }
+
+/** The curator entry the column notice scenarios add to the stand project's Spur projects. */
+export const STAND_CURATOR = { name: 'stand-curator', role: 'curator' } as const;
+
+/**
+ * Rings the curator's column notice on `task` in `column` and waits for its send: the curator
+ * session idles, so its ring goes out.
+ */
+export async function ringCuratorNotice(
+  board: Board,
+  fakes: ScenarioFakes,
+  task: string,
+  column: string,
+): Promise<void> {
+  await fakes.spur('session', { id: board.roles.curator, state: 'waiting' });
+  await board.poll();
+  await board.until(`curator ${column} notice`, 15_000, async () => {
+    const sent = await sendsTo(fakes, board.roles.curator, `${task} ${column} notice`);
+    return sent.length > 0;
+  });
+  await board.wait('outbox-drained');
+}
+
+/**
+ * What keeps a column notice scenario unsettled: the curator's `inbox.get` must list one comment
+ * on `task` naming `column`, and the task's history one delivered ring. A restore-reset starts the
+ * fake Spur's sends empty, so the stored ring stands for the send the seed waited for.
+ */
+export async function curatorNoticeProblems(
+  board: Board,
+  task: string,
+  column: string,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const { comments } = await board.call('curator', 'inbox.get', {});
+  const listed = comments.filter((comment) => comment.task === task);
+  if (listed.length !== 1 || listed[0]?.text.includes(column) !== true)
+    problems.push(`curator inbox lists ${listed.map((c) => c.text).join('; ') || 'nothing'}`);
+  const { events } = await board.call('operator', 'task.history', { task });
+  const rung = events.filter((event) => event.kind === 'doorbell_rung').length;
+  if (rung !== 1) problems.push(`${String(rung)} doorbell_rung events, not 1`);
+  return problems;
+}

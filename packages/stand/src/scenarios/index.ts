@@ -54,6 +54,7 @@ import {
 } from './dispatcher.ts';
 import {
   dispatchCloseAfterMerge,
+  dispatchDoneNotice,
   dispatchDoneWrapUpNoPr,
   dispatchSplitPr,
   dispatchTicketDoneNoPr,
@@ -85,7 +86,7 @@ import {
 } from './new-head.ts';
 import { questionToOperator, questionToParkedWorker } from './question-to-operator.ts';
 import { readmeBoard } from './readme-board.ts';
-import { readyMirror } from './ready-mirror.ts';
+import { readyMirror, readyMirrorNotice } from './ready-mirror.ts';
 import { remoteAgent } from './remote-agent.ts';
 import { reviewDiscovery } from './review-discovery.ts';
 import { reviewRequestEvents } from './review-request-events.ts';
@@ -317,6 +318,7 @@ export const SCENARIOS: readonly Scenario[] = [
   dispatchTicketDoneNoPr,
   dispatchDoneWrapUpNoPr,
   dispatchCloseAfterMerge,
+  dispatchDoneNotice,
   prFinality,
   reviewRequests,
   reviewRequestsShadow,
@@ -386,6 +388,7 @@ export const SCENARIOS: readonly Scenario[] = [
   commentRead,
   readmeBoard,
   readyMirror,
+  readyMirrorNotice,
   showcase,
   walkthrough,
 ];

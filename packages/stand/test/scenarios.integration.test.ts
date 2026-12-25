@@ -375,6 +375,7 @@ describe('scenarios', () => {
       'dispatch-ticket-done-no-pr',
       'dispatch-done-wrap-up-no-pr',
       'dispatch-close-after-merge',
+      'dispatch-done-notice',
       'pr-finality',
       'review-requests',
       'review-requests-shadow',
@@ -444,6 +445,7 @@ describe('scenarios', () => {
       'comment-read',
       'readme-board',
       'ready-mirror',
+      'ready-mirror-notice',
       'showcase',
       'walkthrough',
     ]);
