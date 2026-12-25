@@ -23,7 +23,8 @@ const ICONS = { daemon: 'pulse', slack: 'hash', github: 'pr', spur: 'mark', jira
 const UNKNOWN = { tone: 'unknown', word: 'unknown' };
 const POLLING = { tone: 'ok', word: 'polling' };
 const GONE = [{ key: 'Unknown while the daemon does not answer.' }];
-const USAGE = { warn: 80, error: 90, worse: 'high' };
+// Fractions of the limit, as the app's HOST_USAGE_LEVELS: Meter compares value / limit.
+const USAGE = { warn: 0.8, error: 0.9, worse: 'high' };
 
 function applyTheme(preference) {
   const light =
