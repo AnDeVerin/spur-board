@@ -150,7 +150,9 @@
   outline: var(--size-hairline) dashed var(--color-border-strong);
   outline-offset: var(--size-rail);
 }
+/* Its own row in the card's column, above the line: `align-self` keeps it to its text width. */
 .proposed-label {
+  align-self: flex-start;
   padding: 0 var(--space-1);
   border: var(--size-hairline) dashed var(--color-border-strong);
   border-radius: var(--radius);

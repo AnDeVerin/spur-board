@@ -38,17 +38,20 @@ function ProposedSubmitLine({ submission, now }) {
   const label = `Submit ${submission.sha} pending confirmation, submitted ${dataTime(
     submission.at,
   )}${overdue ? `; the confirmation window passed at ${dataTime(submission.pendingUntil)}` : ''}`;
+  // The label sits above the line, outside its flex row, so the line's text never shrinks for it.
   return (
-    <div className="card-turn proposed-submit-line" data-proposed="submit-line" title={label}>
-      <DS.StatusDot tone={overdue ? 'warn' : 'unknown'} hollow />
-      <span className="card-who">
-        submit <b>{submission.sha.slice(0, 7)}</b>
-      </span>{' '}
-      <span className="card-age" data-kind={overdue ? 'overdue' : 'submit'}>
-        {overdue ? 'not confirmed' : 'confirming'} · {age(submission.at, now)}
-      </span>
+    <DS.React.Fragment>
       <span className="proposed-label">proposed</span>
-    </div>
+      <div className="card-turn proposed-submit-line" data-proposed="submit-line" title={label}>
+        <DS.StatusDot tone={overdue ? 'warn' : 'unknown'} hollow />
+        <span className="card-who">
+          submit <b>{submission.sha.slice(0, 7)}</b>
+        </span>{' '}
+        <span className="card-age" data-kind={overdue ? 'overdue' : 'submit'}>
+          {overdue ? 'not confirmed' : 'confirming'} · {age(submission.at, now)}
+        </span>
+      </div>
+    </DS.React.Fragment>
   );
 }
 
