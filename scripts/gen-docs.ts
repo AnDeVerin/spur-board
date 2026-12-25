@@ -180,7 +180,7 @@ export function renderCliDocs(): string {
     '',
     '## Task keys',
     '',
-    'A full GitHub key (`owner/repo#N`) names a task in any letter case of owner and repo: a command looks up the exact spelling first, then the one task whose stored key differs from it only in letter case, and its output shows the stored key. Two tasks whose keys differ only in letter case are found only by their exact keys; any other spelling answers `not_found`. A Jira key matches exactly. Which commands also take the short `repo#N` form: [how the board works](how-board-works-blocks.md).',
+    'A full GitHub key (`owner/repo#N`) names a task in any letter case of owner and repo: every command but `board task add`, which keeps its own rule and returns an existing task with `otherSpelling: true` ([how the board works](how-board-works-blocks.md)), looks up the exact spelling first, then the one task whose stored key differs from it only in letter case, and its output shows the stored key. Two tasks whose keys differ only in letter case are found only by their exact keys; any other spelling answers `not_found`. A Jira key matches exactly. Which commands also take the short `repo#N` form: [how the board works](how-board-works-blocks.md).',
     '',
     '## Why a task waits',
     '',
