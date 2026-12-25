@@ -1546,9 +1546,10 @@ describe('snapshot', () => {
     // names notice recipients in its description. The columns.describe notify is outside this pin.
     // #1169 adds the optional submission and qaSubmission pendingUntil output of status.get and
     // the submission pendingUntil of task.get, present only while the submit is pending and
-    // absent from an older daemon. The integration outputs leave it out.
+    // absent from an older daemon, and describes when a still-pending submit is overdue. The
+    // integration outputs leave it out.
     expect(await catalogVersion(baseline)).toBe(
-      '12b52fa982735ade6110d797ec2da5d2fd84241c0a3433c546ae43a13135a426',
+      '04357bf4e9bbdd3e665ed40437b0eb2a8aac5a71cab2004e322e068db79486bb',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

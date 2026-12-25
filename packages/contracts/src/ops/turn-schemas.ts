@@ -288,7 +288,7 @@ const submissionViewSchema = z
       .datetime()
       .optional()
       .describe(
-        'When the board stops waiting for the submitted head, ISO 8601 UTC, as task.get why.pendingSubmit.until; present only while pending, absent otherwise and from an older daemon.',
+        'Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue: it fails only once a complete PR poll started at or after the bound, and a blind source or a linked PR not yet observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.',
       ),
   })
   .describe('Latest accepted submission by row order, including pending and voided submissions.');

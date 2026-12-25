@@ -80,7 +80,8 @@ describe('task card submit line', () => {
 
   it.each([
     ['another column', { submission: submission({ column: 'review' }) }],
-    ['a voided submit', { submission: unbound({ pending: false, voided: true }) }],
+    // Still pending, so only the voided guard drops it.
+    ['a voided submit', { submission: submission({ voided: true }) }],
     ['a confirmed submit', { submission: unbound({ pending: false }) }],
     ['no submission', { submission: null }],
     ['an absent submission', {}],

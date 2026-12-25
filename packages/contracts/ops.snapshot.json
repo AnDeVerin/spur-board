@@ -1,5 +1,5 @@
 {
-  "version": "1b78e01aa0e82f2e6cd3bdc7bfbdf0016085de5b2f45236b8d66987102f8843b",
+  "version": "b274b84217de77049878ccda6119b82d721d85f055a23d2688cbc3efd000bd68",
   "grants": [
     "operator",
     "project-agent",
@@ -2360,7 +2360,7 @@
                           "description": "Whether this submission has been voided for gate purposes."
                         },
                         "pendingUntil": {
-                          "description": "When the board stops waiting for the submitted head, ISO 8601 UTC, as task.get why.pendingSubmit.until; present only while pending, absent otherwise and from an older daemon.",
+                          "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue: it fails only once a complete PR poll started at or after the bound, and a blind source or a linked PR not yet observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.",
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -2452,7 +2452,7 @@
                           "description": "Whether this submission has been voided for gate purposes."
                         },
                         "pendingUntil": {
-                          "description": "When the board stops waiting for the submitted head, ISO 8601 UTC, as task.get why.pendingSubmit.until; present only while pending, absent otherwise and from an older daemon.",
+                          "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue: it fails only once a complete PR poll started at or after the bound, and a blind source or a linked PR not yet observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.",
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -5541,7 +5541,7 @@
                     "description": "Whether this submission has been voided for gate purposes."
                   },
                   "pendingUntil": {
-                    "description": "When the board stops waiting for the submitted head, ISO 8601 UTC, as task.get why.pendingSubmit.until; present only while pending, absent otherwise and from an older daemon.",
+                    "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue: it fails only once a complete PR poll started at or after the bound, and a blind source or a linked PR not yet observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.",
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
