@@ -57,6 +57,8 @@ here are in `packages/contracts/test/ops.test.ts`.
 - `cli.view` shapes only TTY output. Its `when` names a boolean input field, and its `hide.flag`
   is free of input, mode, `--key` and `--json` flags; `defineOperation` refuses either, and the
   "binds a CLI view to a boolean input field and a free flag" test checks it.
+- `cli.notice` names a top-level output field typed `z.literal(true).optional()`; the "binds a
+  CLI notice to an optional true output field" test checks it.
 - A union input's JSON Schema root is `oneOf` with no `type`; the MCP generator has to add
   `type: 'object'`.
 - MCP annotations in `packages/cli/src/mcp.ts`: `kind` sets `readOnlyHint` and `idempotentHint`;

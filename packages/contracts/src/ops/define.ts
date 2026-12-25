@@ -81,6 +81,13 @@ export interface CliView {
   };
 }
 
+/** A lead line the CLI prints on a terminal when the output field `when` is true: `<label>: <text at path>`. JSON output never carries it. */
+export interface CliNotice {
+  when: string;
+  label: string;
+  path: readonly [string, ...string[]];
+}
+
 export const OPERATION_KINDS = ['query', 'mutation'] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
@@ -128,6 +135,8 @@ export interface Operation<
     key: '--key' | null;
     /** Terminal output shaping; absent for plain human output. */
     view?: CliView;
+    /** Terminal lead line shown when a true output field is set; absent for none. */
+    notice?: CliNotice;
   };
   mcp: {
     name: string;
@@ -179,6 +188,7 @@ export function defineOperation<
     modes?: readonly [CliMode, ...CliMode[]];
     defaultMode?: string;
     view?: CliView;
+    notice?: CliNotice;
   };
   mcp: { whenToUse: string; whenNotToUse: string; destructive?: boolean };
   slack: SlackBinding | null;
@@ -213,6 +223,7 @@ export function defineOperation<
       ...(spec.cli.defaultMode === undefined ? {} : { defaultMode: spec.cli.defaultMode }),
       key: mutation ? '--key' : null,
       ...(spec.cli.view === undefined ? {} : { view: spec.cli.view }),
+      ...(spec.cli.notice === undefined ? {} : { notice: spec.cli.notice }),
     },
     mcp: {
       name: spec.id.replace('.', '_'),

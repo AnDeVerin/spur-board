@@ -44,18 +44,27 @@ afterEach(async () => {
   for (const store of stores.splice(0)) await store.close();
   now = base;
 });
-function fact(inFilter: boolean, status = 'open'): TicketFacts {
+interface Ticket {
+  source: string;
+  key: string;
+}
+function fact(
+  inFilter: boolean,
+  status = 'open',
+  ticket: Ticket = { source, key: 'o/r#9' },
+): TicketFacts {
+  const [repo = '', number = ''] = ticket.key.split('#');
   return {
-    trackerId: source,
-    id: 'node-9',
-    key: 'o/r#9',
+    trackerId: ticket.source,
+    id: `node-${number}`,
+    key: ticket.key,
     title: 'Ticket',
     status,
     assignee: null,
     sprint: null,
     labels: ['board'],
     inFilter,
-    url: 'https://github.com/o/r/issues/9',
+    url: `https://github.com/${repo}/issues/${number}`,
     updatedAt: new Date(now).toISOString(),
   };
 }
@@ -63,12 +72,13 @@ async function ticketPoll(
   core: ReturnType<typeof createObservationCore>,
   inFilter: boolean,
   status = 'open',
+  ticket: Ticket = { source, key: 'o/r#9' },
 ) {
   const at = new Date(now).toISOString();
-  const item = fact(inFilter, status);
-  await core.observe(source, {
+  const item = fact(inFilter, status, ticket);
+  await core.observe(ticket.source, {
     batch: {
-      source,
+      source: ticket.source,
       observedAt: at,
       complete: true,
       items: [{ kind: 'ticket', facts: item }],
@@ -494,6 +504,167 @@ it('resolves a task key by its form, never a # key to Jira', async () => {
     ).rejects.toMatchObject({ code: 'not_found' });
     expect(await store.db.selectFrom('task').select('id').executeTakeFirst()).toBeUndefined();
   }
+});
+
+const repoConfig = (repo: string) =>
+  configSchema.parse({
+    projects: [
+      {
+        id: 'board',
+        tracker: { type: 'github-issues', repo, label: 'board' },
+        repos: [repo],
+        operatorGithubLogin: 'operator',
+      },
+    ],
+    operator: { slack: 'operator' },
+    digest: { tz: 'UTC' },
+  });
+type Seed = 'poll' | 'pre-fix O/R#9' | 'done' | null;
+it.each<{
+  name: string;
+  boardConfig: typeof config;
+  seed: Seed;
+  adds: string[];
+  keys: string[];
+  otherSpelling: (true | undefined)[] | 'task_archived';
+  poll?: Ticket;
+}>([
+  {
+    name: 'O/R#9 returns the polled o/r#9',
+    boardConfig: config,
+    seed: 'poll',
+    adds: ['O/R#9'],
+    keys: ['o/r#9'],
+    otherSpelling: [true],
+  },
+  {
+    name: 'o/R#9 returns the polled o/r#9',
+    boardConfig: config,
+    seed: 'poll',
+    adds: ['o/R#9'],
+    keys: ['o/r#9'],
+    otherSpelling: [true],
+  },
+  {
+    name: 'o/r#9 returns the polled o/r#9 as stored',
+    boardConfig: config,
+    seed: 'poll',
+    adds: ['o/r#9'],
+    keys: ['o/r#9'],
+    otherSpelling: [undefined],
+  },
+  {
+    name: 'a new O/R#9 is stored as tracker.repo spells it',
+    boardConfig: config,
+    seed: null,
+    adds: ['O/R#9'],
+    keys: ['o/r#9'],
+    otherSpelling: [undefined],
+  },
+  {
+    name: 'a new acme/web#9 is stored as Acme/Web#9 and the poll takes it over',
+    boardConfig: repoConfig('Acme/Web'),
+    seed: null,
+    adds: ['acme/web#9'],
+    keys: ['Acme/Web#9'],
+    otherSpelling: [undefined],
+    poll: { source: 'github-issues:board:acme/web', key: 'Acme/Web#9' },
+  },
+  {
+    name: 'a second O/R#9 under a new idempotency key still returns o/r#9',
+    boardConfig: config,
+    seed: 'poll',
+    adds: ['O/R#9', 'O/R#9'],
+    keys: ['o/r#9'],
+    otherSpelling: [true, true],
+  },
+  {
+    name: 'o/r#9 returns a pre-fix O/R#9',
+    boardConfig: config,
+    seed: 'pre-fix O/R#9',
+    adds: ['o/r#9'],
+    keys: ['O/R#9'],
+    otherSpelling: [true],
+  },
+  {
+    name: 'O/R#9 returns a pre-fix O/R#9 as stored',
+    boardConfig: config,
+    seed: 'pre-fix O/R#9',
+    adds: ['O/R#9'],
+    keys: ['O/R#9'],
+    otherSpelling: [undefined],
+  },
+  {
+    name: 'a Jira key keeps its exact match',
+    boardConfig: trackerConfig('jira', ['MY']),
+    seed: null,
+    adds: ['MY-12', 'my-12'],
+    keys: ['MY-12', 'my-12'],
+    otherSpelling: [undefined, undefined],
+  },
+  {
+    name: 'a short R#9 returns the polled o/r#9',
+    boardConfig: config,
+    seed: 'poll',
+    adds: ['R#9'],
+    keys: ['o/r#9'],
+    otherSpelling: [undefined],
+  },
+  {
+    name: 'a short R#9 returns a pre-fix O/R#9',
+    boardConfig: config,
+    seed: 'pre-fix O/R#9',
+    adds: ['R#9'],
+    keys: ['O/R#9'],
+    otherSpelling: [undefined],
+  },
+  {
+    name: 'O/R#9 keeps the Done archive of o/r#9 final',
+    boardConfig: config,
+    seed: 'done',
+    adds: ['O/R#9'],
+    keys: ['o/r#9'],
+    otherSpelling: 'task_archived',
+  },
+])('adds a GitHub key in any letter case once: $name', async (row) => {
+  const { store, core } = setup(row.boardConfig);
+  const apply = createApply({ store, config: row.boardConfig, clock });
+  if (row.seed === 'poll' || row.seed === 'done') await ticketPoll(core, true);
+  if (row.seed === 'done')
+    await store.db
+      .updateTable('task')
+      .set({ membership: 'archived', archive_reason: 'done' })
+      .execute();
+  if (row.seed === 'pre-fix O/R#9') {
+    const upper = repoConfig('O/R');
+    await createApply({ store, config: upper, clock })(
+      createMembershipMutations(upper).add,
+      { task: 'O/R#9' },
+      'operator',
+    );
+  }
+  const add = createMembershipMutations(row.boardConfig).add;
+  if (row.otherSpelling === 'task_archived') {
+    await expect(apply(add, { task: row.adds[0] ?? '' }, 'operator', 'k0')).rejects.toMatchObject({
+      code: 'task_archived',
+    });
+  } else {
+    const fields = [];
+    for (const [index, task] of row.adds.entries()) {
+      const result = await apply(add, { task }, 'operator', `k${String(index)}`);
+      expect(result.task.key).toBe(row.keys[Math.min(index, row.keys.length - 1)]);
+      fields.push(result.otherSpelling);
+    }
+    expect(fields).toEqual(row.otherSpelling);
+  }
+  if (row.poll !== undefined) await ticketPoll(core, true, 'open', row.poll);
+  const rows = await store.db
+    .selectFrom('task')
+    .select(['key', 'tracker_id'])
+    .orderBy('id')
+    .execute();
+  expect(rows.map((task) => task.key)).toEqual(row.keys);
+  if (row.poll !== undefined) expect(rows[0]?.tracker_id).not.toBeNull();
 });
 
 it('keeps a # key away from a Jira project with no project keys', async () => {

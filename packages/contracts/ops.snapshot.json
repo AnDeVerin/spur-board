@@ -1,5 +1,5 @@
 {
-  "version": "03aa2d4501e9efb3b8669945ab41f1b834269ac903553afebff85f0a971b6e21",
+  "version": "11c73a7d88b1c1af7070e86acbf10e95e8258c5745930a166967aca5cdc36355",
   "grants": [
     "operator",
     "project-agent",
@@ -10794,7 +10794,7 @@
     {
       "id": "task.add",
       "kind": "mutation",
-      "description": "Put a tracker task on the board.",
+      "description": "Put a tracker task on the board; a GitHub key in another letter case returns the task already there.",
       "grants": [{ "grant": "operator" }],
       "preconditions": null,
       "errors": [
@@ -10808,7 +10808,17 @@
         "starting",
         "stopping"
       ],
-      "cli": { "command": "task add", "args": ["task"], "modes": null, "key": "--key" },
+      "cli": {
+        "command": "task add",
+        "args": ["task"],
+        "modes": null,
+        "key": "--key",
+        "notice": {
+          "when": "otherSpelling",
+          "label": "task already on the board as",
+          "path": ["task", "key"]
+        }
+      },
       "mcp": {
         "name": "task_add",
         "key": "idempotencyKey",
@@ -10913,6 +10923,11 @@
             "required": ["key", "project", "column", "membership"],
             "additionalProperties": false,
             "description": "A task on the board."
+          },
+          "otherSpelling": {
+            "description": "Present only when the full owner/repo#N GitHub key you passed names a task already on the board in another letter case of its owner or repository: no task was created and task.key is the stored key. Absent on any other add and from an older daemon.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": ["task"],

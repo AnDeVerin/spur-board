@@ -96,6 +96,7 @@ export {
 export {
   GRANTS,
   type CliMode,
+  type CliNotice,
   type CliView,
   type Grant,
   type GrantRule,

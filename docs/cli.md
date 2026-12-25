@@ -288,7 +288,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board task add`
 
-Put a tracker task on the board.
+Put a tracker task on the board; a GitHub key in another letter case returns the task already there.
 
 Arguments: `<task>`.
 

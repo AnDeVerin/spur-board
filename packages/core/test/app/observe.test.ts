@@ -808,8 +808,27 @@ describe('accepted observation', () => {
         to: null,
       },
     ])('links a board-worker URL in $name to the matching task', async ({ stored, url, to }) => {
-      const { store, core, apply, mutations } = setup(provided);
-      for (const key of stored) await apply(mutations.add, { task: key }, 'operator');
+      const { store, core } = setup(provided);
+      // `task.add` stores the tracker.repo spelling since #1159: an older add kept the typed one.
+      for (const key of stored)
+        await store.db
+          .insertInto('task')
+          .values({
+            project: 'board',
+            tracker_kind: 'github-issues',
+            tracker_id: null,
+            key,
+            membership: 'active',
+            archive_reason: null,
+            column: 'todo',
+            shadow_column: null,
+            created_at: at,
+            manual_include: 1,
+            last_change_at: at,
+            terminal_at: null,
+            archive_slot_at: null,
+          })
+          .execute();
       const links = { 'board-worker': url };
       const edge = {
         position: 'cased-link' as SourceCursor,

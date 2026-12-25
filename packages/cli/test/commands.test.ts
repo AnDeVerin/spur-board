@@ -1529,6 +1529,29 @@ describe('catalog commands', () => {
     });
   });
 
+  it('leads with the stored key when task add finds the task in another letter case', async () => {
+    const add = OPERATIONS.find((op) => op.id === 'task.add');
+    const example = add?.examples[0]?.output;
+    if (!example || !('task' in example)) throw new Error('Missing the task add example.');
+    const found = { task: { ...example.task, key: 'o/r#9' }, otherSpelling: true };
+    const run = async (args: string[], isTTY: boolean, value: unknown) => {
+      const url = await fakeServer(() => value);
+      const output = capture(isTTY);
+      const code = await runCli(args, { env: env(url), io: output.io });
+      return { code, stdout: output.stdout };
+    };
+    const other = await run(['task', 'add', 'O/R#9'], true, found);
+    expect(other.code).toBe(0);
+    expect(other.stdout.startsWith('task already on the board as: o/r#9\ntask:\n')).toBe(true);
+    const fresh = await run(['task', 'add', 'PROJ-123'], true, example);
+    expect(fresh.code).toBe(0);
+    expect(fresh.stdout.startsWith('task:')).toBe(true);
+    const json = await run(['task', 'add', 'O/R#9', '--json'], true, found);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toEqual(found);
+    expect(json.stdout).not.toContain('already on the board');
+  });
+
   it('reads config get from an older daemon without projects[].flows or operatorGithubLogin', async () => {
     const configGet = OPERATIONS.find((op) => op.id === 'config.get');
     const example = configGet?.examples[0]?.output;

@@ -68,7 +68,7 @@ Choose a unique idempotencyKey for each action; reuse it on retries.",
     "name": "token_revoke",
   },
   {
-    "description": "Put a tracker task on the board.
+    "description": "Put a tracker task on the board; a GitHub key in another letter case returns the task already there.
 Use when: Add a task to the board.
 When not to use: Use task_get if it already exists.
 Example: {"task":"PROJ-123","idempotencyKey":"task_add-example-001"}

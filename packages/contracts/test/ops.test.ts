@@ -969,6 +969,22 @@ describe('catalog', () => {
       expect(() => viewed({ ...view, hide: { ...view.hide, flag } })).toThrow(/already taken/);
   });
 
+  it('binds a CLI notice to an optional true output field', () => {
+    for (const { op, output } of schemas) {
+      const notice = op.cli.notice;
+      if (notice === undefined) continue;
+      const properties = output['properties'] as Record<string, JsonObject> | undefined;
+      expect(properties?.[notice.when]?.['const'], `${op.id} ${notice.when}`).toBe(true);
+      expect(output['required'] ?? [], `${op.id} ${notice.when}`).not.toContain(notice.when);
+    }
+    const add = OPERATIONS.find((op) => op.id === 'task.add');
+    expect(add?.cli.notice).toEqual({
+      when: 'otherSpelling',
+      label: 'task already on the board as',
+      path: ['task', 'key'],
+    });
+  });
+
   it('binds unblock as --done [ref] | --reason <reason> | --withdraw <answer>', () => {
     const unblock = OPERATIONS.find((op) => op.id === 'block.unblock');
     expect(unblock?.cli).toEqual({
@@ -1496,8 +1512,10 @@ describe('snapshot', () => {
     // #1104 adds the rate_limited error code of the integration listener.
     // #1147 adds the optional projects[].operatorGithubLogin output of config.get, absent from an
     // older daemon, its example value, and names PR author logins in its description.
+    // #1159 adds the optional otherSpelling output and the CLI notice of task.add and rewords its
+    // description.
     expect(await catalogVersion(baseline)).toBe(
-      '69e4758a4bb4f2b9972586f7ba13dcb28e9f8844df7be4d765d87c9a1aebc2c9',
+      '93fe86b5ecec3b52421474e6bfeea126875267f2b293d4b82e201100279c689e',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
