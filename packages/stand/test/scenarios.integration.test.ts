@@ -4069,7 +4069,7 @@ describe('dispatcher scenarios', () => {
       await up();
       await seed('dispatch-submit-no-pr');
       expect((await mustTurn(as('worker'))).reason).toBe(
-        'dev: no_pr (submit of aaaaaaa: no PR found for stand-worker)',
+        'dev: no_pr (submit of aaaaaaa: no PR by stand-agent found for stand-worker)',
       );
     },
     TIMEOUT,

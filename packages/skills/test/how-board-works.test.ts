@@ -427,6 +427,19 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     expect(index.slice(start, end < 0 ? undefined : end)).toContain("each project's `checksGate`");
   });
 
+  it('names operatorGithubLogin among the config get fields', () => {
+    const index = readFileSync(
+      new URL('../../../docs/how-board-works.md', import.meta.url),
+      'utf8',
+    );
+    const start = index.indexOf('Read effective project configuration');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = index.indexOf('\n\n', start);
+    expect(index.slice(start, end < 0 ? undefined : end)).toContain(
+      "each project's `operatorGithubLogin`",
+    );
+  });
+
   it('lists every item kind in the operator inbox and board observation tables', () => {
     const itemKinds = (topic: string) => {
       const guide = readFileSync(

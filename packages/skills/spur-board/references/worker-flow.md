@@ -4,6 +4,8 @@
   `spur slots --session "$SPUR_SESSION" --link board-worker=<issue URL>` or ask the operator for
   `board link`. URL from the key: `o/r#12` is `https://github.com/o/r/issues/12`. With a remote
   `sbra_` token, your provider sets the link.
+- Open the PR as your project's `operatorGithubLogin` (`board config get`); a PR by another
+  account does not link.
 - Blocking: keyed `board ask <task> <text>`; keep its B<number> and wait for the
   doorbell. Update: keyed `board comment <task> <text>`.
 - A return to Dev: ack its Dev turn and read the reason in `board task <task>`. Code a review
@@ -12,12 +14,11 @@
   return (red CI, draft, conflict), finding or not. Then keyed `board submit <turn> <sha>`
   right after the push, not waiting for CI.
   The take reads the "back" code block; your confirmed submit closes it `done`, no unblock.
-- A resolved review thread reaches the Board on the next successful GitHub poll that reads the PR
-  (`adapters.github.intervalMs`, 60 s by default; later while polls back off after failures or
-  wait for the GitHub rate budget): if `board task <task> --why` still lists `unresolved_threads`
-  in its gates after you resolved every thread, `board task <task> --refresh --why` asks for an
-  on-demand read, which may wait behind a running poll and fails while the source is throttled
-  (retry later).
+- A resolved review thread reaches the Board on the next successful GitHub poll of the PR
+  (`adapters.github.intervalMs`, 60 s by default; later on backoff or rate waits): if
+  `board task <task> --why` still lists `unresolved_threads` after you resolved every thread,
+  `board task <task> --refresh --why` asks for an on-demand read, which may wait behind a running
+  poll and fails while throttled (retry later).
 - A review posted while you hold a Dev turn comes back on your next Dev turn unless it has inline
   threads, you replied in each and resolved them, and a poll read both before your submit. A
   review with no inline comments always comes back: address it on that turn. Before submitting, wait until `--why` stops listing `unresolved_threads` (use `--refresh` as above).

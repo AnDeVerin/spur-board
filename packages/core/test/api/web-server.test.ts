@@ -145,6 +145,7 @@ describe('web listener', () => {
             spurProjects: [],
             ticketBrowseBase: null,
             checksGate: 'dev',
+            operatorGithubLogin: 'operator',
           },
         ],
         web: { publicOrigin: 'https://web.example.test', spurUiOrigin: null },

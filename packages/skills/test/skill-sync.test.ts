@@ -409,6 +409,7 @@ describe('product skill sync', () => {
   it('tells workers how to link their session', () => {
     expect(workerFlow).toContain('--link board-worker=');
     expect(workerFlow).toContain('`board link`');
+    expect(workerFlow).toMatch(/`operatorGithubLogin`[\s\S]*`board config get`[\s\S]*not link/);
     expect(skill).toContain('(references/worker-flow.md)');
   });
 

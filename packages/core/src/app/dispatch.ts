@@ -1051,7 +1051,7 @@ async function settlePending(
   return {
     ...pending,
     state: 'failed',
-    failure: branch == null ? 'no PR found' : `no PR found for ${branch}`,
+    failure: `no PR by ${project.operatorGithubLogin} found${branch == null ? '' : ` for ${branch}`}`,
   };
 }
 

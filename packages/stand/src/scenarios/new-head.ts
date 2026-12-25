@@ -305,11 +305,11 @@ export const dispatchSubmitHeadMoved: Scenario = {
 
 /** One second past the default `submitConfirmMs`. */
 const PAST_BOUND_MS = 181_000;
-const NO_PR_FOUND = 'dev: no_pr (submit of aaaaaaa: no PR found for stand-worker)';
+const NO_PR_FOUND = 'dev: no_pr (submit of aaaaaaa: no PR by stand-agent found for stand-worker)';
 
 export const dispatchSubmitNoPr: Scenario = {
   name: 'dispatch-submit-no-pr',
-  summary: `The worker submits ${ISSUE} at A with no PR: once the bound passed, the first complete poll after it hands the Dev turn back with "no PR found for stand-worker".`,
+  summary: `The worker submits ${ISSUE} at A with no PR: once the bound passed, the first complete poll after it hands the Dev turn back with "no PR by stand-agent found for stand-worker".`,
   config: flow(),
   async seed(board, fakes) {
     const dev = await begin(board, fakes);
