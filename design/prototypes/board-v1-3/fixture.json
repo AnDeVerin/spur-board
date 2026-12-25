@@ -1,0 +1,59 @@
+{
+  "title": "Dev",
+  "now": "2026-11-15T14:45:00.000Z",
+  "rows": {
+    "no-pr": {
+      "key": "ex/repo#7",
+      "title": "Rename the export button",
+      "column": "dev",
+      "columnEnteredAt": "2026-11-15T13:10:00.000Z",
+      "turn": null,
+      "prSummary": null,
+      "submission": {
+        "column": "dev",
+        "sha": "3f9c2a71d0b84e6f5a2c9d17e8b0f4a6c3d2e1b0",
+        "at": "2026-11-15T14:40:00.000Z",
+        "pending": true,
+        "voided": false,
+        "pendingUntil": "2026-11-15T15:10:00.000Z"
+      }
+    },
+    "pr-linked": {
+      "key": "ex/repo#8",
+      "title": "Fix the empty search result",
+      "column": "dev",
+      "columnEnteredAt": "2026-11-15T12:30:00.000Z",
+      "turn": null,
+      "prSummary": {
+        "checks": { "pass": 3, "total": 4 },
+        "mergeable": true,
+        "threads": { "resolved": 2, "total": 2 },
+        "approved": 0
+      },
+      "submission": {
+        "column": "dev",
+        "sha": "8a41e0c5f7d29b36e1c4a8f0d52b7e9c6a3f1d08",
+        "at": "2026-11-15T14:33:00.000Z",
+        "pending": true,
+        "voided": false,
+        "pendingUntil": "2026-11-15T15:03:00.000Z"
+      }
+    },
+    "overdue": {
+      "key": "ex/repo#9",
+      "title": "Draft the release note",
+      "column": "dev",
+      "columnEnteredAt": "2026-11-15T11:50:00.000Z",
+      "turn": null,
+      "prSummary": null,
+      "submission": {
+        "column": "dev",
+        "sha": "c07d5e2b9f3a18c4e6d0b7a2f95c1e83d4b6a0f7",
+        "at": "2026-11-15T14:05:00.000Z",
+        "pending": true,
+        "voided": false,
+        "pendingUntil": "2026-11-15T14:35:00.000Z"
+      }
+    }
+  }
+}

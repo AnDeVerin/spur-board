@@ -1,0 +1,174 @@
+/* Every value is a token from tokens.css; no --proposed-* value is needed. */
+
+.board {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+  padding-block-end: calc(var(--size-statusbar) + var(--space-6));
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--size-column);
+  min-width: 0;
+}
+
+.column-head {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+
+/* The stand-in card, after packages/web/src/board/Card.module.css. `--c` is the rail colour. */
+.card-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  --c: var(--color-text-tertiary);
+}
+.card-wrap[data-turn='overdue'] {
+  --c: var(--color-status-attention);
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+  padding: var(--space-2) var(--space-2-5) var(--space-2) var(--space-3);
+  background: var(--color-bg-elevated);
+  border: var(--size-hairline) solid var(--color-border-default);
+  color: inherit;
+  text-decoration: none;
+}
+.card-wrap:hover .card {
+  border-color: var(--color-border-strong);
+}
+/* The dashed rail: the card waits for the submit to be confirmed. */
+.card::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--size-hairline));
+  bottom: calc(-1 * var(--size-hairline));
+  left: calc(-1 * var(--size-hairline));
+  width: var(--size-rail);
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--c) 0 var(--space-1),
+    transparent var(--space-1) var(--space-2)
+  );
+  opacity: var(--opacity-rail);
+}
+.card-key-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.card-key {
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+}
+.card-entered {
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.card-title {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.card-cells {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: var(--size-hairline) solid var(--color-border-default);
+}
+.card-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--size-menu-trigger);
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
+}
+.card-cell + .card-cell {
+  border-left: var(--size-hairline) solid var(--color-border-default);
+}
+.card-cell[data-tone='ok'] {
+  color: var(--color-text-secondary);
+}
+.card-cell[data-tone='ok'] svg {
+  color: var(--color-status-ready);
+}
+.card-cell[data-tone='pend'] {
+  background: var(--color-fill-attention);
+  color: var(--color-status-attention);
+}
+.card-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--size-icon-button);
+  border: var(--size-hairline) dashed var(--color-border-default);
+  font-size: var(--text-micro);
+  color: var(--color-text-tertiary);
+}
+
+/* The proposed submit line, in the turn line's place and style. */
+.card-turn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-0-25);
+  padding-top: var(--space-1-5);
+  border-top: var(--size-hairline) solid var(--color-border-subtle);
+  font-size: var(--text-micro);
+  color: var(--color-text-secondary);
+}
+.card-turn b {
+  font-weight: var(--weight-medium);
+  color: var(--color-text-primary);
+}
+.card-who {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.card-age {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.card-age[data-kind='overdue'] {
+  color: var(--color-status-attention);
+}
+.proposed-submit-line {
+  outline: var(--size-hairline) dashed var(--color-border-strong);
+  outline-offset: var(--size-rail);
+}
+.proposed-label {
+  padding: 0 var(--space-1);
+  border: var(--size-hairline) dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  color: var(--color-text-secondary);
+  font-size: var(--text-micro);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.board-footer {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--size-statusbar);
+  padding: var(--space-1) var(--space-4);
+  border-block-start: var(--size-hairline) solid var(--color-border-subtle);
+  background: var(--color-bg-elevated);
+}
