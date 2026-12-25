@@ -67,7 +67,8 @@ const reportedStateKey = (sessionId: string) => `session_reported_state:${sessio
 
 /**
  * Keeps the state a session provider's poll read for the session before smoothing, bound to the
- * poll's `observedAt`. Only the ring hold reads it (`readReportedState`); it journals nothing.
+ * poll's `observedAt`. Only the hold of a ring's send reads it (`readReportedState`); it journals
+ * nothing.
  */
 export async function recordReportedState(
   trx: Trx,

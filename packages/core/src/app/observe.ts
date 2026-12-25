@@ -1004,7 +1004,7 @@ async function session(
       }),
     )
     .execute();
-  // The ring hold's input only: no event and no task change.
+  // Only the hold of a ring's send reads it: no event and no task change.
   if (reportedState !== undefined) await recordReportedState(trx, fact.id, reportedState, at);
   const orchestrator = config.projects.some((project) =>
     project.spurProjects.some(

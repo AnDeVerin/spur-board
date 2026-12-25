@@ -242,7 +242,9 @@ How the Board reads the answer:
 The Board holds a ring while the session's latest poll reads `state: working`, and sends it once
 a poll shows another state. After a session stops working, a held ring leaves within about two
 seconds of the next poll of its provider (`intervalMs`): the Board checks held rings and sends
-once a second. It does not wait for health smoothing (`health.flipSmoothingMs`).
+once a second. It does not wait for health smoothing (`health.flipSmoothingMs`). Only the send
+moves: a series still ends unanswered, ends at the deadline of a ring left in the session's
+queue, or restarts on a new worker by the session's health, the state after smoothing.
 While the provider is blind, the last state it reported holds nothing and the ring is sent. A
 session that reports `status: stopped` with `stopReason: stale_timeout` is still rung, unless its
 health, the state after smoothing, is `error`, and the send is expected to resume it.
@@ -451,7 +453,7 @@ The turn-stall observation and the host-load episode are kept per source: Spur's
 `turn_stall_observation` and `host_load_episode` as before, a provider's under the same key with
 `:sessions:<name>` appended. A host-load episode counts the error sessions of one source. The
 state of a provider session's latest poll is kept under `session_reported_state:<session>`, apart
-from its health, and only the ring hold reads it; Spur sessions have none.
+from its health, and only the hold of a ring's send reads it; Spur sessions have none.
 
 A provider never delays the first-poll readiness that `board update` waits for. `board status`
 lists it in `sources[]`; the `spur` service row and `spurUnavailable` stay about Spur. The web
