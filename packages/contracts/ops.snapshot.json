@@ -1,5 +1,5 @@
 {
-  "version": "7b71c3e1b102fde2094f754054538324318386209b66a88eddb02df2d45041ba",
+  "version": "03aa2d4501e9efb3b8669945ab41f1b834269ac903553afebff85f0a971b6e21",
   "grants": [
     "operator",
     "project-agent",
@@ -16707,7 +16707,7 @@
     {
       "id": "config.get",
       "kind": "query",
-      "description": "Show effective project columns, executors, Spur bindings and web origins.",
+      "description": "Show effective project columns, executors, Spur bindings, PR author logins and web origins.",
       "grants": [{ "grant": "operator" }, { "grant": "project-agent" }],
       "preconditions": null,
       "errors": [
@@ -16744,7 +16744,8 @@
                   { "name": "web-worker", "role": "worker", "displayName": "web-worker" }
                 ],
                 "ticketBrowseBase": "https://jira.example.com/browse/",
-                "checksGate": "dev"
+                "checksGate": "dev",
+                "operatorGithubLogin": "web-bot"
               }
             ],
             "web": { "publicOrigin": "http://127.0.0.1:4778", "spurUiOrigin": null }
@@ -17012,6 +17013,11 @@
                   "type": "string",
                   "enum": ["dev", "review", "product-review", "external-review"],
                   "description": "The column whose exit waits for green checks, as the running daemon read it at start; dev when not configured."
+                },
+                "operatorGithubLogin": {
+                  "description": "The GitHub account whose pull requests link to this project's tasks; a worker opens its PR with this account. Absent only from an older daemon.",
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]{1,39}$"
                 }
               },
               "required": [

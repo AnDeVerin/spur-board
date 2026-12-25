@@ -824,7 +824,7 @@ Operation errors: `usage` (exit 2: Run `board schema` to see the expected input 
 
 ### `board config get`
 
-Show effective project columns, executors, Spur bindings and web origins.
+Show effective project columns, executors, Spur bindings, PR author logins and web origins.
 
 Arguments: none.
 

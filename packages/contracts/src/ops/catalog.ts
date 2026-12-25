@@ -2094,7 +2094,8 @@ export const OPERATIONS = [
     id: 'config.get',
     web: true,
     kind: 'query',
-    description: 'Show effective project columns, executors, Spur bindings and web origins.',
+    description:
+      'Show effective project columns, executors, Spur bindings, PR author logins and web origins.',
     mcp: {
       whenToUse: 'Read configuration before rendering the Board overview.',
       whenNotToUse: 'Use status_get for task state and freshness.',
@@ -2119,6 +2120,7 @@ export const OPERATIONS = [
               spurProjects: [{ name: 'web-worker', role: 'worker', displayName: 'web-worker' }],
               ticketBrowseBase: 'https://jira.example.com/browse/',
               checksGate: 'dev',
+              operatorGithubLogin: 'web-bot',
             },
           ],
           web: { publicOrigin: 'http://127.0.0.1:4778', spurUiOrigin: null },
