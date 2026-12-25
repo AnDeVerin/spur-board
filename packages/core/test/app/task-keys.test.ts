@@ -133,6 +133,7 @@ const issues = (id: string, label = 'board') => ({
   tracker: { type: 'github-issues', repo: 'o/r', label },
   repos: ['o/r'],
   operatorGithubLogin: 'operator',
+  spurProjects: [{ name: 'worker', role: 'worker' }],
 });
 const board = (projects: unknown[]) =>
   configSchema.parse({ projects, operator: { slack: 'operator' }, digest: { tz: 'UTC' } });
@@ -142,15 +143,21 @@ const twins = board([issues('gh'), issues('gh2', 'mirror')]);
 const clock = { now: () => Date.parse(NOW) };
 const prUrl = (repo: string) => `https://github.com/${repo}/pull/5`;
 const sha = 'a'.repeat(40);
+/** A worker session of every seeded task: a project agent and the executor of its Todo column. */
+const agent = 'agent:worker/worker-1';
 
+/**
+ * Tasks in Todo, each with a read ticket, so `board hold --watch comment` reads it in `prepare`,
+ * a worker session and its own open pull request, so a shadow submit polls it in `prepare`.
+ */
 async function seed(store: Store, rows: [project: string, key: string][]) {
-  for (const [project, key] of rows)
-    await store.db
+  for (const [project, key] of rows) {
+    const { id } = await store.db
       .insertInto('task')
       .values({
         project,
         tracker_kind: key.includes('#') ? 'github-issues' : 'jira',
-        tracker_id: null,
+        tracker_id: `ticket:${key}`,
         key,
         membership: 'active',
         archive_reason: null,
@@ -162,7 +169,41 @@ async function seed(store: Store, rows: [project: string, key: string][]) {
         terminal_at: null,
         archive_slot_at: null,
       })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const link = {
+      task_id: id,
+      source: 'manual',
+      banned: 0,
+      created_at: NOW,
+      ticket_key: null,
+    } as const;
+    await store.db
+      .insertInto('link')
+      .values([
+        {
+          ...link,
+          entity: 'session',
+          repo: null,
+          number: null,
+          pr_state: null,
+          session_id: 'worker-1',
+          role: 'worker',
+          pr_open: null,
+        },
+        {
+          ...link,
+          entity: 'pr',
+          repo: 'o/r',
+          number: 100 + id,
+          pr_state: 'active',
+          session_id: null,
+          role: null,
+          pr_open: 1,
+        },
+      ])
       .execute();
+  }
 }
 
 function storeOf(boardConfig: Config) {
@@ -218,8 +259,11 @@ function storeOf(boardConfig: Config) {
   return { store, outcome };
 }
 
-/** Each operation with the key under test and another task of the same project. */
-const OPS: [name: string, OperationId, (key: string, other: string) => unknown][] = [
+/**
+ * Each operation with the key under test and another task of the same project, and the actor when
+ * the operator's refusal would come before a lookup the row reaches.
+ */
+const OPS: [name: string, OperationId, (key: string, other: string) => unknown, ActorId?][] = [
   ['task.get', 'task.get', (task) => ({ task })],
   ['task.history', 'task.history', (task) => ({ task })],
   ['task.archive', 'task.archive', (task) => ({ task })],
@@ -246,8 +290,11 @@ const OPS: [name: string, OperationId, (key: string, other: string) => unknown][
   ['block.ask', 'block.ask', (task) => ({ task, text: 'Which one?' })],
   ['comment.add', 'comment.add', (task) => ({ task, text: 'A note' })],
   ['block.create', 'block.create', (task) => ({ task, type: 'external', reason: 'r' })],
+  ['block.ask agent', 'block.ask', (task) => ({ task, text: 'Which one?' }), agent],
   ['block.hold', 'block.hold', (task) => ({ task, reason: 'r' })],
+  ['block.hold watch', 'block.hold', (task) => ({ task, reason: 'r', watch: 'comment' })],
   ['task.submit', 'task.submit', (turn) => ({ turn, sha })],
+  ['task.submit executor', 'task.submit', (turn) => ({ turn, sha }), agent],
   ['review.take', 'review.take', (task) => ({ task, reason: 'r' })],
   ['review.round', 'review.round', (task) => ({ task })],
   ['task.move', 'task.move', (task) => ({ mode: 'manual', task, column: 'triage', reason: 'r' })],
@@ -255,7 +302,13 @@ const OPS: [name: string, OperationId, (key: string, other: string) => unknown][
   ['task.order anchor', 'task.order', (anchor, other) => ({ mode: 'before', task: other, anchor })],
 ];
 /** Operations that take only the full key, so a short key answers `not_found`. */
-const FULL_ONLY = new Set(['task.archive', 'block.ask', 'block.create', 'comment.add']);
+const FULL_ONLY = new Set([
+  'task.archive',
+  'block.ask',
+  'block.ask agent',
+  'block.create',
+  'comment.add',
+]);
 const missCode = (name: string) =>
   name === 'task.order anchor' ? 'order_anchor_invalid' : 'not_found';
 
@@ -269,13 +322,13 @@ const SINGLE: [project: string, key: string][] = [
 async function run(
   boardConfig: Config,
   rows: [project: string, key: string][],
-  [, id, input]: (typeof OPS)[number],
+  [, id, input, actor]: (typeof OPS)[number],
   key: string,
 ) {
   const { outcome, store } = storeOf(boardConfig);
   await seed(store, rows);
   try {
-    return await outcome(id, input(key, /^[A-Za-z]+-/.test(key) ? 'WEB-10' : 'o/r#10'));
+    return await outcome(id, input(key, /^[A-Za-z]+-/.test(key) ? 'WEB-10' : 'o/r#10'), actor);
   } finally {
     await store.close();
   }
