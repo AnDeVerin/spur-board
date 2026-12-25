@@ -109,7 +109,7 @@ or External Review under `github-rules` when GitHub blocks on threads). Treat a 
 know as one more failing gate.
 
 A failed pending submit handed back adds ` (submit of <sha7>: <failure>)`, the failure
-`head moved to <sha7>`, `PR <repo>#<n> closed`, `no PR found` or `no PR found for <branch>`.
+`head moved to <sha7>`, `PR <repo>#<n> closed`, `no PR by <login> found[ for <branch>]`.
 A turn opened while a merged PR's ticket is still open adds
 ` (PR <repo>#<n> merged, ticket still open)` before it. To read a Dev turn's reasons, drop
 everything from the first ` (`, then split the text after `: ` at `, `.

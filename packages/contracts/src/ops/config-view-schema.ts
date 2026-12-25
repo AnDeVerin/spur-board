@@ -151,6 +151,11 @@ export const configViewSchema = z
             .describe(
               'The column whose exit waits for green checks, as the running daemon read it at start; dev when not configured.',
             ),
+          operatorGithubLogin: configSchema.shape.projects.element.shape.operatorGithubLogin
+            .optional()
+            .describe(
+              "The GitHub account whose pull requests link to this project's tasks; a worker opens its PR with this account. Absent only from an older daemon.",
+            ),
         }),
       )
       .describe('Effective projects visible to this caller.'),

@@ -1529,16 +1529,18 @@ describe('catalog commands', () => {
     });
   });
 
-  it('reads config get from an older daemon without projects[].flows', async () => {
+  it('reads config get from an older daemon without projects[].flows or operatorGithubLogin', async () => {
     const configGet = OPERATIONS.find((op) => op.id === 'config.get');
     const example = configGet?.examples[0]?.output;
     if (!example) throw new Error('Missing the config.get example.');
     const projects = example.projects.map((project) => {
       const older: Partial<typeof project> = { ...project };
       delete older.flows;
+      delete older.operatorGithubLogin;
       return older;
     });
     expect(projects[0]).not.toHaveProperty('flows');
+    expect(projects[0]).not.toHaveProperty('operatorGithubLogin');
     const url = await fakeServer(() => ({ ...example, projects }));
     const output = capture();
     expect(await runCli(['config', 'get', '--json'], { env: env(url), io: output.io })).toBe(0);

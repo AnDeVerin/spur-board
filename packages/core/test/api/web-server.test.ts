@@ -145,6 +145,7 @@ describe('web listener', () => {
             spurProjects: [],
             ticketBrowseBase: null,
             checksGate: 'dev',
+            operatorGithubLogin: 'operator',
           },
         ],
         web: { publicOrigin: 'https://web.example.test', spurUiOrigin: null },
@@ -360,10 +361,8 @@ describe('web listener', () => {
     expect((await app.inject({ method: 'HEAD', url: '/', headers })).body).toBe('');
     expect((await app.inject({ url: '/missing.js', headers })).statusCode).toBe(404);
     expect((await app.inject({ url: '/private.txt', headers })).statusCode).toBe(404);
-    expect(
-      (await app.inject({ url: '/', headers: { ...headers, 'sec-fetch-site': 'cross-site' } }))
-        .statusCode,
-    ).toBe(403);
+    const crossSite = { ...headers, 'sec-fetch-site': 'cross-site' };
+    expect((await app.inject({ url: '/', headers: crossSite })).statusCode).toBe(403);
     const options = await app.inject({
       method: 'OPTIONS',
       url: '/',

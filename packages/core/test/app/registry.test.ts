@@ -2598,7 +2598,7 @@ it('allowlists effective configuration and applies status project visibility', a
         checksGate: 'external-review',
         flows: { reviews: { mode: 'on', reviewerLogin: 'reviewer', teams: ['core'] } },
       },
-      config.projects[1],
+      { ...config.projects[1], operatorGithubLogin: 'second-bot' },
     ],
     spurProjects: [
       { name: 'reviewer', role: 'orchestrator', columns: ['todo'], displayName: 'Reviewer' },
@@ -2663,6 +2663,7 @@ it('allowlists effective configuration and applies status project visibility', a
         ],
         ticketBrowseBase: null,
         checksGate: 'external-review',
+        operatorGithubLogin: 'operator',
       },
     ],
     web: { publicOrigin: null, spurUiOrigin: null },
@@ -2673,10 +2674,13 @@ it('allowlists effective configuration and applies status project visibility', a
     'github-sentinel',
     'path-sentinel',
     'tokenFile',
+    // Another project's PR author stays hidden from this project's agent.
+    'second-bot',
   ])
     expect(JSON.stringify(result)).not.toContain(sentinel);
   const viewed = (await query(registry['config.get'], {}, 'operator')).projects;
   expect(viewed.map((project) => project.id)).toEqual(['first', 'second']);
+  expect(viewed.map((project) => project.operatorGithubLogin)).toEqual(['operator', 'second-bot']);
   // A project without flows.reviews runs the dev flow only.
   expect(effective.projects[1]?.flows).toBeUndefined();
   expect(viewed[1]?.flows).toStrictEqual([

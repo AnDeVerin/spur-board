@@ -248,6 +248,7 @@ describe('catalog', () => {
         ".projects[].spurProjects[].displayName",
         ".projects[].ticketBrowseBase",
         ".projects[].checksGate",
+        ".projects[].operatorGithubLogin",
         ".web",
         ".web.publicOrigin",
         ".web.spurUiOrigin",
@@ -1493,8 +1494,10 @@ describe('snapshot', () => {
     // source is absent for a Spur session. The optional source of the columns.describe session
     // view is outside this pin.
     // #1104 adds the rate_limited error code of the integration listener.
+    // #1147 adds the optional projects[].operatorGithubLogin output of config.get, absent from an
+    // older daemon, its example value, and names PR author logins in its description.
     expect(await catalogVersion(baseline)).toBe(
-      '5a704a572e9cc3bc708504785c8b71b209bf06ff4108391f406ee8f6a487d0a7',
+      '69e4758a4bb4f2b9972586f7ba13dcb28e9f8844df7be4d765d87c9a1aebc2c9',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>

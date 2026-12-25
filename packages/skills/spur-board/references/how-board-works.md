@@ -33,7 +33,8 @@ Read effective project configuration with `board config get`, then the current o
 when above 0), dispatcher mode, each flow with its mode (`flows`: `dev`, and `reviews` when the
 project has the block),
 effective Spur projects with display names, each project's `ticketBrowseBase`
-(`<tracker baseUrl>/browse/` for Jira, else null) and each project's `checksGate`, plus `web.publicOrigin` (the listener's origin,
+(`<tracker baseUrl>/browse/` for Jira, else null), each project's `checksGate`
+and each project's `operatorGithubLogin` (the account whose PRs link to its tasks), plus `web.publicOrigin` (the listener's origin,
 null when off or not bound yet) and `web.spurUiOrigin` (null when not configured). It excludes
 credentials and adapter settings.
 An unbound Dev falls back to the operator when no live worker exists, and an unbound Done opens

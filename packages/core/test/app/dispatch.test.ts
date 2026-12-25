@@ -13658,7 +13658,11 @@ describe('pending submit', () => {
     await ctx.tick();
 
     expect(await ctx.openTurn()).toEqual(
-      turnOf('dev', 'worker', 'dev: no_pr (submit of aaaaaaa: no PR found for work-9)'),
+      turnOf(
+        'dev',
+        'worker',
+        'dev: no_pr (submit of aaaaaaa: no PR by agent-bot found for work-9)',
+      ),
     );
     expect((await submissions(ctx))[0]?.voided_at).toBe(ctx.at());
     expect(await ctx.why()).not.toHaveProperty('pendingSubmit');
@@ -13671,7 +13675,7 @@ describe('pending submit', () => {
     await ctx.tick();
 
     expect(await ctx.openTurn()).toEqual(
-      turnOf('dev', 'worker', 'dev: no_pr (submit of aaaaaaa: no PR found)'),
+      turnOf('dev', 'worker', 'dev: no_pr (submit of aaaaaaa: no PR by agent-bot found)'),
     );
   });
 
@@ -13735,7 +13739,11 @@ describe('pending submit', () => {
     await ctx.tick();
 
     expect(await ctx.openTurn()).toEqual(
-      turnOf('dev', 'worker', 'dev: no_pr (submit of aaaaaaa: no PR found for work-9)'),
+      turnOf(
+        'dev',
+        'worker',
+        'dev: no_pr (submit of aaaaaaa: no PR by agent-bot found for work-9)',
+      ),
     );
   });
 
@@ -13769,7 +13777,11 @@ describe('pending submit', () => {
     await ctx.tick();
 
     expect(await ctx.openTurn()).toEqual(
-      turnOf('dev', 'worker', 'dev: no_pr (submit of aaaaaaa: no PR found for work-9)'),
+      turnOf(
+        'dev',
+        'worker',
+        'dev: no_pr (submit of aaaaaaa: no PR by agent-bot found for work-9)',
+      ),
     );
     expect((await submissions(ctx))[0]?.voided_at).toBe(ctx.at());
   });

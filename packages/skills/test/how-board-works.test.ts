@@ -416,7 +416,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     for (const text of [pointer, downgrade]) expect(text).not.toMatch(/\bsafe|fails/i);
   });
 
-  it('names checksGate among the config get fields', () => {
+  it('names checksGate and operatorGithubLogin among the config get fields', () => {
     const index = readFileSync(
       new URL('../../../docs/how-board-works.md', import.meta.url),
       'utf8',
@@ -424,7 +424,9 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     const start = index.indexOf('Read effective project configuration');
     expect(start).toBeGreaterThanOrEqual(0);
     const end = index.indexOf('\n\n', start);
-    expect(index.slice(start, end < 0 ? undefined : end)).toContain("each project's `checksGate`");
+    const fields = index.slice(start, end < 0 ? undefined : end);
+    for (const field of ['checksGate', 'operatorGithubLogin'])
+      expect(fields).toContain(`each project's \`${field}\``);
   });
 
   it('lists every item kind in the operator inbox and board observation tables', () => {

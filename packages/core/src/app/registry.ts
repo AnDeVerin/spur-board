@@ -268,6 +268,7 @@ export function createOperationRegistry(deps: {
           })),
           ticketBrowseBase: ticketBrowseBase(project.tracker),
           checksGate: project.checksGate,
+          operatorGithubLogin: project.operatorGithubLogin,
         })),
         web: {
           publicOrigin: webOrigin() ?? null,
