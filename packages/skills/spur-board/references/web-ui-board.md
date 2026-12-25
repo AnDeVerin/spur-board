@@ -48,8 +48,9 @@ Columns follow configuration order:
     neutral text and border: yellow for pending or unresolved, green for passed, no conflicts or
     approved. `–`: nothing reported. `?`: mergeability unknown. All four
     grey: not confirmed, the GitHub source is stale or blind. Four `—`: linked, not observed yet.
-    `+N`: other pull requests. An open turn without one shows `no PR yet`. In Ready to Merge,
-    with approval facts and no changes requested, reviews counts every approval and adds a quiet
+    `+N`: other pull requests. An open turn or a pending submit without one shows `no PR yet`.
+    In Ready to Merge, with approval facts and no changes requested, reviews counts every
+    approval and adds a quiet
     `+N` (commits since the approval) or `?` (not counted or unread), explained by its
     tooltip; an approval before a watched change or a rewritten history turns it yellow.
   - Markers: `B<n> → you` for your block (`+N` for the others), the agents' block count, a warn
@@ -67,5 +68,11 @@ Columns follow configuration order:
     rail, hollow dot); red when stalled; none without a turn. An operator session holding your
     turn reads like an agent. Ages stop while the data is stale. A `board wait` adds amber line
     2: clock `wakes <hh:mm> · <reason>` (UTC), reason cut when narrow, full on hover; stall wins.
+  - The submit line: with no open turn, a pending submit of the task's current column takes the
+    turn line's place: `submit <sha7>` and `confirming · <age>`, grey hollow dot, dashed grey
+    rail. Past the confirmation window it reads `not confirmed · <age>`, yellow, with a hollow
+    yellow dot and dashed yellow rail. The tooltip names the full SHA, the submit time and, once
+    overdue, the window's end. The line goes once the submit is confirmed, fails or is
+    superseded; its age stops while the data is stale.
 - Unconfigured columns: a trailing count opens a list of task keys, titles and original columns.
   Rows open the task view and keep status order. At zero, both are absent.

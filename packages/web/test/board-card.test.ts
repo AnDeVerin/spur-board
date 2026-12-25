@@ -34,6 +34,21 @@ const description = (card: HTMLElement) =>
       return target.getAttribute('aria-label') ?? target.textContent;
     })
     .join(' | ');
+/** A pending Dev submit of `aaaaaaa…` at 14:00, its window ending `until`. */
+const pendingSubmit = (until: string) => ({
+  submission: {
+    column: 'dev',
+    sha: 'a'.repeat(40),
+    at: '2026-11-15T14:00:00.000Z',
+    basis: 'tested',
+    from: null,
+    testedOrigin: null,
+    reason: null,
+    pending: true,
+    voided: false,
+    pendingUntil: until,
+  },
+});
 const chipClass = (tone: ChipTone, wrap = false) =>
   /class="([^"]*)"/.exec(
     renderToStaticMarkup(createElement(Chip, { tone, wrap, children: 'x' })),
@@ -429,20 +444,71 @@ describe('board task cards', () => {
     expect(tail('ex/repo#9')?.textContent).toBe('taken · 5m');
   });
 
+  it("a pending submit shows the submit line in the turn line's place", async () => {
+    const d = daemon();
+    const pending = pendingSubmit('2026-11-15T14:30:00.000Z');
+    const linked = { links: { ticket: null, prs: [prLink(1)], sessions: [] } };
+    serve(d, [
+      row('ex/repo#7', 'dev', pending),
+      row('ex/repo#8', 'dev', { ...pending, ...linked, prSummary: [prSummary()] }),
+      row('ex/repo#9', 'dev', pendingSubmit('2026-11-15T14:01:00.000Z')),
+      row('ex/repo#10', 'dev', { ...pending, turn: turn(taken) }),
+    ]);
+    mount(d, {}, () => NOW);
+    await settle();
+    const card = (key: string) => one(`main a[title="${key}"]`);
+    const turnRow = (key: string) => {
+      const found = card(key).querySelector('[id$="-turn"]');
+      if (found === null) throw new Error(`no turn row on ${key}`);
+      return found;
+    };
+    const label = `Submit ${'a'.repeat(40)} pending confirmation, submitted 14:00 15/11/26`;
+    expect(card('ex/repo#7').parentElement?.getAttribute('data-turn')).toBe('submit');
+    expect(card('ex/repo#7').textContent).toContain('no PR yet');
+    expect(turnRow('ex/repo#7').textContent).toContain('submit aaaaaaa confirming · 5m');
+    expect(turnRow('ex/repo#7').getAttribute('title')).toBe(label);
+    // What assistive technology reads from the described turn row: text outside aria-hidden.
+    const read = turnRow('ex/repo#7').cloneNode(true) as Element;
+    for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+    expect(read.textContent.trim()).toBe(label);
+    expect(card('ex/repo#7').getAttribute('aria-describedby')).toContain(turnRow('ex/repo#7').id);
+    // A linked PR keeps its four cells and adds the line.
+    expect(card('ex/repo#8').querySelectorAll('[id*="-cell"]')).toHaveLength(4);
+    expect(card('ex/repo#8').textContent).not.toContain('no PR yet');
+    expect(turnRow('ex/repo#8').textContent).toContain('submit aaaaaaa confirming · 5m');
+    // Past the confirmation window the line turns to attention.
+    expect(card('ex/repo#9').parentElement?.getAttribute('data-turn')).toBe('overdue');
+    expect(turnRow('ex/repo#9').textContent).toContain('not confirmed · 5m');
+    expect(turnRow('ex/repo#9').getAttribute('title')).toBe(
+      `${label}; the confirmation window passed at 14:01 15/11/26`,
+    );
+    // An open turn wins over the pending submit.
+    expect(card('ex/repo#10').parentElement?.getAttribute('data-turn')).toBe('agent');
+    expect(turnRow('ex/repo#10').textContent).not.toContain('submit');
+  });
+
   it('ages freeze while stale', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let now = NOW;
     const d = daemon();
-    serve(d, [row('ex/repo#7', 'dev', { turn: turn(taken) })]);
+    // The submit's window ends between the last good read and the stale `now`.
+    serve(d, [
+      row('ex/repo#7', 'dev', { turn: turn(taken) }),
+      row('ex/repo#8', 'dev', pendingSubmit('2026-11-15T14:30:00.000Z')),
+    ]);
     mount(d, {}, () => now);
     await settle();
     const tail = () => one('main a[title="ex/repo#7"]').textContent;
+    const submit = () => one('main a[title="ex/repo#8"]');
     expect(tail()).toContain('taken · 5m');
+    expect(submit().textContent).toContain('confirming · 5m');
     now += 3_600_000;
     d.routes['status.get'] = failure;
     await goOffline(d);
     expect(one('[role="alert"]').textContent).toContain('14:05 15/11/26');
     expect(all('main section').every((section) => section.hasAttribute('data-stale'))).toBe(true);
     expect(tail()).toContain('taken · 5m');
+    expect(submit().textContent).toContain('confirming · 5m');
+    expect(submit().parentElement?.getAttribute('data-turn')).toBe('submit');
   });
 });

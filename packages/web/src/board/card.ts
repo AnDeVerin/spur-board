@@ -152,6 +152,53 @@ export function turnView(turn: Turn | null, now: number | undefined): TurnView |
   };
 }
 
+type Submission = NonNullable<BoardRow['submission']>;
+
+/**
+ * The submit the card waits on: with no open turn, the row's latest submission when it is
+ * pending, not voided and from the row's own column; else null.
+ */
+export function pendingSubmission(row: BoardRow): Submission | null {
+  const { submission } = row;
+  if (row.turn !== null || submission === undefined || submission === null) return null;
+  if (!submission.pending || submission.voided || submission.column !== row.column) return null;
+  return submission;
+}
+
+/** The submit line, drawn in the turn line's place while a submit waits to be confirmed. */
+export interface SubmitView {
+  /** `overdue` once `now` is past the submission's `pendingUntil`. */
+  kind: 'submit' | 'overdue';
+  sha: string;
+  short: string;
+  /** `confirming · 5m`, or `not confirmed · 40m` once overdue. */
+  tail: string;
+  tone: 'unknown' | 'warn';
+  hollow: true;
+  /** The line's tooltip and accessible text: the full SHA, the submit time, the window's end. */
+  label: string;
+}
+
+/** The submit line; null unless `pendingSubmission` finds a submit to wait on. */
+export function submitView(row: BoardRow, now: number | undefined): SubmitView | null {
+  const submission = pendingSubmission(row);
+  if (submission === null) return null;
+  const { sha, at, pendingUntil } = submission;
+  const overdue = now !== undefined && pendingUntil !== undefined && now > Date.parse(pendingUntil);
+  const label = `Submit ${sha} pending confirmation, submitted ${formatDataTime(Date.parse(at))}`;
+  return {
+    kind: overdue ? 'overdue' : 'submit',
+    sha,
+    short: sha.slice(0, 7),
+    tail: `${overdue ? 'not confirmed' : 'confirming'} · ${age(at, now)}`,
+    tone: overdue ? 'warn' : 'unknown',
+    hollow: true,
+    label: overdue
+      ? `${label}; the confirmation window passed at ${formatDataTime(Date.parse(pendingUntil))}`
+      : label,
+  };
+}
+
 /** One chip in the markers row. */
 export interface Marker {
   tone: ChipTone;
@@ -353,7 +400,7 @@ interface PrCell {
 
 export type PrStatus =
   | { kind: 'none' }
-  /** A turn is open and no PR is linked yet. */
+  /** A turn is open, or a submit waits to be confirmed, and no PR is linked yet. */
   | { kind: 'placeholder' }
   /** The first linked PR is not observed yet. */
   | { kind: 'unobserved'; more: MorePrs }
@@ -458,7 +505,8 @@ function prCells(pr: PrSummary, deciding: boolean): [PrCell, PrCell, PrCell, PrC
  */
 export function prStatus(row: BoardRow): PrStatus {
   const shown = displayedPr(row);
-  if (shown === null) return { kind: row.turn === null ? 'none' : 'placeholder' };
+  if (shown === null)
+    return { kind: row.turn === null && pendingSubmission(row) === null ? 'none' : 'placeholder' };
   const rest = row.links.prs.slice(1);
   const more: MorePrs =
     rest.length === 0

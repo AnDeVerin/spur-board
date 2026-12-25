@@ -330,3 +330,23 @@ it('wraps a narrow Done row so its hold chip stays inside the column', () => {
     'overflow-wrap': 'anywhere',
   });
 });
+
+it('draws a pending submit with a dashed grey rail, and attention once it is overdue', () => {
+  const card = 'board/Card.module.css';
+  const dashed = declarations(card, ".wrap[data-turn='wait'] .card::before", false).background;
+  for (const kind of ['submit', 'overdue'])
+    expect(declarations(card, `.wrap[data-turn='${kind}'] .card::before`, false).background).toBe(
+      dashed,
+    );
+  expect(dashed).toContain('repeating-linear-gradient');
+  // The confirming line keeps the default tertiary `--c` and age colour of `.wrap` and `.age`.
+  const css = readFileSync(new URL(`../packages/web/src/${card}`, import.meta.url), 'utf8');
+  expect(css).not.toMatch(/\.wrap\[data-turn='submit'\]\s*[,{]/);
+  expect(css).not.toMatch(/\.age\[data-kind='submit'\]/);
+  expect(declarations(card, ".wrap[data-turn='overdue']", false)['--c']).toBe(
+    'var(--color-status-attention)',
+  );
+  expect(declarations(card, ".age[data-kind='overdue']", false).color).toBe(
+    'var(--color-status-attention)',
+  );
+});

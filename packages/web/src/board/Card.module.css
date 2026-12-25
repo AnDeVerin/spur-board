@@ -43,7 +43,8 @@
   --c: var(--color-status-working);
 }
 .wrap[data-turn='you'],
-.wrap[data-turn='wait'] {
+.wrap[data-turn='wait'],
+.wrap[data-turn='overdue'] {
   --c: var(--color-status-attention);
 }
 .wrap[data-turn='stall'] {
@@ -67,7 +68,8 @@
   border-color: var(--color-border-strong);
 }
 
-/* The turn rail over the left border: solid, dashed while the turn is not taken, none without one. */
+/* The turn rail over the left border: solid, dashed while the turn is not taken or a submit waits
+   to be confirmed, none without either. */
 .card::before {
   content: '';
   position: absolute;
@@ -78,7 +80,9 @@
   background: var(--c);
   opacity: var(--opacity-rail);
 }
-.wrap[data-turn='wait'] .card::before {
+.wrap[data-turn='wait'] .card::before,
+.wrap[data-turn='submit'] .card::before,
+.wrap[data-turn='overdue'] .card::before {
   background: repeating-linear-gradient(
     to bottom,
     var(--c) 0 var(--space-1),
@@ -283,7 +287,8 @@
   white-space: nowrap;
 }
 .age[data-kind='you'],
-.age[data-kind='wait'] {
+.age[data-kind='wait'],
+.age[data-kind='overdue'] {
   color: var(--color-status-attention);
 }
 .age[data-kind='stall'] {

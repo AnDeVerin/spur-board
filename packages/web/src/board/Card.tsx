@@ -16,7 +16,7 @@ import {
   StatusDot,
   type HoverMenuItem,
 } from '../ds/index.ts';
-import { age, markers, prStatus, quickLinks, turnView, type PrStatus } from './card.ts';
+import { age, markers, prStatus, quickLinks, submitView, turnView, type PrStatus } from './card.ts';
 import {
   matchesFilter,
   openHref,
@@ -207,6 +207,7 @@ export function Card({
   }, [focused]);
   const title = row.ticket?.title;
   const turn = turnView(row.turn, now);
+  const submit = turn === null ? submitView(row, now) : null;
   const status = prStatus(row);
   const marks = markers(row, spurUiOrigin);
   const links = quickLinks(row, spurUiOrigin, ticketBrowseBase);
@@ -214,7 +215,7 @@ export function Card({
     <div
       className={classes(styles.wrap, quiet)}
       data-dimmed={matchesFilter(row, filter) ? undefined : ''}
-      data-turn={turn?.kind ?? 'none'}
+      data-turn={turn?.kind ?? submit?.kind ?? 'none'}
       data-dragging={drag?.dragging === true ? '' : undefined}
       data-key={row.key}
       data-manual={order ? '' : undefined}
@@ -227,7 +228,12 @@ export function Card({
         href={openHref(row.key)}
         title={row.key}
         aria-label={title === undefined ? row.key : `${row.key} ${title}`}
-        aria-describedby={describedBy(status, id, marks.length > 0, turn !== null)}
+        aria-describedby={describedBy(
+          status,
+          id,
+          marks.length > 0,
+          turn !== null || submit !== null,
+        )}
         onClick={(event) => {
           open(event, row.key, onOpen);
         }}
@@ -321,6 +327,19 @@ export function Card({
                 turn.tail
               )}
             </span>
+          </div>
+        )}
+        {submit && (
+          // A pending submit takes the turn line's place; assistive technology reads the label.
+          <div id={`${id}-turn`} className={styles.turn} title={submit.label}>
+            <StatusDot tone={submit.tone} hollow={submit.hollow} />
+            <span className={styles.who} aria-hidden="true">
+              submit <b>{submit.short}</b>
+            </span>{' '}
+            <span className={styles.age} data-kind={submit.kind} aria-hidden="true">
+              {submit.tail}
+            </span>
+            <span className={styles.hidden}>{submit.label}</span>
           </div>
         )}
       </a>
