@@ -66,7 +66,12 @@ import { enqueueLiveAfterFirstPoll } from './doctor.ts';
 import { earliestTime, FINISHED_STATES } from './doorbells.ts';
 import { reconcileMembership } from './membership-rules.ts';
 import { reconcileItems } from './fromYou.ts';
-import { sessionExpired, sessionSourceIds, vanishSession } from './session-sources.ts';
+import {
+  recordReportedState,
+  sessionExpired,
+  sessionSourceIds,
+  vanishSession,
+} from './session-sources.ts';
 import {
   applyMirror,
   dispatchDoneTickets,
@@ -949,6 +954,7 @@ async function session(
   ambiguousBranches: ReadonlySet<string>,
   feedEnabled: boolean,
   dropped: Map<string, string>,
+  reportedState: SessionFacts['health'] | undefined,
 ): Promise<void> {
   const old = await trx
     .selectFrom('session_snapshot')
@@ -1008,6 +1014,8 @@ async function session(
       }),
     )
     .execute();
+  // Only the hold of a ring's send reads it: no event and no task change.
+  if (reportedState !== undefined) await recordReportedState(trx, fact.id, reportedState, at);
   const orchestrator = config.projects.some((project) =>
     project.spurProjects.some(
       (spur) => spur.name === fact.spurProject && spur.role === 'orchestrator',
@@ -1729,6 +1737,7 @@ export function createObservationCore(deps: {
               ambiguous,
               batch.sessionTransitions !== undefined,
               dropped,
+              item.reportedState,
             );
         }
         // Reconcile current tasks before resolving the history's explicit event-time task links.

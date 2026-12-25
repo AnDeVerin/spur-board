@@ -961,6 +961,84 @@ describe('accepted observation', () => {
         ['prov-2', 'sessions:provider'],
       ]);
     });
+
+    describe('the reported state of a provider session', () => {
+      const reportedRows = (store: ReturnType<typeof setup>['store']) =>
+        store.db
+          .selectFrom('meta')
+          .selectAll()
+          .where('key', 'like', 'session_reported_state:%')
+          .orderBy('key')
+          .execute();
+      const report = async (
+        core: ReturnType<typeof setup>['core'],
+        from: string,
+        facts: SessionFacts,
+        reportedState: SessionFacts['health'] | undefined,
+      ) => {
+        const observedAt = new Date((now += 1_000)).toISOString();
+        await core.observe(from, {
+          batch: {
+            source: from,
+            observedAt,
+            complete: true,
+            items: [
+              {
+                kind: 'session' as const,
+                facts,
+                ...(reportedState === undefined ? {} : { reportedState }),
+              },
+            ],
+            entities: [],
+          },
+          effectiveComplete: true,
+          state: { lastCompleteAt: observedAt, gone: [] },
+          outcomes: [],
+        });
+        return observedAt;
+      };
+
+      it('keeps the latest reported state bound to its poll, with no event, task change or health change', async () => {
+        const { store, core, apply, mutations } = setup(provided);
+        await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+        const issue = { 'board-worker': 'https://github.com/o/r/issues/9' };
+        const facts = { ...sessionFact('prov-1', issue), spurProject: 'remote' };
+        await report(core, 'sessions:provider', facts, 'working');
+        const events = (await store.db.selectFrom('event').select('id').execute()).length;
+        const task = await store.db.selectFrom('task').selectAll().executeTakeFirstOrThrow();
+        const observedAt = await report(core, 'sessions:provider', facts, 'waiting');
+
+        expect((await store.db.selectFrom('event').select('id').execute()).length).toBe(events);
+        expect(
+          (await store.db.selectFrom('task').selectAll().executeTakeFirstOrThrow()).last_change_at,
+        ).toBe(task.last_change_at);
+        const snapshot = await store.db
+          .selectFrom('session_snapshot')
+          .select(['observed_at', 'detail'])
+          .where('id', '=', 'prov-1')
+          .executeTakeFirstOrThrow();
+        expect(snapshot.observed_at).toBe(observedAt);
+        expect(JSON.parse(snapshot.detail)).toMatchObject({ health: 'working', healthSince: at });
+        expect(await reportedRows(store)).toEqual([
+          {
+            key: 'session_reported_state:prov-1',
+            value: JSON.stringify({ state: 'waiting', observedAt }),
+          },
+        ]);
+      });
+
+      it('keeps none for a Spur session or for a session another source owns', async () => {
+        const { store, core } = setup(provided);
+        await report(core, 'spur', sessionFact('worker-1'), undefined);
+        await report(core, 'sessions:provider', sessionFact('worker-1'), 'waiting');
+        expect(
+          (await store.db.selectFrom('session_snapshot').select('source').execute()).map(
+            (row) => row.source,
+          ),
+        ).toEqual(['spur']);
+        expect(await reportedRows(store)).toEqual([]);
+      });
+    });
   });
 
   it('hides an unlinked session gone from complete Spur lists for over 7 days until it is listed again', async () => {

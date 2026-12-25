@@ -6,6 +6,7 @@ import {
   parseActorId,
   ringMarker,
   sessionFactsSchema,
+  SPUR_SOURCE_ID,
   type ActorId,
   type AddresseeRole,
   type ColumnId,
@@ -25,7 +26,7 @@ import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
 import { enqueueDoorbell, promoteWorkerDoorbells } from './outbox.ts';
 import { scanTransaction } from './secrets.ts';
-import { readSessionBlind, sessionSourceOf } from './session-sources.ts';
+import { readReportedState, readSessionBlind, sessionSourceOf } from './session-sources.ts';
 import { blockSubject, rowSubject, taskSubject, type BlockSubject } from './subject.ts';
 import type { Store } from '../store/store.ts';
 
@@ -1457,14 +1458,26 @@ async function restartsExhausted(
 }
 
 /**
- * A recipient observed mid-turn is not rung until it stops. A blind source leaves its last health
- * in the snapshot, so a stored `working` holds nothing while its own source is blind.
+ * A recipient observed mid-turn by its smoothed health holds the steps that end or restart a
+ * series: the unanswered end, the queued-ring deadline end and the exhausted-series restart. A
+ * blind source leaves its last health in the snapshot, so a stored `working` holds nothing while
+ * its own source is blind.
  */
 async function recipientHeld(trx: Trx, session: Session, config: Config): Promise<boolean> {
   return (
     recipientBusy(session) &&
     !(await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
   );
+}
+
+/**
+ * A recipient mid-turn by `recipientWorking` is not sent a ring until it stops: a Spur session by
+ * its smoothed health, as `recipientHeld`, a session provider's by the state its latest poll
+ * reported. A blind source holds nothing, as in `recipientHeld`.
+ */
+async function sendHeld(trx: Trx, session: Session, config: Config): Promise<boolean> {
+  const source = sessionSourceOf(config, session.id, session);
+  return (await recipientWorking(trx, session, source)) && !(await readSessionBlind(trx, [source]));
 }
 
 /** Clears the open operator item an exhausted series raised, as `system`. */
@@ -1522,7 +1535,12 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       }
       continue;
     }
-    if (await recipientHeld(trx, session, config)) continue;
+    // The series-ending steps follow `recipientHeld`, the send `sendHeld`; both agree for Spur.
+    // The handover readies the ring for its new recipient, so it runs when either lets the series
+    // go on: with the send for a provider session that stopped working before its health follows.
+    const held = await recipientHeld(trx, session, config);
+    const holdSend = await sendHeld(trx, session, config);
+    if (held && holdSend) continue;
     if (session.id !== recipient) {
       if (lastOutbox !== null) {
         await trx
@@ -1551,12 +1569,14 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
     }
     const subject = await rowSubject(trx, n);
     if (rings >= 3) {
-      await endNotification(trx, n, subject, {
-        session: session.id,
-        reason: UNANSWERED,
-        at,
-        config,
-      });
+      if (!held) {
+        await endNotification(trx, n, subject, {
+          session: session.id,
+          reason: UNANSWERED,
+          at,
+          config,
+        });
+      }
       continue;
     }
     // A ring still in the recipient's Spur queue was never read: hold the next one until the
@@ -1570,7 +1590,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       const pauses = ringPauses(config);
       const deadline =
         Date.parse(n.next_at) + pauses.slice(rings).reduce((sum, pause) => sum + pause, 0);
-      if (at.getTime() >= deadline) {
+      if (!held && at.getTime() >= deadline) {
         await endNotification(trx, n, subject, {
           session: session.id,
           reason: UNANSWERED,
@@ -1580,6 +1600,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       }
       continue;
     }
+    if (holdSend) continue;
     // Each exhausted series raised one item generation; a restarted series rings under it.
     const raised = await trx
       .selectFrom('operator_item')
@@ -1642,6 +1663,18 @@ export function observedFacts(session: Session): SessionFacts | null {
  */
 function recipientBusy(session: Session): boolean {
   return observedFacts(session)?.health === 'working';
+}
+
+/**
+ * Whether the recipient is mid-turn for the hold of a ring's send (`sendHeld`). A Spur session:
+ * `recipientBusy`. A session provider's: the state its latest poll reported, so a ring leaves at
+ * the next poll after it stops working, without waiting for health smoothing; `recipientBusy`
+ * when that poll kept no state.
+ */
+async function recipientWorking(trx: Trx, session: Session, source: string): Promise<boolean> {
+  if (source === SPUR_SOURCE_ID) return recipientBusy(session);
+  const reported = await readReportedState(trx, session);
+  return reported === undefined ? recipientBusy(session) : reported === 'working';
 }
 
 /**
@@ -1753,7 +1786,7 @@ export async function ringStillCurrent(
     .where(courseHold)
     .executeTakeFirst();
   if (held !== undefined) return 'defer';
-  return (await recipientHeld(trx, session, config)) ? 'defer' : 'send';
+  return (await sendHeld(trx, session, config)) ? 'defer' : 'send';
 }
 
 /** The comment of an inbound author ring, named in its `doorbell:comment:<id>:` key. */

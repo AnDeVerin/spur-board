@@ -624,6 +624,47 @@ describe('Spur adapter', () => {
     expect(await health()).toEqual(['error', at(15_000)]);
   });
 
+  it('sends a session provider the state each poll read beside its smoothed health, and Spur none', async () => {
+    let state = 'waiting';
+    const fetcher = (input: RequestInfo | URL) =>
+      Promise.resolve(
+        requestUrl(input).pathname === '/sessions'
+          ? response([{ ...wire, state }])
+          : response({ ...wire, id: 'late-1', state }),
+      );
+    const provider = createSpurAdapter({
+      ...adapterOptions,
+      id: 'sessions:provider',
+      fetch: fetcher,
+    });
+    const spur = createSpurAdapter({ ...adapterOptions, fetch: fetcher });
+
+    for (const adapter of [provider, spur]) await adapter.poll(context(['late-1']));
+    vi.setSystemTime(T0 + 15_000);
+    state = 'working';
+    const second = await provider.poll(context(['late-1']));
+    expect(batchSchema.parse(second)).toEqual(second);
+    const read = second.items.map(
+      (item) =>
+        item.kind === 'session' && [
+          item.facts.id,
+          item.facts.health,
+          item.facts.healthSince,
+          item.reportedState,
+        ],
+    );
+    expect(read).toEqual([
+      [wire.id, 'waiting', at(0), 'working'],
+      ['late-1', 'waiting', at(0), 'working'],
+    ]);
+    const spurItems = (await spur.poll(context(['late-1']))).items;
+    expect(spurItems.map((item) => item.kind === 'session' && item.facts.health)).toEqual([
+      'waiting',
+      'waiting',
+    ]);
+    for (const item of spurItems) expect(item).not.toHaveProperty('reportedState');
+  });
+
   it('rejects an unresolved detail instead of publishing absence', async () => {
     const adapter = createSpurAdapter({
       ...adapterOptions,

@@ -246,15 +246,26 @@ export function twoSources(config: Config) {
         prSourceId(id, REPOS[id]),
         prs.map((facts) => ({ kind: 'pr' as const, facts })),
       ),
-    /** A complete poll of a session source that lists `sessions`. */
+    /**
+     * A complete poll of a session source that lists `sessions`; `reported` gives the named
+     * sessions the state the poll read before smoothing, as a session provider sends it.
+     */
     sessions: (
       source: string,
       sessions: readonly SessionFacts[],
       entities: Parameters<typeof core.observe>[1]['batch']['entities'] = [],
+      reported: Readonly<Record<string, SessionFacts['health']>> = {},
     ) =>
       observe(
         source,
-        sessions.map((facts) => ({ kind: 'session' as const, facts })),
+        sessions.map((facts) => {
+          const reportedState = reported[facts.id];
+          return {
+            kind: 'session' as const,
+            facts,
+            ...(reportedState === undefined ? {} : { reportedState }),
+          };
+        }),
         entities,
       ),
     /** The runner reports the source stale. */
