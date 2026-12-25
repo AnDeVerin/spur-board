@@ -763,16 +763,61 @@ describe('accepted observation', () => {
     };
 
     it.each([
-      { name: 'exact', url: 'https://github.com/o/r/issues/9', linked: true },
-      { name: 'owner case', url: 'https://github.com/O/r/issues/9', linked: true },
-      { name: 'repo case', url: 'https://github.com/o/R/issues/9', linked: true },
-      { name: 'owner and repo case', url: 'https://github.com/O/R/issues/9', linked: true },
-      { name: 'untracked repo', url: 'https://github.com/x/r/issues/9', linked: false },
-    ])('links a board-worker URL in $name to the config-spelled task', async ({ url, linked }) => {
+      { name: 'exact', stored: 'o/r#9', url: 'https://github.com/o/r/issues/9', linked: true },
+      { name: 'owner case', stored: 'o/r#9', url: 'https://github.com/O/r/issues/9', linked: true },
+      { name: 'repo case', stored: 'o/r#9', url: 'https://github.com/o/R/issues/9', linked: true },
+      {
+        name: 'owner and repo case',
+        stored: 'o/r#9',
+        url: 'https://github.com/O/R/issues/9',
+        linked: true,
+      },
+      {
+        name: 'the stored key spelling',
+        stored: 'O/R#9',
+        url: 'https://github.com/O/R/issues/9',
+        linked: true,
+      },
+      {
+        name: 'config case for a key stored in another case',
+        stored: 'O/R#9',
+        url: 'https://github.com/o/r/issues/9',
+        linked: true,
+      },
+      {
+        name: 'an untracked repo',
+        stored: 'o/r#9',
+        url: 'https://github.com/x/r/issues/9',
+        linked: false,
+      },
+    ])('links a board-worker URL in $name to the stored task', async ({ stored, url, linked }) => {
       const { store, core, apply, mutations } = setup(provided);
-      await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+      await apply(mutations.add, { task: stored }, 'operator');
       const links = { 'board-worker': url };
-      await observeSessions(core, 'spur', [{ ...sessionFact('worker-1', links), branch: null }]);
+      const edge = {
+        position: 'cased-link' as SourceCursor,
+        session: 'worker-1',
+        spurProject: 'worker',
+        at: '2026-11-03T12:00:00.000Z',
+        links,
+        dimension: 'health' as const,
+        from: 'working',
+        to: 'rate_limited',
+      };
+      await core.observe('spur', {
+        batch: {
+          source: 'spur',
+          observedAt: at,
+          complete: true,
+          items: [{ kind: 'session', facts: { ...sessionFact('worker-1', links), branch: null } }],
+          entities: [],
+          sessionTransitions: [edge],
+          cursor: edge.position,
+        },
+        effectiveComplete: true,
+        state: { lastCompleteAt: at, gone: [] },
+        outcomes: [],
+      });
       await observeSessions(core, 'sessions:provider', [
         { ...sessionFact('prov-1', links), spurProject: 'remote', branch: null },
       ]);
@@ -786,14 +831,20 @@ describe('accepted observation', () => {
       expect(rows).toEqual(
         linked
           ? [
-              { session_id: 'prov-1', role: 'worker', key: 'o/r#9' },
-              { session_id: 'worker-1', role: 'worker', key: 'o/r#9' },
+              { session_id: 'prov-1', role: 'worker', key: stored },
+              { session_id: 'worker-1', role: 'worker', key: stored },
             ]
           : [],
       );
+      expect(await store.db.selectFrom('task').select('key').execute()).toEqual([{ key: stored }]);
+      const task = await store.db.selectFrom('task').select('id').executeTakeFirstOrThrow();
       expect(
-        await store.db.selectFrom('task').select('key').where('key', '!=', 'o/r#9').execute(),
-      ).toEqual([]);
+        await store.db
+          .selectFrom('event')
+          .select('task_id')
+          .where('kind', '=', 'session_state_changed')
+          .execute(),
+      ).toEqual([{ task_id: linked ? task.id : null }]);
     });
 
     it("ends a not_found session only at its own source, never at another's", async () => {
