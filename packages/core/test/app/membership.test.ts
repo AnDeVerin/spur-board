@@ -611,6 +611,14 @@ it.each<{
     otherSpelling: [undefined],
   },
   {
+    name: 'a short R#9 returns a pre-fix O/R#9',
+    boardConfig: config,
+    seed: 'pre-fix O/R#9',
+    adds: ['R#9'],
+    keys: ['O/R#9'],
+    otherSpelling: [undefined],
+  },
+  {
     name: 'O/R#9 keeps the Done archive of o/r#9 final',
     boardConfig: config,
     seed: 'done',
