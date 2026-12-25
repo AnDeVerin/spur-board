@@ -1,4 +1,4 @@
-/* Every value is a token from tokens.css; no --proposed-* value is needed. */
+/* Every value is a token from tokens.css; nothing here needs a proposed value. */
 
 .board {
   display: flex;
