@@ -2717,45 +2717,124 @@ describe('board doctor without config.yaml', () => {
     'unset SPUR_SESSION',
     'an approved token from the operator',
   ];
+  const sessionSource = 'takes its sessions from this provider (sessionSource';
+  const operator = ['BOARD_TOKEN', 'operator-token-value'] as const;
+  /** A daemon that is starting or stopping is waited for; the address is not to be changed. */
+  const wait = true;
   it.each([
-    ['an operator token', 'BOARD_TOKEN', 'operator-token-value', listenerRules],
-    ['a session', 'SPUR_SESSION', 'session-id-value', listenerRules],
     [
-      'a remote agent credential',
-      'BOARD_TOKEN',
-      remoteAgentCredential,
-      ["the Board's remote agents listener"],
+      'schema 503 starting',
+      { schema: 'starting' },
+      operator,
+      'daemon.available',
+      ['the daemon is still starting: wait until it is ready and rerun board doctor'],
+      false,
     ],
-  ] as const)('fails identity when the daemon refuses %s', async (_name, source, secret, fixes) => {
-    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
-    daemon.state.problem = 'forbidden';
-    const value = await client({ BOARD_DAEMON_URL: daemon.url, [source]: secret });
-    expect(value.exitCode).toBe(1);
-    const identity = value.checks.find((check) => check.id === 'identity');
-    expect(identity).toEqual({
-      id: 'identity',
-      status: 'fail',
-      blocking: true,
-      fix: expect.any(String) as string,
-      present: [source],
-    });
-    for (const fix of fixes) expect(identity?.fix).toContain(fix);
-    expect(value.checks.find((check) => check.id === 'versions')?.status).toBe('pass');
-    expect(value.text).not.toContain(secret);
-    expect(value.errors).not.toContain(secret);
-    expect(value.text).not.toContain(new URL(daemon.url).port);
-  });
-
-  it('tells a daemon that is still starting to be waited for', async () => {
-    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
-    daemon.state.schemaReady = false;
-    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'operator-token' });
-    expect(value.exitCode).toBe(1);
-    expect(value.checks.find((check) => check.id === 'daemon.available')?.fix).toContain(
-      'the daemon is still starting: wait until it is ready and rerun board doctor',
-    );
-    expect(daemon.log).toEqual(['GET /v1/schema']);
-  });
+    [
+      'schema 503 stopping',
+      { schema: 'stopping' },
+      operator,
+      'daemon.available',
+      ['is stopping or restarting: wait for it to come back'],
+      wait,
+    ],
+    [
+      'schema not JSON',
+      { broken: true },
+      operator,
+      'daemon.available',
+      ['did not answer as a Board daemon'],
+      false,
+    ],
+    [
+      'forbidden operator token',
+      { problem: 'forbidden' },
+      operator,
+      'identity',
+      listenerRules,
+      false,
+    ],
+    [
+      'forbidden session',
+      { problem: 'forbidden' },
+      ['SPUR_SESSION', 'session-id-value'],
+      'identity',
+      [...listenerRules, sessionSource],
+      false,
+    ],
+    [
+      'forbidden remote agent credential',
+      { problem: 'forbidden' },
+      ['BOARD_TOKEN', remoteAgentCredential],
+      'identity',
+      ["the Board's remote agents listener", sessionSource],
+      false,
+    ],
+    [
+      'status.get stopping',
+      { problem: 'stopping' },
+      operator,
+      'identity',
+      ['wait until it is ready, then rerun board doctor'],
+      wait,
+    ],
+    [
+      'status.get starting',
+      { problem: 'starting' },
+      operator,
+      'identity',
+      ['wait until it is ready, then rerun board doctor'],
+      wait,
+    ],
+    [
+      'identity_unavailable',
+      { problem: 'identity_unavailable' },
+      operator,
+      'identity',
+      ['could not verify the identity right now'],
+      false,
+    ],
+    [
+      'another refusal',
+      { problem: 'rate_limited' },
+      operator,
+      'identity',
+      ['The daemon did not confirm the identity'],
+      false,
+    ],
+  ] as const)(
+    'picks the %s fix from the daemon answer',
+    async (_name, answer, [source, secret], id, fixes, waits) => {
+      const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+      if ('schema' in answer) {
+        daemon.state.schemaReady = false;
+        daemon.state.schemaProblem = answer.schema;
+      }
+      if ('broken' in answer) daemon.state.brokenSchema = true;
+      if ('problem' in answer) daemon.state.problem = answer.problem;
+      const value = await client({ BOARD_DAEMON_URL: daemon.url, [source]: secret });
+      expect(value.exitCode).toBe(1);
+      const check = value.checks.find((item) => item.id === id);
+      expect(check).toEqual({
+        id,
+        status: 'fail',
+        blocking: true,
+        fix: expect.any(String) as string,
+        ...(id === 'identity' ? { present: [source] } : {}),
+      });
+      for (const fix of fixes) expect(check?.fix).toContain(fix);
+      if (waits) expect(check?.fix).not.toMatch(/correct the address|point it at|Point BOARD/);
+      if (id === 'identity') {
+        expect(value.checks.find((item) => item.id === 'versions')?.status).toBe('pass');
+        expect(daemon.log).toEqual(['GET /v1/schema', 'POST /v1/ops/status.get']);
+      } else {
+        expect(daemon.log).toEqual(['GET /v1/schema']);
+      }
+      expect(value.text).not.toContain(secret);
+      expect(value.errors).not.toContain(secret);
+      expect(value.text).not.toContain(new URL(daemon.url).port);
+    },
+  );
 
   it('fails versions when the catalogs differ and still checks the identity', async () => {
     const daemon = await fakeDaemon({ version: 'f'.repeat(64) });

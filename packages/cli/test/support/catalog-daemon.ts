@@ -26,6 +26,8 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
     instance: initial.instance,
     version: initial.version,
     schemaReady: true,
+    /** The problem `/v1/schema` answers while `schemaReady` is false. */
+    schemaProblem: 'starting' as 'starting' | 'stopping',
     /** `/v1/schema` answers 200 with a body that is not JSON. */
     brokenSchema: false,
     /** Operation ids this daemon does not know, as an older daemon would. */
@@ -62,7 +64,10 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
         if (request.method === 'GET' && request.url === '/v1/schema') {
           if (held) await held;
           if (!state.schemaReady) {
-            const problem = renderHttpProblem({ code: 'starting', requestId: 'req-starting' });
+            const problem = renderHttpProblem({
+              code: state.schemaProblem,
+              requestId: 'req-starting',
+            });
             response.writeHead(problem.status, {
               'content-type': 'application/problem+json',
               ...instanceHeader,

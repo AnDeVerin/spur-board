@@ -28,6 +28,7 @@ import {
   SLACK_OFF_FIX,
   SLACK_PARTLY_FIX,
   slackConfigured,
+  type ErrorCode,
   sortSkillFiles,
   successEnvelopeSchema,
   type Config,
@@ -720,12 +721,46 @@ const UNCONFIRMED_FIX = 'The daemon did not confirm the identity; rerun board do
 const LISTENER_RULES =
   "At the Board's remote agents listener only the session provider's remote agent credential (sbra_...) is accepted: set it in BOARD_TOKEN and unset SPUR_SESSION. At the Board's own API use an approved token from the operator, or run in a live session of a project in the Board's config.";
 
+/** A live session is refused too when its project takes its sessions from another source. */
+const SESSION_SOURCE_RULE =
+  "If the session is live, ask the operator to check that its project takes its sessions from this provider (sessionSource in the Board's config).";
+
 /** The fix for a caller the daemon refused; it names where the caller came from, never its value. */
 function refusedFix(caller: ReturnType<typeof resolveCaller>): string {
-  if (caller.source === 'SPUR_SESSION') return `The daemon refused SPUR_SESSION. ${LISTENER_RULES}`;
+  if (caller.source === 'SPUR_SESSION')
+    return `The daemon refused SPUR_SESSION. ${LISTENER_RULES} ${SESSION_SOURCE_RULE}`;
   if (caller.token !== undefined && isRemoteAgentCredential(caller.token))
-    return "The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener and only while its session is live. Point BOARD_DAEMON_URL at that listener, or ask the operator for a new credential.";
+    return `The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener and only while its session is live. Point BOARD_DAEMON_URL at that listener, or ask the operator for a new credential. ${SESSION_SOURCE_RULE}`;
   return `The daemon refused the token from ${caller.source}. ${LISTENER_RULES}`;
+}
+
+/**
+ * The `daemon.available` fix per error of `GET /v1/schema`. The client reports a 503 `starting`
+ * as `daemon_unavailable`, so that text covers a starting daemon too.
+ */
+const REACH_FIXES: Partial<Record<ErrorCode, string>> = {
+  daemon_unavailable:
+    "Nothing answered at BOARD_DAEMON_URL, or the daemon is still starting: wait until it is ready and rerun board doctor; if nothing answers then, start the tunnel to the Board's port or correct the address.",
+  starting:
+    'The daemon at BOARD_DAEMON_URL is still starting: wait until it is ready, then rerun board doctor.',
+  stopping:
+    'The daemon at BOARD_DAEMON_URL is stopping or restarting: wait for it to come back, then rerun board doctor.',
+};
+const NOT_A_BOARD_FIX =
+  "The service at BOARD_DAEMON_URL did not answer as a Board daemon: point it at the Board's API or its remote agents listener.";
+
+const IDENTITY_WAIT_FIX =
+  'The daemon stopped answering, or is starting or restarting: wait until it is ready, then rerun board doctor.';
+/** The `identity` fix per error of `status.get`, other than `forbidden`. */
+const IDENTITY_FIXES: Partial<Record<ErrorCode, string>> = {
+  daemon_unavailable: IDENTITY_WAIT_FIX,
+  starting: IDENTITY_WAIT_FIX,
+  stopping: IDENTITY_WAIT_FIX,
+  identity_unavailable: 'The daemon could not verify the identity right now; rerun board doctor.',
+};
+
+function fixFor(fixes: Partial<Record<ErrorCode, string>>, error: unknown, fallback: string) {
+  return (error instanceof CliError ? fixes[error.code] : undefined) ?? fallback;
 }
 
 /**
@@ -764,10 +799,7 @@ async function clientChecks(
     try {
       verdict = await compareCatalogs(base);
     } catch (error) {
-      reachFix =
-        error instanceof CliError && error.code === 'daemon_unavailable'
-          ? "Nothing answered at BOARD_DAEMON_URL, or the daemon is still starting: wait until it is ready and rerun board doctor; if nothing answers then, start the tunnel to the Board's port or correct the address."
-          : "The service at BOARD_DAEMON_URL did not answer as a Board daemon: point it at the Board's API or its remote agents listener.";
+      reachFix = fixFor(REACH_FIXES, error, NOT_A_BOARD_FIX);
     }
   }
   let release: string | null = null;
@@ -784,7 +816,7 @@ async function clientChecks(
       const fix =
         error instanceof CliError && error.code === 'forbidden'
           ? refusedFix(caller)
-          : UNCONFIRMED_FIX;
+          : fixFor(IDENTITY_FIXES, error, UNCONFIRMED_FIX);
       identity = { ...result('identity', false, fix), present: [caller.source] };
     }
   }

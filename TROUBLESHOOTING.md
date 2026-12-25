@@ -283,8 +283,10 @@ daemon address, or fix `config.yaml` with `board doctor --offline` and set `http
 Without `config.yaml` ([`config`](#config)) this check reads the daemon's `GET /v1/schema` at
 `BOARD_DAEMON_URL`, which the remote agents listener also serves. A daemon that is still
 starting fails this check as nothing answering does: wait until it is ready and rerun
-`board doctor`; if nothing answers then, the tunnel is down or the address is wrong. A plain-http
-address off this machine fails with no request sent.
+`board doctor`; if nothing answers then, the tunnel is down or the address is wrong. A daemon that
+is stopping or restarting fails it too: wait for it to come back and rerun `board doctor`, without
+changing the address. An answer that is not a Board's means the address points at another
+service. A plain-http address off this machine fails with no request sent.
 
 ### secrets
 
@@ -527,7 +529,12 @@ listener and only while its session is live. Both the listener and the Board's o
 `GET /v1/schema`, so the fix for a refused token or `SPUR_SESSION` states the rule of each: at the
 remote agents listener only the session provider's remote agent credential (`sbra_...`) is
 accepted, in `BOARD_TOKEN` with `SPUR_SESSION` unset; at the Board's own API an approved token or a
-live session of a project in the Board's config. When the daemon cannot be reached, this check
+live session of a project in the Board's config. A live session with a valid credential is
+refused too when its Spur project takes its sessions from another source: the fix for a refused
+remote agent credential or `SPUR_SESSION` asks the operator to check the project's
+`sessionSource` in the Board's config. A daemon that is starting, stopping or restarting fails
+this check with a fix to wait and rerun `board doctor`; `identity_unavailable` means the daemon
+could not verify the caller right now. When the daemon cannot be reached at all, this check
 warns.
 
 ## Refused Spur session
