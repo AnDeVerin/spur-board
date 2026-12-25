@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.4.0](https://github.com/AnDeVerin/spur-board/compare/v2.3.0...v2.4.0) (2026-12-25)
+
+### Features
+
+* **core:** [#1147](https://github.com/AnDeVerin/spur-board/issues/1147) add each project's operatorGithubLogin to board config get; update CLI and MCP clients with the daemon ([#1156](https://github.com/AnDeVerin/spur-board/issues/1156)) ([8a1f17f](https://github.com/AnDeVerin/spur-board/commit/8a1f17f4552e671774e4a83625a67e84ea26471c))
+
 ## [2.3.0](https://github.com/AnDeVerin/spur-board/compare/v2.2.3...v2.3.0) (2026-12-24)
 
 ### Features
