@@ -288,7 +288,7 @@ const submissionViewSchema = z
       .datetime()
       .optional()
       .describe(
-        'Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue: it fails only once a complete PR poll started at or after the bound, and a blind source or a linked PR not yet observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.',
+        'Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit), once a complete PR poll started at or after it. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.',
       ),
   })
   .describe('Latest accepted submission by row order, including pending and voided submissions.');

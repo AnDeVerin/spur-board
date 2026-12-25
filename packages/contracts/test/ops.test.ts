@@ -1549,7 +1549,7 @@ describe('snapshot', () => {
     // absent from an older daemon, and describes when a still-pending submit is overdue. The
     // integration outputs leave it out.
     expect(await catalogVersion(baseline)).toBe(
-      '04357bf4e9bbdd3e665ed40437b0eb2a8aac5a71cab2004e322e068db79486bb',
+      '62436ed99619440793de6a226d6ee81d80083a894b7682dd06dd19e9d1f93db4',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
