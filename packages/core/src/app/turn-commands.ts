@@ -71,7 +71,7 @@ export async function turnVisitTarget(db: Trx, id: string): Promise<readonly Res
  * in shadow mode; otherwise `wrong_id_kind`.
  */
 async function shadowTask(db: Trx, key: string, config: Config): Promise<Task | undefined> {
-  const task = await findTaskByKey(db, storedKey(config, key));
+  const task = await findTaskByKey(db, storedKey(config, key), { typed: key });
   if (task === undefined) return undefined;
   const project = config.projects.find((entry) => entry.id === task.project);
   if (project === undefined || modeOf(project, task.flow) !== 'shadow') {
@@ -499,9 +499,10 @@ export function createTurnMutations(deps: {
    */
   const move: Mutation<'task.move'> = {
     id: 'task.move',
-    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    resolveTargets: (trx, input) =>
+      taskTarget(trx, storedKey(config, input.task), { typed: input.task }),
     async run(trx, input, ctx) {
-      const task = await findTaskByKey(trx, storedKey(config, input.task));
+      const task = await findTaskByKey(trx, storedKey(config, input.task), { typed: input.task });
       if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
       if (task.membership === 'archived') {
         throw new CommandError('task_archived', 'Add the task again before changing it.');

@@ -1,4 +1,10 @@
-import { configSchema, type ActorId, type Config, type OperationId } from '@spur-board/contracts';
+import {
+  configSchema,
+  type ActorId,
+  type ColumnId,
+  type Config,
+  type OperationId,
+} from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import { projectForKey, reviewsProjectForKey, taskUrl } from '../../src/app/board-utils.ts';
 import { storedKey } from '../../src/app/membership.ts';
@@ -139,6 +145,16 @@ const board = (projects: unknown[]) =>
   configSchema.parse({ projects, operator: { slack: 'operator' }, digest: { tz: 'UTC' } });
 const single = board([issues('gh'), jira('web', ['o/web'], false)]);
 const twins = board([issues('gh'), issues('gh2', 'mirror')]);
+/** The `o/r` tracker also reviews its repo's pull requests. */
+const reviewing = board([
+  { ...issues('gh'), flows: { reviews: { mode: 'shadow' } } },
+  jira('web', ['o/web'], false),
+]);
+/** The `o/r` tracker in one project, the reviews of `o/r` in another. */
+const split = board([issues('gh'), jira('rv', ['o/r'], true)]);
+
+/** A task row: its project, its stored key, and `reviews` for a reviews task of a pull request. */
+type Seed = [project: string, key: string, reviews?: 'reviews'];
 
 const clock = { now: () => Date.parse(NOW) };
 const prUrl = (repo: string) => `https://github.com/${repo}/pull/5`;
@@ -150,18 +166,20 @@ const agent = 'agent:worker/worker-1';
  * Tasks in Todo, each with a read ticket, so `board hold --watch comment` reads it in `prepare`,
  * a worker session and its own open pull request, so a shadow submit polls it in `prepare`.
  */
-async function seed(store: Store, rows: [project: string, key: string][]) {
-  for (const [project, key] of rows) {
+async function seed(store: Store, rows: Seed[]) {
+  for (const [project, key, reviews] of rows) {
     const { id } = await store.db
       .insertInto('task')
       .values({
         project,
-        tracker_kind: key.includes('#') ? 'github-issues' : 'jira',
+        tracker_kind: reviews === 'reviews' ? 'pr' : key.includes('#') ? 'github-issues' : 'jira',
         tracker_id: `ticket:${key}`,
         key,
         membership: 'active',
         archive_reason: null,
-        column: 'todo',
+        ...(reviews === 'reviews' ? { flow: 'reviews' as const } : {}),
+        // A reviews column under the stored dev `ColumnId` type, as the dispatcher writes it.
+        column: reviews === 'reviews' ? ('agent-review' as ColumnId) : 'todo',
         shadow_column: null,
         created_at: NOW,
         manual_include: 1,
@@ -278,6 +296,11 @@ const OPS: [name: string, OperationId, (key: string, other: string) => unknown, 
     }),
   ],
   [
+    'link.add session',
+    'link.add',
+    (task) => ({ mode: 'session', task, session: 'worker-2', reason: 'r' }),
+  ],
+  [
     'link.remove',
     'link.remove',
     (task, other) => ({
@@ -312,7 +335,7 @@ const FULL_ONLY = new Set([
 const missCode = (name: string) =>
   name === 'task.order anchor' ? 'order_anchor_invalid' : 'not_found';
 
-const SINGLE: [project: string, key: string][] = [
+const SINGLE: Seed[] = [
   ['gh', 'o/r#9'],
   ['gh', 'o/r#10'],
   ['web', 'WEB-9'],
@@ -321,7 +344,7 @@ const SINGLE: [project: string, key: string][] = [
 
 async function run(
   boardConfig: Config,
-  rows: [project: string, key: string][],
+  rows: Seed[],
   [, id, input, actor]: (typeof OPS)[number],
   key: string,
 ) {
@@ -371,7 +394,7 @@ describe('task key letter case', () => {
   });
 
   it.each(OPS)('%s keeps two stored spellings apart', async (...op) => {
-    const rows: [string, string][] = [
+    const rows: Seed[] = [
       ['gh', 'o/r#9'],
       ['gh', 'O/R#9'],
       ['gh', 'o/r#10'],
@@ -390,16 +413,41 @@ describe('task key letter case', () => {
   });
 
   it.each(OPS)('%s reads a key two projects store as its stored spelling', async (...op) => {
-    const rows: [string, string][] = [
+    const rows: Seed[] = [
       ['gh', 'o/r#9'],
       ['gh2', 'o/r#9'],
       ['gh', 'o/r#10'],
     ];
     const baseline = await run(twins, rows, op, 'o/r#9');
     // A full key two trackers take names no project to link in.
-    if (op[0] !== 'link.add') expect(codeOf(baseline)).not.toBe(missCode(op[0]));
+    if (op[1] !== 'link.add') expect(codeOf(baseline)).not.toBe(missCode(op[0]));
     expect(await run(twins, rows, op, 'O/R#9')).toEqual(baseline);
   });
+
+  // The tracker takes `r#9` as `o/r#9`, which names no task: a short key reaches only what its
+  // exact expansion reaches, never the reviews task of another spelling. An anchor in another
+  // column is refused the same either way, so the anchor row tells nothing here.
+  it.each(OPS.filter(([name]) => !FULL_ONLY.has(name) && name !== 'task.order anchor'))(
+    '%s does not fold a short key into a reviews task',
+    async (...op) => {
+      const rows: Seed[] = [
+        ['gh', 'O/R#9', 'reviews'],
+        ['gh', 'o/r#10'],
+      ];
+      expect(codeOf(await run(reviewing, rows, op, 'r#9'))).toBe(missCode(op[0]));
+    },
+  );
+
+  it.each(OPS.filter(([, id]) => id === 'link.add'))(
+    '%s folds a key only into a tracker task of the project it resolves to',
+    async (...op) => {
+      const rows: Seed[] = [
+        ['rv', 'O/R#9', 'reviews'],
+        ['gh', 'o/r#10'],
+      ];
+      expect(codeOf(await run(split, rows, op, 'o/r#9'))).toBe('not_found');
+    },
+  );
 
   it.each(['task.get', 'task.history'] as const)(
     '%s reads the row of an integration scope the stored spelling reads',

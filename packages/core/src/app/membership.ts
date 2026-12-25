@@ -49,34 +49,49 @@ export function storedKey(config: Config, key: string): string {
     : `${reviews.repo}#${key.split('#')[1] ?? ''}`;
 }
 
-const exactTask = (trx: Trx, key: string, scope?: ReadonlySet<string>) =>
+/** How `findTaskByKey` reads a key. */
+export type KeyLookup = {
+  /** The key as the caller sent it; only a full GitHub key turns on the letter-case fallback. */
+  typed: string;
+  /** Only tasks of these projects. */
+  scope?: ReadonlySet<string> | undefined;
+  /** The fallback only: only a tracker task of this project, the one `canonicalKey` resolved. */
+  tracker?: Config['projects'][number] | undefined;
+};
+
+const tasksOf = (trx: Trx, { scope, tracker }: Omit<KeyLookup, 'typed'>) =>
   trx
     .selectFrom('task')
-    .selectAll()
-    .where('key', '=', key)
     .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
-    .executeTakeFirst();
+    .$if(tracker !== undefined, (query) =>
+      query
+        .where('project', '=', tracker?.id ?? '')
+        .where('tracker_kind', '=', tracker?.tracker.type ?? 'github-issues'),
+    );
 
 /**
- * The task a stored key names; with `scope`, of those projects only. A full GitHub key the exact
- * spelling misses names the task whose stored key differs from it only in letter case, read as
- * that stored key; two such stored spellings name none.
+ * The task a stored key names. When the exact spelling misses and the caller typed a full GitHub
+ * key, it names the task whose stored key differs only in letter case, read as that stored key;
+ * two such stored spellings name none. A short key the caller typed never folds, so it reaches
+ * only what its exact expansion reaches.
  */
-export async function findTaskByKey(trx: Trx, key: string, scope?: ReadonlySet<string>) {
-  const exact = await exactTask(trx, key, scope);
-  const parsed = parseRef(key, 'task');
+export async function findTaskByKey(trx: Trx, key: string, lookup: KeyLookup) {
+  const exact = await tasksOf(trx, { scope: lookup.scope })
+    .selectAll()
+    .where('key', '=', key)
+    .executeTakeFirst();
+  const parsed = parseRef(lookup.typed, 'task');
   const github = parsed.ok && parsed.value.kind === 'task' && parsed.value.form === 'github';
   if (exact !== undefined || !github) return exact;
-  const spellings = await trx
-    .selectFrom('task')
+  const spellings = await tasksOf(trx, lookup)
     .select('key')
     .distinct()
     .where(sql<boolean>`lower(key) = ${key.toLowerCase()}`)
-    .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
     .limit(2)
     .execute();
   const [only] = spellings;
-  return spellings.length === 1 && only !== undefined ? exactTask(trx, only.key, scope) : undefined;
+  if (spellings.length !== 1 || only === undefined) return undefined;
+  return tasksOf(trx, lookup).selectAll().where('key', '=', only.key).executeTakeFirst();
 }
 
 /** The reviews task that holds `key` in any project, compared without case. */
@@ -125,7 +140,7 @@ async function addTarget(
 const REVIEWS_KEY = 'The key names a pull request on the reviews flow, not a tracker ticket.';
 
 async function target(trx: Trx, key: string) {
-  const task = await findTaskByKey(trx, key);
+  const task = await findTaskByKey(trx, key, { typed: key });
   return task === undefined
     ? [{ kind: 'missing' as const }]
     : [
@@ -255,7 +270,7 @@ export function createMembershipMutations(config: Config): {
         return target(trx, input.task);
       },
       async run(trx, input, ctx) {
-        const task = await findTaskByKey(trx, input.task);
+        const task = await findTaskByKey(trx, input.task, { typed: input.task });
         if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
         if (task.membership === 'archived')
           throw new CommandError('task_archived', 'Task is archived.');

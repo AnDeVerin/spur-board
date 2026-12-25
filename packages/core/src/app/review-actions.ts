@@ -37,7 +37,7 @@ export function createReviewActions(deps: {
 
   /** The refusals the operator's actions share, in order: not found, archived, flow, cancelling. */
   async function actionable(trx: Trx, input: string) {
-    const task = await findTaskByKey(trx, storedKey(config, input));
+    const task = await findTaskByKey(trx, storedKey(config, input), { typed: input });
     if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
     const { key } = task;
     if (task.membership === 'archived')
@@ -64,7 +64,8 @@ export function createReviewActions(deps: {
 
   const take: Mutation<'review.take'> = {
     id: 'review.take',
-    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    resolveTargets: (trx, input) =>
+      taskTarget(trx, storedKey(config, input.task), { typed: input.task }),
     async run(trx, input, ctx) {
       const { task, project } = await actionable(trx, input.task);
       const at = new Date(ctx.at);
@@ -100,7 +101,8 @@ export function createReviewActions(deps: {
 
   const round: Mutation<'review.round'> = {
     id: 'review.round',
-    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    resolveTargets: (trx, input) =>
+      taskTarget(trx, storedKey(config, input.task), { typed: input.task }),
     async run(trx, input, ctx) {
       const { task, project } = await actionable(trx, input.task);
       const blind = await blindSources(trx, completeSince);

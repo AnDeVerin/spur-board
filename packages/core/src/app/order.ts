@@ -26,7 +26,7 @@ async function anchorTask(
       throw new CommandError('order_anchor_invalid', `No task has the key ${key}; ${PICK_ANOTHER}`);
     throw error;
   }
-  const anchor = await findTaskByKey(trx, stored, new Set([task.project]));
+  const anchor = await findTaskByKey(trx, stored, { typed: key, scope: new Set([task.project]) });
   if (anchor === undefined)
     throw new CommandError('order_anchor_invalid', `No task has the key ${key}; ${PICK_ANOTHER}`);
   if (anchor.id === task.id)
@@ -56,9 +56,10 @@ export function createOrderMutations(config: Config) {
    */
   const order: Mutation<'task.order'> = {
     id: 'task.order',
-    resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
+    resolveTargets: (trx, input) =>
+      taskTarget(trx, storedKey(config, input.task), { typed: input.task }),
     async run(trx, input, ctx) {
-      const task = await findTaskByKey(trx, storedKey(config, input.task));
+      const task = await findTaskByKey(trx, storedKey(config, input.task), { typed: input.task });
       if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
       if (task.membership === 'archived')
         throw new CommandError('task_archived', 'Add the task again before ordering it.');
