@@ -99,7 +99,8 @@ worker is unlinked. If wrap-up work remains, resume or relink a worker. After an
 end, the next pass opens a new one by the same rule: the Done orchestrator, else a live worker
 still linked to the task. With `projects[].columns[].notify` on `done`, its Spur project gets a
 [column notice](how-board-works-columns.md#column-notices), not a turn, once no live worker is
-linked and the worker's wrap-up turn, if any, is closed.
+linked and the worker's wrap-up turn, if any, is closed. The notice reflects what the Board read when
+it was created: before reusing the worker's slot, the recipient checks the provider's session list.
 
 On a task with no linked PR, its holder closes the wrap-up turn with keyed
 `board submit <turn> --reason <text>`; with a linked PR, submit the PR head the turn
