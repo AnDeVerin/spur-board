@@ -77,6 +77,10 @@ export function StatusBar({
     setOpen(false);
   };
   const version = footerVersion(snapshot.status);
+  const items = indicators(snapshot, formatDataTime);
+  // Below the narrow breakpoint the version hides while the bar has a session provider button,
+  // so the bar stays on one line; the daemon box keeps the version.
+  const provider = items.some((item) => item.service.startsWith('sessions:'));
   // The host dot: none on a failed read, which leaves the last status in place.
   const host = snapshot.readFailed ? null : hostAlert(snapshot.status?.host ?? null);
   const triggerLabel = host === null ? OPEN : `${OPEN}: ${host.text}`;
@@ -99,7 +103,7 @@ export function StatusBar({
           <span className={styles.label}>services</span>
           {host && <StatusDot tone={host.tone} />}
         </button>
-        {indicators(snapshot, formatDataTime).map((item) => (
+        {items.map((item) => (
           <button
             key={item.service}
             className={join(focusRing, styles.service)}
@@ -122,7 +126,7 @@ export function StatusBar({
           value={preference}
           onSelect={onTheme}
         />
-        {version && <span>{version}</span>}
+        {version && <span className={provider ? styles.version : undefined}>{version}</span>}
       </footer>
       <ServicesPanel
         snapshot={snapshot}

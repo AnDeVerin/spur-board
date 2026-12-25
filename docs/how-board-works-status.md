@@ -27,6 +27,7 @@ down; github, github-project, spur and jira take their worst source among the `s
 takes only the `spur` source, and a [session provider](https://github.com/AnDeVerin/spur-board/blob/main/docs/session-providers.md) `sessions:<name>`
 is in `sources` alone,
 failing when blind or a mirror read failed and degraded when never completed, stale, warming up or waiting for the rate budget.
+The web shows each `sessions:<name>` source as its own status bar button and services box in every state.
 `sources[].waitsForBudget` marks each source whose next regular poll the daemon put off for a
 rate limit: its last poll in this daemon run, complete or not, left a GitHub budget under
 `github.reserveRemaining`, failed as throttled, or failed in any other way while the last budget

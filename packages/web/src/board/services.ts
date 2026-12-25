@@ -114,23 +114,20 @@ const extraSessionSources = (status: BoardStatus | undefined) =>
   );
 
 /**
- * The button of each extra session source that is not ok, `term` icon, label `<name>: <word>`.
- * While the daemon does not answer, one that was not ok in the last good status reads `unknown`
- * and one that was ok stays hidden.
+ * The button of each extra session source in the last good status, in every state: `term` icon,
+ * label `<name>: <word>`, `polling` when ok and `unknown` while the daemon does not answer.
  */
 function sessionSourceIndicators(status: BoardStatus | undefined, readFailed: boolean) {
-  return extraSessionSources(status).flatMap((source): Indicator[] => {
-    const own = sourceState(source);
-    if (own.tone === 'ok') return [];
-    const health = readFailed ? UNKNOWN : own;
+  return extraSessionSources(status).map((source): Indicator => {
+    const health = readFailed ? UNKNOWN : sourceState(source);
     const label = `${sessionSourceName(source.source)}: ${health.word}`;
-    return [{ service: source.source, icon: 'term', ...health, label, title: label }];
+    return { service: source.source, icon: 'term', ...health, label, title: label };
   });
 }
 
 /**
  * The status bar buttons in the order daemon, slack when a Slack services row exists, github,
- * spur, one per extra session source that is not ok, then jira when status.get has a jira row or
+ * spur, one per extra session source in config order, then jira when status.get has a jira row or
  * a jira source. Each service takes its tone from its `services[]` row and reads `unknown`
  * without one; all read `unknown` before the first status, and all but the daemon while the
  * daemon does not answer.
@@ -384,7 +381,7 @@ const tail = (source: string) => source.split(':').at(-1) ?? '';
 
 /**
  * The panel boxes: the shared daemon, host, slack when a Slack services row exists, spur and one
- * per extra session source that has a status bar button, then one run per project in the order
+ * per extra session source in config order, then one run per project in the order
  * its sources come, each with one box per GitHub pull request source, GitHub issue source, Jira
  * source and GitHub Project mirror source. A source box takes its word from its own fields. While
  * the daemon does not answer every box but the daemon reads unknown; before the first status
@@ -477,12 +474,10 @@ export function panelBoxes(
     : serviceBox('spur', live ? [] : GONE);
   if (live?.spurUnavailable != null)
     spur.rows = [...spur.rows, { key: live.spurUnavailable, status: 'fail' }];
-  const extras = extraSessionSources(status)
-    .filter((source) => bar.has(source.source))
-    .map((source) => ({
-      ...sourceBox(source, source.source, sessionSourceName(source.source), 'term'),
-      project: null,
-    }));
+  const extras = extraSessionSources(status).map((source) => ({
+    ...sourceBox(source, source.source, sessionSourceName(source.source), 'term'),
+    project: null,
+  }));
   const slack = status?.services.find((row) => row.service === 'slack');
   return [
     serviceBox('daemon', live ? daemonRows(live.daemon, formatTime) : []),

@@ -30,9 +30,9 @@ Opened from the bar or by `?open=services`, the left panel shows boxes from `sta
   `Project <owner/number>`; when its last read failed it reads `failing` (or its blind reason)
   and adds `Failure <code> · <message>` and a note that `ready-for-dev` is frozen. It has no
   status bar button.
-- one box per session provider that has a status bar button, headed by its name, after the spur
-  box and before the project groups, with the same rows as the spur box but no availability
-  line. While the daemon does not answer it reads unknown.
+- one box per session provider, in config order and in every state, headed by its name, after
+  the spur box and before the project groups, with the same rows as the spur box but no
+  availability line. While the daemon does not answer it reads unknown.
 
 When Spur is stale and its latest poll timed out, the Blind row and terminal `board status`
 show the request path, any transitions page number, and the elapsed time and timeout, each in
