@@ -11,7 +11,7 @@ line is new.
 
 ## Kit
 
-Built on the kit of commit `512e975` (`BUILD.json`: `"dirty": false`). Exports used: `Icon`,
+Built on the kit of commit `1238e94` (`BUILD.json`: `"dirty": false`). Exports used: `Icon`,
 `React`, `ReactDOM`, `StatusDot`, `ThemeSwitch`, `focusRing`, `quiet`.
 
 ## Run
