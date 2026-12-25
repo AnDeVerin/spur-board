@@ -453,6 +453,11 @@ describe('board task cards', () => {
       row('ex/repo#8', 'dev', { ...pending, ...linked, prSummary: [prSummary()] }),
       row('ex/repo#9', 'dev', pendingSubmit('2026-11-15T14:01:00.000Z')),
       row('ex/repo#10', 'dev', { ...pending, turn: turn(taken) }),
+      row('ex/repo#11', 'dev', {
+        ...pending,
+        ...linked,
+        prSummary: [prSummary({ state: 'merged' })],
+      }),
     ]);
     mount(d, {}, () => NOW);
     await settle();
@@ -485,6 +490,9 @@ describe('board task cards', () => {
     // An open turn wins over the pending submit.
     expect(card('ex/repo#10').parentElement?.getAttribute('data-turn')).toBe('agent');
     expect(turnRow('ex/repo#10').textContent).not.toContain('submit');
+    // A merged shown PR wins too: no submit line and no submit rail.
+    expect(card('ex/repo#11').parentElement?.getAttribute('data-turn')).toBe('none');
+    expect(card('ex/repo#11').querySelector('[id$="-turn"]')).toBeNull();
   });
 
   it('ages freeze while stale', async () => {

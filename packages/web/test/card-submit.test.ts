@@ -36,6 +36,17 @@ function parsedRow(extra: Record<string, unknown>): BoardRow {
   return parsed;
 }
 
+/**
+ * Row fields of a linked PR in `state`, its head `SHA`, and a pending submit of `submitted`. The
+ * summary carries no head, so a merge on the submitted SHA and one on another SHA read the same
+ * to the card.
+ */
+const shownPr = (state: string, submitted = SHA) => ({
+  links: { ticket: null, prs: [prLink(1)], sessions: [] },
+  prSummary: [prSummary({ state })],
+  submission: submission({ sha: submitted }),
+});
+
 const confirming = {
   kind: 'submit',
   sha: SHA,
@@ -86,6 +97,8 @@ describe('task card submit line', () => {
     ['no submission', { submission: null }],
     ['an absent submission', {}],
     ['an open turn', { submission: submission(), turn: turn() }],
+    ['a shown PR merged at the submitted SHA', shownPr('merged')],
+    ['a shown PR merged at another SHA', shownPr('merged', 'b'.repeat(40))],
   ])('%s adds no line', (_, extra) => {
     const parsed = parsedRow(extra);
     expect(pendingSubmission(parsed)).toBeNull();
@@ -101,5 +114,12 @@ describe('task card submit line', () => {
     const withPr = parsedRow({ ...linked, prSummary: [prSummary()], submission: submission() });
     expect(prStatus(withPr)).toEqual(prStatus(parsedRow({ ...linked, prSummary: [prSummary()] })));
     expect(prStatus(withPr).kind).toBe('cells');
+  });
+
+  it('keeps the summary state through the parse; only a merged shown PR drops the line', () => {
+    const merged = parsedRow(shownPr('merged'));
+    expect(merged.prSummary?.[0]?.state).toBe('merged');
+    expect(prStatus(merged).kind).toBe('cells');
+    expect(submitView(parsedRow(shownPr('closed')), NOW)).toEqual(confirming);
   });
 });

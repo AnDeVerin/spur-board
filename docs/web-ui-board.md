@@ -73,6 +73,6 @@ Columns follow configuration order:
     rail. Past the confirmation window it reads `not confirmed · <age>`, yellow, with a hollow
     yellow dot and dashed yellow rail. The tooltip names the full SHA, the submit time and, once
     overdue, the window's end. The line goes once the submit is confirmed, fails or is
-    superseded; its age stops while the data is stale.
+    superseded; its age stops while the data is stale. A merged shown PR wins: no line, no rail.
 - Unconfigured columns: a trailing count opens a list of task keys, titles and original columns.
   Rows open the task view and keep status order. At zero, both are absent.

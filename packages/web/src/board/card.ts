@@ -156,12 +156,14 @@ type Submission = NonNullable<BoardRow['submission']>;
 
 /**
  * The submit the card waits on: with no open turn, the row's latest submission when it is
- * pending, not voided and from the row's own column; else null.
+ * pending, not voided and from the row's own column; else null. A merged shown PR wins: the
+ * Board may keep the submit pending until the ticket closes, but nothing is left to confirm.
  */
 export function pendingSubmission(row: BoardRow): Submission | null {
   const { submission } = row;
   if (row.turn !== null || submission === undefined || submission === null) return null;
   if (!submission.pending || submission.voided || submission.column !== row.column) return null;
+  if (displayedPr(row)?.summary?.state === 'merged') return null;
   return submission;
 }
 
