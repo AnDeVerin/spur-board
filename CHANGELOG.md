@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.8.0](https://github.com/AnDeVerin/spur-board/compare/v2.7.0...v2.8.0) (2026-12-25)
+
+### Features
+
+* **web:** [#1172](https://github.com/AnDeVerin/spur-board/issues/1172) always show a session provider's button and box ([#1174](https://github.com/AnDeVerin/spur-board/issues/1174)) ([f807ae4](https://github.com/AnDeVerin/spur-board/commit/f807ae4dd419804bc24fd92e1a832d111b776dfd))
+
 ## [2.7.0](https://github.com/AnDeVerin/spur-board/compare/v2.6.2...v2.7.0) (2026-12-25)
 
 ### Features
