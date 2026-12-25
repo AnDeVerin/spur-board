@@ -110,6 +110,22 @@ export function prePushWorkers(value: string | undefined): number | { error: str
   return Number(value);
 }
 
+/**
+ * The top-level describes of the stand file that CI shard 1 runs; shard 2 runs every other test,
+ * so a new describe lands in shard 2. Vitest matches `-t` against the full test name, its parts
+ * joined with ` > `, without the file name.
+ */
+export const STAND_SHARD_1 = ['snapshots', 'each scenario', 'walkthrough scenario'];
+
+/** The `-t` arguments for `STAND_SHARD`: unset runs every stand test. */
+export function standShardArgs(value: string | undefined): string[] | { error: string } {
+  const names = `(${STAND_SHARD_1.join('|')}) > `;
+  if (value === undefined) return [];
+  if (value === '1') return ['-t', `^${names}`];
+  if (value === '2') return ['-t', `^(?!${names})`];
+  return { error: 'STAND_SHARD must be 1 or 2' };
+}
+
 export function packageSmokeCommands(
   mode: 'full' | 'changed' | 'none',
   packageDirs: string[],
@@ -215,7 +231,12 @@ const GENERATED_FILE_TESTS = [
 ];
 const GENERATED_FILE_SOURCES = ['packages/contracts', 'packages/cli'];
 
-export function buildSteps(plan: Plan, prePush: boolean, workers = 2): Step[] {
+export function buildSteps(
+  plan: Plan,
+  prePush: boolean,
+  workers = 2,
+  standArgs: string[] = [],
+): Step[] {
   const noFiles = { skip: 'no files to check' };
   const noPackages = { skip: 'no affected packages' };
   const typeProjects = plan.mode === 'full' ? ['.', ...plan.packageDirs] : plan.packageDirs;
@@ -295,7 +316,10 @@ export function buildSteps(plan: Plan, prePush: boolean, workers = 2): Step[] {
     prePush
       ? { name: 'stand', skip: 'pre-push runs unit tests only' }
       : plan.mode === 'full' || plan.packageDirs.includes('packages/stand')
-        ? { name: 'stand', commands: [{ cmd: bin('vitest'), args: ['run', '--project', 'stand'] }] }
+        ? {
+            name: 'stand',
+            commands: [{ cmd: bin('vitest'), args: ['run', '--project', 'stand', ...standArgs] }],
+          }
         : { name: 'stand', skip: 'packages/stand not affected' },
   ];
 }
@@ -310,6 +334,11 @@ function main(): number {
   const workers = prePush ? prePushWorkers(process.env['VITEST_MAX_WORKERS']) : 2;
   if (typeof workers !== 'number') {
     console.log(`check: ${workers.error}`);
+    return 2;
+  }
+  const standArgs = standShardArgs(process.env['STAND_SHARD']);
+  if ('error' in standArgs) {
+    console.log(`check: ${standArgs.error}`);
     return 2;
   }
   const packageDirs = workspacePackages();
@@ -350,7 +379,7 @@ function main(): number {
   }
   if (plan.mode === 'changed' && !prePush) plan.packageDirs = withDependents(plan.packageDirs);
   console.log(`check: mode ${plan.mode} (${plan.reason})`);
-  const steps = buildSteps(plan, prePush, workers);
+  const steps = buildSteps(plan, prePush, workers, standArgs);
   return runSteps(only === null ? steps : steps.filter((step) => only.has(step.name)));
 }
 

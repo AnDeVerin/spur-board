@@ -194,11 +194,46 @@ describe('jobIdsFromWorkflow', () => {
     expect(workflow).toContain('id-token: write');
     expect(workflow).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN|npm-token:/);
   });
+
+  it('runs stand as two shards per Node version and names the unfinished tests of a cut', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    type StandJob = WorkflowJob & { 'timeout-minutes'?: number; strategy?: { matrix?: unknown } };
+    const stand = (parse(workflow) as { jobs: Record<string, StandJob> }).jobs['stand'];
+    expect(stand?.['timeout-minutes']).toBe(10);
+    expect(stand?.strategy?.matrix).toEqual({ node: [24, 26], shard: [1, 2] });
+    const steps = stand?.steps ?? [];
+    const run = steps.findIndex((step) => step.id === 'stand');
+    expect(steps[run]).toMatchObject({
+      'timeout-minutes': 9,
+      env: {
+        STAND_SHARD: '${{ matrix.shard }}',
+        TEST_PROGRESS_FILE: 'reports/stand-progress.jsonl',
+      },
+      run: 'pnpm check:full --only stand',
+    });
+    expect(steps[run + 1]).toEqual({
+      name: 'Name the unfinished stand tests',
+      if: 'failure() || cancelled()',
+      env: { STAND_OUTCOME: '${{ steps.stand.outcome }}' },
+      run: 'node packages/testkit/src/progress-reporter.ts reports/stand-progress.jsonl',
+    });
+    const upload = steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(upload?.if).toBe('failure() || cancelled()');
+    expect(upload?.with?.['name']).toBe(
+      'junit-stand-node-${{ matrix.node }}-shard-${{ matrix.shard }}',
+    );
+  });
 });
 
 interface WorkflowStep {
+  id?: string;
+  name?: string;
+  if?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, string>;
+  with?: Record<string, string>;
+  'timeout-minutes'?: number;
 }
 
 interface WorkflowJob {

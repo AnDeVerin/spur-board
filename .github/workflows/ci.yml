@@ -232,6 +232,8 @@ jobs:
       fail-fast: false
       matrix:
         node: [24, 26]
+        # STAND_SHARD_1 in scripts/check.ts names the describes of shard 1; shard 2 runs the rest.
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,11 +245,22 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @spur-board/web build
-      - run: pnpm check:full --only stand
-      - if: failure()
+      # Under the job limit, so a slow shard ends this step and the next one still runs.
+      - id: stand
+        timeout-minutes: 9
+        env:
+          STAND_SHARD: ${{ matrix.shard }}
+          TEST_PROGRESS_FILE: reports/stand-progress.jsonl
+        run: pnpm check:full --only stand
+      - name: Name the unfinished stand tests
+        if: failure() || cancelled()
+        env:
+          STAND_OUTCOME: ${{ steps.stand.outcome }}
+        run: node packages/testkit/src/progress-reporter.ts reports/stand-progress.jsonl
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-stand-node-${{ matrix.node }}
+          name: junit-stand-node-${{ matrix.node }}-shard-${{ matrix.shard }}
           path: reports/
           retention-days: 7
 
