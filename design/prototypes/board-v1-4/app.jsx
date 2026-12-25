@@ -96,7 +96,6 @@ function model(fixture) {
   }));
   const hot = state === 'two';
   const host = fixture.host;
-  const bar = [daemon, slack, github, spur, ...terms, jira];
   const shared = [
     { ...daemon, rows: down ? [] : rows(fixture.daemon) },
     {
@@ -117,10 +116,11 @@ function model(fixture) {
     ...terms,
   ];
   const project = fixture.project.boxes.map((box) => {
-    const health = box.icon === 'pr' ? github : jira;
+    const health = box.owner === 'github' ? github : jira;
     const extra = box.points ? [['Points last hour', box.points]] : [];
     return {
-      service: `${box.icon}:${fixture.project.id}`,
+      service: box.source,
+      owner: box.owner,
       icon: box.icon,
       name: box.name,
       tone: health.tone,
@@ -128,6 +128,13 @@ function model(fixture) {
       rows: down ? GONE : rows([...fixture.source.slice(0, 4), ...extra, ['Budget', '—']]),
     };
   });
+  // Each button scrolls to its own box: a shared one by its name, github and jira to their
+  // project box, as the app's scrollTarget picks a box of the button's service.
+  const target = (item) => project.find((box) => box.owner === item.service)?.service;
+  const bar = [daemon, slack, github, spur, ...terms, jira].map((item) => ({
+    ...item,
+    box: target(item) ?? item.service,
+  }));
   return {
     bar,
     shared,
@@ -166,9 +173,7 @@ function Board({ fixture }) {
   const provider = bar.some((item) => item.service.startsWith('sessions:'));
   useEffect(() => {
     if (!open || scroll === null) return;
-    list.current
-      ?.querySelector(`[data-box="${scroll.service}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    list.current?.querySelector(`[data-box="${scroll.box}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [open, scroll]);
   const trigger = alert === null ? 'services' : `services: ${alert.text}`;
   return (
@@ -202,7 +207,7 @@ function Board({ fixture }) {
               title={label}
               onClick={() => {
                 setOpen(true);
-                setScroll((last) => ({ service: item.service, seq: (last?.seq ?? 0) + 1 }));
+                setScroll((last) => ({ box: item.box, seq: (last?.seq ?? 0) + 1 }));
               }}
             >
               <DS.Icon name={item.icon} />

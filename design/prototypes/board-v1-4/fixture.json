@@ -39,8 +39,14 @@
   "project": {
     "id": "demo",
     "boxes": [
-      { "name": "github pull requests", "icon": "pr", "points": "42" },
-      { "name": "jira", "icon": "diamond" }
+      {
+        "source": "github:demo:example/app",
+        "owner": "github",
+        "name": "github pull requests",
+        "icon": "pr",
+        "points": "42"
+      },
+      { "source": "jira:demo", "owner": "jira", "name": "jira", "icon": "diamond" }
     ]
   }
 }
