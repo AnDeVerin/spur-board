@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.6.0](https://github.com/AnDeVerin/spur-board/compare/v2.5.1...v2.6.0) (2026-12-25)
+
+### Features
+
+* **core:** [#1155](https://github.com/AnDeVerin/spur-board/issues/1155) notify a curator when a task is ready to start or done with its worker gone ([#1160](https://github.com/AnDeVerin/spur-board/issues/1160)) ([2386afb](https://github.com/AnDeVerin/spur-board/commit/2386afb64cbc8bd50400301f7069993807a71f45))
+
 ## [2.5.1](https://github.com/AnDeVerin/spur-board/compare/v2.5.0...v2.5.1) (2026-12-25)
 
 ### Bug Fixes
