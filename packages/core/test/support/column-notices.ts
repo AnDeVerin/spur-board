@@ -269,7 +269,6 @@ export function noticeBoard(options: NoticeOptions = {}) {
       mutate('task.move', { mode: 'manual', task: KEY, column, reason: 'by hand' }, actor),
     ack: (actor: ActorId, id: string, revision?: number) =>
       mutate('inbox.ack', { entries: [revision === undefined ? { id } : { id, revision }] }, actor),
-    archive: () => mutate('task.archive', { task: KEY }, 'operator'),
     inbox: async (actor: ActorId) => (await query(registry['inbox.get'], {}, actor)).comments,
     comments: async () => (await query(registry['task.get'], { task: KEY }, 'operator')).comments,
     history: async () =>

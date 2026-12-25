@@ -50,6 +50,41 @@ function columnTasks(trx: Trx, project: string, column: ColumnId): Promise<Row<'
     .execute();
 }
 
+/** Inserts a column notice row once per key; `read` stores it acked, as a seed does. */
+async function insertNotice(
+  trx: Trx,
+  input: {
+    sourceKey: string;
+    taskId: number;
+    role: AddresseeRole;
+    comment: Pick<Row<'comment'>, 'id' | 'revision'> | null;
+    at: string;
+    read: boolean;
+  },
+): Promise<void> {
+  await trx
+    .insertInto('notification')
+    .values({
+      source_key: input.sourceKey,
+      kind: 'notice',
+      task_id: input.taskId,
+      block_id: null,
+      turn_id: null,
+      comment_id: input.comment?.id ?? null,
+      revision: input.comment?.revision ?? null,
+      role: input.role,
+      author_session: null,
+      recipient_session: null,
+      next_at: input.at,
+      last_outbox_id: null,
+      acked_at: input.read ? input.at : null,
+      exhausted_at: null,
+      created_at: input.at,
+    })
+    .onConflict((oc) => oc.column('source_key').doNothing())
+    .execute();
+}
+
 async function hasMarker(trx: Trx, key: string): Promise<boolean> {
   const row = await trx.selectFrom('meta').select('key').where('key', '=', key).executeTakeFirst();
   return row !== undefined;
@@ -70,27 +105,14 @@ export async function syncNoticeColumns(trx: Trx, config: Config, at: Date): Pro
       const notice = activeNotice(config, project, column);
       if (notice !== null && !marked) {
         for (const task of await columnTasks(trx, project.id, column))
-          await trx
-            .insertInto('notification')
-            .values({
-              source_key: noticeKey(task.id, column, task.column_epoch),
-              kind: 'notice',
-              task_id: task.id,
-              block_id: null,
-              turn_id: null,
-              comment_id: null,
-              revision: null,
-              role: noticeRole(notice, column),
-              author_session: null,
-              recipient_session: null,
-              next_at: iso,
-              last_outbox_id: null,
-              acked_at: iso,
-              exhausted_at: null,
-              created_at: iso,
-            })
-            .onConflict((oc) => oc.column('source_key').doNothing())
-            .execute();
+          await insertNotice(trx, {
+            sourceKey: noticeKey(task.id, column, task.column_epoch),
+            taskId: task.id,
+            role: noticeRole(notice, column),
+            comment: null,
+            at: iso,
+            read: true,
+          });
         await trx
           .insertInto('meta')
           .values({ key, value: toJson(z.string(), iso) })
@@ -172,27 +194,14 @@ export async function raiseColumnNotices(
           { actor: 'system', at: iso },
           role,
         );
-        await trx
-          .insertInto('notification')
-          .values({
-            source_key: sourceKey,
-            kind: 'notice',
-            task_id: task.id,
-            block_id: null,
-            turn_id: null,
-            comment_id: comment.id,
-            revision: comment.revision,
-            role,
-            author_session: null,
-            recipient_session: null,
-            next_at: iso,
-            last_outbox_id: null,
-            acked_at: null,
-            exhausted_at: null,
-            created_at: iso,
-          })
-          .onConflict((oc) => oc.column('source_key').doNothing())
-          .execute();
+        await insertNotice(trx, {
+          sourceKey,
+          taskId: task.id,
+          role,
+          comment,
+          at: iso,
+          read: false,
+        });
       }
     }
 }
