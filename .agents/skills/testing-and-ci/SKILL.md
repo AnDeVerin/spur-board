@@ -50,6 +50,10 @@ description: Tests, fakes, clocks, flaky quarantine, checks and CI. Use when you
 
 - For CI triggers, reporters, release permissions and dependency update policy, read
   `references/ci-workflows.md`.
+- CI `stand` legs are `stand (<node>, <shard>)`: shard 1 runs `STAND_SHARD_1` (`scripts/check.ts`),
+  shard 2 the rest. Limits: job 10 min, test step 9 min; keep a leg under 7 min. A cut leg's
+  `Name the unfinished stand tests` step lists its unfinished tests; act on it as
+  `references/red-check.md` says.
 - A red or cancelled check on an open PR, its rerun and the turn meanwhile:
   `references/red-check.md`.
 - Add a new CI job to `ci-ok.needs` and its verdict handling in `scripts/ci.ts`; accepted skips

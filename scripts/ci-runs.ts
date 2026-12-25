@@ -232,26 +232,30 @@ function seconds(job: RunJob): number | null {
 }
 
 /**
- * The wall time of `test (N)` against `stand (N)` for every Node leg where both succeeded, as a
- * markdown table, and a warning per leg where stand took longer.
+ * The wall time of `test (N)` against the slowest stand shard leg `stand (N, k)` for every Node
+ * version where test and every stand leg succeeded, as a markdown table, and a warning per Node
+ * version where that leg took longer than test.
  */
 export function standTiming(jobs: RunJob[]): { summary: string | null; warnings: string[] } {
   const rows: string[] = [];
   const warnings: string[] = [];
   for (const test of jobs) {
     const node = /^test \((\d+)\)$/.exec(test.name)?.[1];
-    const stand = jobs.find((job) => job.name === `stand (${node ?? ''})`);
     const testTime = seconds(test);
-    const standTime = stand === undefined ? null : seconds(stand);
-    if (node === undefined || testTime === null || standTime === null) continue;
-    rows.push(`| ${node} | ${String(testTime)}s | ${String(standTime)}s |`);
+    if (node === undefined || testTime === null) continue;
+    const legs = jobs.filter((job) => /^stand \((\d+)(, \d+)?\)$/.exec(job.name)?.[1] === node);
+    const times = legs.map((leg) => seconds(leg));
+    if (times.length === 0 || times.includes(null)) continue;
+    const standTime = Math.max(...(times as number[]));
+    const slowest = legs[times.indexOf(standTime)]?.name ?? '';
+    rows.push(`| ${node} | ${String(testTime)}s | ${slowest} ${String(standTime)}s |`);
     if (standTime > testTime) {
       warnings.push(
-        `::warning title=stand slower than test::stand (${node}) took ${String(standTime)}s, test (${node}) ${String(testTime)}s`,
+        `::warning title=stand slower than test::${slowest} took ${String(standTime)}s, test (${node}) ${String(testTime)}s`,
       );
     }
   }
   if (rows.length === 0) return { summary: null, warnings };
-  const table = ['| Node | test | stand |', '| --- | --- | --- |', ...rows];
+  const table = ['| Node | test | slowest stand leg |', '| --- | --- | --- |', ...rows];
   return { summary: ['### Test and stand wall time', '', ...table, ''].join('\n'), warnings };
 }

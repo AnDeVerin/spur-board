@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,8 @@ import {
   prePushWorkers,
   pushRanges,
   selectPlan,
+  STAND_SHARD_1,
+  standShardArgs,
 } from './check.ts';
 
 const packageDirs = ['packages/cli', 'packages/daemon'];
@@ -421,6 +424,83 @@ describe('stand step', () => {
       name: 'stand',
       skip: 'pre-push runs unit tests only',
     });
+  });
+
+  it('appends the shard arguments to the stand command', () => {
+    const plan = selectPlan({ full: true, prePush: false, base, changed: [], packageDirs });
+    if ('error' in plan) throw new Error(plan.error);
+    const shard = standShardArgs('1');
+    if ('error' in shard) throw new Error(shard.error);
+    const step = buildSteps(plan, false, 2, shard).at(-1);
+    expect(step && 'commands' in step ? step.commands[0]?.args : undefined).toEqual([
+      'run',
+      '--project',
+      'stand',
+      ...shard,
+    ]);
+  });
+});
+
+describe('stand shards', () => {
+  const patternOf = (value: string): RegExp => {
+    const args = standShardArgs(value);
+    if ('error' in args || args[1] === undefined) throw new Error(`no pattern for ${value}`);
+    return new RegExp(args[1]);
+  };
+
+  it('runs every stand test when STAND_SHARD is unset', () => {
+    expect(standShardArgs(undefined)).toEqual([]);
+  });
+
+  it('gives shard 1 its describes and shard 2 the complement', () => {
+    const names = `(${STAND_SHARD_1.join('|')}) > `;
+    expect(standShardArgs('1')).toEqual(['-t', `^${names}`]);
+    expect(standShardArgs('2')).toEqual(['-t', `^(?!${names})`]);
+  });
+
+  it('rejects any other value', () => {
+    for (const value of ['', '0', '3', ' 1', 'one']) {
+      expect(standShardArgs(value)).toEqual({ error: 'STAND_SHARD must be 1 or 2' });
+    }
+  });
+
+  it('puts each full test name in exactly one shard', () => {
+    const [first, second] = [patternOf('1'), patternOf('2')];
+    const samples = [
+      'snapshots > reaches a state after a restore-reset',
+      'each scenario > seeds',
+      'walkthrough scenario > demo next',
+      'dispatcher scenarios > two session sources > provider blind',
+      'curator scenarios > asks',
+      'a top-level test',
+      'snapshots',
+      'snapshots-x > a',
+      'each scenarios > a',
+    ];
+    const inFirst = samples.filter((name) => first.test(name));
+    expect(inFirst).toEqual(samples.slice(0, 3));
+    for (const name of samples) expect(first.test(name)).not.toBe(second.test(name));
+  });
+
+  it('names only top-level describes of the stand file', () => {
+    const source = readFileSync(
+      new URL('../packages/stand/test/scenarios.integration.test.ts', import.meta.url),
+      'utf8',
+    );
+    for (const name of STAND_SHARD_1) {
+      expect(source.split('\n')).toContain(`describe('${name}', () => {`);
+    }
+  });
+
+  it('exits 2 for an invalid STAND_SHARD before running a step', () => {
+    const result = spawnSync(process.execPath, ['scripts/check.ts', '--full', '--only', 'stand'], {
+      cwd: new URL('..', import.meta.url),
+      env: { ...process.env, STAND_SHARD: '3' },
+      encoding: 'utf8',
+    });
+    expect(result.stdout).toContain('check: STAND_SHARD must be 1 or 2\n');
+    expect(result.stdout).not.toContain('check: stand');
+    expect(result.status).toBe(2);
   });
 });
 

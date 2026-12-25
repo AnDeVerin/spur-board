@@ -19,6 +19,7 @@ Pick the lowest layer that can fail for the bug you guard against. Projects are 
   in both projects.
 - `startup` - `packages/cli/test/startup.test.ts` only.
 - `stand` - `packages/stand/test/scenarios.integration.test.ts` only; `integration` excludes it.
+  CI splits it into two shards by top-level describe (`STAND_SHARD_1`, `scripts/check.ts`).
 - HTTP level - adapters take an injected `fetch` (`packages/adapters/test/spur/spur.test.ts`);
   Slack code runs against the local HTTP and WebSocket fake in
   `packages/gateway-slack/src/testing.ts`.
@@ -77,6 +78,8 @@ of the module, each with its own state, as core's `AsyncLocalStorage` in
 - Before pushing, run the new and affected scenarios with `pnpm stand:scenarios <name>...`
   (`packages/stand/src/run-scenarios.ts`) and name them in the PR's Testing section.
 - Reproduce a bug seen on the live board in a scenario first.
+- A new top-level describe runs in CI stand shard 2. When a shard leg nears 7 min, move a describe
+  into or out of `STAND_SHARD_1` (`scripts/check.ts`).
 
 ## Flaky tests
 

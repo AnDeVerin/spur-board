@@ -14,6 +14,8 @@
 - `pnpm run check --pre-push` (the pre-push hook): changed-file format and lint, types and `unit`
   only.
 - `pnpm check:full --only test`: `unit`, `integration`, `process` and `startup`.
+- `STAND_SHARD=1 pnpm check:full --only stand` runs CI stand shard 1 (`2` for shard 2); unset
+  runs every stand test, another value exits 2 (`standShardArgs`, `scripts/check.ts`).
 - Run `pnpm run check --pre-push` by hand with the ref lines git passes on stdin, one
   `<local ref> <local sha> <remote ref> <remote sha>` per line: the local sha is HEAD, and an
   all-zero remote sha marks a new branch (`parsePushRefs`, `scripts/check.ts`).

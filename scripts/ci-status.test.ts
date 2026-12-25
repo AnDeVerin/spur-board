@@ -315,6 +315,11 @@ describe('reproFor', () => {
   it.each([
     ['test (24)', 'Run pnpm check:full --only test', 'pnpm check:full --only test'],
     [
+      'stand (24, 2)',
+      'Run pnpm check:full --only stand',
+      'STAND_SHARD=2 pnpm check:full --only stand',
+    ],
+    [
       'quality',
       'Run pnpm check:full --only format,lint,types,knip,agents',
       'NODE_OPTIONS=--max-old-space-size=8192 pnpm check:full --only format,lint,types,knip,agents',
