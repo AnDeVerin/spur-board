@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.7.0](https://github.com/AnDeVerin/spur-board/compare/v2.6.2...v2.7.0) (2026-12-25)
+
+### Features
+
+* **core:** [#1167](https://github.com/AnDeVerin/spur-board/issues/1167) show the column notice recipient in config get and columns describe ([#1168](https://github.com/AnDeVerin/spur-board/issues/1168)) ([f126633](https://github.com/AnDeVerin/spur-board/commit/f126633ec3788383fafbf6f51d9f67cf88daf642))
+
 ## [2.6.2](https://github.com/AnDeVerin/spur-board/compare/v2.6.1...v2.6.2) (2026-12-25)
 
 ### Bug Fixes
