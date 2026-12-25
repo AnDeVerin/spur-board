@@ -1,0 +1,46 @@
+{
+  "version": "4.2.0",
+  "lastGood": "14:05",
+  "daemon": [
+    ["Version", "4.2.0"],
+    ["Started", "09:12"],
+    ["Last dispatch", "14:04"]
+  ],
+  "host": {
+    "cpu": 23,
+    "ram": 61,
+    "disk": 38,
+    "free": "41.2 GiB free",
+    "hotDisk": 91,
+    "hotFree": "8.7 GiB free",
+    "alert": "disk / 91% used, 8.7 GiB free"
+  },
+  "slack": [
+    ["Up since", "09:12"],
+    ["Last seen connected", "14:05"]
+  ],
+  "source": [
+    ["Last complete poll", "14:04"],
+    ["Last observation", "14:04"],
+    ["Freshness", "fresh"],
+    ["Warming up", "no"],
+    ["Budget", "—"]
+  ],
+  "providers": [
+    { "name": "provider", "complete": "14:03", "observed": "14:04" },
+    { "name": "relay", "complete": "14:02", "observed": "14:05" }
+  ],
+  "blind": {
+    "word": "blind: auth",
+    "reason": "auth · the provider refused the token",
+    "complete": "13:31",
+    "observed": "14:04"
+  },
+  "project": {
+    "id": "demo",
+    "boxes": [
+      { "name": "github pull requests", "icon": "pr", "points": "42" },
+      { "name": "jira", "icon": "diamond" }
+    ]
+  }
+}

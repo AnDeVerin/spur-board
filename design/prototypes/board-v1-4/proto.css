@@ -1,0 +1,133 @@
+/* Stand-ins of the app's status bar (StatusBar.module.css) and services panel
+   (ServicesPanel.module.css). Tokens only; no proposed values. */
+body {
+  margin: 0;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.board-stand-in {
+  flex: 1;
+  padding: var(--space-6);
+  color: var(--color-text-tertiary);
+}
+
+.bar {
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-statusbar);
+  padding: 0 var(--space-6);
+  border-top: var(--size-hairline) solid var(--color-border-default);
+  background: var(--color-bg-surface);
+  font-size: var(--text-micro);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-bar);
+  color: var(--color-text-tertiary);
+}
+
+.bar-trigger,
+.bar-service {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--size-statusbar);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  white-space: nowrap;
+  color: inherit;
+  cursor: pointer;
+}
+
+.bar-service:hover {
+  color: var(--color-text-primary);
+}
+
+.bar-trigger {
+  color: var(--color-text-secondary);
+}
+
+.bar-trigger:hover,
+.bar-trigger[aria-expanded='true'] {
+  color: var(--color-text-primary);
+}
+
+.bar-spacer {
+  flex: 1;
+}
+
+.panel-list {
+  display: contents;
+}
+
+.panel-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.panel-boxes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.panel-heading {
+  margin: 0;
+  font-size: var(--text-micro);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-bar);
+  overflow-wrap: anywhere;
+}
+
+.box-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-left: auto;
+}
+
+.box-state[data-tone='ok'] {
+  color: var(--color-status-ready);
+}
+
+.box-state[data-tone='warn'] {
+  color: var(--color-status-attention);
+}
+
+.box-state[data-tone='error'] {
+  color: var(--color-status-error);
+}
+
+.box-state[data-tone='unknown'] {
+  color: var(--color-text-tertiary);
+}
+
+/* breakpoints.narrow */
+@media (max-width: 760px) {
+  .bar {
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+  }
+
+  .bar-label {
+    display: none;
+  }
+
+  /* As the app: the version hides only while the bar has a session provider button. */
+  .bar-version.with-provider {
+    display: none;
+  }
+}
