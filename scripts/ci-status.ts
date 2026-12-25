@@ -148,11 +148,16 @@ export function parseFailedLog(text: string): Map<string, Map<string, string[]>>
 /**
  * The local command that reproduces a failed step. Step names in ci.yml are the commands; a
  * `check:full --only` list with `lint` gets the heap its CI step sets in `env`.
+ * A stand shard leg `stand (<node>, <n>)` gets its `STAND_SHARD`.
  */
 export function reproFor(job: string, step: string): string {
   const pnpm = /^Run (pnpm \S.*)$/.exec(step);
   if (pnpm?.[1] !== undefined) {
     const lint = /^pnpm check:full --only \S*\blint\b/.test(pnpm[1]);
+    const shard = /^stand \((\d+), (\d+)\)$/.exec(job)?.[2];
+    if (shard !== undefined && pnpm[1] === 'pnpm check:full --only stand') {
+      return `STAND_SHARD=${shard} ${pnpm[1]}`;
+    }
     return lint ? `NODE_OPTIONS=--max-old-space-size=8192 ${pnpm[1]}` : pnpm[1];
   }
   if (job === 'secrets') return 'GITLEAKS_LOG_OPTS=origin/main..HEAD sh scripts/gitleaks.sh';
