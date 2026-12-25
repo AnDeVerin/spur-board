@@ -32,6 +32,23 @@ export const configViewSchema = z
                       .describe('Named Spur project, or null for automatic routing.'),
                   })
                   .describe('Effective column executor.'),
+                notify: z
+                  .strictObject({
+                    kind: z
+                      .enum(['curator', 'orchestrator'])
+                      .describe('Role of the notice recipient in this board project.'),
+                    name: z.string().min(1).describe('Spur project the column notice rings.'),
+                    active: z
+                      .boolean()
+                      .describe(
+                        'Whether the notice fires: true only while projects[].dispatcher.mode is on.',
+                      ),
+                  })
+                  .nullable()
+                  .optional()
+                  .describe(
+                    'Column notice recipient, apart from the executor; null when the column has no notify; absent only from an older daemon.',
+                  ),
                 group: z
                   .enum(COLUMN_GROUPS)
                   .optional()

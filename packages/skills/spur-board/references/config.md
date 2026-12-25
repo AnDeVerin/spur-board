@@ -2,7 +2,7 @@
 
 ### `board config get`
 
-Purpose: Show effective project columns, executors, Spur bindings, PR author logins and web origins.
+Purpose: Show effective project columns, executors, notice recipients, Spur bindings, PR author logins and web origins.
 Arguments: none.
 Flags: `--project <value>`, `--json`.
 Use when: Read configuration before rendering the Board overview.
@@ -12,7 +12,7 @@ Other errors: `not_found`.
 
 ### `board columns describe`
 
-Purpose: Describe effective column exit rules, returns, executors and escalation.
+Purpose: Describe effective column exit rules, returns, executors, notice recipients and escalation.
 Arguments: none.
 Flags: `--project <value>`, `--json`.
 Use when: Read the project column policy before deciding how to progress work; selected sessions are project-level choices, not task-specific recipients.
