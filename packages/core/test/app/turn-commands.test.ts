@@ -1983,7 +1983,7 @@ describe('task.return', () => {
     expect((await ctx.events()).filter((event) => event.kind === 'doorbell_rung')).toEqual([
       {
         kind: 'doorbell_rung',
-        payload: expect.objectContaining({ doorbell: `N${String(turnNotice.id)}` }),
+        payload: expect.objectContaining({ doorbell: `N${String(turnNotice.id)}` }) as unknown,
       },
     ]);
 

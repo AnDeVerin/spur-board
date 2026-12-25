@@ -2432,6 +2432,106 @@ describe('dispatcher scenarios', () => {
     TIMEOUT,
   );
 
+  it(
+    'session-provider: a return from Review and from Ready to Merge rings the provider worker once, for the turn',
+    async () => {
+      await up();
+      await seed('session-provider');
+      const WAIT = { timeout: 30_000, interval: 250 };
+      /** The block and turn rings prov-1 got at the provider, as `turn T1`, oldest first. */
+      const rings = async () =>
+        (await inspectProvider(current())).sends
+          .filter(({ session, message }) => session === 'prov-1' && message.includes(`${ISSUE} `))
+          .map(({ message }) => /(block|turn) ([BT]\d+)[: ]/.exec(message)?.slice(1).join(' '));
+      const blockRows = async () =>
+        (await doorbellRows(current(), 'prov-1')).filter(({ payload }) =>
+          / block B\d+/.test((JSON.parse(payload) as { text: string }).text),
+        );
+      /** Waits for prov-1's Dev turn other than `seen`. */
+      async function nextDevTurn(seen: string[]): Promise<TurnView> {
+        let turn: TurnView | undefined;
+        await vi.waitFor(async () => {
+          turn = await turnOf('prov-1');
+          expect(turn?.column).toBe('dev');
+          expect(seen).not.toContain(turn?.id);
+        }, WAIT);
+        if (turn === undefined) throw new Error('no Dev turn for prov-1');
+        return turn;
+      }
+      /** Waits for the orchestrator's open Review turn. */
+      async function reviewTurn(): Promise<TurnView> {
+        let turn: TurnView | undefined;
+        await vi.waitFor(async () => {
+          turn = await turnOf(as('orchestrator'));
+          expect(turn?.column).toBe('review');
+        }, WAIT);
+        if (turn === undefined) throw new Error('no Review turn');
+        return turn;
+      }
+      /** Waits until prov-1 got exactly `expected` rings and the outbox has drained. */
+      async function rungOnce(expected: string[]) {
+        await vi.waitFor(async () => {
+          expect(await rings()).toEqual(expected);
+        }, WAIT);
+        await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+        expect(await rings()).toEqual(expected);
+        expect(await blockRows()).toEqual([]);
+      }
+
+      const first = await mustTurn('prov-1');
+      await rungOnce([`turn ${first.id}`]);
+      await ack('prov-1', first.id);
+      await github('create', { seed: { headRefOid: A } });
+      await github('ci-green');
+      await poll();
+      expect((await submit('prov-1', first.id, A)).task.column).toBe('review');
+
+      // The conductor returns Review: the Dev turn and the code block reach prov-1 as one ring.
+      const review = await reviewTurn();
+      await ack(as('orchestrator'), review.id);
+      await sessionOp(
+        as('orchestrator'),
+        'task.return',
+        { turn: review.id, reason: 'Handle the empty list.' },
+        randomUUID(),
+      );
+      const second = await nextDevTurn([first.id]);
+      await rungOnce([`turn ${first.id}`, `turn ${second.id}`]);
+      const inbox = await sessionOp<Inbox & { blocks: { id: string; type: string }[] }>(
+        'prov-1',
+        'inbox.get',
+      );
+      expect(inbox.blocks.map(({ type }) => type)).toEqual(['code']);
+
+      await ack('prov-1', second.id);
+      await github('push', { sha: B });
+      await github('ci-green');
+      await poll();
+      expect((await submit('prov-1', second.id, B)).task.column).toBe('review');
+      const again = await reviewTurn();
+      await ack(as('orchestrator'), again.id);
+      expect((await submit(as('orchestrator'), again.id, B)).task.column).toBe('ready-to-merge');
+
+      // The operator returns Ready to Merge: one ring again.
+      const { turn: merge } = await op<{ turn: TurnView | null }>(current(), 'task.get', {
+        task: ISSUE,
+      });
+      expect(merge).toMatchObject({ column: 'ready-to-merge', addressee: 'operator' });
+      if (merge === null) throw new Error('no Ready to Merge turn');
+      await op(current(), 'inbox.ack', { entries: [{ id: merge.id }] }, randomUUID());
+      await op(
+        current(),
+        'task.return',
+        { turn: merge.id, reason: 'Rebase on main.' },
+        randomUUID(),
+      );
+      const third = await nextDevTurn([first.id, second.id]);
+      await rungOnce([`turn ${first.id}`, `turn ${second.id}`, `turn ${third.id}`]);
+      expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
+    },
+    TIMEOUT,
+  );
+
   it.each(['open', 'closed'] as const)(
     'session-provider: a replacement session gets ring 1 of the exhausted Dev turn (item %s)',
     async (itemState) => {
