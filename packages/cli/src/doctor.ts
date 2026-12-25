@@ -717,22 +717,25 @@ const CLIENT_RETRY_FIX =
   'Reach the daemon at BOARD_DAEMON_URL, then rerun board doctor to complete this check.';
 const UNCONFIRMED_FIX = 'The daemon did not confirm the identity; rerun board doctor.';
 
-/** Both listeners serve `/v1/schema`, so a refusal fix states the rule of each. */
-const LISTENER_RULES =
-  "At the Board's remote agents listener only the session provider's remote agent credential (sbra_...) is accepted: set it in BOARD_TOKEN and unset SPUR_SESSION. At the Board's own API use an approved token from the operator, or run in a live session of a project in the Board's config.";
-
-/** A live session is refused too when its project takes its sessions from another source. */
-const SESSION_SOURCE_RULE =
-  "If the session is live, ask the operator to check that its project takes its sessions from this provider (sessionSource in the Board's config).";
+/**
+ * Both listeners serve `/v1/schema`, so a refusal fix states the rule of each. A live session is
+ * refused too when its project takes its sessions from another source. Each fix stays within
+ * `DOCTOR_FIX_MAX`.
+ */
+const LISTENER_RULE =
+  "At the remote agents listener only the session provider's remote agent credential (sbra_...) is accepted: unset SPUR_SESSION, set BOARD_TOKEN.";
 
 /** The fix for a caller the daemon refused; it names where the caller came from, never its value. */
 function refusedFix(caller: ReturnType<typeof resolveCaller>): string {
   if (caller.source === 'SPUR_SESSION')
-    return `The daemon refused SPUR_SESSION. ${LISTENER_RULES} ${SESSION_SOURCE_RULE}`;
+    return `Refused SPUR_SESSION. ${LISTENER_RULE} At the Board's API: an approved token from the operator; ask them if the project takes its sessions from this provider (sessionSource).`;
   if (caller.token !== undefined && isRemoteAgentCredential(caller.token))
-    return `The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener and only while its session is live. Point BOARD_DAEMON_URL at that listener, or ask the operator for a new credential. ${SESSION_SOURCE_RULE}`;
-  return `The daemon refused the token from ${caller.source}. ${LISTENER_RULES}`;
+    return "The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener while its session is live. Point BOARD_DAEMON_URL there, or ask the operator for a new credential and whether the project takes its sessions from this provider (sessionSource).";
+  return `The daemon refused the token from ${caller.source}. ${LISTENER_RULE} At the Board's API use an approved token from the operator or a live session of a configured project.`;
 }
+
+const BUSY_FIX =
+  'The daemon at BOARD_DAEMON_URL is busy (rate limited): wait a moment, then rerun board doctor.';
 
 /**
  * The `daemon.available` fix per error of `GET /v1/schema`. The client reports a 503 `starting`
@@ -747,7 +750,8 @@ const REACH_FIXES: Partial<Record<ErrorCode, string>> = {
   starting:
     'The daemon at BOARD_DAEMON_URL is still starting: wait until it is ready, then rerun board doctor.',
   outcome_unknown:
-    "The connection to BOARD_DAEMON_URL opened but the answer broke off or was not a Board's: if the daemon is restarting or the tunnel's far end is down, wait and rerun board doctor; if it persists, point it at the Board's API or its remote agents listener.",
+    "The connection to BOARD_DAEMON_URL opened, then the answer broke off or was not a Board's: wait and rerun board doctor; then check the tunnel's far end and ask the operator whether the daemon runs; change BOARD_DAEMON_URL last, only if it points at another service.",
+  rate_limited: BUSY_FIX,
   stopping:
     'The daemon at BOARD_DAEMON_URL is stopping or restarting: wait for it to come back, then rerun board doctor.',
 };
@@ -762,6 +766,7 @@ const IDENTITY_FIXES: Partial<Record<ErrorCode, string>> = {
   starting: IDENTITY_WAIT_FIX,
   stopping: IDENTITY_WAIT_FIX,
   identity_unavailable: 'The daemon could not verify the identity right now; rerun board doctor.',
+  rate_limited: BUSY_FIX,
 };
 
 function fixFor(fixes: Partial<Record<ErrorCode, string>>, error: unknown, fallback: string) {

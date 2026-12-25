@@ -27,7 +27,7 @@ export async function fakeDaemon(initial: { version: string; instance?: string |
     version: initial.version,
     schemaReady: true,
     /** The problem `/v1/schema` answers while `schemaReady` is false. */
-    schemaProblem: 'starting' as 'starting' | 'stopping',
+    schemaProblem: 'starting' as 'starting' | 'stopping' | 'rate_limited',
     /** `/v1/schema` answers 200 with a body that is not JSON. */
     brokenSchema: false,
     /** Operation ids this daemon does not know, as an older daemon would. */

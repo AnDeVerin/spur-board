@@ -4,7 +4,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SLACK_OFF_FIX } from '@spur-board/contracts';
+import { DOCTOR_FIX_MAX, SLACK_OFF_FIX } from '@spur-board/contracts';
 import { runCli, type CliIo } from '../src/cli.ts';
 import type { DoctorCheck, DoctorPorts } from '../src/doctor.ts';
 import { bindLoopback } from '../src/port.ts';
@@ -2719,6 +2719,9 @@ describe('board doctor without config.yaml', () => {
     'an approved token from the operator',
   ];
   const sessionSource = 'takes its sessions from this provider (sessionSource';
+  /** A reachable but unhealthy daemon: wait first, change BOARD_DAEMON_URL only as the last step. */
+  const waitFirst =
+    /wait and rerun board doctor; then check the tunnel's far end and ask the operator whether the daemon runs; change BOARD_DAEMON_URL last/;
   const operator = ['BOARD_TOKEN', 'operator-token-value'] as const;
   /** A daemon that is starting or stopping is waited for; the address is not to be changed. */
   const wait = true;
@@ -2746,8 +2749,16 @@ describe('board doctor without config.yaml', () => {
       { broken: true },
       operator,
       'daemon.available',
-      ["the answer broke off or was not a Board's", 'wait and rerun board doctor'],
+      ["the answer broke off or was not a Board's", waitFirst],
       false,
+    ],
+    [
+      'schema 429 rate_limited',
+      { schema: 'rate_limited' },
+      operator,
+      'daemon.available',
+      ['is busy (rate limited): wait a moment, then rerun board doctor'],
+      wait,
     ],
     // `ssh -L` accepts the connection while the far daemon is down, then drops it.
     [
@@ -2755,7 +2766,7 @@ describe('board doctor without config.yaml', () => {
       { drop: true },
       operator,
       'daemon.available',
-      ["the tunnel's far end is down, wait and rerun board doctor"],
+      ["the answer broke off or was not a Board's", waitFirst],
       false,
     ],
     [
@@ -2807,8 +2818,16 @@ describe('board doctor without config.yaml', () => {
       false,
     ],
     [
-      'another refusal',
+      'status.get rate_limited',
       { problem: 'rate_limited' },
+      operator,
+      'identity',
+      ['is busy (rate limited): wait a moment, then rerun board doctor'],
+      wait,
+    ],
+    [
+      'another refusal',
+      { problem: 'not_found' },
       operator,
       'identity',
       ['The daemon did not confirm the identity'],
@@ -2841,8 +2860,16 @@ describe('board doctor without config.yaml', () => {
         fix: expect.any(String) as string,
         ...(id === 'identity' ? { present: [source] } : {}),
       });
-      for (const fix of fixes) expect(check?.fix).toContain(fix);
-      if (waits) expect(check?.fix).not.toMatch(/correct the address|point it at|Point BOARD/);
+      for (const fix of fixes) {
+        if (typeof fix === 'string') expect(check?.fix).toContain(fix);
+        else expect(check?.fix).toMatch(fix);
+      }
+      expect(check?.fix?.length).toBeLessThanOrEqual(DOCTOR_FIX_MAX);
+      if (waits) {
+        expect(check?.fix).not.toMatch(
+          /correct the address|point it at|Point BOARD|change BOARD_DAEMON_URL|set BOARD_TOKEN|new credential|approved token/,
+        );
+      }
       if (id === 'identity') {
         expect(value.checks.find((item) => item.id === 'versions')?.status).toBe('pass');
         expect(daemon.log).toEqual(['GET /v1/schema', 'POST /v1/ops/status.get']);

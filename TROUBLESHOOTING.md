@@ -288,7 +288,9 @@ is stopping or restarting fails it too: wait for it to come back and rerun `boar
 changing the address. A connection that opens and then breaks off, as the local end of an
 `ssh -L` tunnel does while the far daemon is down or restarting, or an answer that is not a
 Board's, fails with a fix to wait and rerun `board doctor` first: the CLI cannot tell the two
-apart. If it persists, the address points at another service. A plain-http address off this machine fails with no request sent.
+apart. Then check the tunnel's far end and ask the operator whether the daemon runs; change
+`BOARD_DAEMON_URL` last, only if it points at another service. A busy listener answers
+`rate_limited`: wait a moment and rerun `board doctor`. A plain-http address off this machine fails with no request sent.
 
 ### secrets
 
@@ -535,8 +537,9 @@ live session of a project in the Board's config. A live session with a valid cre
 refused too when its Spur project takes its sessions from another source: the fix for a refused
 remote agent credential or `SPUR_SESSION` asks the operator to check the project's
 `sessionSource` in the Board's config. A daemon that is starting, stopping or restarting fails
-this check with a fix to wait and rerun `board doctor`; `identity_unavailable` means the daemon
-could not verify the caller right now. When the daemon cannot be reached at all, this check
+this check with a fix to wait and rerun `board doctor`, as does `rate_limited` when the session
+is over a listener limit; `identity_unavailable` means the daemon could not verify the caller right
+now. When the daemon cannot be reached at all, this check
 warns.
 
 ## Refused Spur session
