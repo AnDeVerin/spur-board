@@ -2692,7 +2692,7 @@ describe('board doctor without config.yaml', () => {
         id: 'daemon.available',
         status: 'fail',
         blocking: true,
-        fix: expect.stringContaining('Nothing answered at BOARD_DAEMON_URL'),
+        fix: expect.stringContaining('Nothing answered at BOARD_DAEMON_URL') as string,
       },
       expect.objectContaining({ id: 'versions', status: 'warning', blocking: false }),
       expect.objectContaining({ id: 'identity', status: 'warning', present: ['BOARD_TOKEN'] }),
@@ -2706,7 +2706,7 @@ describe('board doctor without config.yaml', () => {
       id: 'daemon.available',
       status: 'fail',
       blocking: true,
-      fix: expect.stringContaining('use http: only on a loopback host'),
+      fix: expect.stringContaining('use http: only on a loopback host') as string,
     });
     expect(value.text).not.toContain('192.0.2.1');
   });
@@ -2723,7 +2723,7 @@ describe('board doctor without config.yaml', () => {
       id: 'identity',
       status: 'fail',
       blocking: true,
-      fix: expect.stringContaining(fix),
+      fix: expect.stringContaining(fix) as string,
       present: ['BOARD_TOKEN'],
     });
     expect(value.checks.find((check) => check.id === 'versions')?.status).toBe('pass');
@@ -2740,7 +2740,7 @@ describe('board doctor without config.yaml', () => {
       id: 'versions',
       status: 'fail',
       blocking: true,
-      fix: expect.stringMatching(/^The daemon catalog f{12} differs from this CLI's /),
+      fix: expect.stringMatching(/^The daemon catalog f{12} differs from this CLI's /) as string,
     });
     expect(value.checks.find((check) => check.id === 'identity')).toMatchObject({
       status: 'pass',
@@ -2761,7 +2761,7 @@ describe('board doctor without config.yaml', () => {
       id: 'identity',
       status: 'fail',
       blocking: true,
-      fix: expect.stringContaining(fix),
+      fix: expect.stringContaining(fix) as string,
     });
     expect(daemon.log).toEqual(['GET /v1/schema']);
   });
@@ -2774,7 +2774,7 @@ describe('board doctor without config.yaml', () => {
         id: 'config',
         status: 'fail',
         blocking: true,
-        fix: expect.stringContaining('set BOARD_DAEMON_URL'),
+        fix: expect.stringContaining('set BOARD_DAEMON_URL') as string,
       },
     ]);
     const home = folder();
@@ -2790,7 +2790,7 @@ describe('board doctor without config.yaml', () => {
       expect.objectContaining({
         id: 'config',
         status: 'fail',
-        fix: expect.stringContaining('do not run with --offline'),
+        fix: expect.stringContaining('do not run with --offline') as string,
       }),
     ]);
   });
