@@ -8,6 +8,7 @@ import {
 import { sql } from 'kysely';
 import { archiveTask } from './archive.ts';
 import { emit, type Trx } from './board-utils.ts';
+import { awaitsDoneNotice } from './column-notices.ts';
 import type { WarnSkipped } from '../store/json.ts';
 import { projectSources } from './session-sets.ts';
 import { readTaskSessionSources } from './session-sources.ts';
@@ -75,6 +76,8 @@ export async function reconcileMembership(
         if (session?.ended_at === null) retained = true;
       }
     }
+    // A Done notice still due or unread retains the task, as the weekly archive slot waits for it.
+    if (!retained && (await awaitsDoneNotice(trx, config, task))) retained = true;
     if (retained) {
       if (task.membership !== 'out_of_filter') {
         await trx

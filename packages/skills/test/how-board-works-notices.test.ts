@@ -45,7 +45,7 @@ describe('how the Board works guide: column notices', () => {
         /on `done` once no live worker is linked\s+and the worker's wrap-up turn, if any, is closed/,
         /A notice is not a turn: nothing to submit, no hold, and course checks and cycle limits do\s+not count it/,
         /Leaving the column or an archive withdraws an unread notice; the next visit gets a\s+new one/,
-        /The\s+weekly\s+Done\s+archive\s+skips\s+a\s+task\s+whose\s+`done`\s+notice\s+is\s+not\s+raised\s+or\s+not\s+read\s+yet,\s+and\s+archives\s+it\s+on\s+a\s+later\s+tick\s+once\s+it\s+is\s+read/,
+        /The\s+weekly\s+Done\s+archive,\s+and\s+the\s+archive\s+of\s+a\s+task\s+out\s+of\s+the\s+tracker\s+filter,\s+skip\s+a\s+task\s+whose\s+`done`\s+notice\s+is\s+not\s+raised\s+or\s+not\s+read\s+yet,\s+and\s+archive\s+it\s+on\s+a\s+later\s+pass\s+once\s+it\s+is\s+read/,
         /Enabling\s+`notify`, or a switch of `dispatcher\.mode` to `on` that moves tasks into the column, rings no task\s+already there; its next entry rings/,
       ],
       keys: ['projects[].columns[].notify'],

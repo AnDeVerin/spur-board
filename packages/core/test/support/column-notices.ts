@@ -80,7 +80,7 @@ function noticeConfig(options: NoticeOptions = {}): Config {
   });
 }
 
-function ticketFacts(status: string): TicketFacts {
+function ticketFacts(status: string, inFilter: boolean): TicketFacts {
   return {
     trackerId: TRACKER,
     id: 'node-9',
@@ -90,7 +90,7 @@ function ticketFacts(status: string): TicketFacts {
     assignee: null,
     sprint: null,
     labels: ['board'],
-    inFilter: true,
+    inFilter,
     url: 'https://github.com/o/r/issues/9',
     updatedAt: '2026-11-04T08:00:00.000Z',
   };
@@ -210,7 +210,9 @@ export function noticeBoard(options: NoticeOptions = {}) {
       core = createObservationCore({ store, config, clock });
       ({ registry, apply, query } = build());
     },
-    ticket: (status = 'open') => observe(TRACKER, [{ kind: 'ticket', facts: ticketFacts(status) }]),
+    /** A complete tracker poll of the ticket; `inFilter: false` takes it out of the filter. */
+    ticket: (status = 'open', inFilter = true) =>
+      observe(TRACKER, [{ kind: 'ticket', facts: ticketFacts(status, inFilter) }]),
     github: () => observe(GITHUB, []),
     pr: (state: PrFacts['state']) => observe(GITHUB, [{ kind: 'pr', facts: prFacts(state) }]),
     /** A complete Spur poll listing `sessions`; `complete: false` leaves Spur unobserved. */

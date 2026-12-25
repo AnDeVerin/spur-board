@@ -85,25 +85,49 @@ describe('done column notices', () => {
     expect(await b.notices()).toHaveLength(1);
   });
 
-  it('holds the weekly Done archive until the done notice is raised and read', async () => {
+  // Every automatic archive of a Done task: each `poll` is a pass that archives it when nothing
+  // holds it. The operator's manual archive is not held.
+  it.each([
+    {
+      path: 'the weekly Done archive slot',
+      start: (b: NoticeBoard) => {
+        b.wait(8 * 24 * 60 * 60 * 1000);
+      },
+      poll: async (b: NoticeBoard, sessions: Parameters<NoticeBoard['spur']>[0]) => {
+        await b.github();
+        await b.spur(sessions);
+        await b.tick();
+      },
+    },
+    {
+      path: 'the archive of a task out of the tracker filter',
+      start: () => undefined,
+      poll: async (b: NoticeBoard, sessions: Parameters<NoticeBoard['spur']>[0]) => {
+        // Twice: archiving needs every source complete after the task's last change.
+        for (let round = 0; round < 2; round += 1) {
+          await b.spur(sessions);
+          await b.github();
+          await b.ticket('closed', false);
+          await b.tick();
+        }
+      },
+    },
+  ])('$path waits until the done notice is raised and read', async ({ start, poll }) => {
     const b = await inDone();
     const turn = await wrapUp(b);
     await b.ack(WORKER, `T${String(turn)}`);
     const archived = async () => (await b.task()).membership === 'archived';
-    // The archive slot passes while the worker still wraps up: no notice yet, so no archive.
-    b.wait(8 * 24 * 60 * 60 * 1000);
-    await b.github();
-    await b.spur([LIVE, CURATOR]);
-    await b.tick();
+    start(b);
+    // The worker still wraps up: no notice yet, so no archive.
+    await poll(b, [LIVE, CURATOR]);
     expect(await archived()).toBe(false);
-    await b.spur([ended('worker-1', 'worker'), CURATOR]);
-    await b.github();
-    await b.tick();
+    // The worker ended: the notice is raised, and unread it still holds the archive.
+    await poll(b, [ended('worker-1', 'worker'), CURATOR]);
     const [notice] = await b.notices();
     expect(notice).toMatchObject({ acked_at: null });
     expect(await archived()).toBe(false);
     await b.ack(CUR, `N${String(notice?.id)}`);
-    await b.tick();
+    await poll(b, [ended('worker-1', 'worker'), CURATOR]);
     expect(await archived()).toBe(true);
   });
 
