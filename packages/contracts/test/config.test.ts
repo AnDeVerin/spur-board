@@ -14,6 +14,7 @@ import {
   externalQuietAfterMs,
   configJsonSchema,
   columnOrchestrator,
+  columnNotice,
   columnTurnTimings,
   configSchema,
   defaultAddressee,
@@ -598,6 +599,62 @@ describe('fixtures', () => {
     expect(courseCheckTo('operator')).toBe('operator');
     expect(courseCheckTo('cur')).toBe('cur');
     expect(courseCheckTo('rev-bot')).toBe('rev-bot');
+  });
+
+  it('accepts notify on ready-for-dev and done naming the curator or an orchestrator, unset by default', () => {
+    const config = configSchema.parse(
+      validConfig({
+        spurProjects: [
+          { name: 'cur', role: 'curator' },
+          { name: 'orch', role: 'orchestrator' },
+        ],
+        columns: [
+          ...columns('todo'),
+          { id: 'ready-for-dev', notify: 'cur' },
+          ...columns('dev'),
+          { id: 'done', notify: 'orch' },
+        ],
+      }),
+    );
+    expect(config.projects[0]?.columns.map((c) => c.notify)).toEqual([
+      undefined,
+      'cur',
+      undefined,
+      'orch',
+    ]);
+    expect(columnNotice(config, 'web', 'ready-for-dev')).toEqual({
+      recipient: 'cur',
+      role: 'curator',
+      noRecipientAfterMs: 600_000,
+    });
+    expect(columnNotice(config, 'web', 'done')).toEqual({
+      recipient: 'orch',
+      role: 'orchestrator',
+      noRecipientAfterMs: 600_000,
+    });
+    expect(columnNotice(config, 'web', 'dev')).toBeNull();
+    expect(columnNotice(configSchema.parse(validConfig()), 'web', 'done')).toBeNull();
+    expect(configSchema.parse(validConfig()).projects[0]?.columns[0]).not.toHaveProperty('notify');
+  });
+
+  it('accepts noRecipientAfterMs on a notify column and still refuses quietTurnAfterMs there', () => {
+    const input = (key: string) =>
+      validConfig({
+        spurProjects: [{ name: 'cur', role: 'curator' }],
+        columns: [...columns('todo', 'dev'), { id: 'done', notify: 'cur', [key]: 60_000 }],
+      });
+    const config = configSchema.parse(input('noRecipientAfterMs'));
+    expect(columnNotice(config, 'web', 'done')?.noRecipientAfterMs).toBe(60_000);
+    expect(columnTurnTimings(config, 'web', 'done')).toBeNull();
+    const refused = configSchema.safeParse(input('quietTurnAfterMs'));
+    expect(refused.error?.issues).toHaveLength(1);
+    expect(refused.error?.issues[0]?.path).toEqual([
+      'projects',
+      0,
+      'columns',
+      2,
+      'quietTurnAfterMs',
+    ]);
   });
 
   it('runs the dispatcher in shadow mode by default and accepts on', () => {
@@ -1658,6 +1715,39 @@ describe('invalid configs', () => {
       'projects[0].columns[2].courseCheckTo',
     ],
     [
+      'notify on dev',
+      validConfig({
+        spurProjects: [{ name: 'cur', role: 'curator' }],
+        columns: [...columns('todo'), { id: 'dev', notify: 'cur' }, ...columns('done')],
+      }),
+      'Column "dev" cannot set notify: notify is allowed only on the ready-for-dev and done columns',
+      'projects[0].columns[1].notify',
+    ],
+    [
+      'unknown notify recipient',
+      validConfig({ columns: [...columns('todo', 'dev'), { id: 'done', notify: 'x' }] }),
+      'Unknown notify recipient "x": use a spurProjects name of this project with role curator or orchestrator',
+      'projects[0].columns[2].notify',
+    ],
+    [
+      'notify naming a worker',
+      validConfig({
+        spurProjects: [{ name: 'w', role: 'worker' }],
+        columns: [...columns('todo', 'dev'), { id: 'done', notify: 'w' }],
+      }),
+      'notify recipient "w" has role worker: use a spurProjects name of this project with role curator or orchestrator',
+      'projects[0].columns[2].notify',
+    ],
+    [
+      'notify naming the operator',
+      validConfig({
+        spurProjects: [{ name: 'op', role: 'operator' }],
+        columns: [...columns('todo', 'ready-for-dev', 'dev'), { id: 'done', notify: 'op' }],
+      }),
+      'notify recipient "op" has role operator: use a spurProjects name of this project with role curator or orchestrator',
+      'projects[0].columns[3].notify',
+    ],
+    [
       'zero column cycle limit',
       validConfig({
         columns: [...columns('todo', 'dev'), { id: 'review', cycleLimit: 0 }, ...columns('done')],
@@ -2433,6 +2523,14 @@ describe('invalid configs', () => {
       }),
       'Unknown courseCheckTo "br": use operator or a spurProjects name',
       'projects[0].columns[2].courseCheckTo',
+    ],
+    [
+      'notify naming a board-wide orchestrator',
+      boardWide([br], {
+        columns: [...columns('todo', 'dev', 'review'), { id: 'done', notify: 'br' }],
+      }),
+      'Unknown notify recipient "br": use a spurProjects name of this project with role curator or orchestrator',
+      'projects[0].columns[3].notify',
     ],
   ])('rejects %s', (_name, input, message, path) => {
     const error = errorFor(input);
