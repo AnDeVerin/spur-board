@@ -1235,9 +1235,10 @@ describe('inbound apply', () => {
       });
     }
     expect(replies.map((reply) => reply.private)).toEqual([true, true, true]);
+    // A hint names the key of the task the reply shows; the fake history returns acme/web#42.
     expect(replies.map((reply) => reply.cliHint)).toEqual([
       'board task PROJ-123',
-      'board task history PROJ-123',
+      'board task history acme/web#42',
       'board task PROJ-123 --why',
     ]);
     expect(JSON.stringify(replies[2]?.body)).toContain('Task PROJ-123 is in review.');
