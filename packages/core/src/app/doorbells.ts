@@ -1407,8 +1407,9 @@ function dueNotifications(db: Trx, at: Date) {
 /**
  * Reconciles due notifications in their own transaction. With none due it opens no transaction;
  * a due notification waiting on a working recipient, an unsent ring, a ring still in the
- * recipient's Spur queue or a return's turn ring (`returnTurnHolds`) still opens one. An exhausted series opens one only when its recipient
- * changed (`restartsExhausted`), read here without the write lock.
+ * recipient's Spur queue or a return's turn ring (`returnTurnHolds`) still opens one. An
+ * exhausted series opens one only when its recipient changed (`restartsExhausted`), read here
+ * without the write lock.
  */
 export async function reconcileDueDoorbells(store: Store, config: Config, at: Date): Promise<void> {
   const ringing = await dueNotifications(store.db, at)
@@ -1671,8 +1672,8 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       }
       continue;
     }
-    if (await returnTurnHolds(trx, n, session, config)) continue;
     if (holdSend) continue;
+    if (await returnTurnHolds(trx, n, session, config)) continue;
     // Each exhausted series raised one item generation; a restarted series rings under it.
     const raised = await trx
       .selectFrom('operator_item')

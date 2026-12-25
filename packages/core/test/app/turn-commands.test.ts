@@ -2031,6 +2031,29 @@ describe('task.return', () => {
     },
   );
 
+  it('a Dev turn ring bound for another session leaves the code block to ring at once', async () => {
+    const { ctx } = await returnedToDev();
+    // Both rows are worker rings; the turn's now resolves to qa-1, a live author session it
+    // prefers, while the block's still resolves to the linked worker-1.
+    await ctx.store.db
+      .updateTable('notification')
+      .set({ author_session: 'qa-1' })
+      .where('kind', '=', 'turn')
+      .where('turn_id', '=', 2)
+      .execute();
+    const ringer = returnRinger(ctx);
+
+    await ringer.tick();
+
+    const id = String((await ringer.blockNotice()).id);
+    expect(await ringer.blockRings()).toEqual([
+      { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
+    ]);
+    expect(
+      ringer.sent.filter((entry) => entry.text.includes('turn T2:')).map(({ session }) => session),
+    ).toEqual(['qa-1']);
+  });
+
   it('a return whose dispatch opened no Dev turn rings the code block at once', async () => {
     const { ctx } = await returnedToDev({ complete: false });
     const ringer = returnRinger(ctx);
