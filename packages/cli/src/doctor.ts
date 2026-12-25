@@ -736,13 +736,18 @@ function refusedFix(caller: ReturnType<typeof resolveCaller>): string {
 
 /**
  * The `daemon.available` fix per error of `GET /v1/schema`. The client reports a 503 `starting`
- * as `daemon_unavailable`, so that text covers a starting daemon too.
+ * as `daemon_unavailable`, so that text covers a starting daemon too; the `starting` row guards a
+ * future client that keeps the code. Behind `ssh -L` the local end accepts the connection while
+ * the far daemon is down, and the client reports the dropped request as `outcome_unknown`, as it
+ * does a body that is not JSON.
  */
 const REACH_FIXES: Partial<Record<ErrorCode, string>> = {
   daemon_unavailable:
     "Nothing answered at BOARD_DAEMON_URL, or the daemon is still starting: wait until it is ready and rerun board doctor; if nothing answers then, start the tunnel to the Board's port or correct the address.",
   starting:
     'The daemon at BOARD_DAEMON_URL is still starting: wait until it is ready, then rerun board doctor.',
+  outcome_unknown:
+    "The connection to BOARD_DAEMON_URL opened but the answer broke off or was not a Board's: if the daemon is restarting or the tunnel's far end is down, wait and rerun board doctor; if it persists, point it at the Board's API or its remote agents listener.",
   stopping:
     'The daemon at BOARD_DAEMON_URL is stopping or restarting: wait for it to come back, then rerun board doctor.',
 };

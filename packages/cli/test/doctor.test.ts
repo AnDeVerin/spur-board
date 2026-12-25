@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -2722,6 +2723,8 @@ describe('board doctor without config.yaml', () => {
   /** A daemon that is starting or stopping is waited for; the address is not to be changed. */
   const wait = true;
   it.each([
+    // The client reports a 503 `starting` as `daemon_unavailable`; the `starting` table rows guard
+    // a future client that keeps the code.
     [
       'schema 503 starting',
       { schema: 'starting' },
@@ -2743,7 +2746,16 @@ describe('board doctor without config.yaml', () => {
       { broken: true },
       operator,
       'daemon.available',
-      ['did not answer as a Board daemon'],
+      ["the answer broke off or was not a Board's", 'wait and rerun board doctor'],
+      false,
+    ],
+    // `ssh -L` accepts the connection while the far daemon is down, then drops it.
+    [
+      'connection dropped after connect',
+      { drop: true },
+      operator,
+      'daemon.available',
+      ["the tunnel's far end is down, wait and rerun board doctor"],
       false,
     ],
     [
@@ -2812,7 +2824,14 @@ describe('board doctor without config.yaml', () => {
       }
       if ('broken' in answer) daemon.state.brokenSchema = true;
       if ('problem' in answer) daemon.state.problem = answer.problem;
-      const value = await client({ BOARD_DAEMON_URL: daemon.url, [source]: secret });
+      const dropper = createTcpServer((socket) => socket.destroy());
+      await new Promise<void>((resolve) => dropper.listen(0, '127.0.0.1', resolve));
+      const dropped = dropper.address();
+      if (dropped === null || typeof dropped === 'string') throw new Error('no dropper port');
+      const url = 'drop' in answer ? `http://127.0.0.1:${String(dropped.port)}` : daemon.url;
+      const value = await client({ BOARD_DAEMON_URL: url, [source]: secret }).finally(
+        () => new Promise((resolve) => dropper.close(resolve)),
+      );
       expect(value.exitCode).toBe(1);
       const check = value.checks.find((item) => item.id === id);
       expect(check).toEqual({
@@ -2828,11 +2847,11 @@ describe('board doctor without config.yaml', () => {
         expect(value.checks.find((item) => item.id === 'versions')?.status).toBe('pass');
         expect(daemon.log).toEqual(['GET /v1/schema', 'POST /v1/ops/status.get']);
       } else {
-        expect(daemon.log).toEqual(['GET /v1/schema']);
+        expect(daemon.log).toEqual('drop' in answer ? [] : ['GET /v1/schema']);
       }
       expect(value.text).not.toContain(secret);
       expect(value.errors).not.toContain(secret);
-      expect(value.text).not.toContain(new URL(daemon.url).port);
+      expect(value.text).not.toContain(new URL(url).port);
     },
   );
 

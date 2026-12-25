@@ -285,8 +285,10 @@ Without `config.yaml` ([`config`](#config)) this check reads the daemon's `GET /
 starting fails this check as nothing answering does: wait until it is ready and rerun
 `board doctor`; if nothing answers then, the tunnel is down or the address is wrong. A daemon that
 is stopping or restarting fails it too: wait for it to come back and rerun `board doctor`, without
-changing the address. An answer that is not a Board's means the address points at another
-service. A plain-http address off this machine fails with no request sent.
+changing the address. A connection that opens and then breaks off, as the local end of an
+`ssh -L` tunnel does while the far daemon is down or restarting, or an answer that is not a
+Board's, fails with a fix to wait and rerun `board doctor` first: the CLI cannot tell the two
+apart. If it persists, the address points at another service. A plain-http address off this machine fails with no request sent.
 
 ### secrets
 
