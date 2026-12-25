@@ -2711,25 +2711,50 @@ describe('board doctor without config.yaml', () => {
     expect(value.text).not.toContain('192.0.2.1');
   });
 
+  // Both listeners serve /v1/schema, so a refused token or session is told the rule of each.
+  const listenerRules = [
+    "only the session provider's remote agent credential (sbra_...) is accepted",
+    'unset SPUR_SESSION',
+    'an approved token from the operator',
+  ];
   it.each([
-    ['an operator token', 'operator-token-value', 'ask the operator for an approved token'],
-    ['a remote agent credential', remoteAgentCredential, "the Board's remote agents listener"],
-  ] as const)('fails identity when the daemon refuses %s', async (_name, token, fix) => {
+    ['an operator token', 'BOARD_TOKEN', 'operator-token-value', listenerRules],
+    ['a session', 'SPUR_SESSION', 'session-id-value', listenerRules],
+    [
+      'a remote agent credential',
+      'BOARD_TOKEN',
+      remoteAgentCredential,
+      ["the Board's remote agents listener"],
+    ],
+  ] as const)('fails identity when the daemon refuses %s', async (_name, source, secret, fixes) => {
     const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
     daemon.state.problem = 'forbidden';
-    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: token });
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, [source]: secret });
     expect(value.exitCode).toBe(1);
-    expect(value.checks.find((check) => check.id === 'identity')).toEqual({
+    const identity = value.checks.find((check) => check.id === 'identity');
+    expect(identity).toEqual({
       id: 'identity',
       status: 'fail',
       blocking: true,
-      fix: expect.stringContaining(fix) as string,
-      present: ['BOARD_TOKEN'],
+      fix: expect.any(String) as string,
+      present: [source],
     });
+    for (const fix of fixes) expect(identity?.fix).toContain(fix);
     expect(value.checks.find((check) => check.id === 'versions')?.status).toBe('pass');
-    expect(value.text).not.toContain(token);
-    expect(value.errors).not.toContain(token);
+    expect(value.text).not.toContain(secret);
+    expect(value.errors).not.toContain(secret);
     expect(value.text).not.toContain(new URL(daemon.url).port);
+  });
+
+  it('tells a daemon that is still starting to be waited for', async () => {
+    const daemon = await fakeDaemon({ version: await clientCatalogVersion() });
+    daemon.state.schemaReady = false;
+    const value = await client({ BOARD_DAEMON_URL: daemon.url, BOARD_TOKEN: 'operator-token' });
+    expect(value.exitCode).toBe(1);
+    expect(value.checks.find((check) => check.id === 'daemon.available')?.fix).toContain(
+      'the daemon is still starting: wait until it is ready and rerun board doctor',
+    );
+    expect(daemon.log).toEqual(['GET /v1/schema']);
   });
 
   it('fails versions when the catalogs differ and still checks the identity', async () => {

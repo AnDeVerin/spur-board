@@ -281,9 +281,10 @@ before any request: the CLI does not guess the default port. Set `BOARD_DAEMON_U
 daemon address, or fix `config.yaml` with `board doctor --offline` and set `http.port`.
 
 Without `config.yaml` ([`config`](#config)) this check reads the daemon's `GET /v1/schema` at
-`BOARD_DAEMON_URL`, which the remote agents listener also serves. Nothing answering means the
-tunnel is down or the address is wrong; a plain-http address off this machine fails with no
-request sent.
+`BOARD_DAEMON_URL`, which the remote agents listener also serves. A daemon that is still
+starting fails this check as nothing answering does: wait until it is ready and rerun
+`board doctor`; if nothing answers then, the tunnel is down or the address is wrong. A plain-http
+address off this machine fails with no request sent.
 
 ### secrets
 
@@ -522,8 +523,12 @@ order the CLI picks it: `SPUR_SESSION`, `BOARD_TOKEN`, or `.spur-board/token` fo
 the current folder; the report never shows the value. A failure without a source means no
 credential, or an empty `BOARD_TOKEN`: set `BOARD_TOKEN` to the remote agent credential or an
 approved token. A refused remote agent credential works only at the Board's remote agents
-listener and only while its session is live; a refused `SPUR_SESSION` is accepted only on the
-Board's machine, so unset it elsewhere. When the daemon cannot be reached, this check warns.
+listener and only while its session is live. Both the listener and the Board's own API serve
+`GET /v1/schema`, so the fix for a refused token or `SPUR_SESSION` states the rule of each: at the
+remote agents listener only the session provider's remote agent credential (`sbra_...`) is
+accepted, in `BOARD_TOKEN` with `SPUR_SESSION` unset; at the Board's own API an approved token or a
+live session of a project in the Board's config. When the daemon cannot be reached, this check
+warns.
 
 ## Refused Spur session
 

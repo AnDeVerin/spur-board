@@ -716,13 +716,16 @@ const CLIENT_RETRY_FIX =
   'Reach the daemon at BOARD_DAEMON_URL, then rerun board doctor to complete this check.';
 const UNCONFIRMED_FIX = 'The daemon did not confirm the identity; rerun board doctor.';
 
+/** Both listeners serve `/v1/schema`, so a refusal fix states the rule of each. */
+const LISTENER_RULES =
+  "At the Board's remote agents listener only the session provider's remote agent credential (sbra_...) is accepted: set it in BOARD_TOKEN and unset SPUR_SESSION. At the Board's own API use an approved token from the operator, or run in a live session of a project in the Board's config.";
+
 /** The fix for a caller the daemon refused; it names where the caller came from, never its value. */
 function refusedFix(caller: ReturnType<typeof resolveCaller>): string {
-  if (caller.source === 'SPUR_SESSION')
-    return "The daemon refused SPUR_SESSION: a session is accepted only for a live session of a project in the Board's config. On another machine unset SPUR_SESSION and set BOARD_TOKEN to a remote agent credential or an approved token.";
+  if (caller.source === 'SPUR_SESSION') return `The daemon refused SPUR_SESSION. ${LISTENER_RULES}`;
   if (caller.token !== undefined && isRemoteAgentCredential(caller.token))
     return "The daemon refused the remote agent credential in BOARD_TOKEN: it works only at the Board's remote agents listener and only while its session is live. Point BOARD_DAEMON_URL at that listener, or ask the operator for a new credential.";
-  return `The daemon refused the token from ${caller.source}: ask the operator for an approved token, or run in a session of a project in the Board's config.`;
+  return `The daemon refused the token from ${caller.source}. ${LISTENER_RULES}`;
 }
 
 /**
@@ -744,7 +747,8 @@ async function clientChecks(
     if (error instanceof CliError && error.hint !== undefined) reachFix = error.hint;
   }
   let caller: ReturnType<typeof resolveCaller> | undefined;
-  let identityFix = UNCONFIRMED_FIX;
+  let identityFix =
+    'The CLI could not read the identity on this machine; check the current folder and BOARD_TOKEN, then rerun board doctor.';
   try {
     caller = resolveCaller(env, { cwd: ports.cwd(), home });
   } catch (error) {
@@ -762,7 +766,7 @@ async function clientChecks(
     } catch (error) {
       reachFix =
         error instanceof CliError && error.code === 'daemon_unavailable'
-          ? "Nothing answered at BOARD_DAEMON_URL: start the tunnel to the Board's port or correct the address, then rerun board doctor."
+          ? "Nothing answered at BOARD_DAEMON_URL, or the daemon is still starting: wait until it is ready and rerun board doctor; if nothing answers then, start the tunnel to the Board's port or correct the address."
           : "The service at BOARD_DAEMON_URL did not answer as a Board daemon: point it at the Board's API or its remote agents listener.";
     }
   }
