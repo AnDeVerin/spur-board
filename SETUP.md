@@ -419,7 +419,7 @@ its task, ask questions or comment through the Board. The
 For a GitHub Issues task, a branch name such as `<agent>-12-slug` does not contain the task key,
 and the worker's PR links to the issue only after it exists. Set the label when the worker
 starts. `spur spawn` cannot set links, so make this the worker's first step, with the owner and
-repo spelled as in `tracker.repo`:
+repo of `tracker.repo` in any letter case:
 
 ```sh
 spur slots --session "$SPUR_SESSION" --link board-worker=https://github.com/<owner>/<repo>/issues/<N>
