@@ -899,8 +899,12 @@ async function resolveSessionLabels(trx: Trx, config: Config, links: SessionFact
     role = label === 'board-worker' ? 'worker' : 'other';
     if (key !== undefined) break;
   }
+  const project = key === undefined ? null : projectForKey(config, key);
+  // GitHub owner and repository names ignore letter case; the task key keeps the config spelling.
+  if (key?.includes('#') === true && project?.tracker.type === 'github-issues')
+    key = `${project.tracker.repo}#${key.split('#')[1] ?? ''}`;
   const task =
-    key === undefined || projectForKey(config, key) === null
+    key === undefined || project === null
       ? undefined
       : await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
   return { key, role, task };

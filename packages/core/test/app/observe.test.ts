@@ -762,6 +762,40 @@ describe('accepted observation', () => {
       });
     };
 
+    it.each([
+      { name: 'exact', url: 'https://github.com/o/r/issues/9', linked: true },
+      { name: 'owner case', url: 'https://github.com/O/r/issues/9', linked: true },
+      { name: 'repo case', url: 'https://github.com/o/R/issues/9', linked: true },
+      { name: 'owner and repo case', url: 'https://github.com/O/R/issues/9', linked: true },
+      { name: 'untracked repo', url: 'https://github.com/x/r/issues/9', linked: false },
+    ])('links a board-worker URL in $name to the config-spelled task', async ({ url, linked }) => {
+      const { store, core, apply, mutations } = setup(provided);
+      await apply(mutations.add, { task: 'o/r#9' }, 'operator');
+      const links = { 'board-worker': url };
+      await observeSessions(core, 'spur', [{ ...sessionFact('worker-1', links), branch: null }]);
+      await observeSessions(core, 'sessions:provider', [
+        { ...sessionFact('prov-1', links), spurProject: 'remote', branch: null },
+      ]);
+      const rows = await store.db
+        .selectFrom('link')
+        .innerJoin('task', 'task.id', 'link.task_id')
+        .select(['link.session_id', 'link.role', 'task.key'])
+        .where('link.entity', '=', 'session')
+        .orderBy('link.session_id')
+        .execute();
+      expect(rows).toEqual(
+        linked
+          ? [
+              { session_id: 'prov-1', role: 'worker', key: 'o/r#9' },
+              { session_id: 'worker-1', role: 'worker', key: 'o/r#9' },
+            ]
+          : [],
+      );
+      expect(
+        await store.db.selectFrom('task').select('key').where('key', '!=', 'o/r#9').execute(),
+      ).toEqual([]);
+    });
+
     it("ends a not_found session only at its own source, never at another's", async () => {
       const { store, core } = setup(provided);
       await observeSessions(core, 'spur', [sessionFact('worker-1')]);
