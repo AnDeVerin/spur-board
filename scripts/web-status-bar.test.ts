@@ -10,12 +10,26 @@ const css = readFileSync(
   'utf8',
 ).replace(/\/\*[\s\S]*?\*\//g, '');
 
-it('hides the version with a provider button only below the narrow breakpoint', () => {
-  const parts = css.split('@media (max-width: 760px) {');
-  expect(parts).toHaveLength(2);
-  const [wide = '', narrow = ''] = parts;
-  expect(wide).not.toMatch(/\.version\b/);
-  expect(narrow).toMatch(/\.version\s*\{\s*display:\s*none;\s*\}/);
+/** The body of the one block that `head` opens, up to its matching closing brace. */
+function block(head: string): { body: string; rest: string } {
+  const start = css.indexOf(head);
+  expect(start, head).toBeGreaterThanOrEqual(0);
+  expect(css.indexOf(head, start + 1), head).toBe(-1);
+  const open = start + head.length;
+  let depth = 1;
+  let end = open;
+  for (; end < css.length && depth > 0; end++) {
+    if (css[end] === '{') depth++;
+    if (css[end] === '}') depth--;
+  }
+  expect(depth, `${head} closes`).toBe(0);
+  return { body: css.slice(open, end - 1), rest: css.slice(0, start) + css.slice(end) };
+}
+
+it('hides the version with a provider button only inside the narrow breakpoint', () => {
+  const { body, rest } = block('@media (max-width: 760px) {');
+  expect(body).toMatch(/\.version\s*\{\s*display:\s*none;\s*\}/);
+  expect(rest).not.toMatch(/\.version\b/);
   // A scrolling bar would clip the Theme menu, which opens upward.
   expect(css).not.toMatch(/overflow/);
 });
