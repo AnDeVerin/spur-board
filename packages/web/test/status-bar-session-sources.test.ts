@@ -1,5 +1,6 @@
 // The status bar and services panel for session sources other than Spur: a `term` button and a
-// shared box only while the source is not ok, kept as unknown while the daemon does not answer.
+// shared box for each one in every state, `polling` when ok and unknown while the daemon does not
+// answer. The narrow rule that hides the version is checked in scripts/web-status-bar.test.ts.
 import { browserOperations } from '@spur-board/contracts/browser';
 import { describe, expect, it } from 'vitest';
 import { formatDataTime } from '../src/board/model.ts';
@@ -7,6 +8,7 @@ import { indicators, panelBoxes, scrollTarget } from '../src/board/services.ts';
 import { HEALTHY, PR, polled, service, status } from './board-fixtures.ts';
 
 const PROVIDER = 'sessions:provider';
+const GONE = [{ key: 'Unknown while the daemon does not answer.', note: true }];
 const time = formatDataTime;
 const snap = (value: unknown, readFailed = false) => ({
   status: browserOperations['status.get'].output.parse(value),
@@ -26,8 +28,8 @@ const board = (extra: Record<string, unknown>, ...more: Record<string, unknown>[
   });
 
 describe('session source buttons', () => {
-  it('shows a term button after spur and before jira only while the source is not ok', () => {
-    const items = indicators(snap(board(blind)), time);
+  it('shows a term button after spur and before jira while the source is ok', () => {
+    const items = indicators(snap(board(provider())), time);
     expect(items.map((item) => item.service)).toEqual([
       'daemon',
       'slack',
@@ -39,32 +41,51 @@ describe('session source buttons', () => {
     expect(items[4]).toEqual({
       service: PROVIDER,
       icon: 'term',
-      tone: 'error',
-      word: 'blind: stale',
-      label: 'provider: blind: stale',
-      title: 'provider: blind: stale',
+      tone: 'ok',
+      word: 'polling',
+      label: 'provider: polling',
+      title: 'provider: polling',
     });
-    const warming = provider({ lastCompleteAt: null, warmingUp: true });
-    expect(indicators(snap(board(warming)), time)[4]?.label).toBe('provider: warming up');
-    const never = provider({ lastCompleteAt: null });
-    expect(indicators(snap(board(never)), time)[4]?.label).toBe('provider: never completed');
-    const ok = indicators(snap(board(provider())), time);
-    expect(ok.map((item) => item.service)).not.toContain(PROVIDER);
-    expect(panelBoxes(snap(board(provider())), time).map((box) => box.id)).not.toContain(PROVIDER);
   });
 
-  it('keeps the source order of status.get for several extra sources', () => {
-    const other = polled('sessions:other', { project: null, blindReason: 'auth' });
-    const items = indicators(snap(board(blind, other)), time);
-    expect(items.map((item) => item.label).slice(3, 6)).toEqual([
+  it.each([
+    ['blind: stale', 'error', blind],
+    [
+      'failing',
+      'error',
+      provider({ failure: { code: 'mirror_read_failed', message: 'no answer' } }),
+    ],
+    ['waits for rate budget', 'warn', provider({ waitsForBudget: true })],
+    ['never completed', 'warn', provider({ lastCompleteAt: null })],
+    ['warming up', 'warn', provider({ lastCompleteAt: null, warmingUp: true })],
+    ['stale', 'warn', provider({ stale: true })],
+  ])('words a source that is %s with its own tone', (word, tone, source) => {
+    const item = indicators(snap(board(source)), time)[4];
+    expect(item).toMatchObject({ service: PROVIDER, tone, word, label: `provider: ${word}` });
+    const box = panelBoxes(snap(board(source)), time)[4];
+    expect(box).toMatchObject({ id: PROVIDER, health: { tone, word } });
+  });
+
+  it('keeps the source order of status.get for several extra sources, ok ones included', () => {
+    const relay = polled('sessions:relay', { project: null });
+    const items = indicators(snap(board(provider(), relay)), time);
+    expect(items.map((item) => item.label).slice(3, 7)).toEqual([
       'spur: polling',
+      'provider: polling',
+      'relay: polling',
+      'jira: polling',
+    ]);
+    const boxes = panelBoxes(snap(board(provider(), relay)), time);
+    expect(boxes.map((box) => box.id).slice(3, 6)).toEqual(['spur', PROVIDER, 'sessions:relay']);
+    const mixed = indicators(snap(board(blind, relay)), time);
+    expect(mixed.map((item) => item.label).slice(4, 6)).toEqual([
       'provider: blind: stale',
-      'other: blind: auth',
+      'relay: polling',
     ]);
   });
 
-  it('gives a not-ok source a shared box after spur that its button scrolls to', () => {
-    const boxes = panelBoxes(snap(board(blind)), time);
+  it('gives an ok source a shared box after spur with the spur source rows', () => {
+    const boxes = panelBoxes(snap(board(provider())), time);
     expect(boxes.map((box) => box.id).slice(0, 5)).toEqual([
       'daemon',
       'host',
@@ -77,24 +98,47 @@ describe('session source buttons', () => {
       project: null,
       icon: 'term',
       name: 'provider',
-      health: { tone: 'error', word: 'blind: stale' },
+      health: { tone: 'ok', word: 'polling' },
     });
+    expect(boxes[4]?.rows.map((row) => row.key)).toEqual([
+      'Last complete poll',
+      'Last observation',
+      'Freshness',
+      'Warming up',
+      'Budget',
+    ]);
     expect(scrollTarget(boxes, PROVIDER)).toBe(PROVIDER);
     expect(scrollTarget(boxes, 'spur')).toBe('spur');
   });
 
-  it('reads unknown while the daemon does not answer, only for a source that was not ok', () => {
-    const failed = indicators(snap(board(blind), true), time);
-    expect(failed.find((item) => item.service === PROVIDER)).toMatchObject({
-      label: 'provider: unknown',
-      tone: 'unknown',
+  it('reads unknown while the daemon does not answer, for an ok source too', () => {
+    for (const source of [provider(), blind]) {
+      const failed = snap(board(source), true);
+      expect(indicators(failed, time).find((item) => item.service === PROVIDER)).toMatchObject({
+        label: 'provider: unknown',
+        tone: 'unknown',
+      });
+      const box = panelBoxes(failed, time).find((item) => item.id === PROVIDER);
+      expect(box?.health).toEqual({ tone: 'unknown', word: 'unknown' });
+      expect(box?.rows).toEqual(GONE);
+    }
+  });
+
+  it('shows no provider button or box without a session source or before the first status', () => {
+    const plain = status(undefined, [polled('spur'), polled(PR), polled('jira:a')], {
+      services: [...HEALTHY, service('jira', 'healthy')],
     });
-    const box = panelBoxes(snap(board(blind), true), time).find((item) => item.id === PROVIDER);
-    expect(box?.health).toEqual({ tone: 'unknown', word: 'unknown' });
-    expect(box?.rows).toEqual([{ key: 'Unknown while the daemon does not answer.', note: true }]);
-    const okFailed = snap(board(provider()), true);
-    expect(indicators(okFailed, time).map((item) => item.service)).not.toContain(PROVIDER);
-    expect(panelBoxes(okFailed, time).map((item) => item.id)).not.toContain(PROVIDER);
+    expect(indicators(snap(plain), time).map((item) => item.service)).toEqual([
+      'daemon',
+      'slack',
+      'github',
+      'spur',
+      'jira',
+    ]);
+    expect(panelBoxes(snap(plain), time).some((box) => box.id.startsWith('sessions:'))).toBe(false);
+    const none = { status: undefined, readFailed: false, unreadable: false, update: undefined };
+    const before = indicators({ ...none, lastGoodAt: undefined }, time);
+    expect(before.some((item) => item.service.startsWith('sessions:'))).toBe(false);
   });
 
   it("words a degraded Spur row from Spur's own source, not the provider's", () => {
@@ -112,5 +156,13 @@ describe('session source buttons', () => {
     );
     const spurBox = panelBoxes(snap(degraded), time).find((box) => box.id === 'spur');
     expect(spurBox?.health).toEqual({ tone: 'warn', word: 'stale' });
+    const blindProvider = status(undefined, [blind, polled('spur')], { services: HEALTHY });
+    expect(indicators(snap(blindProvider), time).find((item) => item.service === 'spur')).toEqual(
+      expect.objectContaining({ tone: 'ok', label: 'spur: polling' }),
+    );
+    expect(panelBoxes(snap(blindProvider), time).find((box) => box.id === 'spur')?.health).toEqual({
+      tone: 'ok',
+      word: 'polling',
+    });
   });
 });

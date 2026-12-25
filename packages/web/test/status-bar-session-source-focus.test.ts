@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
-// A session provider's button leaves the bar once the source is ok again. Closing the panel it
-// opened then returns focus to the services trigger, since the opener is gone.
+// A session provider's button and box stay in place when the source turns ok again, so closing
+// the panel it opened returns focus to it; the bar marks the version for the narrow rule only
+// while it has a provider button.
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App.tsx';
+import styles from '../src/board/StatusBar.module.css';
 import {
   daemon,
   envelope,
+  failure,
   HEALTHY,
   hello,
   polled,
@@ -32,6 +35,7 @@ afterEach(() => {
   });
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
   history.replaceState(null, '', '/');
 });
@@ -57,7 +61,7 @@ const button = (name: string) => {
 };
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 
-it('returns focus to the services trigger after the provider button that opened it goes', async () => {
+it('keeps the provider button and box when the source turns ok', async () => {
   const d = daemon();
   const blind = provider({ blindReason: 'stale', stale: true, healthySince: null });
   d.routes['status.get'] = () => Promise.resolve(envelope(board(blind)));
@@ -74,16 +78,51 @@ it('returns focus to the services trigger after the provider button that opened 
     opener.click();
   });
   await settle();
-  expect(dialog()?.querySelector(`[data-box="${PROVIDER}"]`)).not.toBeNull();
+  const before = dialog()?.querySelector(`[data-box="${PROVIDER}"]`);
+  expect(before).not.toBeNull();
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+  const calls = scrolled.mock.calls.length;
   d.routes['status.get'] = () => Promise.resolve(envelope(board(provider())));
   d.send('event: status\ndata: {}\n\n');
   await settle();
-  expect(buttons().some((item) => item.getAttribute('aria-label')?.startsWith('provider'))).toBe(
-    false,
-  );
+  expect(button('provider')).toBe(opener);
+  expect(opener.getAttribute('aria-label')).toBe('provider: polling');
+  const after = dialog()?.querySelector(`[data-box="${PROVIDER}"]`);
+  expect(after).toBe(before);
+  expect(after?.textContent).toContain('polling');
+  expect(scrolled.mock.calls.length).toBe(calls);
   act(() => {
     dialog()?.querySelector<HTMLElement>('[aria-label="Close"]')?.click();
   });
   expect(dialog()).toBeNull();
-  expect(document.activeElement).toBe(button('services'));
+  expect(document.activeElement).toBe(opener);
+});
+
+it('marks the version for the narrow rule only while the bar has a provider button', async () => {
+  const d = daemon();
+  const plain = status(undefined, [polled('spur'), polled(PR)], {
+    services: HEALTHY,
+    transport: [SLACK_UP],
+  });
+  d.routes['status.get'] = () => Promise.resolve(envelope(plain));
+  vi.stubGlobal('fetch', d.fetcher);
+  act(() => {
+    root.render(createElement(App));
+  });
+  d.send(hello);
+  await settle();
+  const version = () => container.querySelector('footer')?.lastElementChild;
+  expect(version()?.textContent).toMatch(/^board /);
+  expect(version()?.hasAttribute('class')).toBe(false);
+  d.routes['status.get'] = () => Promise.resolve(envelope(board(provider())));
+  d.send('event: status\ndata: {}\n\n');
+  await settle();
+  expect(button('provider').getAttribute('aria-label')).toBe('provider: polling');
+  expect(version()?.textContent).toMatch(/^board /);
+  expect(version()?.classList.contains(styles.version ?? 'missing')).toBe(true);
+  d.routes['status.get'] = failure;
+  d.send('event: status\ndata: {}\n\n');
+  await settle();
+  expect(button('provider').getAttribute('aria-label')).toBe('provider: unknown');
+  expect(version()?.classList.contains(styles.version ?? 'missing')).toBe(true);
 });

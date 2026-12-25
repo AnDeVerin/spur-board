@@ -512,8 +512,8 @@ from its health, and only the hold of a ring's send reads it; Spur sessions have
 
 A provider never delays the first-poll readiness that `board update` waits for. `board status`
 lists it in `sources[]`; the `spur` service row and `spurUnavailable` stay about Spur. The web
-shows a status bar button for it while it is not ok ([status bar](web-ui-status.md)), and never
-links its sessions to the Spur UI.
+always shows a status bar button and a services box for it ([status bar](web-ui-status.md)), and
+never links its sessions to the Spur UI.
 
 ## Renaming a source
 
