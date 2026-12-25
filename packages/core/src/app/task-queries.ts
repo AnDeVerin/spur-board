@@ -32,7 +32,7 @@ import { unreadBy, unreadComments } from './comment-readers.ts';
 import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
-import { storedKey } from './membership.ts';
+import { findTaskByKey, storedKey } from './membership.ts';
 import { latestSubmissions } from './submissions.ts';
 import { linkedPrFacts } from './status-views.ts';
 import { inboxCancellations, otherFlowTasks } from './review-rounds.ts';
@@ -103,17 +103,8 @@ export function projectTargets(
     : projects.map((entry) => projectTarget(entry.id));
 }
 
-/** The task with this key; with `scope`, of those projects: two may track one repository. */
-const findTask = (trx: Trx, key: string, scope?: ReadonlySet<string>) =>
-  trx
-    .selectFrom('task')
-    .selectAll()
-    .where('key', '=', key)
-    .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
-    .executeTakeFirst();
-
 async function taskByKey(trx: Trx, key: string, scope?: ReadonlySet<string>) {
-  const task = await findTask(trx, key, scope);
+  const task = await findTaskByKey(trx, key, scope);
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
   return task;
 }
@@ -137,7 +128,7 @@ export function createTaskQueries(deps: {
       key,
     );
   const keyTargets = async (trx: Trx, key: string, scope?: ReadonlySet<string>) => [
-    await authorizationTarget(trx, await findTask(trx, taskKey(key, scope), scope)),
+    await authorizationTarget(trx, await findTaskByKey(trx, taskKey(key, scope), scope)),
   ];
   /**
    * Why the task is where it is, read as the next dispatcher pass will see it: from the column it

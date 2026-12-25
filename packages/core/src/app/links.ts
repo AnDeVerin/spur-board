@@ -7,7 +7,7 @@ import { emit, pastReopenFloor, projectForKey, ticketDone, type Trx } from './bo
 import { taskTarget } from './blocks.ts';
 import { CommandError, type Mutation } from './commands.ts';
 import { rerouteDemotedWorkerTurn } from './turns.ts';
-import { canonicalKey, storedKey } from './membership.ts';
+import { canonicalKey, findTaskByKey, storedKey } from './membership.ts';
 import { tasksWithPr } from './review-rounds.ts';
 import { reviewsTaskLive } from './review-tasks.ts';
 import type { Config, PrPoller } from '@spur-board/contracts';
@@ -168,9 +168,10 @@ async function run(
   config: Config,
   remove: boolean,
 ) {
-  const key = remove ? storedKey(config, input.task) : canonicalKey(config, input.task).key;
-  const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
+  const typed = remove ? storedKey(config, input.task) : canonicalKey(config, input.task).key;
+  const task = await findTaskByKey(trx, typed);
   if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
+  const { key } = task;
   if (task.membership === 'archived') throw new CommandError('task_archived', 'Task is archived.');
   const ticket = input.mode === 'ticket' ? ticketIdentity(config, input.ticket) : null;
   const target = ticket ?? ref(input);
@@ -386,12 +387,7 @@ export function createLinkMutations(
       resolveTargets: (trx, input) => taskTarget(trx, canonicalKey(config, input.task).key),
       async prepare(db, input) {
         if (input.mode !== 'pr') return;
-        const key = canonicalKey(config, input.task).key;
-        const task = await db
-          .selectFrom('task')
-          .selectAll()
-          .where('key', '=', key)
-          .executeTakeFirst();
+        const task = await findTaskByKey(db, canonicalKey(config, input.task).key);
         if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
         if (task.membership === 'archived')
           throw new CommandError('task_archived', 'Task is archived.');

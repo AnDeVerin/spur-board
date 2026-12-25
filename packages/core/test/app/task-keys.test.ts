@@ -1,8 +1,14 @@
-import { configSchema } from '@spur-board/contracts';
+import { configSchema, type ActorId, type Config, type OperationId } from '@spur-board/contracts';
 import { describe, expect, it } from 'vitest';
 import { projectForKey, reviewsProjectForKey, taskUrl } from '../../src/app/board-utils.ts';
 import { storedKey } from '../../src/app/membership.ts';
+import { dispatchOperation } from '../../src/app/operations.ts';
+import { scanTransaction } from '../../src/app/secrets.ts';
+import { decideTokenInTransaction } from '../../src/app/tokens.ts';
+import { CommandError, createOperationRegistry, type Store } from '../../src/index.ts';
 import type { Row } from '../../src/store/schema.ts';
+import { enrollIntegration, NOW } from '../support/integration.ts';
+import { openTempStore } from '../support/store.ts';
 
 // How a task key names a project: tracker forms through `projectForKey`, and the short key of a
 // reviewed repo through `reviewsProjectForKey`, which only `storedKey` falls back to.
@@ -116,5 +122,268 @@ describe('task keys', () => {
     [task({ tracker_kind: 'jira', key: 'WEB-3' }), 'https://jira.example.test/browse/WEB-3'],
   ])('taskUrl of %#', (row, url) => {
     expect(taskUrl(row, config)).toBe(url);
+  });
+});
+
+// Every operation that takes a task key, run through the dispatcher on a fresh store: a full
+// GitHub key in another letter case acts on the stored task, as its stored spelling does.
+
+const issues = (id: string, label = 'board') => ({
+  id,
+  tracker: { type: 'github-issues', repo: 'o/r', label },
+  repos: ['o/r'],
+  operatorGithubLogin: 'operator',
+});
+const board = (projects: unknown[]) =>
+  configSchema.parse({ projects, operator: { slack: 'operator' }, digest: { tz: 'UTC' } });
+const single = board([issues('gh'), jira('web', ['o/web'], false)]);
+const twins = board([issues('gh'), issues('gh2', 'mirror')]);
+
+const clock = { now: () => Date.parse(NOW) };
+const prUrl = (repo: string) => `https://github.com/${repo}/pull/5`;
+const sha = 'a'.repeat(40);
+
+async function seed(store: Store, rows: [project: string, key: string][]) {
+  for (const [project, key] of rows)
+    await store.db
+      .insertInto('task')
+      .values({
+        project,
+        tracker_kind: project === 'web' ? 'jira' : 'github-issues',
+        tracker_id: null,
+        key,
+        membership: 'active',
+        archive_reason: null,
+        column: 'todo',
+        shadow_column: null,
+        created_at: NOW,
+        manual_include: 1,
+        last_change_at: NOW,
+        terminal_at: null,
+        archive_slot_at: null,
+      })
+      .execute();
+}
+
+function storeOf(boardConfig: Config) {
+  const { store } = openTempStore('task-keys-');
+  const registry = createOperationRegistry({
+    config: boardConfig,
+    clock,
+    completeSince: new Map(),
+    prPoller: () => (_source, ref) =>
+      Promise.resolve({
+        ok: true,
+        value: {
+          status: 'ok',
+          facts: {
+            repo: ref.repo,
+            number: ref.number,
+            url: prUrl(ref.repo),
+            title: 'Work',
+            author: 'worker',
+            headSha: sha,
+            headBranch: 'work',
+            state: 'open',
+            draft: false,
+            mergeable: 'mergeable',
+            mergeState: 'clean',
+            requiredChecks: [],
+            checks: [],
+            reviews: [],
+            reviewThreads: [],
+            reviewRequests: [],
+            ticketKeys: [],
+            updatedAt: NOW,
+          },
+          observedAt: NOW,
+        },
+      }),
+  });
+  const deps = { store, config: boardConfig, clock, registry };
+  /** The output, or the code and hint of the refusal. */
+  const outcome = async (
+    id: OperationId,
+    input: unknown,
+    actor: ActorId = 'operator',
+    key = 'k1',
+  ) => {
+    try {
+      return await dispatchOperation(deps, id, input, actor, key);
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      return { code: error.code, hint: error.hint };
+    }
+  };
+  return { store, outcome };
+}
+
+/** Each operation with the key under test and another task of the same project. */
+const OPS: [name: string, OperationId, (key: string, other: string) => unknown][] = [
+  ['task.get', 'task.get', (task) => ({ task })],
+  ['task.history', 'task.history', (task) => ({ task })],
+  ['task.archive', 'task.archive', (task) => ({ task })],
+  [
+    'link.add',
+    'link.add',
+    (task, other) => ({
+      mode: 'pr',
+      task,
+      pr: prUrl(other.includes('/') ? 'o/r' : 'o/web'),
+      reason: 'r',
+    }),
+  ],
+  [
+    'link.remove',
+    'link.remove',
+    (task, other) => ({
+      mode: 'pr',
+      task,
+      pr: prUrl(other.includes('/') ? 'o/r' : 'o/web'),
+      reason: 'r',
+    }),
+  ],
+  ['block.ask', 'block.ask', (task) => ({ task, text: 'Which one?' })],
+  ['comment.add', 'comment.add', (task) => ({ task, text: 'A note' })],
+  ['block.create', 'block.create', (task) => ({ task, type: 'external', reason: 'r' })],
+  ['block.hold', 'block.hold', (task) => ({ task, reason: 'r' })],
+  ['task.submit', 'task.submit', (turn) => ({ turn, sha })],
+  ['review.take', 'review.take', (task) => ({ task, reason: 'r' })],
+  ['review.round', 'review.round', (task) => ({ task })],
+  ['task.move', 'task.move', (task) => ({ mode: 'manual', task, column: 'triage', reason: 'r' })],
+  ['task.order task', 'task.order', (task, other) => ({ mode: 'before', task, anchor: other })],
+  ['task.order anchor', 'task.order', (anchor, other) => ({ mode: 'before', task: other, anchor })],
+];
+/** Operations that take only the full key, so a short key answers `not_found`. */
+const FULL_ONLY = new Set(['task.archive', 'block.ask', 'block.create', 'comment.add']);
+const missCode = (name: string) =>
+  name === 'task.order anchor' ? 'order_anchor_invalid' : 'not_found';
+
+const SINGLE: [project: string, key: string][] = [
+  ['gh', 'o/r#9'],
+  ['gh', 'o/r#10'],
+  ['web', 'WEB-9'],
+  ['web', 'WEB-10'],
+];
+
+async function run(
+  boardConfig: Config,
+  rows: [project: string, key: string][],
+  [, id, input]: (typeof OPS)[number],
+  key: string,
+) {
+  const { outcome, store } = storeOf(boardConfig);
+  await seed(store, rows);
+  try {
+    return await outcome(id, input(key, /^[A-Za-z]+-/.test(key) ? 'WEB-10' : 'o/r#10'));
+  } finally {
+    await store.close();
+  }
+}
+
+/** The key a result names as the one acted on: the anchor of an order, else the task. */
+function actedOn(name: string, result: unknown): unknown {
+  if (typeof result !== 'object' || result === null) return undefined;
+  const { task, next } = result as { task?: unknown; next?: unknown };
+  if (name === 'task.order anchor') return next;
+  return typeof task === 'object' && task !== null && 'key' in task ? task.key : task;
+}
+
+const codeOf = (result: unknown) =>
+  typeof result === 'object' && result !== null && 'code' in result ? result.code : 'ok';
+
+describe('task key letter case', () => {
+  const cases = OPS.flatMap((op) => ['O/R#9', 'o/R#9', 'O/r#9', 'r#9'].map((key) => ({ op, key })));
+  it.each(cases)('$op.0 with $key acts as o/r#9 does', async ({ op, key }) => {
+    const baseline = await run(single, SINGLE, op, 'o/r#9');
+    expect(codeOf(baseline)).not.toBe(missCode(op[0]));
+    const result = await run(single, SINGLE, op, key);
+    if (key === 'r#9' && FULL_ONLY.has(op[0])) expect(codeOf(result)).toBe('not_found');
+    else {
+      expect(result).toEqual(baseline);
+      // The stored spelling contains the short key, never another case of the full key.
+      if (key !== 'r#9') expect(JSON.stringify(result)).not.toContain(key);
+    }
+  });
+
+  it.each(OPS)('%s finds a Jira key as stored only', async (...op) => {
+    const found = await run(single, SINGLE, op, 'WEB-9');
+    expect(codeOf(found)).not.toBe(missCode(op[0]));
+    expect(codeOf(await run(single, SINGLE, op, 'web-9'))).toBe(missCode(op[0]));
+  });
+
+  it.each(OPS)('%s answers a key no task has as before', async (...op) => {
+    for (const key of ['o/r#99', 'x/r#9'])
+      expect(codeOf(await run(single, SINGLE, op, key))).toBe(missCode(op[0]));
+  });
+
+  it.each(OPS)('%s keeps two stored spellings apart', async (...op) => {
+    const rows: [string, string][] = [
+      ['gh', 'o/r#9'],
+      ['gh', 'O/R#9'],
+      ['gh', 'o/r#10'],
+    ];
+    for (const [key, other] of [
+      ['o/r#9', 'O/R#9'],
+      ['O/R#9', 'o/r#9'],
+    ] as const) {
+      const result = await run(single, rows, op, key);
+      expect(codeOf(result)).not.toBe(missCode(op[0]));
+      expect(actedOn(op[0], result) ?? key).toBe(key);
+      // An order result also names the column's other tasks.
+      if (!op[0].startsWith('task.order')) expect(JSON.stringify(result)).not.toContain(other);
+    }
+    expect(codeOf(await run(single, rows, op, 'o/R#9'))).toBe(missCode(op[0]));
+  });
+
+  it.each(OPS)('%s reads a key two projects store as its stored spelling', async (...op) => {
+    const rows: [string, string][] = [
+      ['gh', 'o/r#9'],
+      ['gh2', 'o/r#9'],
+      ['gh', 'o/r#10'],
+    ];
+    const baseline = await run(twins, rows, op, 'o/r#9');
+    // A full key two trackers take names no project to link in.
+    if (op[0] !== 'link.add') expect(codeOf(baseline)).not.toBe(missCode(op[0]));
+    expect(await run(twins, rows, op, 'O/R#9')).toEqual(baseline);
+  });
+
+  it.each(['task.get', 'task.history'] as const)(
+    '%s reads the row of an integration scope the stored spelling reads',
+    async (id) => {
+      const { store, outcome } = storeOf(twins);
+      await seed(store, [
+        ['gh2', 'o/r#9'],
+        ['gh', 'o/r#9'],
+      ]);
+      await enrollIntegration(store, { projects: ['gh', 'gh2'] }, new Date(NOW), twins);
+      const item = await store.db
+        .selectFrom('operator_item')
+        .select('id')
+        .where('item_key', '=', 'token:watcher')
+        .executeTakeFirstOrThrow();
+      await scanTransaction(store, twins, (trx) =>
+        decideTokenInTransaction(trx, item.id, 'approve', new Date(NOW)),
+      );
+      const read = (task: string) => outcome(id, { task }, 'integration:watcher');
+      const baseline = await read('o/r#9');
+      expect(codeOf(baseline)).toBe('ok');
+      expect(await read('O/R#9')).toEqual(baseline);
+      await store.close();
+    },
+  );
+
+  it('replays a stored call by its idempotency key and input as sent', async () => {
+    const { store, outcome } = storeOf(single);
+    await seed(store, SINGLE);
+    const first = await outcome('comment.add', { task: 'O/R#9', text: 'A note' });
+    expect(codeOf(first)).toBe('ok');
+    expect(await outcome('comment.add', { task: 'O/R#9', text: 'A note' })).toEqual(first);
+    const comments = await store.db.selectFrom('comment').select('id').execute();
+    expect(comments).toHaveLength(1);
+    expect(codeOf(await outcome('comment.add', { task: 'o/r#9', text: 'A note' }))).toBe(
+      'idempotency_key_mismatch',
+    );
+    await store.close();
   });
 });

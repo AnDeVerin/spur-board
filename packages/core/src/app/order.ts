@@ -3,13 +3,9 @@ import { flowOf } from '../domain/flows.ts';
 import { taskTarget } from './blocks.ts';
 import { emit, taskView, type Trx } from './board-utils.ts';
 import { CommandError, type Mutation } from './commands.ts';
-import { storedKey } from './membership.ts';
+import { findTaskByKey, storedKey } from './membership.ts';
 
 const PICK_ANOTHER = 'name another task of its column, or use --top or --bottom.';
-
-async function taskByKey(trx: Trx, key: string) {
-  return trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
-}
 
 /**
  * The anchor task of a before or after placement, looked up in the task's own project only, so a
@@ -30,12 +26,7 @@ async function anchorTask(
       throw new CommandError('order_anchor_invalid', `No task has the key ${key}; ${PICK_ANOTHER}`);
     throw error;
   }
-  const anchor = await trx
-    .selectFrom('task')
-    .selectAll()
-    .where('key', '=', stored)
-    .where('project', '=', task.project)
-    .executeTakeFirst();
+  const anchor = await findTaskByKey(trx, stored, new Set([task.project]));
   if (anchor === undefined)
     throw new CommandError('order_anchor_invalid', `No task has the key ${key}; ${PICK_ANOTHER}`);
   if (anchor.id === task.id)
@@ -67,7 +58,7 @@ export function createOrderMutations(config: Config) {
     id: 'task.order',
     resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
     async run(trx, input, ctx) {
-      const task = await taskByKey(trx, storedKey(config, input.task));
+      const task = await findTaskByKey(trx, storedKey(config, input.task));
       if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
       if (task.membership === 'archived')
         throw new CommandError('task_archived', 'Add the task again before ordering it.');

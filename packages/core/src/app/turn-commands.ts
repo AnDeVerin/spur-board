@@ -23,7 +23,7 @@ import {
   manuallyMoveColumn,
   moveLeft,
 } from './dispatch.ts';
-import { storedKey } from './membership.ts';
+import { findTaskByKey, storedKey } from './membership.ts';
 import { taskSubject } from './subject.ts';
 import { closeTurns } from './turns.ts';
 import {
@@ -71,8 +71,7 @@ export async function turnVisitTarget(db: Trx, id: string): Promise<readonly Res
  * in shadow mode; otherwise `wrong_id_kind`.
  */
 async function shadowTask(db: Trx, key: string, config: Config): Promise<Task | undefined> {
-  const stored = storedKey(config, key);
-  const task = await db.selectFrom('task').selectAll().where('key', '=', stored).executeTakeFirst();
+  const task = await findTaskByKey(db, storedKey(config, key));
   if (task === undefined) return undefined;
   const project = config.projects.find((entry) => entry.id === task.project);
   if (project === undefined || modeOf(project, task.flow) !== 'shadow') {
@@ -361,7 +360,7 @@ export function createTurnMutations(deps: {
     if (input.sha === undefined) {
       throw new CommandError(
         'submit_sha_required',
-        `A submit by task key needs the pull request head: \`board submit ${input.turn} <sha>\`.`,
+        `A submit by task key needs the pull request head: \`board submit ${task.key} <sha>\`.`,
       );
     }
     const { confirmed, event } = await insertSubmission(
@@ -502,12 +501,7 @@ export function createTurnMutations(deps: {
     id: 'task.move',
     resolveTargets: (trx, input) => taskTarget(trx, storedKey(config, input.task)),
     async run(trx, input, ctx) {
-      const key = storedKey(config, input.task);
-      const task = await trx
-        .selectFrom('task')
-        .selectAll()
-        .where('key', '=', key)
-        .executeTakeFirst();
+      const task = await findTaskByKey(trx, storedKey(config, input.task));
       if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
       if (task.membership === 'archived') {
         throw new CommandError('task_archived', 'Add the task again before changing it.');

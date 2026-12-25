@@ -49,6 +49,36 @@ export function storedKey(config: Config, key: string): string {
     : `${reviews.repo}#${key.split('#')[1] ?? ''}`;
 }
 
+const exactTask = (trx: Trx, key: string, scope?: ReadonlySet<string>) =>
+  trx
+    .selectFrom('task')
+    .selectAll()
+    .where('key', '=', key)
+    .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
+    .executeTakeFirst();
+
+/**
+ * The task a stored key names; with `scope`, of those projects only. A full GitHub key the exact
+ * spelling misses names the task whose stored key differs from it only in letter case, read as
+ * that stored key; two such stored spellings name none.
+ */
+export async function findTaskByKey(trx: Trx, key: string, scope?: ReadonlySet<string>) {
+  const exact = await exactTask(trx, key, scope);
+  const parsed = parseRef(key, 'task');
+  const github = parsed.ok && parsed.value.kind === 'task' && parsed.value.form === 'github';
+  if (exact !== undefined || !github) return exact;
+  const spellings = await trx
+    .selectFrom('task')
+    .select('key')
+    .distinct()
+    .where(sql<boolean>`lower(key) = ${key.toLowerCase()}`)
+    .$if(scope !== undefined, (query) => query.where('project', 'in', [...(scope ?? [])]))
+    .limit(2)
+    .execute();
+  const [only] = spellings;
+  return spellings.length === 1 && only !== undefined ? exactTask(trx, only.key, scope) : undefined;
+}
+
 /** The reviews task that holds `key` in any project, compared without case. */
 const reviewsTask = (trx: Trx, key: string) =>
   trx
@@ -95,7 +125,7 @@ async function addTarget(
 const REVIEWS_KEY = 'The key names a pull request on the reviews flow, not a tracker ticket.';
 
 async function target(trx: Trx, key: string) {
-  const task = await trx.selectFrom('task').selectAll().where('key', '=', key).executeTakeFirst();
+  const task = await findTaskByKey(trx, key);
   return task === undefined
     ? [{ kind: 'missing' as const }]
     : [
@@ -225,11 +255,7 @@ export function createMembershipMutations(config: Config): {
         return target(trx, input.task);
       },
       async run(trx, input, ctx) {
-        const task = await trx
-          .selectFrom('task')
-          .selectAll()
-          .where('key', '=', input.task)
-          .executeTakeFirst();
+        const task = await findTaskByKey(trx, input.task);
         if (task === undefined) throw new CommandError('not_found', 'Check the task key.');
         if (task.membership === 'archived')
           throw new CommandError('task_archived', 'Task is archived.');
