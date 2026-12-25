@@ -1852,12 +1852,15 @@ describe('task.return', () => {
   /**
    * A review turn on a board with the dispatcher on, returned to Dev by rev-1: T2, B1. `noWorker`
    * drops the worker's session link before the return, so the Dev turn goes to the operator.
+   * `complete: false` leaves GitHub and Spur unpolled, so the return's dispatch opens no Dev turn.
    */
-  async function returnedToDev(options: { devOrchestrator?: string; noWorker?: boolean } = {}) {
+  async function returnedToDev(
+    options: { devOrchestrator?: string; noWorker?: boolean; complete?: boolean } = {},
+  ) {
     const green = { name: 'ci', state: 'success' as const, completedAt: AT };
     const ctx = await taken({
       mode: 'on',
-      complete: true,
+      complete: options.complete ?? true,
       pr: { requiredChecks: [green], feedback: [], feedbackComplete: true },
       ...(options.devOrchestrator === undefined
         ? {}
@@ -1905,8 +1908,11 @@ describe('task.return', () => {
     },
   );
 
-  it('taking the Dev turn of a return reads its code block', async () => {
-    const { ctx } = await returnedToDev();
+  /**
+   * A Spur sender over `ctx` with its own clock. `sent` holds every delivered ring; `tick(at)`
+   * reconciles doorbells at `at` and runs two sender ticks, as each sends at most one doorbell.
+   */
+  function returnRinger(ctx: Awaited<ReturnType<typeof returnedToDev>>['ctx']) {
     const sent: { session: string; text: string }[] = [];
     let now = Date.parse(AT);
     const sender = createSender({
@@ -1921,24 +1927,65 @@ describe('task.return', () => {
       now: () => new Date(now),
       spaceIntervalMs: 0,
     });
-    const blockNotice = await ctx.store.db
-      .selectFrom('notification')
-      .selectAll()
-      .where('kind', '=', 'block')
-      .where('block_id', '=', 1)
-      .executeTakeFirstOrThrow();
+    const blockNotice = () =>
+      ctx.store.db
+        .selectFrom('notification')
+        .selectAll()
+        .where('kind', '=', 'block')
+        .where('block_id', '=', 1)
+        .executeTakeFirstOrThrow();
+    return {
+      sent,
+      blockNotice,
+      async tick(at = AT) {
+        now = Date.parse(at);
+        await ctx.ring(at);
+        await sender.tick();
+        await sender.tick();
+      },
+      async blockRings() {
+        const id = String((await blockNotice()).id);
+        return sent.filter((entry) => entry.text.includes(`(N${id}-`));
+      },
+      /** The doorbell outbox rows of the code block's notification. */
+      async blockRows() {
+        const id = String((await blockNotice()).id);
+        return ctx.store.db
+          .selectFrom('outbox')
+          .select(['dedupe_key', 'state'])
+          .where('dedupe_key', 'like', `doorbell:${id}:%`)
+          .execute();
+      },
+    };
+  }
+
+  const RING_OFFSETS = [120_000, 420_000, 1_320_000, 2_220_000];
+  const at = (offset: number) => new Date(Date.parse(AT) + offset).toISOString();
+
+  it('taking the Dev turn of a return reads its code block', async () => {
+    const { ctx } = await returnedToDev();
+    const ringer = returnRinger(ctx);
+    const blockNotice = await ringer.blockNotice();
     const turnNotice = await ctx.turnNotice(2);
-    await ctx.ring(AT);
-    await sender.tick();
-    const blockRings = () =>
-      sent.filter((entry) => entry.text.includes(`(N${String(blockNotice.id)}-`));
-    expect(blockRings()).toEqual([
+    await ringer.tick();
+
+    // The return rings its worker once, for the turn; the block waits for the take.
+    expect(ringer.sent).toEqual([
+      { session: 'worker-1', text: expect.stringContaining('o/r#9 turn T2:') as string },
+    ]);
+    expect(await ringer.blockRings()).toEqual([]);
+    expect(await ringer.blockRows()).toEqual([]);
+    expect(await ringer.blockNotice()).toMatchObject({ rings: 0, recipient_session: 'worker-1' });
+    const inbox = await ctx.inbox(WORKER_1);
+    expect(inbox.turns.map((turn) => turn.id)).toEqual(['T2']);
+    expect(inbox.blocks.map((block) => block.id)).toEqual(['B1']);
+    const seen = (await ctx.events()).length;
+    expect((await ctx.events()).filter((event) => event.kind === 'doorbell_rung')).toEqual([
       {
-        session: 'worker-1',
-        text: `o/r#9 block B1: check board inbox (N${String(blockNotice.id)}-1)`,
+        kind: 'doorbell_rung',
+        payload: expect.objectContaining({ doorbell: `N${String(turnNotice.id)}` }),
       },
     ]);
-    const seen = (await ctx.events()).length;
 
     await ctx.ack(WORKER_1, 'T2');
 
@@ -1947,19 +1994,9 @@ describe('task.return', () => {
       { kind: 'turn_taken', payload: { turn: 'T2', taker: WORKER_1 } },
       { kind: 'doorbell_read', payload: { doorbell: `N${String(blockNotice.id)}` } },
     ]);
-    for (const offset of [120_000, 420_000, 1_320_000, 2_220_000]) {
-      now = Date.parse(AT) + offset;
-      await ctx.ring(new Date(now).toISOString());
-      await sender.tick();
-    }
-    expect(blockRings()).toHaveLength(1);
-    expect(
-      await ctx.store.db
-        .selectFrom('notification')
-        .select('acked_at')
-        .where('id', '=', blockNotice.id)
-        .executeTakeFirstOrThrow(),
-    ).toEqual({ acked_at: AT });
+    for (const offset of RING_OFFSETS) await ringer.tick(at(offset));
+    expect(await ringer.blockRings()).toEqual([]);
+    expect(await ringer.blockNotice()).toMatchObject({ acked_at: AT });
     expect(
       await ctx.store.db
         .selectFrom('operator_item')
@@ -1967,6 +2004,128 @@ describe('task.return', () => {
         .where('kind', '=', 'worker_not_reading')
         .execute(),
     ).toEqual([]);
+  });
+
+  it.each(['qa', 'operator'])(
+    'a return to a Dev bound to %s rings the worker for its code block at once',
+    async (devOrchestrator) => {
+      const { ctx } = await returnedToDev({ devOrchestrator });
+      const ringer = returnRinger(ctx);
+
+      await ringer.tick();
+
+      const id = String((await ringer.blockNotice()).id);
+      expect(await ringer.blockRings()).toEqual([
+        { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
+      ]);
+      // An orchestrator-bound Dev turn goes to the task's linked orchestrator, not the worker; an
+      // operator-bound one has no notification with Slack on.
+      const turns = await ctx.store.db
+        .selectFrom('notification')
+        .select('role')
+        .where('kind', '=', 'turn')
+        .where('turn_id', '=', 2)
+        .execute();
+      expect(turns).toEqual(devOrchestrator === 'qa' ? [{ role: 'orchestrator:dev' }] : []);
+      expect(ringer.sent.filter((entry) => entry.session === 'worker-1')).toHaveLength(1);
+    },
+  );
+
+  it('a return whose dispatch opened no Dev turn rings the code block at once', async () => {
+    const { ctx } = await returnedToDev({ complete: false });
+    const ringer = returnRinger(ctx);
+    expect(
+      await ctx.store.db
+        .selectFrom('turn')
+        .select('id')
+        .where('column', '=', 'dev')
+        .where('closed_at', 'is', null)
+        .execute(),
+    ).toEqual([]);
+
+    await ringer.tick();
+
+    const id = String((await ringer.blockNotice()).id);
+    expect(await ringer.blockRings()).toEqual([
+      { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
+    ]);
+  });
+
+  it('a Dev turn closed untaken lets its code block ring', async () => {
+    const { ctx, block } = await returnedToDev();
+    const ringer = returnRinger(ctx);
+    await ringer.tick();
+    expect(await ringer.blockRings()).toEqual([]);
+
+    await ctx.move('review');
+
+    expect(
+      await ctx.store.db
+        .selectFrom('turn')
+        .select('closed_reason')
+        .where('id', '=', 2)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ closed_reason: 'corrected' });
+    expect(await block()).toMatchObject({ state: 'open' });
+    expect(await ringer.blockNotice()).toMatchObject({ acked_at: null, rings: 0 });
+    const delivered = at(1_000);
+    await ringer.tick(delivered);
+    const id = String((await ringer.blockNotice()).id);
+    expect(await ringer.blockRings()).toEqual([
+      { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
+    ]);
+    expect(await ringer.blockNotice()).toMatchObject({
+      rings: 1,
+      next_at: new Date(Date.parse(delivered) + ctx.config.doorbells.firstRetryMs).toISOString(),
+    });
+  });
+
+  it('an exhausted Dev turn ring keeps holding its unread code block', async () => {
+    const { ctx } = await returnedToDev();
+    const ringer = returnRinger(ctx);
+
+    await ringer.tick();
+    for (const offset of RING_OFFSETS) await ringer.tick(at(offset));
+
+    expect((await ctx.turnNotice(2)).exhausted_at).not.toBeNull();
+    expect(
+      await ctx.store.db
+        .selectFrom('operator_item')
+        .select('kind')
+        .where('kind', '=', 'worker_not_reading')
+        .where('cleared_at', 'is', null)
+        .execute(),
+    ).toHaveLength(1);
+    expect(await ringer.blockRings()).toEqual([]);
+    expect(await ringer.blockNotice()).toMatchObject({ rings: 0 });
+    expect(await ringer.blockRows()).toEqual([]);
+  });
+
+  it('a code block whose ring was once delivered is not held', async () => {
+    const { ctx } = await returnedToDev();
+    const ringer = returnRinger(ctx);
+    const id = String((await ringer.blockNotice()).id);
+    await ctx.store.db
+      .insertInto('outbox')
+      .values({
+        kind: 'doorbell',
+        dedupe_key: `doorbell:${id}:worker-old:1`,
+        payload: JSON.stringify({ session: 'worker-old', text: 'earlier ring' }),
+        state: 'done',
+        next_at: AT,
+        last_error: null,
+        external_ref: null,
+        parent_outbox_id: null,
+        first_attempt_at: null,
+      })
+      .execute();
+
+    await ringer.tick();
+
+    expect(await ringer.blockRings()).toEqual([
+      { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
+    ]);
+    expect(ringer.sent.filter((entry) => entry.text.includes('turn T2:'))).toHaveLength(1);
   });
 
   it.each([

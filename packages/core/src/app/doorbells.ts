@@ -3,6 +3,7 @@ import {
   COLUMN_IDS,
   columnNotice,
   columnOrchestrator,
+  eventPayloadSchemas,
   parseActorId,
   ringMarker,
   sessionFactsSchema,
@@ -20,7 +21,7 @@ import { parseAddressee } from '../domain/blocks/blocks.ts';
 import type { Row, Tables } from '../store/schema.ts';
 import { curatorProject, isOperator } from './authorize.ts';
 import { queueBlockOpen } from './block-thread.ts';
-import { emit, taskUrl, type Trx } from './board-utils.ts';
+import { emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext } from './commands.ts';
 import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
@@ -1405,8 +1406,8 @@ function dueNotifications(db: Trx, at: Date) {
 
 /**
  * Reconciles due notifications in their own transaction. With none due it opens no transaction;
- * a due notification waiting on a working recipient, an unsent ring or a ring still in the
- * recipient's Spur queue still opens one. An exhausted series opens one only when its recipient
+ * a due notification waiting on a working recipient, an unsent ring, a ring still in the
+ * recipient's Spur queue or a return's turn ring (`returnTurnHolds`) still opens one. An exhausted series opens one only when its recipient
  * changed (`restartsExhausted`), read here without the write lock.
  */
 export async function reconcileDueDoorbells(store: Store, config: Config, at: Date): Promise<void> {
@@ -1489,6 +1490,76 @@ async function clearExhaustedItem(trx: Trx, n: Notification, at: Date): Promise<
     .where('cleared_at', 'is', null)
     .executeTakeFirst();
   if (item !== undefined) await clearItem(trx, item.id, at);
+}
+
+/**
+ * Whether a return's `code` block waits for the Dev turn ring the same `task.return` opened, so
+ * the return rings its worker once. The move names the block and shares its command key
+ * (`request_id`) with the dispatch's `turn_opened`; the turn must still read that block on take
+ * (`openReturnBlock`), its `turn` ring be unacked, exhausted or not, and go to `session` too. A
+ * block whose ring was once delivered (a `done` row under `doorbell:<id>:`) is not held, though a
+ * handover or an exhausted restart set `rings` to 0.
+ */
+async function returnTurnHolds(
+  trx: Trx,
+  n: Notification,
+  session: Session,
+  config: Config,
+): Promise<boolean> {
+  if (n.kind !== 'block' || n.block_id === null || n.task_id === null) return false;
+  const rung = await trx
+    .selectFrom('outbox')
+    .select('id')
+    .where(sql<string>`+outbox.state`, '=', 'done')
+    .where('dedupe_key', '>', `doorbell:${String(n.id)}:`)
+    .where('dedupe_key', '<', `doorbell:${String(n.id)};`)
+    .executeTakeFirst();
+  if (rung !== undefined) return false;
+  const label = `B${String(n.block_id)}`;
+  const moves = await trx
+    .selectFrom('event')
+    .select(['id', 'payload', 'request_id'])
+    .where('task_id', '=', n.task_id)
+    .where('kind', '=', 'task_moved')
+    .where('request_id', 'is not', null)
+    .orderBy('id', 'desc')
+    .execute();
+  const move = moves.find((row) => {
+    const parsed = eventPayloadSchemas.task_moved.safeParse(JSON.parse(row.payload));
+    return parsed.success && parsed.data.block === label;
+  });
+  if (move === undefined || move.request_id === null) return false;
+  const opened = await trx
+    .selectFrom('event')
+    .select('payload')
+    .where('task_id', '=', n.task_id)
+    .where('kind', '=', 'turn_opened')
+    .where('request_id', '=', move.request_id)
+    .where('id', '>', move.id)
+    .orderBy('id')
+    .execute();
+  for (const row of opened) {
+    const parsed = eventPayloadSchemas.turn_opened.safeParse(JSON.parse(row.payload));
+    if (!parsed.success || !/^T\d+$/.test(parsed.data.turn)) continue;
+    const turn = await trx
+      .selectFrom('turn')
+      .selectAll()
+      .where('id', '=', Number(parsed.data.turn.slice(1)))
+      .where('task_id', '=', n.task_id)
+      .where('closed_at', 'is', null)
+      .executeTakeFirst();
+    if (turn === undefined || (await openReturnBlock(trx, turn))?.id !== n.block_id) continue;
+    const notice = await trx
+      .selectFrom('notification')
+      .selectAll()
+      .where('turn_id', '=', turn.id)
+      .where('kind', '=', 'turn')
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+    if (notice === undefined || notice.acked_at !== null) continue;
+    if ((await selectNotificationRecipient(trx, notice, config))?.id === session.id) return true;
+  }
+  return false;
 }
 
 /** Reconcile due semantic notifications in the caller's transaction. */
@@ -1600,6 +1671,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       }
       continue;
     }
+    if (await returnTurnHolds(trx, n, session, config)) continue;
     if (holdSend) continue;
     // Each exhausted series raised one item generation; a restarted series rings under it.
     const raised = await trx

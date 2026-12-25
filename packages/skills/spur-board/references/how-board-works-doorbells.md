@@ -21,6 +21,11 @@ acknowledgement stops them. Removal notices and quiet-turn reminders ring once.
 Busy recipients defer delivery; pending delivery or earlier rings in the Spur
 queue defer repeats. Queues can exhaust their waiting window.
 
+A return to Dev rings its worker once. While the ring of the Dev turn the return opened waits
+for a session, the return's `code` block does not ring that session. `board inbox` lists both,
+and taking the turn reads the block. If the turn closes untaken or goes to another session
+while the block is unread, the block rings then.
+
 Most notices await recipients; taskless worker, orchestrator and operator-agent
 answers end without a live asking session. Curator and course-check orchestrator
 questions fall back to operator. Operator conversations await their project.
