@@ -284,6 +284,15 @@ const reviewGates: GateView[] = [
 ];
 
 const taskOutput = z.strictObject({ task: taskViewSchema });
+const taskAddOutput = z.strictObject({
+  task: taskViewSchema,
+  otherSpelling: z
+    .literal(true)
+    .optional()
+    .describe(
+      'Present only when the GitHub key you passed names a task already on the board in another letter case of its owner or repository: no task was created and task.key is the stored key. Absent on any other add and from an older daemon.',
+    ),
+});
 const blockOutput = z.strictObject({ block: blockViewSchema });
 const holdOutput = z.strictObject({
   block: blockViewSchema,
@@ -1005,16 +1014,25 @@ export const OPERATIONS = [
   defineOperation({
     id: 'task.add',
     kind: 'mutation',
-    description: 'Put a tracker task on the board.',
+    description:
+      'Put a tracker task on the board; a GitHub key in another letter case returns the task already there.',
     mcp: {
       whenToUse: 'Add a task to the board.',
       whenNotToUse: 'Use task_get if it already exists.',
     },
     input: z.strictObject({ task: taskKeyInputSchema }),
-    output: taskOutput,
+    output: taskAddOutput,
     grants: operatorOnly,
     errors: ['wrong_id_kind', 'not_found'],
-    cli: { command: 'task add', args: ['task'] },
+    cli: {
+      command: 'task add',
+      args: ['task'],
+      notice: {
+        when: 'otherSpelling',
+        label: 'task already on the board as',
+        path: ['task', 'key'],
+      },
+    },
     slack: null,
     examples: [{ summary: 'Add a task', input: { task: 'PROJ-123' }, output: { task } }],
   }),
