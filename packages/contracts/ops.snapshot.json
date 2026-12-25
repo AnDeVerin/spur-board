@@ -1,5 +1,5 @@
 {
-  "version": "fb5ace7ff27d7a0da1fae4826cf2613c43fc89e917d6dc6e8487a82a5c5d7155",
+  "version": "02e6381c0d9cccf26c97b5507f702e975f35bb86d9af5c9b4571c73cc0788a86",
   "grants": [
     "operator",
     "project-agent",
@@ -2360,7 +2360,7 @@
                           "description": "Whether this submission has been voided for gate purposes."
                         },
                         "pendingUntil": {
-                          "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit), once a complete PR poll started at or after it. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.",
+                          "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit): with no linked PR, once a complete poll of every project repo started at or after it; with a linked PR, once a complete poll of that PR's repo did. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only in status.get while pending, absent otherwise and from an older daemon.",
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -2452,7 +2452,7 @@
                           "description": "Whether this submission has been voided for gate purposes."
                         },
                         "pendingUntil": {
-                          "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit), once a complete PR poll started at or after it. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.",
+                          "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit): with no linked PR, once a complete poll of every project repo started at or after it; with a linked PR, once a complete poll of that PR's repo did. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only in status.get while pending, absent otherwise and from an older daemon.",
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -4008,7 +4008,7 @@
                             }
                           },
                           "state": {
-                            "description": "Whether the pull request is merged or closed; present only for a merged or closed pull request, absent for an open one and from an older daemon.",
+                            "description": "Whether the pull request is merged or closed; present only in status.get, for a merged or closed pull request while the row's latest submit is pending; absent otherwise and from an older daemon.",
                             "type": "string",
                             "enum": ["closed", "merged"]
                           }
@@ -5544,12 +5544,6 @@
                   "voided": {
                     "type": "boolean",
                     "description": "Whether this submission has been voided for gate purposes."
-                  },
-                  "pendingUntil": {
-                    "description": "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit), once a complete PR poll started at or after it. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only while pending, absent otherwise and from an older daemon.",
-                    "type": "string",
-                    "format": "date-time",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                   }
                 },
                 "required": [
@@ -7201,11 +7195,6 @@
                             "additionalProperties": false,
                             "description": "A latest approval. commitsAfter, changedAfter and watchedAfter come together; notCounted replaces them; none of them means not read yet. A hint, never a gate."
                           }
-                        },
-                        "state": {
-                          "description": "Whether the pull request is merged or closed; present only for a merged or closed pull request, absent for an open one and from an older daemon.",
-                          "type": "string",
-                          "enum": ["closed", "merged"]
                         }
                       },
                       "required": [
@@ -7219,12 +7208,11 @@
                         "factAt",
                         "unconfirmed"
                       ],
-                      "additionalProperties": false,
-                      "description": "Compact observed pull request facts."
+                      "additionalProperties": false
                     },
                     { "type": "null" }
                   ],
-                  "description": "Compact facts, as status.get prSummary lists them; null before the PR is observed."
+                  "description": "Compact facts, as status.get prSummary lists them, without state; null before the PR is observed."
                 }
               },
               "required": ["repo", "number", "facts", "summary"],

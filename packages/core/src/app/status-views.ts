@@ -40,13 +40,15 @@ export function columnGroupViews() {
 
 /**
  * Factual PR rollup; the caller owns snapshot freshness and all reads, `approvals` included.
- * `state` is set only for a merged or closed PR.
+ * `state` is set only with `withState`, for a merged or closed PR: the card reads it only to drop
+ * a pending submit's line on a merged PR.
  */
 function summarizePr(
   fact: PrFacts,
   factAt: string,
   unconfirmed: boolean,
   approvals: ApprovalView[],
+  withState: boolean,
 ) {
   const verdicts = countedChecks(fact).map((check) => VERDICT[check.state]);
   return {
@@ -76,7 +78,7 @@ function summarizePr(
     factAt,
     unconfirmed,
     ...(approvals.length === 0 ? {} : { approvals }),
-    ...(fact.state === 'open' ? {} : { state: fact.state }),
+    ...(withState && fact.state !== 'open' ? { state: fact.state } : {}),
   };
 }
 
@@ -107,6 +109,8 @@ export async function linkedPrFacts(
     sources: ReadonlyMap<string, Row<'source_state'>>;
     approvalWatch: readonly string[] | undefined;
     reader?: string | undefined;
+    /** status.get only: the row's latest submit is pending, so `summary.state` is sent. */
+    submitPending?: boolean;
   },
 ) {
   const { config, clock, sources, reader } = deps;
@@ -126,7 +130,11 @@ export async function linkedPrFacts(
     clock.now() - Date.parse(snapshot.observed_at) >
       config.thresholds.staleMultiplier * sourceInterval(config, source.source);
   const approvals = await approvalViews(db, facts, deps.approvalWatch);
-  return { facts, summary: summarizePr(facts, snapshot.observed_at, unconfirmed, approvals) };
+  const withState = deps.submitPending === true;
+  return {
+    facts,
+    summary: summarizePr(facts, snapshot.observed_at, unconfirmed, approvals, withState),
+  };
 }
 
 /** Load compact unclosed turn scalars once for the visible page. */

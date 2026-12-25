@@ -323,9 +323,10 @@ export const taskPrFactsSchema = z
         'Stored facts, as status.get detail lists them in prs; null before the PR is observed.',
       ),
     summary: turns.prSummarySchema
+      .omit({ state: true })
       .nullable()
       .describe(
-        'Compact facts, as status.get prSummary lists them; null before the PR is observed.',
+        'Compact facts, as status.get prSummary lists them, without state; null before the PR is observed.',
       ),
   })
   .describe('Stored facts of one effective pull request link.');

@@ -70,8 +70,8 @@ async function integrationPrFacts(
 }
 
 /** A pull request summary without its state, which integrations do not read. */
-type PrSummary = NonNullable<TaskGet['prFacts']>[number]['summary'];
-function prSummaryView(summary: NonNullable<PrSummary>) {
+type PrSummary = NonNullable<BaseOutput<'status.get'>['tasks'][number]['prSummary']>[number];
+function prSummaryView(summary: PrSummary) {
   const view = { ...summary };
   delete view.state;
   return view;
@@ -191,7 +191,7 @@ const taskView: View<'task.get'> = async (trx, value) => {
       repo,
       number,
       facts: facts && (await integrationPrFacts(trx, facts, value.task.project)),
-      summary: summary && prSummaryView(summary),
+      summary,
     });
   return {
     task: identity(value.task),
