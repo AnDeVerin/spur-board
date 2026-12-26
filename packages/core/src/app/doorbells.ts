@@ -3,6 +3,7 @@ import {
   COLUMN_IDS,
   columnNotice,
   columnOrchestrator,
+  eventPayloadSchemas,
   parseActorId,
   ringMarker,
   sessionFactsSchema,
@@ -20,7 +21,7 @@ import { parseAddressee } from '../domain/blocks/blocks.ts';
 import type { Row, Tables } from '../store/schema.ts';
 import { curatorProject, isOperator } from './authorize.ts';
 import { queueBlockOpen } from './block-thread.ts';
-import { emit, taskUrl, type Trx } from './board-utils.ts';
+import { emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext } from './commands.ts';
 import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
@@ -1405,9 +1406,10 @@ function dueNotifications(db: Trx, at: Date) {
 
 /**
  * Reconciles due notifications in their own transaction. With none due it opens no transaction;
- * a due notification waiting on a working recipient, an unsent ring or a ring still in the
- * recipient's Spur queue still opens one. An exhausted series opens one only when its recipient
- * changed (`restartsExhausted`), read here without the write lock.
+ * a due notification waiting on a working recipient, an unsent ring, a ring still in the
+ * recipient's Spur queue or a return's turn ring (`returnTurnHolds`) still opens one. An
+ * exhausted series opens one only when its recipient changed (`restartsExhausted`), read here
+ * without the write lock.
  */
 export async function reconcileDueDoorbells(store: Store, config: Config, at: Date): Promise<void> {
   const ringing = await dueNotifications(store.db, at)
@@ -1489,6 +1491,95 @@ async function clearExhaustedItem(trx: Trx, n: Notification, at: Date): Promise<
     .where('cleared_at', 'is', null)
     .executeTakeFirst();
   if (item !== undefined) await clearItem(trx, item.id, at);
+}
+
+/**
+ * Whether a ring of notification `id` was ever delivered, to any session or only to `session`: a
+ * `done` row under `doorbell:<id>:` or `doorbell:<id>:<session>:` (`enqueueDoorbell` keys).
+ */
+async function ringDelivered(trx: Trx, id: number, session?: string): Promise<boolean> {
+  const prefix = `doorbell:${String(id)}:${session === undefined ? '' : `${session}:`}`;
+  const row = await trx
+    .selectFrom('outbox')
+    .select('id')
+    .where(sql<string>`+outbox.state`, '=', 'done')
+    .where('dedupe_key', '>', prefix)
+    .where('dedupe_key', '<', `${prefix.slice(0, -1)};`)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/**
+ * Whether a return's `code` block waits for the Dev turn ring the same `task.return` opened, so
+ * the return rings its worker once. Only the block's first notification, the one the return
+ * registered, waits: an escalation's rings its new addressee. The move names the block and shares
+ * its command key (`request_id`) with the dispatch's `turn_opened`; the turn must still read that
+ * block on take (`openReturnBlock`), and its `turn` ring be unacked and go to `session` too. An
+ * exhausted turn ring holds only once one of its rings was delivered to `session`, so a turn ring
+ * Spur refused to it leaves the block to ring, whatever an earlier recipient got. A block whose ring was once delivered is not held, though a handover
+ * or an exhausted restart set `rings` to 0.
+ */
+async function returnTurnHolds(
+  trx: Trx,
+  n: Notification,
+  session: Session,
+  config: Config,
+): Promise<boolean> {
+  if (n.kind !== 'block' || n.block_id === null || n.task_id === null) return false;
+  const first = await trx
+    .selectFrom('notification')
+    .select((eb) => eb.fn.min('id').as('id'))
+    .where('block_id', '=', n.block_id)
+    .where('kind', '=', 'block')
+    .executeTakeFirst();
+  if (first?.id !== n.id || (await ringDelivered(trx, n.id))) return false;
+  const label = `B${String(n.block_id)}`;
+  const moves = await trx
+    .selectFrom('event')
+    .select(['id', 'payload', 'request_id'])
+    .where('task_id', '=', n.task_id)
+    .where('kind', '=', 'task_moved')
+    .where('request_id', 'is not', null)
+    .orderBy('id', 'desc')
+    .execute();
+  const move = moves.find((row) => {
+    const parsed = eventPayloadSchemas.task_moved.safeParse(JSON.parse(row.payload));
+    return parsed.success && parsed.data.block === label;
+  });
+  if (move === undefined || move.request_id === null) return false;
+  const opened = await trx
+    .selectFrom('event')
+    .select('payload')
+    .where('task_id', '=', n.task_id)
+    .where('kind', '=', 'turn_opened')
+    .where('request_id', '=', move.request_id)
+    .where('id', '>', move.id)
+    .orderBy('id')
+    .execute();
+  for (const row of opened) {
+    const parsed = eventPayloadSchemas.turn_opened.safeParse(JSON.parse(row.payload));
+    if (!parsed.success || !/^T\d+$/.test(parsed.data.turn)) continue;
+    const turn = await trx
+      .selectFrom('turn')
+      .selectAll()
+      .where('id', '=', Number(parsed.data.turn.slice(1)))
+      .where('task_id', '=', n.task_id)
+      .where('closed_at', 'is', null)
+      .executeTakeFirst();
+    if (turn === undefined || (await openReturnBlock(trx, turn))?.id !== n.block_id) continue;
+    const notice = await trx
+      .selectFrom('notification')
+      .selectAll()
+      .where('turn_id', '=', turn.id)
+      .where('kind', '=', 'turn')
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+    if (notice === undefined || notice.acked_at !== null) continue;
+    if (notice.exhausted_at !== null && !(await ringDelivered(trx, notice.id, session.id)))
+      continue;
+    if ((await selectNotificationRecipient(trx, notice, config))?.id === session.id) return true;
+  }
+  return false;
 }
 
 /** Reconcile due semantic notifications in the caller's transaction. */
@@ -1601,6 +1692,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       continue;
     }
     if (holdSend) continue;
+    if (await returnTurnHolds(trx, n, session, config)) continue;
     // Each exhausted series raised one item generation; a restarted series rings under it.
     const raised = await trx
       .selectFrom('operator_item')
