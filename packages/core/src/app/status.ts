@@ -201,6 +201,7 @@ export async function getStatus(
             sources: sourceById,
             approvalWatch: project?.approvalWatch,
             reader: options.scoped === true ? task.project : undefined,
+            submitPending: submissions.get(task.id)?.pending === true,
           },
         );
         if (pr !== null) {

@@ -53,6 +53,9 @@ export const integrationPrFactsSchema = prFactsSchema
   .describe('Facts about one pull request.');
 export type IntegrationPrFacts = z.output<typeof integrationPrFactsSchema>;
 
+/** A pull request summary without its state, which integrations do not read. */
+const integrationPrSummarySchema = prSummarySchema.omit({ state: true });
+
 const taskIdentitySchema = taskViewSchema
   .pick({ key: true, project: true, column: true })
   .describe('The task: its key, project and column.');
@@ -64,7 +67,7 @@ const statusRowSchema = taskIdentitySchema
       .nullable()
       .describe('The open turn of the task; null when none is open.'),
     prSummary: z
-      .array(prSummarySchema)
+      .array(integrationPrSummarySchema)
       .nullable()
       .describe('One summary per observed linked pull request; null when none are observed.'),
     links: statusTaskSchema.shape.links.pick({ prs: true }).describe('Links of the task.'),
@@ -114,13 +117,18 @@ const linkedPrFactsSchema = taskPrFactsSchema
     facts: integrationPrFactsSchema
       .nullable()
       .describe('Stored facts, as status.get lists them in prs; null before the PR is observed.'),
+    summary: integrationPrSummarySchema
+      .nullable()
+      .describe(
+        'Compact facts, as status.get prSummary lists them; null before the PR is observed.',
+      ),
   })
   .describe('Stored facts of one linked pull request.');
 
 const submissionSchema = latestSubmissionSchema
   .unwrap()
   .unwrap()
-  .omit({ reason: true })
+  .omit({ reason: true, pendingUntil: true })
   .nullable()
   .describe('Latest accepted submission, pending and voided included; null when none.');
 

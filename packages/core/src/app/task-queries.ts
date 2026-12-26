@@ -33,7 +33,7 @@ import { blindSources, readInput } from './dispatch.ts';
 import { notificationAddressedTo } from './doorbells.ts';
 import { historyEvents } from './history.ts';
 import { findTaskByKey, storedKey, type KeyLookup } from './membership.ts';
-import { latestSubmissions } from './submissions.ts';
+import { latestSubmissions, withoutBound } from './submissions.ts';
 import { linkedPrFacts } from './status-views.ts';
 import { inboxCancellations, otherFlowTasks } from './review-rounds.ts';
 import { reviewsTaskWait, reviewsView } from './review-tasks.ts';
@@ -361,7 +361,7 @@ export function createTaskQueries(deps: {
       const sources = await sessionLinkSources(trx, config, task.id);
       return {
         sessions: await taskSessions(trx, task.id),
-        submission: (await latestSubmissions(trx, [task])).get(task.id) ?? null,
+        submission: withoutBound((await latestSubmissions(trx, [task])).get(task.id)),
         task: { ...taskView(task), ...(await reviewsView(trx, task, project)) },
         ...(await taskTurns(trx, task, input.detail === true, project, completeSince, scoped)),
         links: links.map(({ state, ...link }) => {

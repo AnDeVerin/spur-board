@@ -213,9 +213,20 @@ export async function latestSubmissions(
         reason: row.basis_reason,
         pending: row.pending_until !== null && row.voided_at === null,
         voided: row.voided_at !== null,
+        ...(row.pending_until !== null && row.voided_at === null
+          ? { pendingUntil: row.pending_until }
+          : {}),
       },
     ]),
   );
+}
+
+/** task.get's submission: the bound is only in status.get and `why.pendingSubmit.until`. */
+export function withoutBound(submission: SubmissionView | undefined) {
+  if (submission === undefined) return null;
+  const view = { ...submission };
+  delete view.pendingUntil;
+  return view;
 }
 
 /** The latest QA row per task, for tasks whose project has an enabled QA column. */

@@ -112,13 +112,16 @@ All of them are hand-built here and are candidates for the design system or for 
   a pending fact gets a fill. An unknown fact is a neutral `?` or `–`, and an unconfirmed summary drops every fill.
   Each cell has an accessible name that spells the fact out.
 - **Turn:** the left rail and the dot in the turn line share one color: blue for an agent, yellow for a turn nobody
-  has taken (dashed rail, hollow dot) and for the operator's turn, red for a stalled executor. The line reads
-  `taken · <age>`, `not taken · <age>`, `open · <age>` or `stalled · <age>`.
+  has taken and for the operator's turn, red for a stalled executor. A dashed rail and a hollow dot mean the card
+  waits: for someone to take the turn, or, with no turn, for a submit to be confirmed (grey, then yellow once the
+  confirmation window has passed). The line reads `taken · <age>`, `not taken · <age>`, `open · <age>`,
+  `stalled · <age>`, `submit <sha7> confirming · <age>` or `submit <sha7> not confirmed · <age>`.
 - **The only filled marker** on the board is a block addressed to the operator (`B89 → you`) and the inbox counter.
   Other open blocks on the same card add a plain `+N` chip; with no operator block they read `N block(s)`.
 - **Task keys** are stored in full, as the operations return them (`example-org/spur-board#509`), and drawn as
   `#509`; the full key is in the title.
-- **A card with no PR and no turn** shows only its key, title and markers.
+- **A card with no PR, no turn and no pending submit** shows only its key, title and markers; with a pending submit
+  and no PR it also shows `no PR yet`.
 - **Empty columns** collapse to a 34px spine with the column name. `done` is a compact list of every done row; the
   column scrolls.
 - **The filter dims** cards that do not match; it does not hide them.

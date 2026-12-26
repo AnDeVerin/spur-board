@@ -35,7 +35,7 @@ import {
   taskWhySchema,
 } from './ops/schemas.ts';
 import { reviewWriteOperations, taskTurnsShape } from './ops/review-schemas.ts';
-import { latestSubmissionSchema } from './ops/turn-schemas.ts';
+import { taskSubmissionSchema } from './ops/turn-schemas.ts';
 import { errorDetailSchema } from './error-envelopes.ts';
 export { successEnvelopeSchema } from './error-envelopes.ts';
 export { prSourceId } from './adapters.ts';
@@ -342,7 +342,7 @@ export const taskGetInputSchema = z.strictObject({
     ),
 });
 export const taskGetOutputSchema = z.strictObject({
-  submission: latestSubmissionSchema,
+  submission: taskSubmissionSchema,
   task: taskViewSchema,
   ...taskTurnsShape,
   links: z.array(linkViewSchema).describe('Effective pull request, session, and ticket links.'),

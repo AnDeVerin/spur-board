@@ -284,6 +284,12 @@ const submissionViewSchema = z
       .describe('Literal explanation supplied by the submitter.'),
     pending: z.boolean().describe('Whether head confirmation is pending.'),
     voided: z.boolean().describe('Whether this submission has been voided for gate purposes.'),
+    pendingUntil: z.iso
+      .datetime()
+      .optional()
+      .describe(
+        "Confirmation bound of a pending submit, ISO 8601 UTC, as task.get why.pendingSubmit.until; a submit still pending past it is overdue. The bound gates only a timeout failure (no PR linked, the PR still at its pre-submit head, or a closed PR seen before the submit): with no linked PR, once a complete poll of every project repo started at or after it; with a linked PR, once a complete poll of that PR's repo did. A PR observation can confirm, supersede or fail the submit sooner; a blind source, a linked PR with no snapshot or an open PR not observed since the submit keeps it pending. Present only in status.get while pending, absent otherwise and from an older daemon.",
+      ),
   })
   .describe('Latest accepted submission by row order, including pending and voided submissions.');
 export type SubmissionView = z.output<typeof submissionViewSchema>;
@@ -293,6 +299,13 @@ export const columnPositionSchema = z
   .optional()
   .describe('1-based place in the column order; new arrivals go last; absent on older servers.');
 export const latestSubmissionSchema = submissionViewSchema
+  .nullable()
+  .optional()
+  .describe('Latest submission; null when none, absent on older servers.');
+/** task.get's latest submission: the status.get shape without the confirmation bound. */
+export const taskSubmissionSchema = submissionViewSchema
+  .omit({ pendingUntil: true })
+  .describe('Latest accepted submission by row order, including pending and voided submissions.')
   .nullable()
   .optional()
   .describe('Latest submission; null when none, absent on older servers.');
@@ -369,6 +382,12 @@ export const prSummarySchema = z
       .optional()
       .describe(
         'Latest approvals in review order with what changed after each; present only for an open pull request with at least one approval.',
+      ),
+    state: prFactsSchema.shape.state
+      .exclude(['open'])
+      .optional()
+      .describe(
+        "Whether the pull request is merged or closed; present only in status.get, for a merged or closed pull request while the row's latest submit is pending; absent otherwise and from an older daemon.",
       ),
   })
   .describe('Compact observed pull request facts.');

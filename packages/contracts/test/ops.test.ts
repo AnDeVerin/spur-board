@@ -14,7 +14,7 @@ import {
   prFactsSchema,
   roleCanUseOperation,
 } from '../src/index.ts';
-import { browserOperations } from '../src/browser.ts';
+import { browserOperations, taskGetOutputSchema } from '../src/browser.ts';
 import { inboxEntrySchema, inboxHandledSchema } from '../src/ops/inbox-schemas.ts';
 import { defineOperation } from '../src/ops/define.ts';
 import { SCHEMA_ROLES } from '../src/ops/schema-get-schema.ts';
@@ -113,6 +113,28 @@ describe('catalog', () => {
     if (!isObject(property)) throw new Error('Missing column entry schema');
     expect(property['description']).toContain('original add');
   });
+  it('keeps the optional submission pendingUntil on status rows only', () => {
+    const submission = {
+      column: 'dev',
+      sha: 'a'.repeat(40),
+      at: '2026-11-04T08:00:00.000Z',
+      basis: 'tested',
+      from: null,
+      testedOrigin: null,
+      reason: null,
+      pending: true,
+      voided: false,
+    };
+    const pendingUntil = '2026-11-04T08:30:00.000Z';
+    for (const field of [statusTaskSchema.shape.submission, statusTaskSchema.shape.qaSubmission]) {
+      expect(field.parse({ ...submission, pendingUntil })).toEqual({ ...submission, pendingUntil });
+      expect(field.parse(submission)).not.toHaveProperty('pendingUntil');
+      expect(field.safeParse({ ...submission, pendingUntil: 'soon' }).success).toBe(false);
+    }
+    const inTask = taskGetOutputSchema.shape.submission;
+    expect(inTask.parse(submission)).toEqual(submission);
+    expect(inTask.safeParse({ ...submission, pendingUntil }).success).toBe(false);
+  });
   it('lists optional approvals on status prSummary and task.get PR links', () => {
     const summary = statusTaskSchema.shape.prSummary.unwrap().element;
     const link = linkViewSchema;
@@ -147,6 +169,29 @@ describe('catalog', () => {
       { sha: 'a'.repeat(40), onHead: false },
     ])
       expect(field.safeParse([bad]).success, JSON.stringify(bad)).toBe(false);
+  });
+  it('keeps the optional merged or closed state on status prSummary only', () => {
+    const rows = browserOperations['status.get'].output.shape.tasks.element;
+    const summary = rows.shape.prSummary.unwrap().element;
+    const inTask = taskGetOutputSchema.shape.prFacts.unwrap().element.shape.summary;
+    const base = {
+      repo: 'acme/web',
+      number: 7,
+      checks: { pass: 1, fail: 0, pending: 0 },
+      mergeable: 'mergeable',
+      threads: { unresolved: 0, total: 0 },
+      reviewsOnHead: { approved: [], changesRequested: [] },
+      draft: false,
+      factAt: '2026-11-04T08:00:00.000Z',
+      unconfirmed: false,
+    };
+    for (const state of ['merged', 'closed'])
+      expect(summary.parse({ ...base, state })).toEqual({ ...base, state });
+    expect(summary.parse(base)).not.toHaveProperty('state');
+    for (const state of ['open', 'draft'])
+      expect(summary.safeParse({ ...base, state }).success, state).toBe(false);
+    expect(inTask.parse(base)).toEqual(base);
+    expect(inTask.safeParse({ ...base, state: 'merged' }).success).toBe(false);
   });
   it('defaults web off and exposes exactly the screen reads and twelve operator writes', () => {
     expect(
@@ -337,7 +382,10 @@ describe('catalog', () => {
     const output = browserOperations['task.get'].output;
     const entry = output.shape.prFacts.unwrap().element;
     expect(entry.shape.facts.unwrap()).toBe(prFactsSchema);
-    expect(entry.shape.summary.unwrap()).toBe(prSummarySchema);
+    // task.get leaves out the status-only state; every other summary field is the status one.
+    expect(entry.shape.summary.unwrap().shape).toStrictEqual(
+      prSummarySchema.omit({ state: true }).shape,
+    );
     const base = {
       task: { key: 'PROJ-123', project: 'web', column: 'dev', membership: 'active' },
       turn: null,
@@ -1521,8 +1569,14 @@ describe('snapshot', () => {
     // #1167 adds the optional projects[].columns[].notify output of config.get, the column notice
     // recipient, null without notify and absent from an older daemon, its example values, and
     // names notice recipients in its description. The columns.describe notify is outside this pin.
+    // #1169 adds the optional submission and qaSubmission pendingUntil output of status.get,
+    // present only while the submit is pending and absent from an older daemon, and describes when
+    // a still-pending submit is overdue. It also adds the optional prSummary state output of
+    // status.get, present only for a merged or closed pull request while the row's latest submit
+    // is pending and absent from an older daemon. task.get and the integration outputs leave both
+    // out.
     expect(await catalogVersion(baseline)).toBe(
-      '8f1c376c87ee5f8ec5a1b6579d69854f7f43d6dd8d44eb552122c45b20b9f254',
+      'b61a5066453779b5bf523711edfbb4aecdcb4fc4d50c3cbb3c3676978f08c1e3',
     );
   });
   const throwaway = (input: z.ZodObject, output: z.ZodType) =>
