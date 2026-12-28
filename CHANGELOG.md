@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.9.3](https://github.com/AnDeVerin/spur-board/compare/v2.9.2...v2.9.3) (2026-12-28)
+
+### Bug Fixes
+
+* **adapters:** [#1178](https://github.com/AnDeVerin/spur-board/issues/1178) keep the Spur auth failure text stable across retries ([#1182](https://github.com/AnDeVerin/spur-board/issues/1182)) ([7a1bd03](https://github.com/AnDeVerin/spur-board/commit/7a1bd032f2b939c7bb6d39085caf9a5e83c5b52d))
+
 ## [2.9.2](https://github.com/AnDeVerin/spur-board/compare/v2.9.1...v2.9.2) (2026-12-28)
 
 ### Bug Fixes
