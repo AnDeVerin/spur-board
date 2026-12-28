@@ -67,6 +67,11 @@ interface DispatchInput {
    * text; absent means Spur.
    */
   spurBlindSource?: string;
+  /**
+   * Every source of the task's worker set that `spurReady` still waits on, in poll order, for the
+   * wait text; set only when the worker set holds a source other than Spur.
+   */
+  waitedSources?: readonly string[];
   /** A worker session linked to the task is live, as Spur last reported. */
   liveWorker: boolean;
   /** An active cycle-limit or course-check item holds the task. */
@@ -244,6 +249,7 @@ export type CompletionFacts = Pick<
   | 'spurReady'
   | 'spurBlind'
   | 'spurBlindSource'
+  | 'waitedSources'
 >;
 
 function ticketFinished(input: CompletionFacts): boolean {

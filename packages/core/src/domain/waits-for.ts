@@ -126,12 +126,32 @@ const TICKET_WITHOUT_WORK = 'ticket to close, with no open PR and no live worker
  */
 const completes = (pr: PrRef | null, work: WorkFacts) => work.ticketDone || pr?.state === 'merged';
 
+/** How a wait names a session source: any session provider is `a session provider` when plain. */
+const sourceLabel = (source: string, { plain }: Wording) =>
+  source !== SPUR_SOURCE_ID && plain === true ? 'a session provider' : sessionSourceLabel(source);
+
+/**
+ * The fresh polls a finished ticket still waits for. A worker set of Spur alone keeps one fixed
+ * text; a set with a session provider names each source not yet fresh, then GitHub when a
+ * repository is not.
+ */
+function freshPolls(work: WorkFacts, wording: Wording): string {
+  const legacy = 'fresh polls of Spur and every GitHub repository since the last change';
+  if (work.waitedSources === undefined) return legacy;
+  const names = [...new Set(work.waitedSources.map((source) => sourceLabel(source, wording)))];
+  if (!work.allGithubReposReady) names.push('every GitHub repository');
+  const last = names.pop();
+  if (last === undefined) return legacy;
+  const list = names.length === 0 ? last : `${names.join(', ')} and ${last}`;
+  return `fresh polls of ${list} since the last change`;
+}
+
 /**
  * What completion waits for, by the first unmet condition of `COMPLETION_RULE`: a merged PR or a
  * finished ticket with fresh polls moves the task. An open PR completes it once merged, or once
  * closed when no worker is live; a live worker otherwise blocks only the closed-ticket route.
  */
-function completionWait(pr: PrRef | null, work: WorkFacts): Wait {
+function completionWait(pr: PrRef | null, work: WorkFacts, wording: Wording): Wait {
   if (COMPLETION_RULE.reason(pr, work) !== null) return ['board', NEXT_PASS_TO_DONE, null];
   if (pr?.state === 'open')
     return work.liveWorker
@@ -140,7 +160,7 @@ function completionWait(pr: PrRef | null, work: WorkFacts): Wait {
   if (work.hasOpenLinkedPr) return ['merge', 'an open linked PR to merge or close', 'human'];
   if (work.liveWorker) return ['work', 'the worker session to end, with no open PR', null];
   // The ticket is finished; what absenceReady still misses is fresh, complete, unblind polls.
-  return ['board', 'fresh polls of Spur and every GitHub repository since the last change', null];
+  return ['board', freshPolls(work, wording), null];
 }
 
 /** What work start waits for: after a reopen only an open PR counts. */
@@ -285,13 +305,7 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
         )
       : turnWait(facts.turn, tz, wording);
   if (holds.includes('spur_blind')) {
-    const source = facts.work.spurBlindSource ?? SPUR_SOURCE_ID;
-    const label =
-      source === SPUR_SOURCE_ID
-        ? sessionSourceLabel(source)
-        : wording.plain === true
-          ? 'a session provider'
-          : sessionSourceLabel(source);
+    const label = sourceLabel(facts.work.spurBlindSource ?? SPUR_SOURCE_ID, wording);
     return wait('spur', `${label} to be readable`);
   }
   // A gate that fails on a fact not known yet holds the task before completion can still come.
@@ -299,7 +313,7 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
   const fact = waiting === undefined ? undefined : WAITING[waiting.reason]?.(waiting, pr);
   if (fact !== undefined) return fact;
   if (column !== 'done' && completes(pr, facts.work))
-    return wait(...completionWait(pr, facts.work));
+    return wait(...completionWait(pr, facts.work, wording));
   if (holds.includes('work_not_started')) return wait(...workToStart(facts.work));
   if (column === 'done') return wait('done', 'nothing, the task is done');
   if (gate.ok) {
@@ -323,17 +337,19 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
 /**
  * What one gate waits for when its conditions do not say it: the enabled Done gate of a task not
  * in Done, and the To Do group gate of the column a task sits in before work starts. The Done gate
- * names what stops the dispatcher first, so it never promises a pass that cannot act.
+ * names what stops the dispatcher first, so it never promises a pass that cannot act. `wording`
+ * as in `waitsFor`.
  */
 export function gateWaitsFor(
   gate: { column: ColumnId; enabled: boolean },
   facts: Read,
+  wording: Wording = {},
 ): string | undefined {
   if (facts.archived) return undefined;
   if (gate.column === 'done' && gate.enabled && facts.column !== 'done') {
     const stop = stopped(facts);
     if (stop !== undefined) return stop[1];
-    if (completes(facts.pr, facts.work)) return completionWait(facts.pr, facts.work)[1];
+    if (completes(facts.pr, facts.work)) return completionWait(facts.pr, facts.work, wording)[1];
     return facts.pr?.state === 'open'
       ? `merge of ${refOf(facts.pr)}, then the ticket to close`
       : TICKET_WITHOUT_WORK;
@@ -345,7 +361,7 @@ export function gateWaitsFor(
   )
     return (
       completes(facts.pr, facts.work)
-        ? completionWait(facts.pr, facts.work)
+        ? completionWait(facts.pr, facts.work, wording)
         : workToStart(facts.work)
     )[1];
   return undefined;

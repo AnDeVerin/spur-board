@@ -24,6 +24,7 @@ import {
   type ReadinessState,
   repoSlugs,
   repoSettings,
+  SPUR_SOURCE_ID,
 } from '@spur-board/contracts';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -1210,6 +1211,10 @@ export async function readInput(
     await readTaskSessionSources(trx, config, task.id),
   );
   const waitedSource = workers.find(blind) ?? workers.find((source) => !sourceReady(source));
+  // A worker set of Spur alone keeps the fixed wait text; any other set names what it waits on.
+  const waitedSources = workers.every((source) => source === SPUR_SOURCE_ID)
+    ? undefined
+    : workers.filter((source) => !sourceReady(source));
   const ticket = await readTicket();
   const done = ticket !== undefined && ticketDone(project, ticket.status);
   const hasOpenLinkedPr =
@@ -1333,6 +1338,7 @@ export async function readInput(
       githubBlind,
       spurBlind: sessionUnseen(blind, workers),
       ...(waitedSource === undefined ? {} : { spurBlindSource: waitedSource }),
+      ...(waitedSources === undefined ? {} : { waitedSources }),
       liveWorker: (await linkedSession(trx, task.id, 'worker')) !== undefined,
       cycleHeld: held,
       submitPending: pending?.state === 'pending',

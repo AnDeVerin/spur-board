@@ -9,6 +9,14 @@ describe('the ladder follows dispatch()', () => {
   const NEXT = 'the next dispatcher pass to move it to done';
   const FRESH = 'fresh polls of Spur and every GitHub repository since the last change';
   const REVIEW_TURN = 'Review turn T2 (orchestrator:review)';
+  const PROVIDER = 'sessions:provider';
+  const PROVIDER_FRESH = 'fresh polls of session provider provider since the last change';
+  const GITHUB_FRESH = 'fresh polls of every GitHub repository since the last change';
+  /** A worker set of `waited` sources not yet fresh, the first of them the one Spur's hold names. */
+  const waitingOn = (...waited: string[]) => ({
+    waitedSources: waited,
+    ...(waited[0] === undefined ? {} : { spurBlindSource: waited[0] }),
+  });
   const reviewed = (state: 'open' | 'closed' | 'merged'): NonNullable<TaskGateFacts['pr']> => ({
     repo: 'o/r',
     state,
@@ -171,6 +179,47 @@ describe('the ladder follows dispatch()', () => {
       FRESH,
     ],
     ['ticket done, no PR, polls fresh', input({ pr: null }), NEXT, NEXT],
+    [
+      'ticket done, no PR, the provider blind',
+      input({ pr: null, spurBlind: true, ...waitingOn(PROVIDER) }),
+      'session provider provider to be readable',
+      PROVIDER_FRESH,
+    ],
+    [
+      'ticket done, no PR, the provider polls stale',
+      input({ pr: null, spurReady: false, ...waitingOn(PROVIDER) }),
+      'session provider provider to be readable',
+      PROVIDER_FRESH,
+    ],
+    [
+      'ticket done, no PR, the provider fresh, GitHub polls stale',
+      input({ pr: null, allGithubReposReady: false, ...waitingOn() }),
+      GITHUB_FRESH,
+      GITHUB_FRESH,
+    ],
+    [
+      'ticket done, no PR, Spur and the provider, Spur polls stale',
+      input({ pr: null, spurReady: false, ...waitingOn('spur') }),
+      'Spur to be readable',
+      'fresh polls of Spur since the last change',
+    ],
+    [
+      'ticket done, no PR, Spur and the provider, every poll stale',
+      input({
+        pr: null,
+        spurReady: false,
+        allGithubReposReady: false,
+        ...waitingOn('spur', PROVIDER),
+      }),
+      'Spur to be readable',
+      'fresh polls of Spur, session provider provider and every GitHub repository since the last change',
+    ],
+    [
+      'ticket done, no PR, Spur and the provider fresh, polls fresh',
+      input({ pr: null, ...waitingOn() }),
+      NEXT,
+      NEXT,
+    ],
   ] as const)('%s', (_name, state, lead, gate) => {
     const movesToDone = dispatch(state).moves.some((move) => move.to === 'done');
     const read = ladder(state);
@@ -180,6 +229,27 @@ describe('the ladder follows dispatch()', () => {
     // Only a pass that really moves the task to Done is promised, by the lead and the Done gate.
     expect(leadText === NEXT).toBe(movesToDone);
     expect(doneGate === NEXT).toBe(movesToDone);
+  });
+
+  it('names no provider in plain wording, in the Done gate and the To Do group gate', () => {
+    const state = input({
+      pr: null,
+      spurReady: false,
+      allGithubReposReady: false,
+      ...waitingOn(PROVIDER, 'sessions:other'),
+    });
+    const read = ladder(state);
+    const todo: Read = { ...read, column: 'todo', holds: [...read.holds, 'work_not_started'] };
+    const plain =
+      'fresh polls of a session provider and every GitHub repository since the last change';
+    expect([
+      gateWaitsFor({ column: 'done', enabled: true }, read, { plain: true }),
+      gateWaitsFor({ column: 'todo', enabled: true }, todo, { plain: true }),
+      waitsFor(read, 'UTC', { plain: true }).text,
+    ]).toEqual([plain, plain, 'a session provider to be readable']);
+    expect(gateWaitsFor({ column: 'todo', enabled: true }, todo)).toBe(
+      'fresh polls of session provider provider, session provider other and every GitHub repository since the last change',
+    );
   });
 
   it('holds the task after a Review submit while the rerun CI runs: no move, no new turn', () => {

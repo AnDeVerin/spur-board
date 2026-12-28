@@ -140,7 +140,7 @@ const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
   github: 'GitHub to be readable, or to compute mergeability, the merge state or the review rule.',
   spur: "Spur, or the session provider of the task's workers, to be readable.",
   board:
-    'The board: the first poll of the PR, a submit confirmation, the full comment history, fresh polls of Spur and every GitHub repository before a done ticket completes the task, or the next dispatcher pass.',
+    "The board: the first poll of the PR, a submit confirmation, the full comment history, fresh polls of the task's session sources (Spur or a session provider) and GitHub repositories not yet fresh before a done ticket completes the task, or the next dispatcher pass.",
   answer:
     'An answer to the blocks of an open cycle-limit or course-check item: `answer to B4 (curator)`.',
   work: 'Work to start in the To Do group, `work to start: an open PR or a live worker` (only an open PR after a reopen), or a worker session to end before a done ticket completes the task. A reviews task whose round was submitted with no review of ours posted: `a review of ours on acme/web#42, or a new review request: the round on <head7> ended without one`.',

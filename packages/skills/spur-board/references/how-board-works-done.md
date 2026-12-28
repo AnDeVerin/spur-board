@@ -40,7 +40,9 @@ No ring tells the worker any of this. Only the Done gate's `waitsFor` in
 `GitHub to be readable`, `ticket to close, with no open PR and no live worker`,
 `the worker session to end, with no open PR`,
 `fresh polls of Spur and every GitHub repository since the last change` or
-`the next dispatcher pass to move it to done`.
+`the next dispatcher pass to move it to done`. When the task's workers come from a session
+provider, the fresh-polls text names each source not yet fresh, GitHub included, for example
+`fresh polls of session provider codex since the last change`.
 
 ## Reviews tasks
 
