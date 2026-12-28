@@ -1396,17 +1396,17 @@ export async function reconcileItems(
   for (const item of existing) {
     if (!seen.has(item.item_key)) await clearReconciled(trx, item, new Date(now));
   }
-  // A closure ends when its PR or ticket stops being closed, a review-rule dismissal when its
+  // A closure ends when its PR or ticket stops being closed, and a review-rule dismissal when its
   // stretch ends: a clean read, a state with its own reason, a new head or the task leaving
-  // External Review, and a blind session source's dismissal when the source stops being blind,
-  // except a dismissed Spur timeout, which stays closed across recovery. A session source reports
-  // no blind state after a complete poll (every failed Spur read throws) or after a daemon restart
-  // whose first poll fails without blinding, while a tracker can do so on an incomplete batch
-  // whose reads failed, so a tracker's dismissal lasts until its text changes. The next closure,
-  // stretch or outage raises anew.
+  // External Review. A closed session source item ends after a complete poll that started after
+  // it was closed (`last_complete_at` is that poll's start), not when the source stops reporting
+  // blind: a daemon restart whose first poll fails without blinding does that too. A closed Spur
+  // timeout stays closed across recovery, and a closed tracker item until its text changes, since
+  // a tracker can accept an incomplete batch whose reads all failed. A missing source row keeps
+  // it. The next closure, stretch or outage raises anew.
   const closures = await trx
     .selectFrom('dismissal')
-    .select(['item_key', 'fingerprint'])
+    .select(['item_key', 'fingerprint', 'dismissed_at'])
     .where((eb) =>
       eb.or([
         eb('item_key', 'like', 'pr-closed:%'),
@@ -1416,15 +1416,20 @@ export async function reconcileItems(
       ]),
     )
     .execute();
-  const kept = (key: string, hash: string) => {
-    if (!key.startsWith(SOURCE_KEY)) return false;
+  const ends = (row: (typeof closures)[number]) => {
+    const { item_key: key } = row;
+    if (!key.startsWith(SOURCE_KEY)) return !seen.has(key);
     const source = key.slice(SOURCE_KEY.length);
-    if (!isSessionSource(source)) return true;
-    return hash === fingerprint({ key, summary: '', source, hashedSummary: SPUR_REQUEST_TIMEOUT });
+    if (!isSessionSource(source)) return false;
+    if (
+      row.fingerprint ===
+      fingerprint({ key, summary: '', source, hashedSummary: SPUR_REQUEST_TIMEOUT })
+    )
+      return false;
+    const last = sourceById.get(source)?.last_complete_at;
+    return last != null && Date.parse(last) > Date.parse(row.dismissed_at);
   };
-  const ended = closures
-    .filter((row) => !seen.has(row.item_key) && !kept(row.item_key, row.fingerprint))
-    .map((row) => row.item_key);
+  const ended = closures.filter(ends).map((row) => row.item_key);
   if (ended.length > 0) await trx.deleteFrom('dismissal').where('item_key', 'in', ended).execute();
   const mirrorOff = !config.slack.feedLines.operatorBlock;
   for (const candidate of ordered) {

@@ -8,6 +8,7 @@ import {
   createObservationCore,
   getStatus,
   OUTBOX_KINDS,
+  retireSessionSources,
   tickBoard,
   type Store,
 } from '../../src/index.ts';
@@ -412,17 +413,30 @@ it('keeps one session source item over identical auth retries and re-raises on a
   expect(current[2]?.text).not.toMatch(/ms/);
 });
 
-// A session source leaves blind state only on a complete poll, so its dismissal ends there; a
-// tracker can leave it on an incomplete batch whose reads failed, so its dismissal stays.
+// A closed session source item ends after a complete poll that started after it was closed; a
+// closed tracker item stays closed until its text changes. Steps after the dismissal and three
+// identical retries: `complete` is a complete poll, `completeStale` one still reported stale,
+// `startedBefore` one that started before the dismissal, `removed` the source leaving config and
+// coming back with the same failure, and `bare` a report with no new complete poll (a tracker's
+// incomplete batch whose reads failed, or a restart whose first poll failed without blinding).
 it.each([
-  { blindSource: 'spur', endsAtRecovery: true },
-  { blindSource: 'sessions:provider', endsAtRecovery: true },
-  { blindSource: 'github-issues:board:o/r', endsAtRecovery: false },
-  { blindSource: 'github:board:o/r', endsAtRecovery: false },
-  { blindSource: 'jira:board', endsAtRecovery: false },
-])(
-  'keeps a dismissed $blindSource auth item hidden while blind; ends at recovery: $endsAtRecovery',
-  async ({ blindSource, endsAtRecovery }) => {
+  { blindSource: 'spur', step: 'complete', ends: true },
+  { blindSource: 'sessions:provider', step: 'complete', ends: true },
+  { blindSource: 'spur', step: 'completeStale', ends: true },
+  { blindSource: 'sessions:provider', step: 'completeStale', ends: true },
+  { blindSource: 'sessions:provider', step: 'startedBefore', ends: false },
+  { blindSource: 'sessions:provider', step: 'removed', ends: false },
+  { blindSource: 'spur', step: 'bare', ends: false },
+  { blindSource: 'sessions:provider', step: 'bare', ends: false },
+  { blindSource: 'github-issues:board:o/r', step: 'bare', ends: false },
+  { blindSource: 'github:board:o/r', step: 'bare', ends: false },
+  { blindSource: 'jira:board', step: 'bare', ends: false },
+  { blindSource: 'github-issues:board:o/r', step: 'complete', ends: false },
+  { blindSource: 'github:board:o/r', step: 'complete', ends: false },
+  { blindSource: 'jira:board', step: 'complete', ends: false },
+] as const)(
+  'keeps a dismissed $blindSource auth item hidden while blind; after $step it ends: $ends',
+  async ({ blindSource, step, ends }) => {
     const provided = configSchema.parse({
       ...config,
       adapters: {
@@ -435,6 +449,7 @@ it.each([
     const core = createObservationCore({ store, config: provided, clock });
     const key = `source:${blindSource}`;
     const auth = { blind: { reason: 'auth', message: 'HTTP 401' }, gone: [] } as const;
+    const staleText = 'No complete observation in 3 poll intervals';
     const tick = () =>
       tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
     const rows = () =>
@@ -448,11 +463,22 @@ it.each([
       store.db.selectFrom('outbox').select('id').where('kind', '=', 'feed.line').execute();
     const dismissal = () =>
       store.db.selectFrom('dismissal').select('item_key').where('item_key', '=', key).execute();
+    const poll = (startedAt: number, blind?: { reason: 'stale'; message: string }) => {
+      const observedAt = new Date(now).toISOString();
+      const lastCompleteAt = new Date(startedAt).toISOString();
+      return core.observe(blindSource, {
+        batch: { source: blindSource, observedAt, complete: true, items: [], entities: [] },
+        effectiveComplete: true,
+        state: { lastCompleteAt, ...(blind === undefined ? {} : { blind }), gone: [] },
+        outcomes: [],
+      });
+    };
 
     now += 10_000;
     await core.reportSourceState(blindSource, auth);
     const [raised] = await rows();
     if (raised === undefined) throw new Error('Missing source item');
+    const dismissedAt = now;
     await scanTransaction(store, provided, (trx) =>
       dismissItem(trx, raised, 'operator', new Date(now)),
     );
@@ -467,24 +493,36 @@ it.each([
     expect(await lines()).toHaveLength(1);
     expect(await dismissal()).toHaveLength(1);
 
-    // For a tracker this is also the state after an incomplete batch whose reads all failed.
     now += 10_000;
-    await core.reportSourceState(blindSource, { gone: [] });
+    if (step === 'complete') await poll(now - 1_000);
+    if (step === 'completeStale') await poll(now - 1_000, { reason: 'stale', message: staleText });
+    if (step === 'startedBefore') await poll(dismissedAt - 1);
+    if (step === 'removed') {
+      await retireSessionSources(store, config, clock);
+      expect(
+        await store.db
+          .selectFrom('source_state')
+          .select('source')
+          .where('source', '=', blindSource)
+          .execute(),
+      ).toHaveLength(0);
+    }
+    if (step === 'bare') await core.reportSourceState(blindSource, { gone: [] });
     await tick();
-    expect(await dismissal()).toHaveLength(endsAtRecovery ? 0 : 1);
+    expect(await dismissal()).toHaveLength(ends ? 0 : 1);
 
     now += 10_000;
     await core.reportSourceState(blindSource, auth);
     await tick();
-    expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual(
-      endsAtRecovery
-        ? [
-            [1, false],
-            [2, true],
-          ]
-        : [[1, false]],
+    const after = await rows();
+    // One new raise of the same failure when the dismissal ended, after a stale item if any.
+    const raises = ends ? (step === 'completeStale' ? 3 : 2) : 1;
+    expect(after).toHaveLength(raises);
+    expect(after.filter((row) => row.cleared_at === null).map((row) => row.raise_no)).toEqual(
+      ends ? [raises] : [],
     );
-    expect(await lines()).toHaveLength(endsAtRecovery ? 2 : 1);
+    expect(after.at(-1)?.text).toBe(ends ? `${blindSource}: HTTP 401` : raised.text);
+    expect(await lines()).toHaveLength(raises);
   },
 );
 
