@@ -252,7 +252,8 @@ export type CompletionFacts = Pick<
   | 'waitedSources'
 >;
 
-function ticketFinished(input: CompletionFacts): boolean {
+/** The ticket is done with no open linked PR and no live worker: completion then waits on fresh polls. */
+export function ticketFinished(input: CompletionFacts): boolean {
   return input.ticketDone && !input.hasOpenLinkedPr && !input.liveWorker;
 }
 

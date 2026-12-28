@@ -138,7 +138,7 @@ const WAITS_FOR_ROWS: Record<WaitsForKind, string> = {
     'The ticket closes: `ticket to close` after a merge, or `ticket to close, with no open PR and no live worker`.',
   checks: 'CI on the head: `CI on <sha8>` or `green checks on <sha8>`.',
   github: 'GitHub to be readable, or to compute mergeability, the merge state or the review rule.',
-  spur: "The sources of the task's workers not yet readable, Spur or a session provider: `Spur and session provider codex to be readable`.",
+  spur: "A blind source of the task's workers, Spur or a session provider; for a finished ticket, each source not yet freshly polled: `Spur and session provider codex to be readable`.",
   board:
     "The board: the first poll of the PR, a submit confirmation, the full comment history, fresh polls of the task's session sources (Spur or a session provider) and GitHub repositories not yet fresh before a done ticket completes the task, or the next dispatcher pass.",
   answer:

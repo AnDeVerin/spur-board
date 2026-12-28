@@ -238,6 +238,18 @@ describe('the ladder follows dispatch()', () => {
       NEXT,
       NEXT,
     ],
+    [
+      'ticket open, no PR, Spur and the provider, Spur blind, the provider polled before the change',
+      input({ pr: null, ticketDone: false, spurBlind: true, ...waitingOn('spur', PROVIDER) }),
+      'Spur to be readable',
+      'ticket to close, with no open PR and no live worker',
+    ],
+    [
+      'ticket open, no PR, Spur and the provider, the provider blind, Spur polled before the change',
+      input({ pr: null, ticketDone: false, spurBlind: true, ...waitingOn(PROVIDER, 'spur') }),
+      'session provider provider to be readable',
+      'ticket to close, with no open PR and no live worker',
+    ],
   ] as const)('%s', (_name, state, lead, gate) => {
     const movesToDone = dispatch(state).moves.some((move) => move.to === 'done');
     const read = ladder(state);

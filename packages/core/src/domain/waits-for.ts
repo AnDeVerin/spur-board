@@ -14,7 +14,7 @@ import {
   type TaskHold,
   type WaitsForKind,
 } from '@spur-board/contracts';
-import { COMPLETION_RULE, nextColumn, type CompletionFacts } from './dispatch.ts';
+import { COMPLETION_RULE, nextColumn, ticketFinished, type CompletionFacts } from './dispatch.ts';
 import type { evaluateGate, GateProject } from './gates.ts';
 
 // What `board task --why` says a task waits for, read from the facts `why` already computed. It
@@ -157,12 +157,19 @@ function freshPolls(work: WorkFacts, wording: Wording): string {
 }
 
 /**
- * The sources the Spur hold waits for: each source of a mixed worker set not yet fresh, else the
- * one source the hold names, Spur when it names none.
+ * The sources the Spur hold waits for. When the hold comes from a finished ticket outside Done with
+ * no merged PR (`dispatchHolds`), each source of a mixed worker set not yet fresh; otherwise a blind
+ * source alone holds the task, and the text names the one source the hold names, Spur when it
+ * names none.
  */
-const unreadable = (work: WorkFacts, wording: Wording) =>
-  listOf(waitedLabels(work.waitedSources ?? [], wording)) ??
-  sourceLabel(work.spurBlindSource ?? SPUR_SOURCE_ID, wording);
+function unreadable(facts: Read, wording: Wording): string {
+  const completing =
+    facts.column !== 'done' && facts.pr?.state !== 'merged' && ticketFinished(facts.work);
+  const waited = completing
+    ? listOf(waitedLabels(facts.work.waitedSources ?? [], wording))
+    : undefined;
+  return waited ?? sourceLabel(facts.work.spurBlindSource ?? SPUR_SOURCE_ID, wording);
+}
 
 /**
  * What completion waits for, by the first unmet condition of `COMPLETION_RULE`: a merged PR or a
@@ -323,7 +330,7 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
         )
       : turnWait(facts.turn, tz, wording);
   if (holds.includes('spur_blind'))
-    return wait('spur', `${unreadable(facts.work, wording)} to be readable`);
+    return wait('spur', `${unreadable(facts, wording)} to be readable`);
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;
   const fact = waiting === undefined ? undefined : WAITING[waiting.reason]?.(waiting, pr);
