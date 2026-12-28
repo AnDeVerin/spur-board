@@ -2992,6 +2992,76 @@ describe('task.return', () => {
       },
     },
     {
+      name: "R3a the return waits on the worker's own source, the PR closes and stays closed: one message after recovery",
+      blind: 'spur',
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.observe(A, { state: 'closed' });
+        await t.ringer.tick();
+        for (const offset of RING_OFFSETS) await t.ringer.tick(at(offset));
+        expect(t.ringer.sent).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect(await t.ringer.blockNotice()).toMatchObject({
+          rings: 0,
+          acked_at: null,
+          exhausted_at: null,
+        });
+        expect(await t.markers()).toHaveLength(1);
+        const later = at(2_400_000);
+        await t.recover(later);
+        await t.ringer.tick(later);
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        expect(
+          await t.ctx.store.db
+            .selectFrom('turn')
+            .select('id')
+            .where('column', '=', 'dev')
+            .where('closed_at', 'is', null)
+            .execute(),
+        ).toEqual([]);
+        await t.ringer.tick(at(2_401_000));
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R3b the return waits on another source, the PR closes and stays closed: one message, the block at the next tick',
+      blind: 'sessions:provider',
+      provider: true,
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.observe(A, { state: 'closed' });
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: "R3c the PR closes, the task leaves Dev while the block waits on the worker's own source: its ring ends unrung",
+      blind: 'spur',
+      run: async (t) => {
+        await t.ctx.observe(A, { state: 'closed' });
+        await t.ringer.tick();
+        expect(t.ringer.sent).toEqual([]);
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.move('review');
+        await t.ringer.tick(at(1_000));
+        expect((await t.ringer.blockNotice()).acked_at).toBe(at(1_000));
+        expect(await t.markers()).toEqual([]);
+        await t.recover(LATER);
+        await t.ringer.tick(LATER);
+        expect(await t.ringer.blockRings()).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect((await t.block()).state).toBe('open');
+        await stillListed(t);
+      },
+    },
+    {
       name: "R4a External Review's course check comes due after the return: one message, the block at the next tick",
       blind: 'sessions:provider',
       provider: true,

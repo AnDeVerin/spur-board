@@ -281,8 +281,9 @@ health, the state after smoothing, is `error`, and the send is expected to resum
 
 A return to Dev rings its worker through the turn ring: the return's `code` block ring is held
 while that ring waits for the same session, and while only a blind provider keeps that turn from
-opening. Once anything else keeps the turn closed, the block rings, and the turn rings too if it
-opens later ([doorbell guide](how-board-works-doorbells.md)).
+opening. Once anything else keeps the turn closed, the block rings when the worker's own session
+source reads, and the turn rings too if it opens later
+([doorbell guide](how-board-works-doorbells.md)).
 
 The Board sends a provider session no skill-reload notices: the paths they name are on the Board
 host.

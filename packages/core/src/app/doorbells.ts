@@ -1637,8 +1637,11 @@ async function turnRingHolds(
  * (`turnRingHolds`). A return whose Dev turn a blind session source held back
  * (`recordReturnTurnWait`) waits while the dispatcher at `at` would still hold that turn for the
  * blindness alone (`returnTurnAwaitsSessions`), then for the ring of any open Dev turn of that
- * visit; its record goes once the block may ring. A block whose ring was once delivered is not
- * held, though a handover or an exhausted restart set `rings` to 0.
+ * visit. Released with no Dev turn of that visit, it still waits while the recipient's own session
+ * source is blind, so its ring does not go into the outage; the record stays, so a task that
+ * leaves Dev first ends the ring unrung (`endReturnWait`). Its record goes once the block may
+ * ring. A block whose ring was once delivered is not held, though a handover or an exhausted
+ * restart set `rings` to 0.
  */
 async function returnTurnHolds(
   trx: Trx,
@@ -1715,11 +1718,10 @@ async function returnHolds(
     return false;
   }
   const task = await trx.selectFrom('task').selectAll().where('id', '=', taskId).executeTakeFirst();
-  return (
-    task?.column === 'dev' &&
-    task.column_epoch === epoch &&
-    (await returnTurnAwaitsSessions(trx, task, config, at))
-  );
+  if (task?.column !== 'dev' || task.column_epoch !== epoch) return false;
+  if (await returnTurnAwaitsSessions(trx, task, config, at)) return true;
+  // Released from the wait: the ring goes out once the recipient's own session source reads.
+  return readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]);
 }
 
 /** Reconcile due semantic notifications in the caller's transaction. */
