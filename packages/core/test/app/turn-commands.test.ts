@@ -579,6 +579,42 @@ async function workerHealth(ctx: Awaited<ReturnType<typeof setup>>, health: stri
     .execute();
 }
 
+/** Shows worker-1 stopped by Spur for silence, as a Spur poll would: parked, not live. */
+async function parkWorker(ctx: Awaited<ReturnType<typeof setup>>) {
+  const worker = await ctx.store.db
+    .selectFrom('session_snapshot')
+    .select('detail')
+    .where('id', '=', 'worker-1')
+    .executeTakeFirstOrThrow();
+  await ctx.store.db
+    .updateTable('session_snapshot')
+    .set({
+      state: 'stopped',
+      raw_state: 'stopped',
+      detail: JSON.stringify({
+        ...(JSON.parse(worker.detail) as object),
+        lifecycle: 'stopped',
+        stopReason: 'stale_timeout',
+      }),
+    })
+    .where('id', '=', 'worker-1')
+    .execute();
+}
+
+/** Journals one External Review round on PR 7, as a change request does. */
+async function journalExternalRound(ctx: Awaited<ReturnType<typeof setup>>) {
+  await ctx.store.db
+    .insertInto('event')
+    .values({
+      ...sampleRows.event,
+      id: (await ctx.events()).length + 1,
+      kind: 'external_round',
+      payload: JSON.stringify({ repo: 'o/r', pr: 7, head: A, reviewer: 'reviewer' }),
+      request_id: null,
+    })
+    .execute();
+}
+
 /** Bans the task's PR link, as when the board has linked no PR yet. */
 async function unlinkAll(ctx: Awaited<ReturnType<typeof setup>>) {
   await ctx.store.transaction(async (trx) => {
@@ -1924,7 +1960,7 @@ describe('task.return', () => {
    * `complete: false` leaves GitHub and Spur unpolled, so the return's dispatch opens no Dev turn.
    * `noSlack` adds session `ops-1` of the operator Spur project, which then gets operator rings.
    * `blind` stores a blind source before the return; `busy` shows worker-1 mid-turn; `provider`
-   * adds the worker project on `sessions:provider`.
+   * adds the worker project on `sessions:provider`; `parked` shows worker-1 parked for silence.
    */
   async function returnedToDev(
     options: {
@@ -1934,6 +1970,7 @@ describe('task.return', () => {
       noSlack?: boolean;
       blind?: string | readonly string[];
       busy?: boolean;
+      parked?: boolean;
       provider?: boolean;
       reviewLimits?: ReviewLimits;
       /** Journals one External Review round before the return, as a change request does. */
@@ -1961,18 +1998,8 @@ describe('task.return', () => {
         .onConflict((oc) => oc.column('source').doUpdateSet({ blind_reason: 'stale' }))
         .execute();
     if (options.busy === true) await workerHealth(ctx, 'working');
-    if (options.externalRound === true) {
-      await ctx.store.db
-        .insertInto('event')
-        .values({
-          ...sampleRows.event,
-          id: (await ctx.events()).length + 1,
-          kind: 'external_round',
-          payload: JSON.stringify({ repo: 'o/r', pr: 7, head: A, reviewer: 'reviewer' }),
-          request_id: null,
-        })
-        .execute();
-    }
+    if (options.parked === true) await parkWorker(ctx);
+    if (options.externalRound === true) await journalExternalRound(ctx);
     if (options.noSlack === true) {
       const worker = await ctx.store.db
         .selectFrom('session_snapshot')
@@ -2375,10 +2402,21 @@ describe('task.return', () => {
   /** After the first ring window of a return made at `AT`: when a blind source reads again. */
   const LATER = at(130_000);
 
+  /** Every source polled to the end since `AT`, as a pass after the outage sees them. */
+  const ALL_COMPLETE: ReadonlyMap<string, string> = new Map([
+    [SOURCE, AT],
+    ['spur', AT],
+    ['sessions:provider', AT],
+  ]);
+
   /**
    * A return made while source `blind` is stored blind, with the tools of the hold table:
-   * `recover(when)` clears the blindness and runs the dispatch pass of that poll, as `observe`
-   * does; `markers()` lists the stored return waits; `worker()` the rings worker-1 got.
+   * `recover(when, complete)` clears the blindness and runs the dispatch pass of that poll with
+   * the complete-poll map `complete`, as `observe` does; `setBlind(source, reason)` stores a
+   * source blind or clears it; `park()` shows worker-1 parked for silence; `externalRound()`
+   * journals one External Review round; `markers()` lists the stored return waits; `worker()` the
+   * rings worker-1 got. `restarted` makes the return with an empty complete-poll map, as right
+   * after a daemon restart; `parked: 'before'` parks worker-1 before the return.
    */
   async function blindReturn(row: {
     blind: string;
@@ -2389,6 +2427,8 @@ describe('task.return', () => {
     devOrchestrator?: string;
     reviewLimits?: ReviewLimits;
     externalRound?: boolean;
+    restarted?: boolean;
+    parked?: 'before' | 'after';
   }) {
     const returned = await returnedToDev({
       ...(row.externalRound === true ? { externalRound: true } : {}),
@@ -2397,31 +2437,29 @@ describe('task.return', () => {
       ...(row.provider === true ? { provider: true } : {}),
       ...(row.busy === true ? { busy: true } : {}),
       ...(row.devOrchestrator === undefined ? {} : { devOrchestrator: row.devOrchestrator }),
+      ...(row.restarted === true ? { complete: false } : {}),
+      ...(row.parked === 'before' ? { parked: true } : {}),
     });
     const { ctx } = returned;
     const ringer = returnRinger(ctx);
+    const setBlind = (source: string, reason: 'stale' | null) =>
+      ctx.store.db
+        .insertInto('source_state')
+        .values({ ...sampleRows.source_state, source, blind_reason: reason })
+        .onConflict((oc) => oc.column('source').doUpdateSet({ blind_reason: reason }))
+        .execute();
     return {
       ...returned,
       ringer,
-      async recover(when: string) {
-        await ctx.store.db
-          .updateTable('source_state')
-          .set({ blind_reason: null })
-          .where('source', '=', row.blind)
-          .execute();
+      setBlind,
+      park: () => parkWorker(ctx),
+      externalRound: () => journalExternalRound(ctx),
+      async recover(when: string, complete: ReadonlyMap<string, string> = ALL_COMPLETE) {
+        await setBlind(row.blind, null);
         await scanTransaction(
           ctx.store,
           ctx.config,
-          (trx) =>
-            dispatchTasks(trx, [1], {
-              config: ctx.config,
-              at: new Date(when),
-              complete: new Map([
-                [SOURCE, AT],
-                ['spur', AT],
-                ['sessions:provider', AT],
-              ]),
-            }),
+          (trx) => dispatchTasks(trx, [1], { config: ctx.config, at: new Date(when), complete }),
           { now: () => Date.parse(when) },
         );
       },
@@ -2561,6 +2599,49 @@ describe('task.return', () => {
     expect(await t.markers()).toEqual([]);
   }
 
+  /** Inside the first ring window, before a delivered block rings a second time. */
+  const SOON = at(60_000);
+
+  /** The block stays listed to the worker in `board inbox`, whether it rang or not. */
+  async function stillListed(t: BlindReturn) {
+    expect((await t.ctx.inbox(WORKER_1)).blocks.map((block) => block.id)).toEqual(['B1']);
+  }
+
+  /** The block of the open course check item of the task; fails when none is open. */
+  async function courseBlock(t: BlindReturn): Promise<string> {
+    const item = await t.ctx.store.db
+      .selectFrom('operator_item')
+      .select('block_id')
+      .where('kind', '=', 'course_check')
+      .where('cleared_at', 'is', null)
+      .executeTakeFirstOrThrow();
+    return `B${String(item.block_id)}`;
+  }
+
+  /** Answers the open course check as its addressee, the operator on this board. */
+  async function answerCourse(t: BlindReturn) {
+    await t.apply(
+      t.registry['block.answer'],
+      { block: await courseBlock(t), text: 'Keep going.' },
+      'operator',
+      'answer-course',
+    );
+  }
+
+  /** A pass of the External Review course check rows up to its raise: no ring yet. */
+  async function courseRaisedOnRecovery(t: BlindReturn) {
+    expect(await t.markers()).toHaveLength(1);
+    await t.externalRound();
+    await t.recover(SOON);
+    await courseBlock(t);
+    await t.ringer.tick(SOON);
+    expect(t.worker()).toEqual([]);
+  }
+
+  /** The rings worker-1 got that are not the course note of the course check. */
+  const notNote = (t: BlindReturn, course: string) =>
+    t.worker().filter((entry) => !entry.text.includes(`block ${course}:`));
+
   it.each<{
     name: string;
     blind: string;
@@ -2570,6 +2651,8 @@ describe('task.return', () => {
     devOrchestrator?: string;
     reviewLimits?: ReviewLimits;
     externalRound?: boolean;
+    restarted?: boolean;
+    parked?: 'before' | 'after';
     run: (t: BlindReturn) => Promise<void>;
   }>([
     {
@@ -2716,7 +2799,7 @@ describe('task.return', () => {
       },
     },
     {
-      name: 'recovers, the Dev turn is replaced at the same epoch: turn rings only',
+      name: 'R10 recovers, the Dev turn is replaced at the same epoch: turn rings only',
       blind: 'spur',
       run: async (t) => {
         await t.ringer.tick();
@@ -2867,6 +2950,249 @@ describe('task.return', () => {
         expect(await t.markers()).toEqual([]);
         await t.ringer.tick();
         expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+      },
+    },
+    {
+      name: 'R2 GitHub goes blind after the return: two messages, the block at once, the Dev turn later',
+      blind: 'sessions:provider',
+      provider: true,
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.setBlind(SOURCE, 'stale');
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await t.setBlind(SOURCE, null);
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(t.worker()).toEqual([await blockRing(t), turnRing('T2')]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R3 the PR closes after the return: one message, the block at the next tick',
+      blind: 'sessions:provider',
+      provider: true,
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.observe(A, { state: 'closed' });
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await t.ctx.move('review');
+        await t.ringer.tick(at(1_000));
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: "R4a External Review's course check comes due after the return: one message, the block at the next tick",
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { externalCourseCheck: 1 },
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.externalRound();
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: "R4b the recovery raises External Review's course check: the note, the block once, then the Dev turn",
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { externalCourseCheck: 1 },
+      run: async (t) => {
+        await courseRaisedOnRecovery(t);
+        const course = await courseBlock(t);
+        await answerCourse(t);
+        await t.ringer.tick(at(61_000));
+        await t.ringer.tick(at(62_000));
+        expect(notNote(t, course)).toEqual([await blockRing(t)]);
+        expect(t.worker()[0]?.text).toContain(`block ${course}:`);
+        expect(await t.markers()).toEqual([]);
+        await t.recover(at(63_000));
+        await t.ringer.tick(at(63_000));
+        expect(notNote(t, course)).toEqual([await blockRing(t), turnRing('T2')]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: "R4c a pass opens the Dev turn before the course check's note rings: one message, the Dev turn",
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { externalCourseCheck: 1 },
+      run: async (t) => {
+        await courseRaisedOnRecovery(t);
+        const course = await courseBlock(t);
+        await answerCourse(t);
+        await t.recover(at(61_000));
+        await t.ringer.tick(at(61_000));
+        await t.ringer.tick(at(62_000));
+        expect(t.worker()[0]?.text).toContain(`block ${course}:`);
+        expect(notNote(t, course)).toEqual([turnRing('T2')]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        await stillListed(t);
+        await takesTheTurn(t, 'T2');
+      },
+    },
+    {
+      name: 'R5 the task leaves Dev during the course check: no block ring, its ring ends unrung',
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { externalCourseCheck: 1 },
+      run: async (t) => {
+        await courseRaisedOnRecovery(t);
+        const course = await courseBlock(t);
+        await t.ctx.move('review');
+        await t.ringer.tick(at(61_000));
+        await answerCourse(t);
+        await t.ringer.tick(at(62_000));
+        await t.ringer.tick(at(63_000));
+        expect(await t.ringer.blockRings()).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect((await t.ringer.blockNotice()).acked_at).not.toBeNull();
+        expect(await t.markers()).toEqual([]);
+        expect(notNote(t, course)).toEqual([]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R6a the worker is parked at the return: one message, the block at once, the Dev turn to the operator',
+      blind: 'sessions:provider',
+      provider: true,
+      parked: 'before',
+      run: async (t) => {
+        expect(await t.markers()).toEqual([]);
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.ringer.blockRows()).toEqual([
+          { dedupe_key: expect.stringContaining(':worker-1:') as string, state: 'done' },
+        ]);
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(
+          await t.ctx.store.db
+            .selectFrom('turn')
+            .select(['column', 'role'])
+            .where('closed_at', 'is', null)
+            .execute(),
+        ).toEqual([{ column: 'dev', role: 'operator' }]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R6b the worker parks after the return: one message, the block at the next tick, the Dev turn to the operator',
+      blind: 'sessions:provider',
+      provider: true,
+      parked: 'after',
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.park();
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(
+          await t.ctx.store.db
+            .selectFrom('turn')
+            .select(['column', 'role'])
+            .where('closed_at', 'is', null)
+            .execute(),
+        ).toEqual([{ column: 'dev', role: 'operator' }]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R7 the PR merges after the return, its ticket unconfirmed: one message, the block at the next tick',
+      blind: 'sessions:provider',
+      provider: true,
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.observe(A, { state: 'merged', mergedAt: AT });
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await t.ctx.store.db
+          .insertInto('ticket_snapshot')
+          .values({ ...sampleRows.ticket_snapshot, status: 'closed' })
+          .execute();
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(await t.ctx.task()).toMatchObject({ column: 'done' });
+        expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+        const done = await t.ctx.store.db
+          .selectFrom('turn')
+          .select('id')
+          .where('column', '=', 'done')
+          .execute();
+        const later = t.worker().slice(1);
+        expect(
+          later.every((entry) =>
+            done.some((turn) => entry.text.startsWith(`o/r#9 turn T${String(turn.id)}:`)),
+          ),
+        ).toBe(true);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R8a a daemon restart before the return: two messages, the block at once, the Dev turn later',
+      blind: 'sessions:provider',
+      provider: true,
+      restarted: true,
+      run: async (t) => {
+        expect(await t.markers()).toEqual([]);
+        await t.ringer.tick();
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(t.worker()).toEqual([await blockRing(t), turnRing('T2')]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R8b a daemon restart after the return: two messages, the block at the first tick, the Dev turn later',
+      blind: 'sessions:provider',
+      provider: true,
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.recover(
+          at(1_000),
+          new Map([
+            ['spur', AT],
+            ['sessions:provider', AT],
+          ]),
+        );
+        await t.ringer.tick(at(1_000));
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        await t.recover(SOON);
+        await t.ringer.tick(SOON);
+        expect(t.worker()).toEqual([await blockRing(t), turnRing('T2')]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R9 a stored wait of an acked block: nothing rings, nothing fails, the wait stays',
+      blind: 'spur',
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.store.db
+          .updateTable('notification')
+          .set({ acked_at: AT })
+          .where('id', '=', (await t.ringer.blockNotice()).id)
+          .execute();
+        await t.ringer.tick();
+        await t.ringer.tick(at(RING_OFFSETS[0] ?? 0));
+        expect(t.ringer.sent).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect(await t.markers()).toHaveLength(1);
+        await stillListed(t);
       },
     },
   ])('a return while $blind is blind: $name', async ({ run, ...row }) => {

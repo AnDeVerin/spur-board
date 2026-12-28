@@ -19,26 +19,18 @@ import {
 import { sql, type ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
 import { parseAddressee } from '../domain/blocks/blocks.ts';
-import { modeOf } from '../domain/flows.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row, Tables } from '../store/schema.ts';
 import { curatorProject, isOperator } from './authorize.ts';
 import { queueBlockOpen } from './block-thread.ts';
 import { emit, openReturnBlock, taskUrl, type Trx } from './board-utils.ts';
 import { CommandError, type CommandContext } from './commands.ts';
-import { courseKeyPrefix, cycleKeyPrefix, replayOnce } from './course-check.ts';
-import { deferredCourseDue } from './external-rounds.ts';
+import { returnTurnAwaitsSessions } from './dispatch.ts';
 import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
 import { enqueueDoorbell, promoteWorkerDoorbells } from './outbox.ts';
 import { scanTransaction } from './secrets.ts';
-import { workerSources } from './session-sets.ts';
-import {
-  readReportedState,
-  readSessionBlind,
-  readTaskSessionSources,
-  sessionSourceOf,
-} from './session-sources.ts';
+import { readReportedState, readSessionBlind, sessionSourceOf } from './session-sources.ts';
 import { blockSubject, rowSubject, taskSubject, type BlockSubject } from './subject.ts';
 import type { Store } from '../store/store.ts';
 
@@ -1419,8 +1411,8 @@ function dueNotifications(db: Trx, at: Date) {
 /**
  * Reconciles due notifications in their own transaction. With none due it opens no transaction;
  * a due notification waiting on a working recipient, an unsent ring, a ring still in the
- * recipient's Spur queue, a return's turn ring or its blind session source (`returnTurnHolds`)
- * still opens one. An exhausted series opens one only when its recipient changed
+ * recipient's Spur queue, or a return's turn ring or wait for one (`returnTurnHolds`) still
+ * opens one. An exhausted series opens one only when its recipient changed
  * (`restartsExhausted`), read here without the write lock.
  */
 export async function reconcileDueDoorbells(store: Store, config: Config, at: Date): Promise<void> {
@@ -1549,54 +1541,19 @@ async function devTurnsAt(trx: Trx, taskId: number, epoch: number): Promise<Turn
     .execute();
 }
 
-/** Whether a session source the worker check of `task` asks is stored blind. */
-async function workerSourceBlind(trx: Trx, config: Config, task: Task): Promise<boolean> {
-  const linked = await readTaskSessionSources(trx, config, task.id);
-  return readSessionBlind(trx, workerSources(config, task.project, linked));
-}
-
-/**
- * Whether only session blindness still keeps the pending Dev turn of `task` closed, as at the
- * return that recorded the wait: the dispatcher is on for the task, Dev has no orchestrator, a
- * worker session source is stored blind, no cycle limit or course check holds the task and
- * External Review's course check is not due. A mode or config change, an item raised since or a
- * check come due ends the wait, and the block rings as it would have without it.
- */
-async function blindnessHoldsDev(trx: Trx, config: Config, task: Task): Promise<boolean> {
-  const project = config.projects.find((entry) => entry.id === task.project);
-  if (project === undefined || modeOf(project, task.flow) !== 'on') return false;
-  if (columnOrchestrator(config, task.project, 'dev') !== 'none') return false;
-  if (!(await workerSourceBlind(trx, config, task))) return false;
-  const held = await trx
-    .selectFrom('operator_item')
-    .select('id')
-    .where((eb) =>
-      eb.or([
-        eb('item_key', 'like', `${cycleKeyPrefix(task.id)}%`),
-        eb('item_key', 'like', `${courseKeyPrefix(task.id)}%`),
-      ]),
-    )
-    .where('cleared_at', 'is', null)
-    .executeTakeFirst();
-  if (held !== undefined) return false;
-  const replay = replayOnce(trx, task.id, project);
-  return !(await deferredCourseDue(trx, { task, project, replay }));
-}
-
 /**
  * Records that the code block a `task.return` opened waits for the Dev turn its dispatch held
- * back for session blindness alone (`blindDeferredDev`; the caller checks it), while a session
- * source of the worker check is stored blind. A turn a cycle limit, a course check or a blind
- * GitHub holds back records nothing, so the block rings as before. `returnTurnHolds` reads it: the
- * block waits while that source stays blind and, once the turn opens, for the turn's ring. Written
- * by the return, not at reconcile: a busy recipient's pass never gets there.
+ * back for session blindness alone (`blindDeferredDev`; the caller checks it). A turn anything
+ * else holds back records nothing, so the block rings as before. `returnTurnHolds` reads it: the
+ * block waits while `returnTurnAwaitsSessions` still says so and, once the turn opens, for the
+ * turn's ring. Written by the return, not at reconcile: a busy recipient's pass never gets there.
  */
 export async function recordReturnTurnWait(
   trx: Trx,
-  input: { task: Task; block: Pick<Block, 'id'>; config: Config },
+  input: { task: Task; block: Pick<Block, 'id'> },
 ): Promise<void> {
-  const { task, block, config } = input;
-  if (task.column !== 'dev' || !(await workerSourceBlind(trx, config, task))) return;
+  const { task, block } = input;
+  if (task.column !== 'dev') return;
   const first = await trx
     .selectFrom('notification')
     .select('id')
@@ -1674,19 +1631,21 @@ async function turnRingHolds(
  * registered, waits: an escalation's rings its new addressee. The move names the block and shares
  * its command key (`request_id`) with the dispatch's `turn_opened`; that turn's ring must hold
  * (`turnRingHolds`). A return whose Dev turn a blind session source held back
- * (`recordReturnTurnWait`) waits while that source stays blind, then for the ring of any open
- * Dev turn of that visit; its record goes once the block may ring. A block whose ring was once
- * delivered is not held, though a handover or an exhausted restart set `rings` to 0.
+ * (`recordReturnTurnWait`) waits while the dispatcher at `at` would still hold that turn for the
+ * blindness alone (`returnTurnAwaitsSessions`), then for the ring of any open Dev turn of that
+ * visit; its record goes once the block may ring. A block whose ring was once delivered is not
+ * held, though a handover or an exhausted restart set `rings` to 0.
  */
 async function returnTurnHolds(
   trx: Trx,
   n: Notification,
   session: Session,
   config: Config,
+  at: Date,
 ): Promise<boolean> {
   if (n.kind !== 'block' || n.block_id === null || n.task_id === null) return false;
   const ids = { block: n.block_id, task: n.task_id };
-  if (await returnHolds(trx, n, ids, session, config)) return true;
+  if (await returnHolds(trx, n, ids, { session, config, at })) return true;
   await deleteReturnWait(trx, n.id);
   return false;
 }
@@ -1695,9 +1654,9 @@ async function returnHolds(
   trx: Trx,
   n: Notification,
   ids: { block: number; task: number },
-  session: Session,
-  config: Config,
+  pass: { session: Session; config: Config; at: Date },
 ): Promise<boolean> {
+  const { session, config, at } = pass;
   const taskId = ids.task;
   const first = await trx
     .selectFrom('notification')
@@ -1755,7 +1714,7 @@ async function returnHolds(
   return (
     task?.column === 'dev' &&
     task.column_epoch === epoch &&
-    (await blindnessHoldsDev(trx, config, task))
+    (await returnTurnAwaitsSessions(trx, task, config, at))
   );
 }
 
@@ -1871,7 +1830,7 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
       continue;
     }
     if (holdSend) continue;
-    if (await returnTurnHolds(trx, n, session, config)) continue;
+    if (await returnTurnHolds(trx, n, session, config, at)) continue;
     // Each exhausted series raised one item generation; a restarted series rings under it.
     const raised = await trx
       .selectFrom('operator_item')

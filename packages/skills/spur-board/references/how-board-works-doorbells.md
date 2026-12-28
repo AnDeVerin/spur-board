@@ -25,9 +25,9 @@ A return to Dev rings its worker once. While the ring of the Dev turn the return
 for a session, the return's `code` block does not ring that session. `board inbox` lists both,
 and taking the turn reads the block. If the turn closes untaken, goes to another session or
 its ring could not be delivered while the block is unread, the block rings then. The block
-also waits while a blind session source of the worker check holds that turn back; once it reads
-again, the rule above applies, or the block rings if no turn opens. If the task leaves Dev first,
-the block's ring ends unrung and the block stays open.
+also waits while only a blind session source of the worker check keeps that turn from opening
+for its worker; after that, the rule above applies, or the block rings if no turn opens. If the
+task leaves Dev first, the block's ring ends unrung and the block stays open.
 
 Most notices await recipients; taskless worker, orchestrator and operator-agent
 answers end without a live asking session. Curator and course-check orchestrator

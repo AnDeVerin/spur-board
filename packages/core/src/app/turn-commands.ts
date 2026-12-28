@@ -495,7 +495,7 @@ export function createTurnMutations(deps: {
         actor: ctx.actor,
       });
       const moved = await taskById(trx, task.id);
-      if (deferred.has(task.id)) await recordReturnTurnWait(trx, { task: moved, block, config });
+      if (deferred.has(task.id)) await recordReturnTurnWait(trx, { task: moved, block });
       return { task: taskView(moved), block: blockView(block, taskSubject(moved)) };
     },
   };
