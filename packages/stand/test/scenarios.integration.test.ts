@@ -3078,6 +3078,37 @@ describe('dispatcher scenarios', () => {
             'source:sessions:provider',
           );
         }, WAIT);
+        const item = 'source:sessions:provider';
+        const text = 'sessions:provider: HTTP 401 on sessions/transitions page 1';
+        const itemRows = () =>
+          withStore((store) =>
+            store.db
+              .selectFrom('operator_item')
+              .select(['raise_no', 'cleared_at', 'text'])
+              .where('item_key', '=', item)
+              .orderBy('id')
+              .execute(),
+          );
+        /** The item's feed lines and their edits in the board's outbox, as `kind` and raise. */
+        const itemLines = async () =>
+          (
+            await withStore((store) =>
+              store.db
+                .selectFrom('outbox')
+                .select(['kind', 'dedupe_key'])
+                .where('dedupe_key', 'like', `feed.line%:${item}:%`)
+                .orderBy('id')
+                .execute(),
+            )
+          ).map(({ kind, dedupe_key }) => `${kind}:${dedupe_key.split(':').at(-1) ?? ''}`);
+        const slackLines = async () =>
+          (await outbox(current()))
+            .filter((message) => message.text.includes('HTTP 401 on sessions/transitions'))
+            .map((message) => message.text.includes('Resolved'));
+        const rejectedReads = async () =>
+          (await inspectProvider(current())).rejected.filter(({ method }) => method === 'GET')
+            .length;
+        const readsAtRaise = await rejectedReads();
 
         // The answer's ring is sent, refused for its token and kept.
         await sessionOp(
@@ -3124,6 +3155,16 @@ describe('dispatcher scenarios', () => {
           ),
         ).toEqual([]);
 
+        // Three more refused reads, 10 s apart: the item stays raised once, with one line, unedited.
+        await vi.waitFor(async () => {
+          expect(await rejectedReads()).toBeGreaterThanOrEqual(readsAtRaise + 3);
+        }, WAIT);
+        expect(await itemRows()).toEqual([{ raise_no: 1, cleared_at: null, text }]);
+        expect(await itemLines()).toEqual(['feed.line:1']);
+        await vi.waitFor(async () => {
+          expect(await slackLines()).toEqual([false]);
+        }, WAIT);
+
         // With the right token the provider reads again and the ring is delivered once.
         await fake('provider', 'token', { value: PROVIDER_TOKEN });
         await ok(current(), '/poll');
@@ -3139,6 +3180,25 @@ describe('dispatcher scenarios', () => {
         expect(
           (await inspectProvider(current())).deliveries.filter((entry) => entry.key === key),
         ).toHaveLength(1);
+
+        // The recovery cleared the item with one Resolved edit.
+        expect((await itemRows()).map(({ cleared_at }) => cleared_at !== null)).toEqual([true]);
+        expect(await itemLines()).toEqual(['feed.line:1', 'feed.line.edit:1']);
+        await vi.waitFor(async () => {
+          expect(await slackLines()).toEqual([true]);
+        }, WAIT);
+
+        // A new outage after the recovery raises the item again.
+        await fake('provider', 'token', { value: 'wrong-token-wrong-token-wrong-token' });
+        await ok(current(), '/poll');
+        await vi.waitFor(async () => {
+          expect(await itemRows()).toEqual([
+            { raise_no: 1, cleared_at: expect.any(String) as unknown, text },
+            { raise_no: 2, cleared_at: null, text },
+          ]);
+          expect(await itemLines()).toEqual(['feed.line:1', 'feed.line.edit:1', 'feed.line:2']);
+          expect(await slackLines()).toEqual([true, false]);
+        }, WAIT);
       },
       TWO_TIMEOUT,
     );
