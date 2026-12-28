@@ -547,8 +547,9 @@ The turns and rings below need `dispatcher.mode: on`. In the default `shadow` mo
 only records where each task would go and opens no turn, doorbell or block.
 
 - Each task's worker is linked by the [link rules](#linking-a-session-to-a-task), whatever its
-  source, and is rung at its own session's source only. A Spur curator gets the questions of
-  workers from both sources, and its answer rings the asker at the asker's source.
+  source, and is rung at its own session's source only. A worker's question goes to the Spur
+  curator when no column orchestrator takes it, from workers of both sources alike, and the
+  curator's answer rings the asker at the asker's source.
 - A Spur project name has one source on the whole board: every entry of that name sets the same
   `sessionSource` or leaves it out.
 - The Board starts no session in either source.

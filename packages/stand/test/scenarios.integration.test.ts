@@ -3470,8 +3470,8 @@ describe('dispatcher scenarios', () => {
         await clock(2_400_000);
         await vi.waitFor(async () => {
           expect(await blindReason('spur')).toBe('stale');
+          expect(await blindReason('sessions:provider')).toBeNull();
         }, WAIT);
-        expect(await blindReason('sessions:provider')).toBeNull();
         await githubReadable();
 
         // The provider worker's open Dev turn goes on to Review.
