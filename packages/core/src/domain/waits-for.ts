@@ -130,6 +130,18 @@ const completes = (pr: PrRef | null, work: WorkFacts) => work.ticketDone || pr?.
 const sourceLabel = (source: string, { plain }: Wording) =>
   source !== SPUR_SOURCE_ID && plain === true ? 'a session provider' : sessionSourceLabel(source);
 
+/** The labels of the worker set's sources not yet fresh, each once. */
+const waitedLabels = (sources: readonly string[], wording: Wording) => [
+  ...new Set(sources.map((source) => sourceLabel(source, wording))),
+];
+
+/** `A`, `A and B`, `A, B and C`; undefined for no names. */
+function listOf(names: readonly string[]): string | undefined {
+  const last = names.at(-1);
+  if (last === undefined) return undefined;
+  return names.length === 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
+}
+
 /**
  * The fresh polls a finished ticket still waits for. A worker set of Spur alone keeps one fixed
  * text; a set with a session provider names each source not yet fresh, then GitHub when a
@@ -138,13 +150,19 @@ const sourceLabel = (source: string, { plain }: Wording) =>
 function freshPolls(work: WorkFacts, wording: Wording): string {
   const legacy = 'fresh polls of Spur and every GitHub repository since the last change';
   if (work.waitedSources === undefined) return legacy;
-  const names = [...new Set(work.waitedSources.map((source) => sourceLabel(source, wording)))];
+  const names = waitedLabels(work.waitedSources, wording);
   if (!work.allGithubReposReady) names.push('every GitHub repository');
-  const last = names.pop();
-  if (last === undefined) return legacy;
-  const list = names.length === 0 ? last : `${names.join(', ')} and ${last}`;
-  return `fresh polls of ${list} since the last change`;
+  const list = listOf(names);
+  return list === undefined ? legacy : `fresh polls of ${list} since the last change`;
 }
+
+/**
+ * The sources the Spur hold waits for: each source of a mixed worker set not yet fresh, else the
+ * one source the hold names, Spur when it names none.
+ */
+const unreadable = (work: WorkFacts, wording: Wording) =>
+  listOf(waitedLabels(work.waitedSources ?? [], wording)) ??
+  sourceLabel(work.spurBlindSource ?? SPUR_SOURCE_ID, wording);
 
 /**
  * What completion waits for, by the first unmet condition of `COMPLETION_RULE`: a merged PR or a
@@ -304,10 +322,8 @@ export function waitsFor(facts: WaitsForFacts, tz: string, wording: Wording = {}
           'human',
         )
       : turnWait(facts.turn, tz, wording);
-  if (holds.includes('spur_blind')) {
-    const label = sourceLabel(facts.work.spurBlindSource ?? SPUR_SOURCE_ID, wording);
-    return wait('spur', `${label} to be readable`);
-  }
+  if (holds.includes('spur_blind'))
+    return wait('spur', `${unreadable(facts.work, wording)} to be readable`);
   // A gate that fails on a fact not known yet holds the task before completion can still come.
   const [waiting] = facts.waiting;
   const fact = waiting === undefined ? undefined : WAITING[waiting.reason]?.(waiting, pr);

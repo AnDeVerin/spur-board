@@ -149,6 +149,18 @@ describe('the Done wait names the sources it waits for', () => {
     expect(await doneGate(board, REMOTE)).toBe('fresh polls of Spur since the last change');
     expect((await board.task(REMOTE)).column).not.toBe('done');
   });
+
+  it('names Spur and the provider in the lead when both are blind', async () => {
+    const board = twoSources(boardConfig({ ...providedOptions, remoteSpurWorker: true }));
+    await finished(board);
+    await board.blind(PROVIDER);
+    await board.blind('spur');
+    await board.tick();
+    expect((await board.why(REMOTE)).waitsFor?.text).toBe(
+      'Spur and session provider provider to be readable',
+    );
+    expect((await board.task(REMOTE)).column).not.toBe('done');
+  });
 });
 
 describe('items carry their session source', () => {

@@ -211,8 +211,26 @@ describe('the ladder follows dispatch()', () => {
         allGithubReposReady: false,
         ...waitingOn('spur', PROVIDER),
       }),
-      'Spur to be readable',
+      'Spur and session provider provider to be readable',
       'fresh polls of Spur, session provider provider and every GitHub repository since the last change',
+    ],
+    [
+      'ticket done, no PR, Spur and the provider, both stale',
+      input({ pr: null, spurReady: false, ...waitingOn('spur', PROVIDER) }),
+      'Spur and session provider provider to be readable',
+      'fresh polls of Spur and session provider provider since the last change',
+    ],
+    [
+      'ticket done, no PR, Spur and the provider, only the provider stale',
+      input({ pr: null, spurReady: false, ...waitingOn(PROVIDER) }),
+      'session provider provider to be readable',
+      PROVIDER_FRESH,
+    ],
+    [
+      'ticket done, no PR, Spur and two providers, all blind',
+      input({ pr: null, spurBlind: true, ...waitingOn('spur', PROVIDER, 'sessions:other') }),
+      'Spur, session provider provider and session provider other to be readable',
+      'fresh polls of Spur, session provider provider and session provider other since the last change',
     ],
     [
       'ticket done, no PR, Spur and the provider fresh, polls fresh',
@@ -239,6 +257,7 @@ describe('the ladder follows dispatch()', () => {
       ...waitingOn(PROVIDER, 'sessions:other'),
     });
     const read = ladder(state);
+    const mixed = ladder(input({ pr: null, spurReady: false, ...waitingOn('spur', PROVIDER) }));
     const todo: Read = { ...read, column: 'todo', holds: [...read.holds, 'work_not_started'] };
     const plain =
       'fresh polls of a session provider and every GitHub repository since the last change';
@@ -247,6 +266,9 @@ describe('the ladder follows dispatch()', () => {
       gateWaitsFor({ column: 'todo', enabled: true }, todo, { plain: true }),
       waitsFor(read, 'UTC', { plain: true }).text,
     ]).toEqual([plain, plain, 'a session provider to be readable']);
+    expect(waitsFor(mixed, 'UTC', { plain: true }).text).toBe(
+      'Spur and a session provider to be readable',
+    );
     expect(gateWaitsFor({ column: 'todo', enabled: true }, todo)).toBe(
       'fresh polls of session provider provider, session provider other and every GitHub repository since the last change',
     );
