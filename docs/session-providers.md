@@ -531,6 +531,8 @@ adapters:
       idPrefix: rem-
 projects:
   - id: app
+    dispatcher:
+      mode: on
     spurProjects:
       - name: app-worker
         role: worker
@@ -541,16 +543,21 @@ projects:
         role: curator
 ```
 
+The turns and rings below need `dispatcher.mode: on`. In the default `shadow` mode the Board
+only records where each task would go and opens no turn, doorbell or block.
+
 - Each task's worker is linked by the [link rules](#linking-a-session-to-a-task), whatever its
   source, and is rung at its own session's source only. A Spur curator gets the questions of
   workers from both sources, and its answer rings the asker at the asker's source.
 - A Spur project name has one source on the whole board: every entry of that name sets the same
   `sessionSource` or leaves it out.
 - The Board starts no session in either source.
-- While either source is blind, no task of the project moves from To Do to Dev, or to Done by
-  absence, whichever source its worker comes from. The task shows the `spur_blind` hold. A To Do
-  task with a linked worker waits for `session provider <name> to be readable` or
-  `Spur to be readable`, naming the blind source.
+- While either source is blind, a To Do task whose only sign of started work is its linked
+  worker session stays in To Do, and no task of the project moves to Done by absence, whichever
+  source its worker comes from. The task shows the `spur_blind` hold, and such a To Do task waits
+  for `session provider <name> to be readable` or `Spur to be readable`, naming the blind source.
+  A linked open PR counts as started work by itself, so this hold does not keep its task in To
+  Do.
 - A turn already open goes on: its worker can submit, the next column's turn opens, and a
   question to a readable recipient is rung.
 - When the source reads again, the Dev turn of each task that waited for its work to start opens
