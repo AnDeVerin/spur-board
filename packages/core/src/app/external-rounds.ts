@@ -15,6 +15,7 @@ import {
   externalReviewer,
   prFacts,
   raiseCourseDue,
+  roundsSince,
 } from './course-check.ts';
 import { readStatusColumnEntries } from './status-views.ts';
 
@@ -148,8 +149,23 @@ export async function raiseDeferredCourseCheck(
   },
 ): Promise<boolean> {
   const { task, project, config, at } = input;
-  if (!counting(task, project) || !(await mayCount(trx, task.id))) return false;
+  if (!(await deferredCourseDue(trx, input))) return false;
   const counter = courseCounter({ kind: 'external_round' }, project);
   const replay = await input.replay();
   return (await raiseCourseDue(trx, { task, project, config, at, counter, replay })) !== null;
+}
+
+/**
+ * Whether External Review's course check of a task in Dev is due, read without raising it:
+ * `raiseDeferredCourseCheck` raises it in a dispatcher pass that leaves the task unheld in Dev.
+ */
+export async function deferredCourseDue(
+  trx: Trx,
+  input: { task: Task; project: Project; replay: () => Promise<CourseReplay> },
+): Promise<boolean> {
+  const { task, project } = input;
+  if (!counting(task, project) || !(await mayCount(trx, task.id))) return false;
+  const counter = courseCounter({ kind: 'external_round' }, project);
+  const threshold = project.columns.find((column) => column.id === counter)?.courseCheck ?? 0;
+  return threshold > 0 && roundsSince((await input.replay()).course, counter).length >= threshold;
 }

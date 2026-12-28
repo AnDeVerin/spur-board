@@ -33,7 +33,6 @@ import {
   dispatchHolds,
   mirrorPlacement,
   returnCauses,
-  sessionDeferredDev,
   turnReason,
 } from '../domain/dispatch.ts';
 import { flowOf, flowsOf, modeOf } from '../domain/flows.ts';
@@ -58,6 +57,7 @@ import {
 import {
   courseCounter,
   courseKeyPrefix,
+  type CourseReplay,
   cycleKeyPrefix,
   movesReplay,
   raiseCourseDue,
@@ -65,7 +65,11 @@ import {
   shadowCourseCheck,
   uncounted,
 } from './course-check.ts';
-import { raiseDeferredCourseCheck, recordExternalRounds } from './external-rounds.ts';
+import {
+  deferredCourseDue,
+  raiseDeferredCourseCheck,
+  recordExternalRounds,
+} from './external-rounds.ts';
 import { answerReturn } from './blocks.ts';
 import { withUnconfirmedCancels } from './cancelled-checks.ts';
 import { externalReviews } from '../domain/review-rule.ts';
@@ -1534,7 +1538,7 @@ async function confirmSubmit(
  * Re-evaluates the gates of each task and applies the cascade: in `on` mode it moves the column
  * and opens turns, in `shadow` it moves only the shadow column. Archived tasks and tasks of
  * unconfigured projects are skipped; a task with a missing or unreadable snapshot is held.
- * Returns the `on` tasks whose Dev turn session blindness alone deferred (`sessionDeferredDev`).
+ * Returns the `on` tasks whose Dev turn session blindness alone deferred (`blindDeferredDev`).
  */
 export async function dispatchTasks(
   trx: Trx,
@@ -1594,11 +1598,41 @@ export async function dispatchTasks(
     }
     if (mode === 'shadow') await applyShadow(trx, task, project, result, ctx.at);
     else {
-      if (sessionDeferredDev(input, result)) deferred.add(task.id);
+      if (await blindDeferredDev(trx, { task, project, input, result, replay }))
+        deferred.add(task.id);
       await applyOn(trx, task, read, result, ctx);
     }
   }
   return deferred;
+}
+
+/**
+ * Whether session blindness alone kept `result`, the `on` dispatch of `input`, from opening a Dev
+ * turn: the pass with every session source readable opens one. That pass raises External Review's
+ * deferred course check where it is due, which holds the turn, so the check is read here without
+ * raising it (`deferredCourseDue`). A turn a blind GitHub, a pending submit, a cycle limit or a
+ * course check holds back is not one.
+ */
+async function blindDeferredDev(
+  trx: Trx,
+  pass: {
+    task: Row<'task'>;
+    project: Config['projects'][number];
+    input: DispatchInput;
+    result: DispatchResult;
+    replay: () => Promise<CourseReplay>;
+  },
+): Promise<boolean> {
+  const { task, project, input, result, replay } = pass;
+  if (!input.spurBlind || result.turn !== null) return false;
+  const readable = { ...input, spurBlind: false };
+  const opened = dispatch(readable);
+  if (opened.turn?.column !== 'dev') return false;
+  return !(
+    opened.moves.length === 0 &&
+    dispatchHolds(readable).length === 0 &&
+    (await deferredCourseDue(trx, { task, project, replay }))
+  );
 }
 
 /**

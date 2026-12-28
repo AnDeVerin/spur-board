@@ -305,19 +305,6 @@ export function dispatchHolds(input: DispatchInput): TaskHold[] {
 }
 
 /**
- * Whether session blindness alone kept `result`, the dispatch of `input`, from opening a Dev
- * turn: the same input with every session source readable opens one. A turn a blind GitHub, a
- * pending submit, a cycle limit or a course check holds back is not one.
- */
-export function sessionDeferredDev(input: DispatchInput, result: DispatchResult): boolean {
-  return (
-    input.spurBlind &&
-    result.turn === null &&
-    dispatch({ ...input, spurBlind: false }).turn?.column === 'dev'
-  );
-}
-
-/**
  * Runs the dispatcher cascade from the task's column: each step moves the task or ends with at
  * most one turn for its column. A turn whose executor is the worker (an unbound Dev or Done) is
  * deferred while Spur is blind. A Ready to Merge run by the operator opens no turn after a submit

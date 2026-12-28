@@ -2505,6 +2505,44 @@ describe('task.return', () => {
     expect(await t.markers()).toEqual([]);
   }
 
+  type BoardConfig = BlindReturn['ctx']['config'];
+  const shadowMode = (config: BoardConfig): BoardConfig => ({
+    ...config,
+    projects: config.projects.map((project) => ({
+      ...project,
+      dispatcher: { ...project.dispatcher, mode: 'shadow' as const },
+    })),
+  });
+  const devBoundToQa = (config: BoardConfig): BoardConfig => ({
+    ...config,
+    projects: config.projects.map((project) => ({
+      ...project,
+      columns: project.columns.map((column) =>
+        column.id === 'dev' ? { ...column, orchestrator: 'qa' } : column,
+      ),
+    })),
+  });
+
+  /**
+   * A stored wait whose Dev turn something besides session blindness keeps closed after the
+   * return, from `change` on, ends at the next reconcile, here under `config`, and the block rings
+   * the reachable worker while the source stays blind.
+   */
+  async function releasedLater(
+    t: BlindReturn,
+    config: BoardConfig,
+    change: () => Promise<unknown> = () => Promise.resolve(),
+  ) {
+    await t.ringer.tick();
+    expect(t.ringer.sent).toEqual([]);
+    expect(await t.markers()).toHaveLength(1);
+    await change();
+    await reconcileDueDoorbells(t.ctx.store, config, new Date(at(1_000)));
+    expect(await t.markers()).toEqual([]);
+    await t.ringer.tick(at(1_000));
+    expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+  }
+
   /** A course check the return raised holds the block as in 2.9.1: no wait, nothing acked. */
   async function courseCheckHolds(t: BlindReturn) {
     expect(
@@ -2782,6 +2820,44 @@ describe('task.return', () => {
       reviewLimits: { externalCourseCheck: 1 },
       externalRound: true,
       run: courseCheckHolds,
+    },
+    {
+      name: "External Review's course check already due at the return: no wait, the block rings",
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { externalCourseCheck: 1 },
+      externalRound: true,
+      run: ringsAsBefore,
+    },
+    {
+      name: 'the project switches to shadow after the return: the wait ends, the block rings',
+      blind: 'sessions:provider',
+      provider: true,
+      run: (t) => releasedLater(t, shadowMode(t.ctx.config)),
+    },
+    {
+      name: 'Dev is bound to an orchestrator after the return: the wait ends, the block rings',
+      blind: 'sessions:provider',
+      provider: true,
+      run: (t) => releasedLater(t, devBoundToQa(t.ctx.config)),
+    },
+    {
+      name: 'a cycle limit holds the task after the return: the wait ends, the block rings',
+      blind: 'sessions:provider',
+      provider: true,
+      run: (t) =>
+        releasedLater(t, t.ctx.config, () =>
+          t.ctx.store.db
+            .insertInto('operator_item')
+            .values({
+              ...sampleRows.operator_item,
+              item_key: 'cycle-limit:1:review',
+              kind: 'cycle_limit',
+              block_id: null,
+              line_outbox_id: null,
+            })
+            .execute(),
+        ),
     },
     {
       name: 'Dev bound to qa: the block rings the worker at once',
