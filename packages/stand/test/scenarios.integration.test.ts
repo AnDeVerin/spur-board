@@ -2532,6 +2532,140 @@ describe('dispatcher scenarios', () => {
     TIMEOUT,
   );
 
+  /** The newest journal event id, to read what follows it. */
+  const lastEvent = () =>
+    withStore(async (store) => {
+      const row = await store.db
+        .selectFrom('event')
+        .select((eb) => eb.fn.max('id').as('id'))
+        .executeTakeFirst();
+      return row?.id ?? 0;
+    });
+  /** The flow task's `doorbell_rung` events after event `after`. */
+  const rungSince = (after: number) =>
+    withStore((store) =>
+      store.db
+        .selectFrom('event')
+        .innerJoin('task', 'task.id', 'event.task_id')
+        .select('event.payload')
+        .where('task.key', '=', ISSUE)
+        .where('event.kind', '=', 'doorbell_rung')
+        .where('event.id', '>', after)
+        .execute(),
+    );
+  /** The flow task's block and turn rings in `sends`, as `turn T1`, oldest first. */
+  const ringNames = (sends: { message: string }[]) =>
+    sends
+      .filter(({ message }) => message.includes(`${ISSUE} `))
+      .map(({ message }) => /(block|turn) ([BT]\d+)[: ]/.exec(message)?.slice(1).join(' '));
+  /** A bounded window in which nothing may reach the worker; never before a positive check. */
+  const quiet = () => new Promise((resolve) => setTimeout(resolve, 3_000));
+
+  it(
+    "session-provider: a return of a Spur worker's task while the provider is blind rings the worker once, after the provider reads again",
+    async () => {
+      await up();
+      await seed('session-provider');
+      const WAIT = { timeout: 30_000, interval: 250 };
+      const fakeProvider = (verb: string, args: object = {}) =>
+        ok(current(), '/fake', { system: 'provider', verb, args });
+      const blindReason = async (source: string) =>
+        (await status(current())).sources.find((row) => row.source === source)?.blindReason;
+      const worker = async () =>
+        ringNames(
+          (await inspect(current())).sends.filter(({ session }) => session === as('worker')),
+        );
+      async function devTurn(seen: string[]): Promise<TurnView> {
+        let turn: TurnView | undefined;
+        await vi.waitFor(async () => {
+          turn = await turnOf(as('worker'));
+          expect(turn?.column).toBe('dev');
+          expect(seen).not.toContain(turn?.id);
+        }, WAIT);
+        if (turn === undefined) throw new Error('no Dev turn for the Spur worker');
+        return turn;
+      }
+
+      // The task moves from prov-1 to the Spur worker, which takes it to Review. The worker waits
+      // for input, so a ring to it is sent at once; health holds 30 s first.
+      await mustTurn('prov-1');
+      await ok(current(), '/fake', {
+        system: 'spur',
+        verb: 'session',
+        args: { id: as('worker'), state: 'waiting' },
+      });
+      await poll();
+      await ok(current(), '/clock', { shiftMs: 31_000 });
+      await poll();
+      const reason = 'The Spur worker takes the task.';
+      await op(current(), 'link.remove', {
+        mode: 'session',
+        task: ISSUE,
+        session: 'prov-1',
+        reason,
+      });
+      await op(current(), 'link.add', {
+        mode: 'session',
+        task: ISSUE,
+        session: as('worker'),
+        reason,
+      });
+      const first = await devTurn([]);
+      await ack(as('worker'), first.id);
+      await github('create', { seed: { headRefOid: A } });
+      await github('ci-green');
+      await poll();
+      expect((await submit(as('worker'), first.id, A)).task.column).toBe('review');
+      let review: TurnView | undefined;
+      await vi.waitFor(async () => {
+        review = await turnOf(as('orchestrator'));
+        expect(review?.column).toBe('review');
+      }, WAIT);
+      if (review === undefined) throw new Error('no Review turn');
+      await ack(as('orchestrator'), review.id);
+
+      // The provider goes blind for its token while Spur reads on.
+      await fakeProvider('token', { value: 'wrong-token-wrong-token-wrong-token' });
+      await vi.waitFor(async () => {
+        expect(await blindReason('sessions:provider')).toBe('auth');
+      }, WAIT);
+      expect(await blindReason('spur')).toBeNull();
+      const before = (await worker()).length;
+      const after = await lastEvent();
+      await sessionOp(
+        as('orchestrator'),
+        'task.return',
+        { turn: review.id, reason: 'Handle the empty list.' },
+        randomUUID(),
+      );
+      for (let tick = 0; tick < 3; tick += 1) await ok(current(), '/clock', { shiftMs: 1_000 });
+      await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+      await quiet();
+      expect((await worker()).slice(before)).toEqual([]);
+      const blockRows = (await doorbellRows(current(), as('worker'))).filter(({ payload }) =>
+        / block B\d+/.test((JSON.parse(payload) as { text: string }).text),
+      );
+      expect(blockRows).toEqual([]);
+      expect(
+        (await op<{ turn: TurnView | null }>(current(), 'task.get', { task: ISSUE })).turn,
+      ).toBeNull();
+
+      // Once the provider reads again, the Dev turn opens and rings the worker once.
+      await fakeProvider('token', { value: PROVIDER_TOKEN });
+      await poll();
+      const second = await devTurn([first.id]);
+      await vi.waitFor(async () => {
+        expect((await worker()).slice(before)).toEqual([`turn ${second.id}`]);
+      }, WAIT);
+      await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+      await quiet();
+      expect((await worker()).slice(before)).toEqual([`turn ${second.id}`]);
+      expect(await rungSince(after)).toHaveLength(1);
+      expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
+    },
+    TIMEOUT,
+  );
+
   it.each(['open', 'closed'] as const)(
     'session-provider: a replacement session gets ring 1 of the exhausted Dev turn (item %s)',
     async (itemState) => {
@@ -3199,6 +3333,71 @@ describe('dispatcher scenarios', () => {
           expect(await sends('spur', 'spur-2', `${issue(3)} turn T`)).not.toEqual([]);
           expect((await task(issue(2))).task.column).toBe('done');
         }, WAIT);
+      },
+      TWO_TIMEOUT,
+    );
+
+    it(
+      'two-session-sources: a return while Spur is blind rings the worker once, after Spur reads again',
+      async () => {
+        await up();
+        await seed('two-session-sources');
+        const review = await mustTurn(as('orchestrator'));
+        expect(review.column).toBe('review');
+        await ack(as('orchestrator'), review.id);
+        // The worker waits for input, so a ring to it is sent at once; health holds 30 s first.
+        await fake('spur', 'session', { id: as('worker'), state: 'waiting' });
+        await scheduledPoll('spur');
+        await clock(31_000);
+        await scheduledPoll('spur');
+        // Spur stops answering reads but still takes sends, so a ring would arrive.
+        for (const route of ['list', 'detail', 'transitions', 'info'])
+          await fake('spur', 'fail', { mode: 'refuse', route });
+        await clock(2_400_000);
+        await vi.waitFor(async () => {
+          expect(await blindReason('spur')).toBe('stale');
+        }, WAIT);
+        const worker = async () => ringNames(await sends('spur', as('worker'), `${ISSUE} `));
+        const before = (await worker()).length;
+        const after = await lastEvent();
+        await sessionOp(
+          as('orchestrator'),
+          'task.return',
+          { turn: review.id, reason: 'Handle the empty list.' },
+          randomUUID(),
+        );
+        await clock(1_000);
+        await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+        await quiet();
+        expect((await worker()).slice(before)).toEqual([]);
+        const held = await op<{ turn: TurnView | null; blocks: { type: string }[] }>(
+          current(),
+          'task.get',
+          { task: ISSUE },
+        );
+        expect(held.turn).toBeNull();
+        expect(held.blocks.map(({ type }) => type)).toEqual(['code']);
+        const inbox = await sessionOp<{ blocks: { task: string | null; type: string }[] }>(
+          as('worker'),
+          'inbox.get',
+        );
+        expect(inbox.blocks.filter(({ task }) => task === ISSUE).map(({ type }) => type)).toEqual([
+          'code',
+        ]);
+
+        // Once Spur reads again, the Dev turn opens and rings the worker once.
+        await fake('spur', 'clear');
+        let turn: TurnView | undefined;
+        await vi.waitFor(async () => {
+          turn = await turnOf(as('worker'));
+          expect(turn?.column).toBe('dev');
+          expect((await worker()).slice(before)).toEqual([`turn ${turn?.id ?? ''}`]);
+        }, WAIT);
+        await ok(current(), '/wait', { condition: 'outbox-drained', timeoutMs: 20_000 });
+        await quiet();
+        expect((await worker()).slice(before)).toEqual([`turn ${turn?.id ?? ''}`]);
+        expect(await rungSince(after)).toHaveLength(1);
+        expect(await ok(current(), '/violations')).toMatchObject({ total: 0 });
       },
       TWO_TIMEOUT,
     );

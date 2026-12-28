@@ -26,9 +26,10 @@ import {
 import { scanTransaction } from '../../src/app/secrets.ts';
 import { returnCounts } from '../../src/app/course-check.ts';
 import { archiveTask } from '../../src/app/archive.ts';
-import { dispatchPendingSubmits } from '../../src/app/dispatch.ts';
+import { dispatchPendingSubmits, dispatchTasks } from '../../src/app/dispatch.ts';
 import { closeTurns, openTurn, takeTurn } from '../../src/app/turns.ts';
 import { openTempStore } from '../support/store.ts';
+import { sampleRows } from '../store/sample-rows.ts';
 import { SLACK_ON } from '../support/config.ts';
 
 const AT = '2026-11-04T08:00:00.000Z';
@@ -68,6 +69,8 @@ function board(
   otherProject = false,
   /** Without Slack, block and turn rings to the operator go to its Spur project `ops`. */
   slack = true,
+  /** Adds worker Spur project `remote` on session source `provider` (`sessions:provider`). */
+  provider = false,
 ) {
   const other = {
     id: 'other',
@@ -88,6 +91,7 @@ function board(
           { name: 'rev', role: 'orchestrator' },
           { name: 'qa', role: 'orchestrator' },
           { name: 'ops', role: 'operator' },
+          ...(provider ? [{ name: 'remote', role: 'worker', sessionSource: 'provider' }] : []),
         ],
         columns: [
           { id: 'todo', orchestrator: 'none' },
@@ -106,6 +110,15 @@ function board(
     operator: { slack: 'operator' },
     ...(slack ? { slack: SLACK_ON } : {}),
     digest: { tz: 'UTC' },
+    ...(provider
+      ? {
+          adapters: {
+            sessionSources: [
+              { name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' },
+            ],
+          },
+        }
+      : {}),
   });
 }
 
@@ -154,6 +167,8 @@ async function setup(
     otherProject?: boolean;
     /** No Slack: the operator gets block and turn rings in its Spur project `ops`. */
     noSlack?: boolean;
+    /** Worker Spur project `remote` on session source `provider`, as `board` adds it. */
+    provider?: boolean;
   } = {},
 ) {
   const config = board(
@@ -163,6 +178,7 @@ async function setup(
     options.devOrchestrator,
     options.otherProject,
     options.noSlack !== true,
+    options.provider,
   );
   const clock = { now: () => Date.parse(AT) };
   const store = openTempStore('board-turn-').store;
@@ -262,13 +278,14 @@ async function setup(
       .execute();
   });
   const core = createObservationCore({ store, config, clock });
-  const observe = (headSha: string) =>
+  /** Observes the PR at `headSha` with the setup's facts and then `patch`. */
+  const observe = (headSha: string, patch: Partial<PrFacts> = {}) =>
     core.observe(SOURCE, {
       batch: {
         source: SOURCE,
         observedAt: AT,
         complete: false,
-        items: [{ kind: 'pr', facts: prFact(headSha, options.pr) }],
+        items: [{ kind: 'pr', facts: prFact(headSha, { ...options.pr, ...patch }) }],
         entities: [],
       },
       effectiveComplete: false,
@@ -521,6 +538,20 @@ async function expectPending(
       payload: { turn: 'T1', column: 'review', sha, basis: 'tested', pending: true },
     },
   ]);
+}
+
+/** Sets worker-1's smoothed health, as a Spur poll would. */
+async function workerHealth(ctx: Awaited<ReturnType<typeof setup>>, health: string) {
+  const worker = await ctx.store.db
+    .selectFrom('session_snapshot')
+    .select('detail')
+    .where('id', '=', 'worker-1')
+    .executeTakeFirstOrThrow();
+  await ctx.store.db
+    .updateTable('session_snapshot')
+    .set({ detail: JSON.stringify({ ...(JSON.parse(worker.detail) as object), health }) })
+    .where('id', '=', 'worker-1')
+    .execute();
 }
 
 /** Bans the task's PR link, as when the board has linked no PR yet. */
@@ -1867,6 +1898,8 @@ describe('task.return', () => {
    * drops the worker's session link before the return, so the Dev turn goes to the operator.
    * `complete: false` leaves GitHub and Spur unpolled, so the return's dispatch opens no Dev turn.
    * `noSlack` adds session `ops-1` of the operator Spur project, which then gets operator rings.
+   * `blind` stores a blind source before the return; `busy` shows worker-1 mid-turn; `provider`
+   * adds the worker project on `sessions:provider`.
    */
   async function returnedToDev(
     options: {
@@ -1874,6 +1907,9 @@ describe('task.return', () => {
       noWorker?: boolean;
       complete?: boolean;
       noSlack?: boolean;
+      blind?: string;
+      busy?: boolean;
+      provider?: boolean;
     } = {},
   ) {
     const green = { name: 'ci', state: 'success' as const, completedAt: AT };
@@ -1885,7 +1921,15 @@ describe('task.return', () => {
         ? {}
         : { devOrchestrator: options.devOrchestrator }),
       ...(options.noSlack === true ? { noSlack: true } : {}),
+      ...(options.provider === true ? { provider: true } : {}),
     });
+    if (options.blind !== undefined)
+      await ctx.store.db
+        .insertInto('source_state')
+        .values({ ...sampleRows.source_state, source: options.blind, blind_reason: 'stale' })
+        .onConflict((oc) => oc.column('source').doUpdateSet({ blind_reason: 'stale' }))
+        .execute();
+    if (options.busy === true) await workerHealth(ctx, 'working');
     if (options.noSlack === true) {
       const worker = await ctx.store.db
         .selectFrom('session_snapshot')
@@ -2283,6 +2327,351 @@ describe('task.return', () => {
       { session: 'worker-1', text: `o/r#9 block B1: check board inbox (N${id}-1)` },
     ]);
     expect(ringer.sent.filter((entry) => entry.text.includes('turn T2:'))).toHaveLength(1);
+  });
+
+  /** After the first ring window of a return made at `AT`: when a blind source reads again. */
+  const LATER = at(130_000);
+
+  /**
+   * A return made while source `blind` is stored blind, with the tools of the hold table:
+   * `recover(when)` clears the blindness and runs the dispatch pass of that poll, as `observe`
+   * does; `markers()` lists the stored return waits; `worker()` the rings worker-1 got.
+   */
+  async function blindReturn(row: {
+    blind: string;
+    provider?: boolean;
+    busy?: boolean;
+    devOrchestrator?: string;
+  }) {
+    const returned = await returnedToDev({
+      blind: row.blind,
+      ...(row.provider === true ? { provider: true } : {}),
+      ...(row.busy === true ? { busy: true } : {}),
+      ...(row.devOrchestrator === undefined ? {} : { devOrchestrator: row.devOrchestrator }),
+    });
+    const { ctx } = returned;
+    const ringer = returnRinger(ctx);
+    return {
+      ...returned,
+      ringer,
+      async recover(when: string) {
+        await ctx.store.db
+          .updateTable('source_state')
+          .set({ blind_reason: null })
+          .where('source', '=', row.blind)
+          .execute();
+        await scanTransaction(
+          ctx.store,
+          ctx.config,
+          (trx) =>
+            dispatchTasks(trx, [1], {
+              config: ctx.config,
+              at: new Date(when),
+              complete: new Map([
+                [SOURCE, AT],
+                ['spur', AT],
+                ['sessions:provider', AT],
+              ]),
+            }),
+          { now: () => Date.parse(when) },
+        );
+      },
+      markers: () =>
+        ctx.store.db
+          .selectFrom('meta')
+          .select('key')
+          .where('key', 'like', 'return_turn_wait:%')
+          .execute(),
+      worker: () => ringer.sent.filter((entry) => entry.session === 'worker-1'),
+      rungs: async () => (await ctx.events()).filter((event) => event.kind === 'doorbell_rung'),
+      doorbellRows: () =>
+        ctx.store.db.selectFrom('outbox').select('id').where('kind', '=', 'doorbell').execute(),
+    };
+  }
+  type BlindReturn = Awaited<ReturnType<typeof blindReturn>>;
+
+  const turnRing = (turn: string) => ({
+    session: 'worker-1',
+    text: expect.stringContaining(`o/r#9 turn ${turn}:`) as string,
+  });
+  const blockRing = async (t: BlindReturn) => ({
+    session: 'worker-1',
+    text: `o/r#9 block B1: check board inbox (N${String((await t.ringer.blockNotice()).id)}-1)`,
+  });
+
+  /** Nothing rings while the source is blind; after `recover`, the Dev turn T2 alone rings. */
+  async function heldUntilRecovery(t: BlindReturn) {
+    await t.ringer.tick();
+    await t.ringer.tick(at(RING_OFFSETS[0] ?? 0));
+    expect(t.ringer.sent).toEqual([]);
+    expect(await t.ringer.blockRows()).toEqual([]);
+    expect(await t.markers()).toHaveLength(1);
+    const blind = await t.ctx.inbox(WORKER_1);
+    expect(blind.turns.map((turn) => turn.id)).toEqual([]);
+    expect(blind.blocks.map((block) => block.id)).toEqual(['B1']);
+    await t.recover(LATER);
+    await t.ringer.tick(LATER);
+  }
+
+  async function takesTheTurn(t: BlindReturn, turn: string) {
+    const seen = (await t.ctx.events()).length;
+    await t.ctx.ack(WORKER_1, turn);
+    expect((await t.ctx.events()).slice(seen)).toContainEqual({
+      kind: 'doorbell_read',
+      payload: { doorbell: `N${String((await t.ringer.blockNotice()).id)}` },
+    });
+    expect(await t.markers()).toEqual([]);
+  }
+
+  async function expectOneTurnRing(t: BlindReturn) {
+    expect(t.ringer.sent).toEqual([turnRing('T2')]);
+    expect(await t.ringer.blockRings()).toEqual([]);
+    expect(await t.ringer.blockRows()).toEqual([]);
+    expect(await t.rungs()).toEqual([
+      {
+        kind: 'doorbell_rung',
+        payload: expect.objectContaining({
+          doorbell: `N${String((await t.ctx.turnNotice(2)).id)}`,
+        }) as unknown,
+      },
+    ]);
+    const inbox = await t.ctx.inbox(WORKER_1);
+    expect(inbox.turns.map((turn) => turn.id)).toEqual(['T2']);
+    expect(inbox.blocks.map((block) => block.id)).toEqual(['B1']);
+    await takesTheTurn(t, 'T2');
+  }
+
+  it.each<{
+    name: string;
+    blind: string;
+    provider?: boolean;
+    busy?: boolean;
+    devOrchestrator?: string;
+    run: (t: BlindReturn) => Promise<void>;
+  }>([
+    {
+      name: 'idle worker, recovers: one ring, the Dev turn',
+      blind: 'spur',
+      run: async (t) => {
+        await heldUntilRecovery(t);
+        await expectOneTurnRing(t);
+      },
+    },
+    {
+      name: 'idle Spur worker, recovers: one ring, the Dev turn',
+      blind: 'sessions:provider',
+      provider: true,
+      run: async (t) => {
+        await heldUntilRecovery(t);
+        await expectOneTurnRing(t);
+      },
+    },
+    {
+      name: 'Spur worker busy through the recovery: one ring once idle, the Dev turn',
+      blind: 'sessions:provider',
+      provider: true,
+      busy: true,
+      run: async (t) => {
+        await heldUntilRecovery(t);
+        expect(t.ringer.sent).toEqual([]);
+        await workerHealth(t.ctx, 'waiting');
+        await t.ringer.tick(at(140_000));
+        await expectOneTurnRing(t);
+      },
+    },
+    {
+      name: 'stays blind: nothing rings and nothing ends',
+      blind: 'spur',
+      run: async (t) => {
+        await t.ringer.tick();
+        for (const offset of RING_OFFSETS) await t.ringer.tick(at(offset));
+        expect(t.ringer.sent).toEqual([]);
+        expect(await t.doorbellRows()).toEqual([]);
+        expect(await t.ringer.blockNotice()).toMatchObject({ rings: 0, acked_at: null });
+        expect(
+          await t.ctx.store.db
+            .selectFrom('operator_item')
+            .select('kind')
+            .where('kind', '=', 'worker_not_reading')
+            .execute(),
+        ).toEqual([]);
+        expect(await t.markers()).toHaveLength(1);
+      },
+    },
+    {
+      name: 'block answered while blind: the wait ends, the Dev turn rings later',
+      blind: 'spur',
+      run: async (t) => {
+        await t.ringer.tick();
+        await t.apply(
+          t.registry['block.unblock'],
+          { mode: 'done', block: 'B1', ref: 'o/r#7' },
+          WORKER_1,
+          'unblock-b1',
+        );
+        await t.ringer.tick(at(1_000));
+        expect(t.worker()).toEqual([]);
+        expect((await t.ringer.blockNotice()).acked_at).not.toBeNull();
+        expect(await t.markers()).toEqual([]);
+        await t.recover(LATER);
+        await t.ringer.tick(LATER);
+        expect(t.worker()).toEqual([turnRing('T2')]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+      },
+    },
+    {
+      name: 'task leaves Dev while blind (epoch bump): the block ring ends unrung',
+      blind: 'spur',
+      run: async (t) => {
+        await t.ringer.tick();
+        const epoch = (await t.ctx.task()).column_epoch;
+        await t.ctx.move('review');
+        await t.ringer.tick(at(1_000));
+        const notice = await t.ringer.blockNotice();
+        expect(notice.acked_at).toBe(at(1_000));
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect(await t.markers()).toEqual([]);
+        expect((await t.block()).state).toBe('open');
+        expect((await t.ctx.inbox(WORKER_1)).blocks.map((block) => block.id)).toEqual(['B1']);
+        await t.recover(LATER);
+        await t.ringer.tick(LATER);
+        for (const offset of RING_OFFSETS) await t.ringer.tick(at(offset + 130_000));
+        expect(await t.ringer.blockRings()).toEqual([]);
+        // The Review gates send the task back to Dev in a later visit; only its own turn rings.
+        const turns = await t.ctx.store.db
+          .selectFrom('turn')
+          .select(['id', 'epoch'])
+          .where('column', '=', 'dev')
+          .execute();
+        expect(turns.every((turn) => turn.epoch > epoch)).toBe(true);
+        const later = turns.map((turn) => `o/r#9 turn T${String(turn.id)}:`);
+        expect(t.worker().every((entry) => later.some((text) => entry.text.startsWith(text)))).toBe(
+          true,
+        );
+        expect(await t.rungs()).not.toContainEqual(
+          expect.objectContaining({
+            payload: expect.objectContaining({ doorbell: `N${String(notice.id)}` }) as unknown,
+          }),
+        );
+      },
+    },
+    {
+      name: 'PR merged, the recovery pass moves the task to Done at the same epoch: the block never rings',
+      blind: 'spur',
+      run: async (t) => {
+        await t.ringer.tick();
+        const epoch = (await t.ctx.task()).column_epoch;
+        await t.ctx.store.db
+          .insertInto('ticket_snapshot')
+          .values({ ...sampleRows.ticket_snapshot, status: 'closed' })
+          .execute();
+        await t.ctx.observe(A, { state: 'merged', mergedAt: AT });
+        await t.recover(LATER);
+        expect(await t.ctx.task()).toMatchObject({ column: 'done', column_epoch: epoch });
+        expect(
+          await t.ctx.store.db
+            .selectFrom('turn')
+            .select(['column', 'epoch', 'role'])
+            .where('closed_at', 'is', null)
+            .execute(),
+        ).toEqual([{ column: 'done', epoch, role: 'worker' }]);
+        await t.ringer.tick(LATER);
+        await t.ringer.tick(at(130_000 + (RING_OFFSETS[0] ?? 0)));
+        const notice = await t.ringer.blockNotice();
+        expect(notice.acked_at).toBe(LATER);
+        expect(await t.ringer.blockRings()).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect(await t.rungs()).not.toContainEqual(
+          expect.objectContaining({
+            payload: expect.objectContaining({ doorbell: `N${String(notice.id)}` }) as unknown,
+          }),
+        );
+        expect(t.worker().length).toBeGreaterThan(0);
+        expect(t.worker().every((entry) => /^o\/r#9 turn T\d+:/.test(entry.text))).toBe(true);
+        expect(await t.markers()).toEqual([]);
+        expect((await t.ctx.get()).blocks.map((block) => block.id)).toEqual(['B1']);
+      },
+    },
+    {
+      name: 'recovers, the Dev turn is replaced at the same epoch: turn rings only',
+      blind: 'spur',
+      run: async (t) => {
+        await t.ringer.tick();
+        await t.recover(LATER);
+        await scanTransaction(t.ctx.store, t.ctx.config, async (trx) => {
+          await closeTurns(trx, { taskId: 1, reason: 'rerouted', at: new Date(LATER) });
+          const task = await trx.selectFrom('task').selectAll().executeTakeFirstOrThrow();
+          await openTurn(trx, {
+            task,
+            reason: 'Rerouted',
+            handed: [],
+            at: new Date(LATER),
+            config: t.ctx.config,
+          });
+        });
+        await t.ringer.tick(LATER);
+        expect(t.worker()).toEqual([turnRing('T3')]);
+        expect(await t.ringer.blockRings()).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        await takesTheTurn(t, 'T3');
+      },
+    },
+    {
+      name: 'recovers, the turn rings another session: the block rings the worker once',
+      blind: 'spur',
+      run: async (t) => {
+        await t.ringer.tick();
+        await t.recover(LATER);
+        await t.ctx.store.db
+          .updateTable('notification')
+          .set({ author_session: 'qa-1' })
+          .where('kind', '=', 'turn')
+          .where('turn_id', '=', 2)
+          .execute();
+        await t.ringer.tick(LATER);
+        expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+        expect(
+          t.ringer.sent
+            .filter((entry) => entry.text.includes('turn T2:'))
+            .map(({ session }) => session),
+        ).toEqual(['qa-1']);
+        expect(await t.markers()).toEqual([]);
+      },
+    },
+    {
+      name: 'recovers, then the Dev turn closes untaken: the block rings once',
+      blind: 'spur',
+      run: async (t) => {
+        await heldUntilRecovery(t);
+        expect(t.worker()).toEqual([turnRing('T2')]);
+        await t.ctx.move('review');
+        await t.ringer.tick(at(140_000));
+        expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+      },
+    },
+    {
+      name: 'GitHub blind, sessions readable: the block rings at once',
+      blind: SOURCE,
+      run: async (t) => {
+        expect(await t.markers()).toEqual([]);
+        await t.ringer.tick();
+        expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+      },
+    },
+    {
+      name: 'Dev bound to qa: the block rings the worker at once',
+      blind: 'spur',
+      devOrchestrator: 'qa',
+      run: async (t) => {
+        expect(await t.markers()).toEqual([]);
+        await t.ringer.tick();
+        expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+      },
+    },
+  ])('a return while $blind is blind: $name', async ({ run, ...row }) => {
+    await run(await blindReturn(row));
   });
 
   it.each([

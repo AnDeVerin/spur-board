@@ -17,7 +17,10 @@ import {
   slackConfigured,
 } from '@spur-board/contracts';
 import { sql, type ExpressionBuilder } from 'kysely';
+import { z } from 'zod';
 import { parseAddressee } from '../domain/blocks/blocks.ts';
+import { modeOf } from '../domain/flows.ts';
+import { parseJson, toJson } from '../store/json.ts';
 import type { Row, Tables } from '../store/schema.ts';
 import { curatorProject, isOperator } from './authorize.ts';
 import { queueBlockOpen } from './block-thread.ts';
@@ -27,7 +30,13 @@ import { capPoints, clearItem, raiseItem } from './feed.ts';
 import { TASKLESS_ITEM_URL } from './item-raise.ts';
 import { enqueueDoorbell, promoteWorkerDoorbells } from './outbox.ts';
 import { scanTransaction } from './secrets.ts';
-import { readReportedState, readSessionBlind, sessionSourceOf } from './session-sources.ts';
+import { workerSources } from './session-sets.ts';
+import {
+  readReportedState,
+  readSessionBlind,
+  readTaskSessionSources,
+  sessionSourceOf,
+} from './session-sources.ts';
 import { blockSubject, rowSubject, taskSubject, type BlockSubject } from './subject.ts';
 import type { Store } from '../store/store.ts';
 
@@ -35,6 +44,7 @@ type Notification = Row<'notification'>;
 type Block = Row<'block'>;
 type Task = Row<'task'>;
 type Session = Row<'session_snapshot'>;
+type Turn = Row<'turn'>;
 
 /** What happened to a block or comment, as far as doorbells care. */
 type DoorbellEvent =
@@ -1407,9 +1417,9 @@ function dueNotifications(db: Trx, at: Date) {
 /**
  * Reconciles due notifications in their own transaction. With none due it opens no transaction;
  * a due notification waiting on a working recipient, an unsent ring, a ring still in the
- * recipient's Spur queue or a return's turn ring (`returnTurnHolds`) still opens one. An
- * exhausted series opens one only when its recipient changed (`restartsExhausted`), read here
- * without the write lock.
+ * recipient's Spur queue, a return's turn ring or its blind session source (`returnTurnHolds`)
+ * still opens one. An exhausted series opens one only when its recipient changed
+ * (`restartsExhausted`), read here without the write lock.
  */
 export async function reconcileDueDoorbells(store: Store, config: Config, at: Date): Promise<void> {
   const ringing = await dueNotifications(store.db, at)
@@ -1509,15 +1519,137 @@ async function ringDelivered(trx: Trx, id: number, session?: string): Promise<bo
   return row !== undefined;
 }
 
+/** The `meta` key of a return's wait for its Dev turn: the epoch of the Dev visit it waits for. */
+const returnWaitKey = (notificationId: number) => `return_turn_wait:${String(notificationId)}`;
+
+async function readReturnWait(trx: Trx, notificationId: number): Promise<number | undefined> {
+  const row = await trx
+    .selectFrom('meta')
+    .select('value')
+    .where('key', '=', returnWaitKey(notificationId))
+    .executeTakeFirst();
+  return row === undefined ? undefined : parseJson(z.number().int(), row.value);
+}
+
+async function deleteReturnWait(trx: Trx, notificationId: number): Promise<void> {
+  await trx.deleteFrom('meta').where('key', '=', returnWaitKey(notificationId)).execute();
+}
+
+/** The Dev turns of visit `epoch`, open or closed, in id order; other columns' never count. */
+async function devTurnsAt(trx: Trx, taskId: number, epoch: number): Promise<Turn[]> {
+  return trx
+    .selectFrom('turn')
+    .selectAll()
+    .where('task_id', '=', taskId)
+    .where('column', '=', 'dev')
+    .where('epoch', '=', epoch)
+    .orderBy('id')
+    .execute();
+}
+
+/** Whether a session source the worker check of `task` asks is stored blind. */
+async function workerSourceBlind(trx: Trx, config: Config, task: Task): Promise<boolean> {
+  const linked = await readTaskSessionSources(trx, config, task.id);
+  return readSessionBlind(trx, workerSources(config, task.project, linked));
+}
+
+/**
+ * Records that the code block a `task.return` opened waits for the Dev turn its dispatch held
+ * back, because a session source of the worker check is blind: the moved task is in Dev with the
+ * dispatcher on, Dev has no orchestrator, and no Dev turn opened at its epoch. `returnTurnHolds`
+ * reads it: the block waits while that source stays blind and, once the turn opens, for the
+ * turn's ring. Written by the return, not at reconcile: a busy recipient's pass never gets there.
+ */
+export async function recordReturnTurnWait(
+  trx: Trx,
+  input: { task: Task; block: Pick<Block, 'id'>; config: Config },
+): Promise<void> {
+  const { task, block, config } = input;
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (task.column !== 'dev' || project === undefined || modeOf(project, task.flow) !== 'on') return;
+  if (columnOrchestrator(config, task.project, 'dev') !== 'none') return;
+  if ((await devTurnsAt(trx, task.id, task.column_epoch)).length > 0) return;
+  if (!(await workerSourceBlind(trx, config, task))) return;
+  const first = await trx
+    .selectFrom('notification')
+    .select('id')
+    .where('block_id', '=', block.id)
+    .where('kind', '=', 'block')
+    .orderBy('id')
+    .executeTakeFirst();
+  if (first === undefined) return;
+  const value = toJson(z.number().int(), task.column_epoch);
+  await trx
+    .insertInto('meta')
+    .values({ key: returnWaitKey(first.id), value })
+    .onConflict((oc) => oc.column('key').doUpdateSet({ value }))
+    .execute();
+}
+
+/**
+ * Ends a return's block ring that waited for a Dev turn (`recordReturnTurnWait`) when that turn
+ * can no longer open: the task left the Dev visit it waited for and no Dev turn of that visit
+ * ever opened. The row is acked as `system` without a ring, as a block close acks it, and the
+ * block stays open. A ring that is never claimed is never expired, so the end must be explicit.
+ */
+async function endReturnWait(trx: Trx, n: Notification, at: Date): Promise<boolean> {
+  if (n.kind !== 'block' || n.task_id === null) return false;
+  const epoch = await readReturnWait(trx, n.id);
+  if (epoch === undefined) return false;
+  const task = await trx
+    .selectFrom('task')
+    .select(['column', 'column_epoch'])
+    .where('id', '=', n.task_id)
+    .executeTakeFirst();
+  if (task?.column === 'dev' && task.column_epoch === epoch) return false;
+  if ((await devTurnsAt(trx, n.task_id, epoch)).length > 0) return false;
+  await trx
+    .updateTable('notification')
+    .set({ acked_at: at.toISOString() })
+    .where('id', '=', n.id)
+    .where('acked_at', 'is', null)
+    .execute();
+  await clearExhaustedItem(trx, n, at);
+  await deleteReturnWait(trx, n.id);
+  return true;
+}
+
+/**
+ * Whether the ring of `turn` holds block notification `n` for `session`: the turn reads that
+ * block on take (`openReturnBlock`), its latest `turn` ring is unacked and goes to `session`. An
+ * exhausted turn ring holds only once one of its rings was delivered to `session`, so a turn ring
+ * Spur refused to it leaves the block to ring, whatever an earlier recipient got.
+ */
+async function turnRingHolds(
+  trx: Trx,
+  turn: Turn,
+  n: Notification,
+  session: Session,
+  config: Config,
+): Promise<boolean> {
+  if ((await openReturnBlock(trx, turn))?.id !== n.block_id) return false;
+  const notice = await trx
+    .selectFrom('notification')
+    .selectAll()
+    .where('turn_id', '=', turn.id)
+    .where('kind', '=', 'turn')
+    .orderBy('id', 'desc')
+    .executeTakeFirst();
+  if (notice === undefined || notice.acked_at !== null) return false;
+  if (notice.exhausted_at !== null && !(await ringDelivered(trx, notice.id, session.id)))
+    return false;
+  return (await selectNotificationRecipient(trx, notice, config))?.id === session.id;
+}
+
 /**
  * Whether a return's `code` block waits for the Dev turn ring the same `task.return` opened, so
  * the return rings its worker once. Only the block's first notification, the one the return
  * registered, waits: an escalation's rings its new addressee. The move names the block and shares
- * its command key (`request_id`) with the dispatch's `turn_opened`; the turn must still read that
- * block on take (`openReturnBlock`), and its `turn` ring be unacked and go to `session` too. An
- * exhausted turn ring holds only once one of its rings was delivered to `session`, so a turn ring
- * Spur refused to it leaves the block to ring, whatever an earlier recipient got. A block whose ring was once delivered is not held, though a handover
- * or an exhausted restart set `rings` to 0.
+ * its command key (`request_id`) with the dispatch's `turn_opened`; that turn's ring must hold
+ * (`turnRingHolds`). A return whose Dev turn a blind session source held back
+ * (`recordReturnTurnWait`) waits while that source stays blind, then for the ring of any open
+ * Dev turn of that visit; its record goes once the block may ring. A block whose ring was once
+ * delivered is not held, though a handover or an exhausted restart set `rings` to 0.
  */
 async function returnTurnHolds(
   trx: Trx,
@@ -1526,18 +1658,32 @@ async function returnTurnHolds(
   config: Config,
 ): Promise<boolean> {
   if (n.kind !== 'block' || n.block_id === null || n.task_id === null) return false;
+  const ids = { block: n.block_id, task: n.task_id };
+  if (await returnHolds(trx, n, ids, session, config)) return true;
+  await deleteReturnWait(trx, n.id);
+  return false;
+}
+
+async function returnHolds(
+  trx: Trx,
+  n: Notification,
+  ids: { block: number; task: number },
+  session: Session,
+  config: Config,
+): Promise<boolean> {
+  const taskId = ids.task;
   const first = await trx
     .selectFrom('notification')
     .select((eb) => eb.fn.min('id').as('id'))
-    .where('block_id', '=', n.block_id)
+    .where('block_id', '=', ids.block)
     .where('kind', '=', 'block')
     .executeTakeFirst();
   if (first?.id !== n.id || (await ringDelivered(trx, n.id))) return false;
-  const label = `B${String(n.block_id)}`;
+  const label = `B${String(ids.block)}`;
   const moves = await trx
     .selectFrom('event')
     .select(['id', 'payload', 'request_id'])
-    .where('task_id', '=', n.task_id)
+    .where('task_id', '=', taskId)
     .where('kind', '=', 'task_moved')
     .where('request_id', 'is not', null)
     .orderBy('id', 'desc')
@@ -1550,7 +1696,7 @@ async function returnTurnHolds(
   const opened = await trx
     .selectFrom('event')
     .select('payload')
-    .where('task_id', '=', n.task_id)
+    .where('task_id', '=', taskId)
     .where('kind', '=', 'turn_opened')
     .where('request_id', '=', move.request_id)
     .where('id', '>', move.id)
@@ -1563,23 +1709,27 @@ async function returnTurnHolds(
       .selectFrom('turn')
       .selectAll()
       .where('id', '=', Number(parsed.data.turn.slice(1)))
-      .where('task_id', '=', n.task_id)
+      .where('task_id', '=', taskId)
       .where('closed_at', 'is', null)
       .executeTakeFirst();
-    if (turn === undefined || (await openReturnBlock(trx, turn))?.id !== n.block_id) continue;
-    const notice = await trx
-      .selectFrom('notification')
-      .selectAll()
-      .where('turn_id', '=', turn.id)
-      .where('kind', '=', 'turn')
-      .orderBy('id', 'desc')
-      .executeTakeFirst();
-    if (notice === undefined || notice.acked_at !== null) continue;
-    if (notice.exhausted_at !== null && !(await ringDelivered(trx, notice.id, session.id)))
-      continue;
-    if ((await selectNotificationRecipient(trx, notice, config))?.id === session.id) return true;
+    if (turn !== undefined && (await turnRingHolds(trx, turn, n, session, config))) return true;
   }
-  return false;
+  const epoch = await readReturnWait(trx, n.id);
+  if (epoch === undefined) return false;
+  const turns = await devTurnsAt(trx, taskId, epoch);
+  if (turns.length > 0) {
+    for (const turn of turns) {
+      if (turn.closed_at === null && (await turnRingHolds(trx, turn, n, session, config)))
+        return true;
+    }
+    return false;
+  }
+  const task = await trx.selectFrom('task').selectAll().where('id', '=', taskId).executeTakeFirst();
+  return (
+    task?.column === 'dev' &&
+    task.column_epoch === epoch &&
+    (await workerSourceBlind(trx, config, task))
+  );
 }
 
 /** Reconcile due semantic notifications in the caller's transaction. */
@@ -1589,6 +1739,8 @@ export async function reconcileDoorbells(trx: Trx, at: Date, config: Config): Pr
     .orderBy('notification.id')
     .execute();
   for (const n of due) {
+    // Before every hold: a return's wait whose Dev turn can no longer open ends unrung.
+    if (await endReturnWait(trx, n, at)) continue;
     const session = await selectNotificationRecipient(trx, n, config);
     const keeps = await keepsRings(trx, n);
     let recipient = n.recipient_session;
@@ -1948,6 +2100,7 @@ export async function acknowledgeNotification(
     if (notice.rings === 0) await releaseAfterCourseNote(trx, notice, input.at);
     await journal(trx, notice, 'doorbell_read', { doorbell: `N${String(notice.id)}` }, input.at);
     await clearExhaustedItem(trx, notice, input.at);
+    if (notice.kind === 'block') await deleteReturnWait(trx, notice.id);
   }
   return true;
 }
@@ -2218,9 +2371,10 @@ async function closeOwnedNotifications(
     .where(OWNER_COLUMN[kind], '=', ownerId)
     .where('kind', 'in', OWNED_KINDS[kind])
     .where('acked_at', 'is', null)
-    .returning(['kind', 'source_key'])
+    .returning(['id', 'kind', 'source_key'])
     .execute();
   for (const row of closed) {
+    if (row.kind === 'block') await deleteReturnWait(trx, row.id);
     const item = await trx
       .selectFrom('operator_item')
       .select('id')

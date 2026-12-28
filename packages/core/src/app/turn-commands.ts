@@ -23,6 +23,7 @@ import {
   manuallyMoveColumn,
   moveLeft,
 } from './dispatch.ts';
+import { recordReturnTurnWait } from './doorbells.ts';
 import { findTaskByKey, storedKey } from './membership.ts';
 import { taskSubject } from './subject.ts';
 import { closeTurns } from './turns.ts';
@@ -488,6 +489,7 @@ export function createTurnMutations(deps: {
         closedBy: operatorCloser(task, ctx.actor),
       });
       const moved = await dispatched(trx, task.id, ctx.at, ctx.actor);
+      await recordReturnTurnWait(trx, { task: moved, block, config });
       return { task: taskView(moved), block: blockView(block, taskSubject(moved)) };
     },
   };
