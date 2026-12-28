@@ -19,6 +19,7 @@ Choose the topic for the decision or action in front of you:
 - [Board observation items](how-board-works-observations.md): what to do about each `board_observation` key and when it clears.
 - [Slack conversations](how-board-works-slack.md): choose a channel, address an agent and answer in a thread.
 - [Done follows the ticket](how-board-works-done.md): check when a task is finished.
+- [Merged PR alerts and Done wrap-up](how-board-works-done-wrap-up.md): idle alerts after a merge, the `ended-turn:` and `health:` items of an ended worker, and the Done wrap-up turn.
 - [Reviews flow](how-board-works-reviews.md): how pull requests found for review move and end in `done`, and which task keeps a pull request.
 - [Reviews flow: done is not final](how-board-works-reviews-done.md): `doneReason`, the `review` detail, the weekly archive and returns from `done`.
 - [Review rounds](how-board-works-rounds.md): who runs the turns of a reviews task, the operator's take-over and new round, and the round report.

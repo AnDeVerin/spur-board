@@ -53,7 +53,7 @@ describe('how the Board works guide: column notices', () => {
     },
     {
       section: 'Done wrap-up',
-      topic: 'done',
+      topic: 'done-wrap-up',
       clauses: [
         /for the Done column's orchestrator\s+\(`projects\[\]\.columns\[\]\.orchestrator`, set there or filled board-wide\) when it has one, and the\s+worker gets none; else for the live worker; none for an operator Done, or when Done has no\s+orchestrator and no worker is live/,
         /With `projects\[\]\.columns\[\]\.notify` on `done`, its Spur project gets a\s+\[column notice\]\(how-board-works-columns\.md#column-notices\), not a turn/,
