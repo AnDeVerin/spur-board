@@ -42,11 +42,12 @@ No ring tells the worker any of this. Only the Done gate's `waitsFor` in
 `the worker session to end, with no open PR`,
 `fresh polls of Spur and every GitHub repository since the last change` or
 `the next dispatcher pass to move it to done`. When the task's workers come from a session
-provider, the fresh-polls text names each source not yet fresh, GitHub included. For a finished
-ticket the lead `why.waitsFor` names each worker source that is blind or has no complete poll
-since the last change, a readable one with an older poll included, for example
-`fresh polls of session provider codex since the last change` or
-`Spur and session provider codex to be readable`.
+provider, the Done gate's fresh-polls text names each source not yet fresh, GitHub included, for
+example `fresh polls of session provider codex since the last change`. For a finished ticket with
+no open turn and no hold higher in the order, the lead `why.waitsFor` names each worker source
+that is blind or has no complete poll since the last change, a readable one with an older poll
+included, for example `Spur and session provider codex to be readable`; with an open turn, look
+in the Done gate line.
 
 ## Reviews tasks
 
