@@ -280,8 +280,8 @@ session that reports `status: stopped` with `stopReason: stale_timeout` is still
 health, the state after smoothing, is `error`, and the send is expected to resume it.
 
 A return to Dev sends its worker one message, the turn ring: the return's `code` block ring is
-held while that ring waits for the same session
-([doorbell guide](how-board-works-doorbells.md)).
+held while that ring waits for the same session, and while a blind provider keeps that turn from
+opening ([doorbell guide](how-board-works-doorbells.md)).
 
 The Board sends a provider session no skill-reload notices: the paths they name are on the Board
 host.

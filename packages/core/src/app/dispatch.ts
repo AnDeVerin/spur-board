@@ -58,6 +58,7 @@ import {
 import {
   courseCounter,
   courseKeyPrefix,
+  type CourseReplay,
   cycleKeyPrefix,
   movesReplay,
   raiseCourseDue,
@@ -65,7 +66,11 @@ import {
   shadowCourseCheck,
   uncounted,
 } from './course-check.ts';
-import { raiseDeferredCourseCheck, recordExternalRounds } from './external-rounds.ts';
+import {
+  deferredCourseDue,
+  raiseDeferredCourseCheck,
+  recordExternalRounds,
+} from './external-rounds.ts';
 import { answerReturn } from './blocks.ts';
 import { withUnconfirmedCancels } from './cancelled-checks.ts';
 import { externalReviews } from '../domain/review-rule.ts';
@@ -1539,14 +1544,16 @@ async function confirmSubmit(
  * Re-evaluates the gates of each task and applies the cascade: in `on` mode it moves the column
  * and opens turns, in `shadow` it moves only the shadow column. Archived tasks and tasks of
  * unconfigured projects are skipped; a task with a missing or unreadable snapshot is held.
+ * Returns the `on` tasks whose Dev turn session blindness alone deferred (`blindDeferredDev`).
  */
 export async function dispatchTasks(
   trx: Trx,
   taskIds: readonly number[],
   ctx: DispatchContext,
-): Promise<void> {
+): Promise<ReadonlySet<number>> {
   await syncModes(trx, ctx.config, ctx.at);
   const blind = await blindSources(trx, ctx.complete);
+  const deferred = new Set<number>();
   for (const id of [...new Set(taskIds)].sort((left, right) => left - right)) {
     const task = await trx.selectFrom('task').selectAll().where('id', '=', id).executeTakeFirst();
     if (task === undefined || task.membership === 'archived') continue;
@@ -1569,7 +1576,9 @@ export async function dispatchTasks(
       await supersedeSubmit(trx, task, read.pending, ctx.at);
     if (read.ticketUnconfirmed) continue;
     if (read.pending?.state === 'confirmed') await confirmSubmit(trx, task, read.pending, ctx.at);
-    let result = dispatch(read.input);
+    // The input `result` was dispatched from: a deferred course check below holds the cycle.
+    let input = read.input;
+    let result = dispatch(input);
     // External Review's deferred course check waits for a final decision of this pass: completion
     // and every other move go first, and a held pass (blind GitHub, a pending submit, an open
     // item) decides nothing yet. Spur blindness holds it only as it holds the Dev turn: `dispatch`
@@ -1589,11 +1598,47 @@ export async function dispatchTasks(
         at: ctx.at,
         replay,
       }))
-    )
-      result = dispatch({ ...read.input, cycleHeld: true });
+    ) {
+      input = { ...read.input, cycleHeld: true };
+      result = dispatch(input);
+    }
     if (mode === 'shadow') await applyShadow(trx, task, project, result, ctx.at);
-    else await applyOn(trx, task, read, result, ctx);
+    else {
+      if (await blindDeferredDev(trx, { task, project, input, result, replay }))
+        deferred.add(task.id);
+      await applyOn(trx, task, read, result, ctx);
+    }
   }
+  return deferred;
+}
+
+/**
+ * Whether session blindness alone kept `result`, the `on` dispatch of `input`, from opening a Dev
+ * turn: the pass with every session source readable opens one. That pass raises External Review's
+ * deferred course check where it is due, which holds the turn, so the check is read here without
+ * raising it (`deferredCourseDue`). A turn a blind GitHub, a pending submit, a cycle limit or a
+ * course check holds back is not one.
+ */
+async function blindDeferredDev(
+  trx: Trx,
+  pass: {
+    task: Row<'task'>;
+    project: Config['projects'][number];
+    input: DispatchInput;
+    result: DispatchResult;
+    replay: () => Promise<CourseReplay>;
+  },
+): Promise<boolean> {
+  const { task, project, input, result, replay } = pass;
+  if (!input.spurBlind || result.turn !== null) return false;
+  const readable = { ...input, spurBlind: false };
+  const opened = dispatch(readable);
+  if (opened.turn?.column !== 'dev') return false;
+  return !(
+    opened.moves.length === 0 &&
+    dispatchHolds(readable).length === 0 &&
+    (await deferredCourseDue(trx, { task, project, replay }))
+  );
 }
 
 /**
