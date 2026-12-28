@@ -12,7 +12,7 @@ import {
   type Store,
 } from '../../src/index.ts';
 import { sampleRows } from '../store/sample-rows.ts';
-import { raiseItem } from '../../src/app/feed.ts';
+import { dismissItem, raiseItem } from '../../src/app/feed.ts';
 import { raiseCycleLimit, reconcileItems } from '../../src/app/fromYou.ts';
 import { enqueueFeedLine } from '../../src/app/outbox.ts';
 import { openTempStore } from '../support/store.ts';
@@ -410,6 +410,68 @@ it('keeps one session source item over identical auth retries and re-raises on a
   ]);
   expect(current[2]?.text).toBe(`${provider}: ${authText}`);
   expect(current[2]?.text).not.toMatch(/ms/);
+});
+
+it('keeps a dismissed session source item hidden for its outage and re-raises after recovery', async () => {
+  const provided = configSchema.parse({
+    ...config,
+    adapters: {
+      ...config.adapters,
+      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+    },
+  });
+  const store = openTempStore('board-items-').store;
+  stores.push(store);
+  const core = createObservationCore({ store, config: provided, clock });
+  const provider = 'sessions:provider';
+  const key = `source:${provider}`;
+  const auth = {
+    blind: { reason: 'auth', message: 'HTTP 401 on sessions/transitions page 1' },
+    gone: [],
+  } as const;
+  const tick = () =>
+    tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
+  const rows = () =>
+    store.db
+      .selectFrom('operator_item')
+      .selectAll()
+      .where('item_key', '=', key)
+      .orderBy('raise_no')
+      .execute();
+  const lines = () =>
+    store.db.selectFrom('outbox').select('id').where('kind', '=', 'feed.line').execute();
+  const dismissal = () =>
+    store.db.selectFrom('dismissal').select('item_key').where('item_key', '=', key).execute();
+
+  now += 10_000;
+  await core.reportSourceState(provider, auth);
+  const [raised] = await rows();
+  if (raised === undefined) throw new Error('Missing source item');
+  await scanTransaction(store, provided, (trx) =>
+    dismissItem(trx, raised, 'operator', new Date(now)),
+  );
+  for (let retry = 0; retry < 3; retry += 1) {
+    now += 10_000;
+    await core.reportSourceState(provider, auth);
+    await tick();
+  }
+  expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
+    [1, false],
+  ]);
+  expect(await lines()).toHaveLength(1);
+  expect(await dismissal()).toHaveLength(1);
+
+  now += 10_000;
+  await core.reportSourceState(provider, { gone: [] });
+  expect(await dismissal()).toEqual([]);
+
+  now += 10_000;
+  await core.reportSourceState(provider, auth);
+  expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
+    [1, false],
+    [2, true],
+  ]);
+  expect(await lines()).toHaveLength(2);
 });
 
 it('keeps a dismissed item hidden until the outcome fingerprint changes', async () => {

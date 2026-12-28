@@ -1396,21 +1396,34 @@ export async function reconcileItems(
   for (const item of existing) {
     if (!seen.has(item.item_key)) await clearReconciled(trx, item, new Date(now));
   }
-  // A closure ends when its PR or ticket stops being closed, and a review-rule dismissal when its
+  // A closure ends when its PR or ticket stops being closed, a review-rule dismissal when its
   // stretch ends: a clean read, a state with its own reason, a new head or the task leaving
-  // External Review. The next closure or stretch raises anew.
+  // External Review, and a blind source's dismissal when the source stops being blind, except a
+  // dismissed Spur timeout, which stays closed across recovery. The next closure, stretch or
+  // outage raises anew.
   const closures = await trx
     .selectFrom('dismissal')
-    .select('item_key')
+    .select(['item_key', 'fingerprint'])
     .where((eb) =>
       eb.or([
         eb('item_key', 'like', 'pr-closed:%'),
         eb('item_key', 'like', 'ticket-closed:%'),
         eb('item_key', 'like', `${REVIEW_RULE_KEY}%`),
+        eb('item_key', 'like', `${SOURCE_KEY}%`),
       ]),
     )
     .execute();
-  const ended = closures.map((row) => row.item_key).filter((key) => !seen.has(key));
+  const timedOut = (key: string) => {
+    const source = key.slice(SOURCE_KEY.length);
+    return fingerprint({ key, summary: '', source, hashedSummary: SPUR_REQUEST_TIMEOUT });
+  };
+  const ended = closures
+    .filter(
+      (row) =>
+        !seen.has(row.item_key) &&
+        !(row.item_key.startsWith(SOURCE_KEY) && row.fingerprint === timedOut(row.item_key)),
+    )
+    .map((row) => row.item_key);
   if (ended.length > 0) await trx.deleteFrom('dismissal').where('item_key', 'in', ended).execute();
   const mirrorOff = !config.slack.feedLines.operatorBlock;
   for (const candidate of ordered) {
