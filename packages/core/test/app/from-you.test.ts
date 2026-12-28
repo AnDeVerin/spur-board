@@ -412,67 +412,81 @@ it('keeps one session source item over identical auth retries and re-raises on a
   expect(current[2]?.text).not.toMatch(/ms/);
 });
 
-it('keeps a dismissed session source item hidden for its outage and re-raises after recovery', async () => {
-  const provided = configSchema.parse({
-    ...config,
-    adapters: {
-      ...config.adapters,
-      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
-    },
-  });
-  const store = openTempStore('board-items-').store;
-  stores.push(store);
-  const core = createObservationCore({ store, config: provided, clock });
-  const provider = 'sessions:provider';
-  const key = `source:${provider}`;
-  const auth = {
-    blind: { reason: 'auth', message: 'HTTP 401 on sessions/transitions page 1' },
-    gone: [],
-  } as const;
-  const tick = () =>
-    tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
-  const rows = () =>
-    store.db
-      .selectFrom('operator_item')
-      .selectAll()
-      .where('item_key', '=', key)
-      .orderBy('raise_no')
-      .execute();
-  const lines = () =>
-    store.db.selectFrom('outbox').select('id').where('kind', '=', 'feed.line').execute();
-  const dismissal = () =>
-    store.db.selectFrom('dismissal').select('item_key').where('item_key', '=', key).execute();
+// A session source leaves blind state only on a complete poll, so its dismissal ends there; a
+// tracker can leave it on an incomplete batch whose reads failed, so its dismissal stays.
+it.each([
+  { blindSource: 'spur', endsAtRecovery: true },
+  { blindSource: 'sessions:provider', endsAtRecovery: true },
+  { blindSource: 'github-issues:board:o/r', endsAtRecovery: false },
+  { blindSource: 'github:board:o/r', endsAtRecovery: false },
+  { blindSource: 'jira:board', endsAtRecovery: false },
+])(
+  'keeps a dismissed $blindSource auth item hidden while blind; ends at recovery: $endsAtRecovery',
+  async ({ blindSource, endsAtRecovery }) => {
+    const provided = configSchema.parse({
+      ...config,
+      adapters: {
+        ...config.adapters,
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+    });
+    const store = openTempStore('board-items-').store;
+    stores.push(store);
+    const core = createObservationCore({ store, config: provided, clock });
+    const key = `source:${blindSource}`;
+    const auth = { blind: { reason: 'auth', message: 'HTTP 401' }, gone: [] } as const;
+    const tick = () =>
+      tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
+    const rows = () =>
+      store.db
+        .selectFrom('operator_item')
+        .selectAll()
+        .where('item_key', '=', key)
+        .orderBy('raise_no')
+        .execute();
+    const lines = () =>
+      store.db.selectFrom('outbox').select('id').where('kind', '=', 'feed.line').execute();
+    const dismissal = () =>
+      store.db.selectFrom('dismissal').select('item_key').where('item_key', '=', key).execute();
 
-  now += 10_000;
-  await core.reportSourceState(provider, auth);
-  const [raised] = await rows();
-  if (raised === undefined) throw new Error('Missing source item');
-  await scanTransaction(store, provided, (trx) =>
-    dismissItem(trx, raised, 'operator', new Date(now)),
-  );
-  for (let retry = 0; retry < 3; retry += 1) {
     now += 10_000;
-    await core.reportSourceState(provider, auth);
+    await core.reportSourceState(blindSource, auth);
+    const [raised] = await rows();
+    if (raised === undefined) throw new Error('Missing source item');
+    await scanTransaction(store, provided, (trx) =>
+      dismissItem(trx, raised, 'operator', new Date(now)),
+    );
+    for (let retry = 0; retry < 3; retry += 1) {
+      now += 10_000;
+      await core.reportSourceState(blindSource, auth);
+      await tick();
+    }
+    expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
+      [1, false],
+    ]);
+    expect(await lines()).toHaveLength(1);
+    expect(await dismissal()).toHaveLength(1);
+
+    // For a tracker this is also the state after an incomplete batch whose reads all failed.
+    now += 10_000;
+    await core.reportSourceState(blindSource, { gone: [] });
     await tick();
-  }
-  expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
-    [1, false],
-  ]);
-  expect(await lines()).toHaveLength(1);
-  expect(await dismissal()).toHaveLength(1);
+    expect(await dismissal()).toHaveLength(endsAtRecovery ? 0 : 1);
 
-  now += 10_000;
-  await core.reportSourceState(provider, { gone: [] });
-  expect(await dismissal()).toEqual([]);
-
-  now += 10_000;
-  await core.reportSourceState(provider, auth);
-  expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
-    [1, false],
-    [2, true],
-  ]);
-  expect(await lines()).toHaveLength(2);
-});
+    now += 10_000;
+    await core.reportSourceState(blindSource, auth);
+    await tick();
+    expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual(
+      endsAtRecovery
+        ? [
+            [1, false],
+            [2, true],
+          ]
+        : [[1, false]],
+    );
+    expect(await lines()).toHaveLength(endsAtRecovery ? 2 : 1);
+  },
+);
 
 it('keeps a dismissed item hidden until the outcome fingerprint changes', async () => {
   const { store, core, status } = setup();
