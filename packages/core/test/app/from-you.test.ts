@@ -345,6 +345,73 @@ it('raises a stale extra session source as a board item, not as Spur unavailable
   expect(current.spurUnavailable).toBeNull();
 });
 
+it('keeps one session source item over identical auth retries and re-raises on a change', async () => {
+  const provided = configSchema.parse({
+    ...config,
+    adapters: {
+      ...config.adapters,
+      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+    },
+  });
+  const store = openTempStore('board-items-').store;
+  stores.push(store);
+  const core = createObservationCore({ store, config: provided, clock });
+  const provider = 'sessions:provider';
+  const authText = 'HTTP 401 on sessions/transitions page 1';
+  const staleText = 'No complete observation in 3 poll intervals';
+  const auth = { blind: { reason: 'auth', message: authText }, gone: [] } as const;
+  const tick = () =>
+    tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
+  const rows = () =>
+    store.db
+      .selectFrom('operator_item')
+      .select(['raise_no', 'text', 'cleared_at'])
+      .where('item_key', '=', `source:${provider}`)
+      .orderBy('raise_no')
+      .execute();
+  const outbox = (kind: string) =>
+    store.db.selectFrom('outbox').select('id').where('kind', '=', kind).execute();
+
+  for (let retry = 0; retry < 3; retry += 1) {
+    now += 10_000;
+    await core.reportSourceState(provider, auth);
+    await tick();
+  }
+  expect(await rows()).toEqual([
+    { raise_no: 1, text: `${provider}: ${authText}`, cleared_at: null },
+  ]);
+  expect(await outbox('feed.line')).toHaveLength(1);
+  expect(await outbox('feed.line.edit')).toHaveLength(0);
+
+  now += 10_000;
+  await core.reportSourceState(provider, {
+    blind: { reason: 'stale', message: staleText },
+    gone: [],
+  });
+  let current = await rows();
+  expect(current.map((row) => [row.raise_no, row.text, row.cleared_at === null])).toEqual([
+    [1, `${provider}: ${authText}`, false],
+    [2, `${provider}: ${staleText}`, true],
+  ]);
+  expect(await outbox('feed.line.edit')).toHaveLength(1);
+
+  now += 10_000;
+  await core.reportSourceState(provider, { gone: [] });
+  current = await rows();
+  expect(current.every((row) => row.cleared_at !== null)).toBe(true);
+
+  now += 10_000;
+  await core.reportSourceState(provider, auth);
+  current = await rows();
+  expect(current.map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
+    [1, false],
+    [2, false],
+    [3, true],
+  ]);
+  expect(current[2]?.text).toBe(`${provider}: ${authText}`);
+  expect(current[2]?.text).not.toMatch(/ms/);
+});
+
 it('keeps a dismissed item hidden until the outcome fingerprint changes', async () => {
   const { store, core, status } = setup();
   await createApply({ store, config, clock })(
