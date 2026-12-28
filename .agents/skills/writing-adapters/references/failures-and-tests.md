@@ -32,9 +32,12 @@
   its own timers: 15 s for each `sessions/transitions` page, 5 s for `sessions` and
   `sessions/<id>`.
 - A failed Spur request throws `SpurRequestError` (`packages/adapters/src/spur/spur.ts`) with
-  `path` (no query), `page` (transitions only) and `durationMs` for logging. Only Spur's request
-  timer adds `SPUR_REQUEST_TIMEOUT` and a separate operator message with a static path, elapsed
-  time and limit. A successful Spur request slower than half its timeout calls `warn`.
+  `path` (no query), `page` (transitions only) and `durationMs` for logging. An `auth` or
+  `config` message carries no measured value: it is the source's blind message and its item
+  text, so a new value on each retry re-raises the item; `durationMs` stays a log field. Only
+  Spur's request timer adds `SPUR_REQUEST_TIMEOUT` and a separate operator message with a static
+  path, elapsed time and limit. A successful Spur request slower than half its timeout calls
+  `warn`.
 - `schedule` (`packages/adapters/src/runner/runner.ts`) caps a poll wait at 2147483647 ms, the
   setTimeout limit; a longer one fires after 1 ms.
 - GitHub Project mirrors throw `AdapterError` with a code from `MIRROR_FAILURE_CODES`

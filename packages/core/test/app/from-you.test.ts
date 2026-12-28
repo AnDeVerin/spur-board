@@ -8,11 +8,12 @@ import {
   createObservationCore,
   getStatus,
   OUTBOX_KINDS,
+  retireSessionSources,
   tickBoard,
   type Store,
 } from '../../src/index.ts';
 import { sampleRows } from '../store/sample-rows.ts';
-import { raiseItem } from '../../src/app/feed.ts';
+import { dismissItem, raiseItem } from '../../src/app/feed.ts';
 import { raiseCycleLimit, reconcileItems } from '../../src/app/fromYou.ts';
 import { enqueueFeedLine } from '../../src/app/outbox.ts';
 import { openTempStore } from '../support/store.ts';
@@ -344,6 +345,196 @@ it('raises a stale extra session source as a board item, not as Spur unavailable
   expect(current.items.some((item) => item.key === 'source:sessions:provider')).toBe(true);
   expect(current.spurUnavailable).toBeNull();
 });
+
+it('keeps one session source item over identical auth retries and re-raises on a change', async () => {
+  const provided = configSchema.parse({
+    ...config,
+    adapters: {
+      ...config.adapters,
+      sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+    },
+  });
+  const store = openTempStore('board-items-').store;
+  stores.push(store);
+  const core = createObservationCore({ store, config: provided, clock });
+  const provider = 'sessions:provider';
+  const authText = 'HTTP 401 on sessions/transitions page 1';
+  const staleText = 'No complete observation in 3 poll intervals';
+  const auth = { blind: { reason: 'auth', message: authText }, gone: [] } as const;
+  const tick = () =>
+    tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
+  const rows = () =>
+    store.db
+      .selectFrom('operator_item')
+      .select(['raise_no', 'text', 'cleared_at'])
+      .where('item_key', '=', `source:${provider}`)
+      .orderBy('raise_no')
+      .execute();
+  const outbox = (kind: string) =>
+    store.db.selectFrom('outbox').select('id').where('kind', '=', kind).execute();
+
+  for (let retry = 0; retry < 3; retry += 1) {
+    now += 10_000;
+    await core.reportSourceState(provider, auth);
+    await tick();
+  }
+  expect(await rows()).toEqual([
+    { raise_no: 1, text: `${provider}: ${authText}`, cleared_at: null },
+  ]);
+  expect(await outbox('feed.line')).toHaveLength(1);
+  expect(await outbox('feed.line.edit')).toHaveLength(0);
+
+  now += 10_000;
+  await core.reportSourceState(provider, {
+    blind: { reason: 'stale', message: staleText },
+    gone: [],
+  });
+  let current = await rows();
+  expect(current.map((row) => [row.raise_no, row.text, row.cleared_at === null])).toEqual([
+    [1, `${provider}: ${authText}`, false],
+    [2, `${provider}: ${staleText}`, true],
+  ]);
+  expect(await outbox('feed.line.edit')).toHaveLength(1);
+
+  now += 10_000;
+  await core.reportSourceState(provider, { gone: [] });
+  current = await rows();
+  expect(current.every((row) => row.cleared_at !== null)).toBe(true);
+
+  now += 10_000;
+  await core.reportSourceState(provider, auth);
+  current = await rows();
+  expect(current.map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
+    [1, false],
+    [2, false],
+    [3, true],
+  ]);
+  expect(current[2]?.text).toBe(`${provider}: ${authText}`);
+  expect(current[2]?.text).not.toMatch(/ms/);
+});
+
+// A closed session source item ends after a complete poll that started after it was closed; a
+// closed tracker item stays closed until its text changes. Steps after the dismissal and three
+// identical retries: `complete` is a complete poll, `completeStale` one still reported stale,
+// `startedBefore` one that started before the dismissal, `removed` the source leaving config and
+// coming back with the same failure, and `bare` a report with no new complete poll (a tracker's
+// incomplete batch whose reads failed, or a restart whose first poll failed without blinding).
+// `dismissed` is the blind of the closed item: `auth` (HTTP 401) or, for session sources only,
+// `stale` (no complete observation); the last report after the step repeats that blind, so a
+// `stale` row with `bare` is a restart during a stale outage whose stale deadline passes again.
+// A tracker blind with `stale` opens no item.
+it.each([
+  { blindSource: 'spur', dismissed: 'auth', step: 'complete', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'complete', ends: true },
+  { blindSource: 'spur', dismissed: 'auth', step: 'completeStale', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'completeStale', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'startedBefore', ends: false },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'removed', ends: false },
+  { blindSource: 'spur', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'github-issues:board:o/r', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'github:board:o/r', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'jira:board', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'github-issues:board:o/r', dismissed: 'auth', step: 'complete', ends: false },
+  { blindSource: 'github:board:o/r', dismissed: 'auth', step: 'complete', ends: false },
+  { blindSource: 'jira:board', dismissed: 'auth', step: 'complete', ends: false },
+  { blindSource: 'spur', dismissed: 'stale', step: 'bare', ends: false },
+  { blindSource: 'sessions:provider', dismissed: 'stale', step: 'bare', ends: false },
+  { blindSource: 'spur', dismissed: 'stale', step: 'complete', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'stale', step: 'complete', ends: true },
+] as const)(
+  'keeps a dismissed $blindSource $dismissed item hidden while blind; after $step it ends: $ends',
+  async ({ blindSource, dismissed, step, ends }) => {
+    const provided = configSchema.parse({
+      ...config,
+      adapters: {
+        ...config.adapters,
+        sessionSources: [{ name: 'provider', baseUrl: 'http://127.0.0.1:4410', idPrefix: 'prov-' }],
+      },
+    });
+    const store = openTempStore('board-items-').store;
+    stores.push(store);
+    const core = createObservationCore({ store, config: provided, clock });
+    const key = `source:${blindSource}`;
+    const auth = { blind: { reason: 'auth', message: 'HTTP 401' }, gone: [] } as const;
+    const staleText = 'No complete observation in 3 poll intervals';
+    const stale = { blind: { reason: 'stale', message: staleText }, gone: [] } as const;
+    const blind = dismissed === 'auth' ? auth : stale;
+    const tick = () =>
+      tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
+    const rows = () =>
+      store.db
+        .selectFrom('operator_item')
+        .selectAll()
+        .where('item_key', '=', key)
+        .orderBy('raise_no')
+        .execute();
+    const lines = () =>
+      store.db.selectFrom('outbox').select('id').where('kind', '=', 'feed.line').execute();
+    const dismissal = () =>
+      store.db.selectFrom('dismissal').select('item_key').where('item_key', '=', key).execute();
+    const poll = (startedAt: number, blind?: { reason: 'stale'; message: string }) => {
+      const observedAt = new Date(now).toISOString();
+      const lastCompleteAt = new Date(startedAt).toISOString();
+      return core.observe(blindSource, {
+        batch: { source: blindSource, observedAt, complete: true, items: [], entities: [] },
+        effectiveComplete: true,
+        state: { lastCompleteAt, ...(blind === undefined ? {} : { blind }), gone: [] },
+        outcomes: [],
+      });
+    };
+
+    now += 10_000;
+    await core.reportSourceState(blindSource, blind);
+    const [raised] = await rows();
+    if (raised === undefined) throw new Error('Missing source item');
+    const dismissedAt = now;
+    await scanTransaction(store, provided, (trx) =>
+      dismissItem(trx, raised, 'operator', new Date(now)),
+    );
+    for (let retry = 0; retry < 3; retry += 1) {
+      now += 10_000;
+      await core.reportSourceState(blindSource, blind);
+      await tick();
+    }
+    expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
+      [1, false],
+    ]);
+    expect(await lines()).toHaveLength(1);
+    expect(await dismissal()).toHaveLength(1);
+
+    now += 10_000;
+    if (step === 'complete') await poll(now - 1_000);
+    if (step === 'completeStale') await poll(now - 1_000, { reason: 'stale', message: staleText });
+    if (step === 'startedBefore') await poll(dismissedAt - 1);
+    if (step === 'removed') {
+      await retireSessionSources(store, config, clock);
+      expect(
+        await store.db
+          .selectFrom('source_state')
+          .select('source')
+          .where('source', '=', blindSource)
+          .execute(),
+      ).toHaveLength(0);
+    }
+    if (step === 'bare') await core.reportSourceState(blindSource, { gone: [] });
+    await tick();
+    expect(await dismissal()).toHaveLength(ends ? 0 : 1);
+
+    now += 10_000;
+    await core.reportSourceState(blindSource, blind);
+    await tick();
+    const after = await rows();
+    // One new raise of the same failure when the dismissal ended, after a stale item if any.
+    const raises = ends ? (step === 'completeStale' ? 3 : 2) : 1;
+    expect(after).toHaveLength(raises);
+    expect(after.filter((row) => row.cleared_at === null).map((row) => row.raise_no)).toEqual(
+      ends ? [raises] : [],
+    );
+    expect(after.at(-1)?.text).toBe(ends ? `${blindSource}: ${blind.blind.message}` : raised.text);
+    expect(await lines()).toHaveLength(raises);
+  },
+);
 
 it('keeps a dismissed item hidden until the outcome fingerprint changes', async () => {
   const { store, core, status } = setup();

@@ -1398,19 +1398,38 @@ export async function reconcileItems(
   }
   // A closure ends when its PR or ticket stops being closed, and a review-rule dismissal when its
   // stretch ends: a clean read, a state with its own reason, a new head or the task leaving
-  // External Review. The next closure or stretch raises anew.
+  // External Review. A closed session source item ends after a complete poll that started after
+  // it was closed (`last_complete_at` is that poll's start), not when the source stops reporting
+  // blind: a daemon restart whose first poll fails without blinding does that too. A closed Spur
+  // timeout stays closed across recovery, and a closed tracker item until its text changes, since
+  // a tracker can accept an incomplete batch whose reads all failed. A missing source row keeps
+  // it. The next closure, stretch or outage raises anew.
   const closures = await trx
     .selectFrom('dismissal')
-    .select('item_key')
+    .select(['item_key', 'fingerprint', 'dismissed_at'])
     .where((eb) =>
       eb.or([
         eb('item_key', 'like', 'pr-closed:%'),
         eb('item_key', 'like', 'ticket-closed:%'),
         eb('item_key', 'like', `${REVIEW_RULE_KEY}%`),
+        eb('item_key', 'like', `${SOURCE_KEY}%`),
       ]),
     )
     .execute();
-  const ended = closures.map((row) => row.item_key).filter((key) => !seen.has(key));
+  const ends = (row: (typeof closures)[number]) => {
+    const { item_key: key } = row;
+    if (!key.startsWith(SOURCE_KEY)) return !seen.has(key);
+    const source = key.slice(SOURCE_KEY.length);
+    if (!isSessionSource(source)) return false;
+    if (
+      row.fingerprint ===
+      fingerprint({ key, summary: '', source, hashedSummary: SPUR_REQUEST_TIMEOUT })
+    )
+      return false;
+    const last = sourceById.get(source)?.last_complete_at;
+    return last != null && Date.parse(last) > Date.parse(row.dismissed_at);
+  };
+  const ended = closures.filter(ends).map((row) => row.item_key);
   if (ended.length > 0) await trx.deleteFrom('dismissal').where('item_key', 'in', ended).execute();
   const mirrorOff = !config.slack.feedLines.operatorBlock;
   for (const candidate of ordered) {
