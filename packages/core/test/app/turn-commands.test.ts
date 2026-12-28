@@ -2416,10 +2416,13 @@ describe('task.return', () => {
    * source blind or clears it; `park()` shows worker-1 parked for silence; `externalRound()`
    * journals one External Review round; `markers()` lists the stored return waits; `worker()` the
    * rings worker-1 got. `restarted` makes the return with an empty complete-poll map, as right
-   * after a daemon restart; `parked: 'before'` parks worker-1 before the return.
+   * after a daemon restart; `parked: 'before'` parks worker-1 before the return. `unseen` stores
+   * nothing blind: `blind` is only unseen by the return's pass, as a session source on its first
+   * poll after a restart while GitHub and Spur have completed theirs.
    */
   async function blindReturn(row: {
     blind: string;
+    unseen?: boolean;
     /** A second source stored blind with `blind`, which `recover` leaves blind. */
     alsoBlind?: string;
     provider?: boolean;
@@ -2432,7 +2435,9 @@ describe('task.return', () => {
   }) {
     const returned = await returnedToDev({
       ...(row.externalRound === true ? { externalRound: true } : {}),
-      blind: row.alsoBlind === undefined ? row.blind : [row.blind, row.alsoBlind],
+      ...(row.unseen === true
+        ? {}
+        : { blind: row.alsoBlind === undefined ? row.blind : [row.blind, row.alsoBlind] }),
       ...(row.reviewLimits === undefined ? {} : { reviewLimits: row.reviewLimits }),
       ...(row.provider === true ? { provider: true } : {}),
       ...(row.busy === true ? { busy: true } : {}),
@@ -2645,6 +2650,7 @@ describe('task.return', () => {
   it.each<{
     name: string;
     blind: string;
+    unseen?: boolean;
     alsoBlind?: string;
     provider?: boolean;
     busy?: boolean;
@@ -3152,6 +3158,26 @@ describe('task.return', () => {
         await t.recover(SOON);
         await t.ringer.tick(SOON);
         expect(t.worker()).toEqual([await blockRing(t), turnRing('T2')]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R1b a daemon restart, the session source unseen and nothing stored blind, the task leaves Dev before the first tick: the block still rings',
+      blind: 'sessions:provider',
+      provider: true,
+      unseen: true,
+      run: async (t) => {
+        expect(await t.markers()).toEqual([]);
+        await t.ctx.move('review');
+        await t.ringer.tick();
+        expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+        expect(await t.ringer.blockRows()).toEqual([
+          {
+            dedupe_key: expect.stringMatching(/^doorbell:\d+:worker-1:1$/) as string,
+            state: 'done',
+          },
+        ]);
+        expect((await t.ringer.blockNotice()).acked_at).toBeNull();
         await stillListed(t);
       },
     },

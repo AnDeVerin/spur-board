@@ -1543,17 +1543,21 @@ async function devTurnsAt(trx: Trx, taskId: number, epoch: number): Promise<Turn
 
 /**
  * Records that the code block a `task.return` opened waits for the Dev turn its dispatch held
- * back for session blindness alone (`blindDeferredDev`; the caller checks it). A turn anything
- * else holds back records nothing, so the block rings as before. `returnTurnHolds` reads it: the
- * block waits while `returnTurnAwaitsSessions` still says so and, once the turn opens, for the
- * turn's ring. Written by the return, not at reconcile: a busy recipient's pass never gets there.
+ * back for session blindness alone (`blindDeferredDev`; the caller checks it), when the hold's
+ * own decision at `at` holds it too (`returnTurnAwaitsSessions`, over the stored source states).
+ * A turn anything else holds back records nothing, and so does a source only the return's pass
+ * counts blind, unseen since a restart with nothing stored blind: the block rings as before.
+ * `returnTurnHolds` reads it: the block waits while `returnTurnAwaitsSessions` still says so and,
+ * once the turn opens, for the turn's ring. Written by the return, not at reconcile: a busy
+ * recipient's pass never gets there.
  */
 export async function recordReturnTurnWait(
   trx: Trx,
-  input: { task: Task; block: Pick<Block, 'id'> },
+  input: { task: Task; block: Pick<Block, 'id'>; config: Config; at: Date },
 ): Promise<void> {
-  const { task, block } = input;
+  const { task, block, config, at } = input;
   if (task.column !== 'dev') return;
+  if (!(await returnTurnAwaitsSessions(trx, task, config, at))) return;
   const first = await trx
     .selectFrom('notification')
     .select('id')
