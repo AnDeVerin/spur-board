@@ -3250,24 +3250,47 @@ describe('dispatcher scenarios', () => {
         expect(await blindReason('github:stand:stand-org/board')).toBeNull();
       }, WAIT);
     /**
-     * Waits for a curator ring of `block` on `key`, then checks it was the only one. The curator's
-     * own rings settle, not the whole outbox: a ring to a blind source stays pending.
+     * Waits until the board stored issue `number` as closed and GitHub and the `readable` source
+     * each completed a poll after that, so Done by absence had its chance while a source is blind.
      */
-    async function curatorRungOnce(key: string, block: string) {
+    async function closedAndPolled(number: number, readable: string) {
+      let observed = '';
       await vi.waitFor(async () => {
-        expect(await rungFor('spur', as('curator'), key, block)).toBe(1);
-        const rows = await doorbellRows(current(), as('curator'));
-        expect(rows.filter(({ state }) => state !== 'done')).toEqual([]);
+        const ticket = await withStore((store) =>
+          store.db
+            .selectFrom('ticket_snapshot')
+            .innerJoin('task', 'task.id', 'ticket_snapshot.task_id')
+            .select(['ticket_snapshot.status', 'ticket_snapshot.observed_at'])
+            .where('task.key', '=', issue(number))
+            .executeTakeFirstOrThrow(),
+        );
+        expect(ticket.status).toBe('closed');
+        observed = ticket.observed_at;
       }, WAIT);
-      expect(await rungFor('spur', as('curator'), key, block)).toBe(1);
-      expect(await rungFor('provider', as('curator'), key, block)).toBe(0);
+      await vi.waitFor(async () => {
+        const sources = await withStore((store) =>
+          store.db
+            .selectFrom('source_state')
+            .select(['source', 'last_complete_at'])
+            .where('source', 'in', ['github:stand:stand-org/board', readable])
+            .execute(),
+        );
+        expect(sources).toHaveLength(2);
+        for (const { last_complete_at } of sources)
+          expect((last_complete_at ?? '') > observed).toBe(true);
+      }, WAIT);
     }
-    /** Waits for one ring of the turn or block `id` to `session` at `system`, and none at the other. */
+    /**
+     * Waits for one ring of the turn or block `id` to `session` at `system` and for the session's
+     * own rings to settle, then checks there was no other at either source. Not the whole outbox:
+     * a ring left over from a blind source can wait in backoff.
+     */
     async function rungOnceAt(system: System, session: string, key: string, id: string) {
       await vi.waitFor(async () => {
         expect(await rungFor(system, session, key, id)).toBe(1);
+        const rows = await doorbellRows(current(), session);
+        expect(rows.filter(({ state }) => state !== 'done')).toEqual([]);
       }, WAIT);
-      await drained();
       expect(await rungFor(system, session, key, id)).toBe(1);
       expect(await rungFor(OTHER[system], session, key, id)).toBe(0);
     }
@@ -3331,7 +3354,7 @@ describe('dispatcher scenarios', () => {
         const blocks: string[] = [];
         for (const { session, key } of askers) {
           const block = await ask(session, key);
-          await curatorRungOnce(key, block);
+          await rungOnceAt('spur', as('curator'), key, block);
           blocks.push(block);
         }
         for (const [index, { system, session, key }] of askers.entries()) {
@@ -3371,7 +3394,7 @@ describe('dispatcher scenarios', () => {
         await githubReadable();
 
         // The open Dev turn goes on: a question rings the Spur curator, the submit opens Review.
-        await curatorRungOnce(issue(1), await ask(as('worker'), issue(1)));
+        await rungOnceAt('spur', as('curator'), issue(1), await ask(as('worker'), issue(1)));
         expect((await submit(as('worker'), dev.id, A)).task.column).toBe('review');
         await vi.waitFor(async () => {
           expect((await task(issue(1))).turn).toMatchObject({ column: 'review' });
@@ -3392,6 +3415,8 @@ describe('dispatcher scenarios', () => {
           }
           expect((await task(issue(5))).why?.holds).toContain('spur_blind');
         }, WAIT);
+        await closedAndPolled(5, 'spur');
+        expect(await blindReason('sessions:provider')).toBe('stale');
         expect((await task(issue(5))).task.column).not.toBe('done');
         expect(await rings('spur', 'spur-2', issue(3))).toEqual([]);
 
@@ -3451,6 +3476,8 @@ describe('dispatcher scenarios', () => {
           }
           expect((await task(issue(5))).why?.holds).toContain('spur_blind');
         }, WAIT);
+        await closedAndPolled(5, 'sessions:provider');
+        expect(await blindReason('spur')).toBe('stale');
         expect((await task(issue(5))).task.column).not.toBe('done');
         expect(await rings('provider', 'prov-2', issue(4))).toEqual([]);
 
