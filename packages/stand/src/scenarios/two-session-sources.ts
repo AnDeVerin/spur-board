@@ -1,6 +1,8 @@
 // Two session sources, each with its own board project: the stand project works with Spur, and
 // stand-jira's worker project stand-remote takes its sessions from the fake provider while its
 // curator stays on Spur. A test blinds one source and checks that the other project goes on.
+// `mixedWorkerSources` puts both sources in one board project: a Spur worker project, a provider
+// worker project and a Spur curator.
 import { A, awaitTurn, flow, ISSUE, openPr, REPO, STEP_MS, submit, take } from './dispatcher.ts';
 import {
   issueKey,
@@ -11,12 +13,25 @@ import {
   PROVIDER_PROJECT,
   sendsTo,
   settledUnless,
+  STAND_CURATOR,
   STAND_SPUR_PROJECTS,
 } from './helpers.ts';
 import type { Board, Scenario, ScenarioFakes } from './index.ts';
 
 const QUESTION = 'Which field holds the export date?';
 const JIRA_BASE = 'https://jira.stand.invalid';
+/** The fake provider as source `sessions:provider`, read every second. */
+const PROVIDER_ADAPTERS = {
+  sessionSources: [
+    {
+      name: 'provider',
+      baseUrl: PROVIDER_BASE_URL,
+      idPrefix: 'prov-',
+      intervalMs: 1_000,
+      allowPlainHttp: true,
+    },
+  ],
+};
 
 /** The texts the fake provider received for `session`. */
 async function providerSends(fakes: ScenarioFakes, session: string): Promise<string[]> {
@@ -32,21 +47,11 @@ async function taskState(board: Board, task: string) {
   return { column: view.task.column, turn: view.turn };
 }
 
-export const twoSessionSources: Scenario = {
+const twoSessionSources: Scenario = {
   name: 'two-session-sources',
   summary: `Spur serves the stand project (${ISSUE} in Review), the fake provider stand-jira's workers (${jiraKey(1)} in Dev for prov-1, which asked the Spur curator a question).`,
   config: {
-    adapters: {
-      sessionSources: [
-        {
-          name: 'provider',
-          baseUrl: PROVIDER_BASE_URL,
-          idPrefix: 'prov-',
-          intervalMs: 1_000,
-          allowPlainHttp: true,
-        },
-      ],
-    },
+    adapters: PROVIDER_ADAPTERS,
     stand: { ...flow().stand, spurProjects: [...STAND_SPUR_PROJECTS] },
     standJira: {
       dispatcher: { mode: 'on' },
@@ -145,3 +150,92 @@ export const twoSessionSources: Scenario = {
     return settledUnless(problems);
   },
 };
+
+const MIXED = 'Stand mixed worker sources';
+
+const mixedWorkerSources: Scenario = {
+  name: 'mixed-worker-sources',
+  summary: `One project, workers from two sources: ${ISSUE} in Dev for the Spur worker, ${issueKey(2)} in Dev for provider session prov-1, both rung; a Spur curator.`,
+  config: {
+    adapters: PROVIDER_ADAPTERS,
+    ...flow({}, [
+      ...STAND_SPUR_PROJECTS,
+      { name: PROVIDER_PROJECT, role: 'worker', sessionSource: 'provider' },
+      STAND_CURATOR,
+    ]),
+  },
+  async seed(board, fakes) {
+    await openIssues(fakes, 5);
+    // A working session holds its rings: the workers and the curator idle.
+    for (const id of [board.roles.worker, board.roles.curator])
+      await fakes.spur('session', { id, state: 'waiting' });
+    await fakes.spur('session', { id: 'spur-2', project: 'stand-worker', state: 'waiting' });
+    await board.poll();
+    await board.call('operator', 'link.add', {
+      mode: 'session',
+      task: ISSUE,
+      session: board.roles.worker,
+      reason: MIXED,
+    });
+    await fakes.provider('session', {
+      id: 'prov-1',
+      project: PROVIDER_PROJECT,
+      state: 'waiting',
+      links: [{ label: 'board-worker', url: `https://github.com/${REPO}/issues/2` }],
+    });
+    await fakes.provider('session', { id: 'prov-2', project: PROVIDER_PROJECT, state: 'waiting' });
+    await board.poll();
+    await board.until(`the ${ISSUE} Dev ring to the Spur worker`, STEP_MS, async () => {
+      const sent = await sendsTo(fakes, board.roles.worker, `${ISSUE} turn T`);
+      return sent.length > 0;
+    });
+    await board.until(`the ${issueKey(2)} Dev ring to prov-1`, STEP_MS, async () =>
+      (await providerSends(fakes, 'prov-1')).some((text) => text.includes(`${issueKey(2)} turn T`)),
+    );
+    await board.wait('outbox-drained');
+    return {
+      tasks: {
+        spur: ISSUE,
+        remote: issueKey(2),
+        free: issueKey(3),
+        freeRemote: issueKey(4),
+        close: issueKey(5),
+      },
+      sessions: {
+        worker: board.roles.worker,
+        remote: 'prov-1',
+        spur: 'spur-2',
+        free: 'prov-2',
+        curator: board.roles.curator,
+        conductor: board.roles.orchestrator,
+      },
+      sources: { spur: 'spur', provider: 'sessions:provider' },
+    };
+  },
+  // The fakes' send logs are not part of a snapshot, so a restored stand is checked by the board.
+  async settled({ board }) {
+    const problems: string[] = [];
+    const workers = [
+      { task: ISSUE, session: board.roles.worker, source: undefined },
+      { task: issueKey(2), session: 'prov-1', source: 'sessions:provider' },
+    ];
+    for (const { task, session, source } of workers) {
+      const view = await board.call('operator', 'task.get', { task });
+      if (view.task.column !== 'dev' || view.turn?.addressee !== 'worker')
+        problems.push(`${task} is in ${view.task.column} with no Dev turn`);
+      if (view.sessions?.some((row) => row.id === session && row.source === source) !== true)
+        problems.push(`${session} is not the ${source ?? 'spur'} session of ${task}`);
+    }
+    for (const number of [3, 4, 5]) {
+      const state = await taskState(board, issueKey(number));
+      if (state.column !== 'todo' || state.turn !== null)
+        problems.push(
+          `${issueKey(number)} is in ${state.column}${state.turn === null ? '' : ' with a turn'}`,
+        );
+    }
+    return settledUnless(problems);
+  },
+};
+
+/** Both scenarios in registry order, one entry in `index.ts`, which is at its line limit. */
+export const twoSourceScenarios: readonly Scenario[] = [twoSessionSources, mixedWorkerSources];
