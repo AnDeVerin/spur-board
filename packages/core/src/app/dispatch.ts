@@ -33,6 +33,7 @@ import {
   dispatchHolds,
   mirrorPlacement,
   returnCauses,
+  sessionDeferredDev,
   turnReason,
 } from '../domain/dispatch.ts';
 import { flowOf, flowsOf, modeOf } from '../domain/flows.ts';
@@ -1533,14 +1534,16 @@ async function confirmSubmit(
  * Re-evaluates the gates of each task and applies the cascade: in `on` mode it moves the column
  * and opens turns, in `shadow` it moves only the shadow column. Archived tasks and tasks of
  * unconfigured projects are skipped; a task with a missing or unreadable snapshot is held.
+ * Returns the `on` tasks whose Dev turn session blindness alone deferred (`sessionDeferredDev`).
  */
 export async function dispatchTasks(
   trx: Trx,
   taskIds: readonly number[],
   ctx: DispatchContext,
-): Promise<void> {
+): Promise<ReadonlySet<number>> {
   await syncModes(trx, ctx.config, ctx.at);
   const blind = await blindSources(trx, ctx.complete);
+  const deferred = new Set<number>();
   for (const id of [...new Set(taskIds)].sort((left, right) => left - right)) {
     const task = await trx.selectFrom('task').selectAll().where('id', '=', id).executeTakeFirst();
     if (task === undefined || task.membership === 'archived') continue;
@@ -1586,8 +1589,12 @@ export async function dispatchTasks(
     )
       result = dispatch({ ...read.input, cycleHeld: true });
     if (mode === 'shadow') await applyShadow(trx, task, project, result, ctx.at);
-    else await applyOn(trx, task, read, result, ctx);
+    else {
+      if (sessionDeferredDev(read.input, result)) deferred.add(task.id);
+      await applyOn(trx, task, read, result, ctx);
+    }
   }
+  return deferred;
 }
 
 /**

@@ -19,7 +19,6 @@ import {
 import { sql, type ExpressionBuilder } from 'kysely';
 import { z } from 'zod';
 import { parseAddressee } from '../domain/blocks/blocks.ts';
-import { modeOf } from '../domain/flows.ts';
 import { parseJson, toJson } from '../store/json.ts';
 import type { Row, Tables } from '../store/schema.ts';
 import { curatorProject, isOperator } from './authorize.ts';
@@ -1555,21 +1554,18 @@ async function workerSourceBlind(trx: Trx, config: Config, task: Task): Promise<
 
 /**
  * Records that the code block a `task.return` opened waits for the Dev turn its dispatch held
- * back, because a session source of the worker check is blind: the moved task is in Dev with the
- * dispatcher on, Dev has no orchestrator, and no Dev turn opened at its epoch. `returnTurnHolds`
- * reads it: the block waits while that source stays blind and, once the turn opens, for the
- * turn's ring. Written by the return, not at reconcile: a busy recipient's pass never gets there.
+ * back for session blindness alone (`sessionDeferredDev`; the caller checks it), while a session
+ * source of the worker check is stored blind. A turn a cycle limit, a course check or a blind
+ * GitHub holds back records nothing, so the block rings as before. `returnTurnHolds` reads it: the
+ * block waits while that source stays blind and, once the turn opens, for the turn's ring. Written
+ * by the return, not at reconcile: a busy recipient's pass never gets there.
  */
 export async function recordReturnTurnWait(
   trx: Trx,
   input: { task: Task; block: Pick<Block, 'id'>; config: Config },
 ): Promise<void> {
   const { task, block, config } = input;
-  const project = config.projects.find((entry) => entry.id === task.project);
-  if (task.column !== 'dev' || project === undefined || modeOf(project, task.flow) !== 'on') return;
-  if (columnOrchestrator(config, task.project, 'dev') !== 'none') return;
-  if ((await devTurnsAt(trx, task.id, task.column_epoch)).length > 0) return;
-  if (!(await workerSourceBlind(trx, config, task))) return;
+  if (task.column !== 'dev' || !(await workerSourceBlind(trx, config, task))) return;
   const first = await trx
     .selectFrom('notification')
     .select('id')

@@ -71,6 +71,8 @@ function board(
   slack = true,
   /** Adds worker Spur project `remote` on session source `provider` (`sessions:provider`). */
   provider = false,
+  /** Review's return limits: `cycleLimit` and `courseCheck`. */
+  reviewLimits: { cycleLimit?: number; courseCheck?: number } = {},
 ) {
   const other = {
     id: 'other',
@@ -98,7 +100,7 @@ function board(
           { id: 'triage', orchestrator: 'none', enabled: false },
           { id: 'ready-for-dev', orchestrator: 'none' },
           { id: 'dev', orchestrator: devOrchestrator },
-          { id: 'review', orchestrator: reviewOrchestrator },
+          { id: 'review', orchestrator: reviewOrchestrator, ...reviewLimits },
           { id: 'qa', orchestrator: qaOrchestrator },
           { id: 'ready-to-merge', orchestrator: 'none' },
           { id: 'done', orchestrator: 'none' },
@@ -169,6 +171,8 @@ async function setup(
     noSlack?: boolean;
     /** Worker Spur project `remote` on session source `provider`, as `board` adds it. */
     provider?: boolean;
+    /** Review's `cycleLimit` and `courseCheck`, as `board` takes them. */
+    reviewLimits?: { cycleLimit?: number; courseCheck?: number };
   } = {},
 ) {
   const config = board(
@@ -179,6 +183,7 @@ async function setup(
     options.otherProject,
     options.noSlack !== true,
     options.provider,
+    options.reviewLimits,
   );
   const clock = { now: () => Date.parse(AT) };
   const store = openTempStore('board-turn-').store;
@@ -1907,9 +1912,10 @@ describe('task.return', () => {
       noWorker?: boolean;
       complete?: boolean;
       noSlack?: boolean;
-      blind?: string;
+      blind?: string | readonly string[];
       busy?: boolean;
       provider?: boolean;
+      reviewLimits?: { cycleLimit?: number; courseCheck?: number };
     } = {},
   ) {
     const green = { name: 'ci', state: 'success' as const, completedAt: AT };
@@ -1922,11 +1928,14 @@ describe('task.return', () => {
         : { devOrchestrator: options.devOrchestrator }),
       ...(options.noSlack === true ? { noSlack: true } : {}),
       ...(options.provider === true ? { provider: true } : {}),
+      ...(options.reviewLimits === undefined ? {} : { reviewLimits: options.reviewLimits }),
     });
-    if (options.blind !== undefined)
+    for (const source of typeof options.blind === 'string'
+      ? [options.blind]
+      : (options.blind ?? []))
       await ctx.store.db
         .insertInto('source_state')
-        .values({ ...sampleRows.source_state, source: options.blind, blind_reason: 'stale' })
+        .values({ ...sampleRows.source_state, source, blind_reason: 'stale' })
         .onConflict((oc) => oc.column('source').doUpdateSet({ blind_reason: 'stale' }))
         .execute();
     if (options.busy === true) await workerHealth(ctx, 'working');
@@ -2339,12 +2348,16 @@ describe('task.return', () => {
    */
   async function blindReturn(row: {
     blind: string;
+    /** A second source stored blind with `blind`, which `recover` leaves blind. */
+    alsoBlind?: string;
     provider?: boolean;
     busy?: boolean;
     devOrchestrator?: string;
+    reviewLimits?: { cycleLimit?: number; courseCheck?: number };
   }) {
     const returned = await returnedToDev({
-      blind: row.blind,
+      blind: row.alsoBlind === undefined ? row.blind : [row.blind, row.alsoBlind],
+      ...(row.reviewLimits === undefined ? {} : { reviewLimits: row.reviewLimits }),
       ...(row.provider === true ? { provider: true } : {}),
       ...(row.busy === true ? { busy: true } : {}),
       ...(row.devOrchestrator === undefined ? {} : { devOrchestrator: row.devOrchestrator }),
@@ -2441,12 +2454,29 @@ describe('task.return', () => {
     await takesTheTurn(t, 'T2');
   }
 
+  /**
+   * A return whose Dev turn something besides session blindness holds back rings as in 2.9.1: no
+   * stored wait, the block rings the reachable worker at once, and a later leave of Dev acks
+   * nothing unsent.
+   */
+  async function ringsAsBefore(t: BlindReturn) {
+    expect(await t.markers()).toEqual([]);
+    await t.ringer.tick();
+    expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+    await t.ctx.move('review');
+    await t.ringer.tick(at(1_000));
+    expect((await t.ringer.blockNotice()).acked_at).toBeNull();
+    expect(await t.markers()).toEqual([]);
+  }
+
   it.each<{
     name: string;
     blind: string;
+    alsoBlind?: string;
     provider?: boolean;
     busy?: boolean;
     devOrchestrator?: string;
+    reviewLimits?: { cycleLimit?: number; courseCheck?: number };
     run: (t: BlindReturn) => Promise<void>;
   }>([
     {
@@ -2657,6 +2687,51 @@ describe('task.return', () => {
         expect(await t.markers()).toEqual([]);
         await t.ringer.tick();
         expect(await t.ringer.blockRings()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+      },
+    },
+    {
+      name: 'the return reaches the cycle limit: the block rings the Spur worker at once',
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { cycleLimit: 1 },
+      run: async (t) => {
+        expect(
+          await t.ctx.store.db
+            .selectFrom('operator_item')
+            .select('kind')
+            .where('cleared_at', 'is', null)
+            .execute(),
+        ).toContainEqual({ kind: 'cycle_limit' });
+        await ringsAsBefore(t);
+      },
+    },
+    {
+      name: 'GitHub blind too: the block rings the Spur worker at once',
+      blind: 'sessions:provider',
+      alsoBlind: SOURCE,
+      provider: true,
+      run: ringsAsBefore,
+    },
+    {
+      name: 'the return raises a course check: no wait, the course check holds the block',
+      blind: 'sessions:provider',
+      provider: true,
+      reviewLimits: { courseCheck: 1 },
+      run: async (t) => {
+        expect(
+          await t.ctx.store.db
+            .selectFrom('operator_item')
+            .select('kind')
+            .where('cleared_at', 'is', null)
+            .execute(),
+        ).toContainEqual({ kind: 'course_check' });
+        expect(await t.markers()).toEqual([]);
+        await t.ringer.tick();
+        await t.ctx.move('review');
+        await t.ringer.tick(at(1_000));
+        expect(t.worker()).toEqual([]);
+        expect((await t.ringer.blockNotice()).acked_at).toBeNull();
         expect(await t.markers()).toEqual([]);
       },
     },
