@@ -11,9 +11,10 @@ tracker filter or manually included, is seen open at or past the judged PR's las
 tracker interval.
 
 A done ticket also finishes a task with no open linked PR and no live linked worker, even
-without a merged PR. Every configured GitHub repository and Spur must have a complete, unblind
-view; every repository and Spur must confirm the absence of in-flight work with a complete poll
-started strictly after the Board accepts the task's latest work change. A delayed change
+without a merged PR. Every configured GitHub repository and every source of the task's workers
+(Spur or a worker project's session provider, plus those of the task's linked sessions) must have a
+complete, unblind view and confirm the absence of in-flight work with a complete poll started
+strictly after the Board accepts the task's latest work change. A delayed change
 invalidates earlier confirmations even when its source poll began earlier. Unchanged complete
 polls can supply renewed confirmation; a disappearing worker is a new change that needs it.
 After ticket closure, the first fresh confirmation from every required source
