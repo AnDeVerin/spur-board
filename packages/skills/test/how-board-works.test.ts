@@ -308,7 +308,7 @@ done|Completion: PR/ticket facts|Dispatcher|None (automatic)`);
     },
     {
       section: 'Done wrap-up',
-      topic: 'done',
+      topic: 'done-wrap-up',
       clauses: [
         /opens one wrap-up turn \(`done: wrap up`\)/,
         /closes like any turn \(submit, the task leaving Done, archive\), and\s+also when its holder session ends/,
