@@ -60,6 +60,12 @@ type PollPr = PrPoller['pollPr'];
 const withoutEvents = (snapshot: readonly unknown[]) =>
   snapshot.filter((_rows, index) => TABLES[index] !== 'event');
 
+interface ReviewLimits {
+  cycleLimit?: number;
+  courseCheck?: number;
+  externalCourseCheck?: number;
+}
+
 function board(
   reviewOrchestrator = 'rev',
   mode: 'shadow' | 'on' = 'shadow',
@@ -71,9 +77,13 @@ function board(
   slack = true,
   /** Adds worker Spur project `remote` on session source `provider` (`sessions:provider`). */
   provider = false,
-  /** Review's return limits: `cycleLimit` and `courseCheck`. */
-  reviewLimits: { cycleLimit?: number; courseCheck?: number } = {},
+  /**
+   * Review's return limits, `cycleLimit` and `courseCheck`; `externalCourseCheck` enables External
+   * Review with that `courseCheck`.
+   */
+  reviewLimits: ReviewLimits = {},
 ) {
+  const { externalCourseCheck, ...limits } = reviewLimits;
   const other = {
     id: 'other',
     tracker: { type: 'github-issues', repo: 'o/other', label: 'board' },
@@ -100,7 +110,17 @@ function board(
           { id: 'triage', orchestrator: 'none', enabled: false },
           { id: 'ready-for-dev', orchestrator: 'none' },
           { id: 'dev', orchestrator: devOrchestrator },
-          { id: 'review', orchestrator: reviewOrchestrator, ...reviewLimits },
+          { id: 'review', orchestrator: reviewOrchestrator, ...limits },
+          ...(externalCourseCheck === undefined
+            ? []
+            : [
+                {
+                  id: 'external-review',
+                  orchestrator: 'none',
+                  enabled: true,
+                  courseCheck: externalCourseCheck,
+                },
+              ]),
           { id: 'qa', orchestrator: qaOrchestrator },
           { id: 'ready-to-merge', orchestrator: 'none' },
           { id: 'done', orchestrator: 'none' },
@@ -172,7 +192,7 @@ async function setup(
     /** Worker Spur project `remote` on session source `provider`, as `board` adds it. */
     provider?: boolean;
     /** Review's `cycleLimit` and `courseCheck`, as `board` takes them. */
-    reviewLimits?: { cycleLimit?: number; courseCheck?: number };
+    reviewLimits?: ReviewLimits;
   } = {},
 ) {
   const config = board(
@@ -1915,7 +1935,9 @@ describe('task.return', () => {
       blind?: string | readonly string[];
       busy?: boolean;
       provider?: boolean;
-      reviewLimits?: { cycleLimit?: number; courseCheck?: number };
+      reviewLimits?: ReviewLimits;
+      /** Journals one External Review round before the return, as a change request does. */
+      externalRound?: boolean;
     } = {},
   ) {
     const green = { name: 'ci', state: 'success' as const, completedAt: AT };
@@ -1939,6 +1961,18 @@ describe('task.return', () => {
         .onConflict((oc) => oc.column('source').doUpdateSet({ blind_reason: 'stale' }))
         .execute();
     if (options.busy === true) await workerHealth(ctx, 'working');
+    if (options.externalRound === true) {
+      await ctx.store.db
+        .insertInto('event')
+        .values({
+          ...sampleRows.event,
+          id: (await ctx.events()).length + 1,
+          kind: 'external_round',
+          payload: JSON.stringify({ repo: 'o/r', pr: 7, head: A, reviewer: 'reviewer' }),
+          request_id: null,
+        })
+        .execute();
+    }
     if (options.noSlack === true) {
       const worker = await ctx.store.db
         .selectFrom('session_snapshot')
@@ -2353,9 +2387,11 @@ describe('task.return', () => {
     provider?: boolean;
     busy?: boolean;
     devOrchestrator?: string;
-    reviewLimits?: { cycleLimit?: number; courseCheck?: number };
+    reviewLimits?: ReviewLimits;
+    externalRound?: boolean;
   }) {
     const returned = await returnedToDev({
+      ...(row.externalRound === true ? { externalRound: true } : {}),
       blind: row.alsoBlind === undefined ? row.blind : [row.blind, row.alsoBlind],
       ...(row.reviewLimits === undefined ? {} : { reviewLimits: row.reviewLimits }),
       ...(row.provider === true ? { provider: true } : {}),
@@ -2469,6 +2505,24 @@ describe('task.return', () => {
     expect(await t.markers()).toEqual([]);
   }
 
+  /** A course check the return raised holds the block as in 2.9.1: no wait, nothing acked. */
+  async function courseCheckHolds(t: BlindReturn) {
+    expect(
+      await t.ctx.store.db
+        .selectFrom('operator_item')
+        .select('kind')
+        .where('cleared_at', 'is', null)
+        .execute(),
+    ).toContainEqual({ kind: 'course_check' });
+    expect(await t.markers()).toEqual([]);
+    await t.ringer.tick();
+    await t.ctx.move('review');
+    await t.ringer.tick(at(1_000));
+    expect(t.worker()).toEqual([]);
+    expect((await t.ringer.blockNotice()).acked_at).toBeNull();
+    expect(await t.markers()).toEqual([]);
+  }
+
   it.each<{
     name: string;
     blind: string;
@@ -2476,7 +2530,8 @@ describe('task.return', () => {
     provider?: boolean;
     busy?: boolean;
     devOrchestrator?: string;
-    reviewLimits?: { cycleLimit?: number; courseCheck?: number };
+    reviewLimits?: ReviewLimits;
+    externalRound?: boolean;
     run: (t: BlindReturn) => Promise<void>;
   }>([
     {
@@ -2718,22 +2773,15 @@ describe('task.return', () => {
       blind: 'sessions:provider',
       provider: true,
       reviewLimits: { courseCheck: 1 },
-      run: async (t) => {
-        expect(
-          await t.ctx.store.db
-            .selectFrom('operator_item')
-            .select('kind')
-            .where('cleared_at', 'is', null)
-            .execute(),
-        ).toContainEqual({ kind: 'course_check' });
-        expect(await t.markers()).toEqual([]);
-        await t.ringer.tick();
-        await t.ctx.move('review');
-        await t.ringer.tick(at(1_000));
-        expect(t.worker()).toEqual([]);
-        expect((await t.ringer.blockNotice()).acked_at).toBeNull();
-        expect(await t.markers()).toEqual([]);
-      },
+      run: courseCheckHolds,
+    },
+    {
+      name: "Dev bound to qa, the return's dispatch raises External Review's course check: no wait",
+      blind: 'spur',
+      devOrchestrator: 'qa',
+      reviewLimits: { externalCourseCheck: 1 },
+      externalRound: true,
+      run: courseCheckHolds,
     },
     {
       name: 'Dev bound to qa: the block rings the worker at once',

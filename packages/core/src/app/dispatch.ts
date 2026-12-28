@@ -1566,7 +1566,9 @@ export async function dispatchTasks(
       await supersedeSubmit(trx, task, read.pending, ctx.at);
     if (read.ticketUnconfirmed) continue;
     if (read.pending?.state === 'confirmed') await confirmSubmit(trx, task, read.pending, ctx.at);
-    let result = dispatch(read.input);
+    // The input `result` was dispatched from: a deferred course check below holds the cycle.
+    let input = read.input;
+    let result = dispatch(input);
     // External Review's deferred course check waits for a final decision of this pass: completion
     // and every other move go first, and a held pass (blind GitHub, a pending submit, an open
     // item) decides nothing yet. Spur blindness holds it only as it holds the Dev turn: `dispatch`
@@ -1586,11 +1588,13 @@ export async function dispatchTasks(
         at: ctx.at,
         replay,
       }))
-    )
-      result = dispatch({ ...read.input, cycleHeld: true });
+    ) {
+      input = { ...read.input, cycleHeld: true };
+      result = dispatch(input);
+    }
     if (mode === 'shadow') await applyShadow(trx, task, project, result, ctx.at);
     else {
-      if (sessionDeferredDev(read.input, result)) deferred.add(task.id);
+      if (sessionDeferredDev(input, result)) deferred.add(task.id);
       await applyOn(trx, task, read, result, ctx);
     }
   }
