@@ -15,12 +15,9 @@ import {
 // from `sessions:provider`; `demo` stays on Spur.
 
 const PROVIDER = 'sessions:provider';
+const providedOptions = { sources: [{ name: 'provider' }], remote: 'provider' };
 const provided = (hostLoad?: number) =>
-  boardConfig({
-    sources: [{ name: 'provider' }],
-    remote: 'provider',
-    ...(hostLoad === undefined ? {} : { hostLoad }),
-  });
+  boardConfig({ ...providedOptions, ...(hostLoad === undefined ? {} : { hostLoad }) });
 const far = (id: string, patch: Parameters<typeof session>[3] = {}, task: string | null = REMOTE) =>
   session(id, 'far', task ?? undefined, patch);
 const local = (id: string, patch: Parameters<typeof session>[3] = {}, task: string | null = DEMO) =>
@@ -113,6 +110,71 @@ describe('a blind provider holds only its own project', () => {
       .where('ended_at', 'is not', null)
       .execute();
     expect(ended).toEqual([]);
+  });
+});
+
+describe('the Done wait names the sources it waits for', () => {
+  const LEGACY = 'fresh polls of Spur and every GitHub repository since the last change';
+  const doneGate = async (board: Board, key: string) =>
+    (await board.why(key)).gates.find((gate) => gate.column === 'done')?.waitsFor;
+
+  /** Both tickets closed with no PR, then fresh GitHub polls. */
+  async function finished(board: Board) {
+    await started(board, [], []);
+    await board.ticket(DEMO, 'closed');
+    await board.ticket(REMOTE, 'closed');
+    await board.github('demo');
+    await board.github('remote');
+  }
+
+  it('names a blind provider for its project and keeps the Spur text for a Spur project', async () => {
+    const board = twoSources(provided());
+    await finished(board);
+    await board.blind(PROVIDER);
+    await board.blind('spur');
+    await board.tick();
+    expect(await doneGate(board, REMOTE)).toBe(
+      'fresh polls of session provider provider since the last change',
+    );
+    expect(await doneGate(board, DEMO)).toBe(LEGACY);
+    expect((await board.task(REMOTE)).column).not.toBe('done');
+  });
+
+  it('names only Spur when a Spur and provider worker set waits on Spur alone', async () => {
+    const board = twoSources(boardConfig({ ...providedOptions, remoteSpurWorker: true }));
+    await finished(board);
+    await board.sessions(PROVIDER, []);
+    await board.blind('spur');
+    await board.tick();
+    expect(await doneGate(board, REMOTE)).toBe('fresh polls of Spur since the last change');
+    expect((await board.task(REMOTE)).column).not.toBe('done');
+  });
+
+  it('names Spur and the provider in the lead when both are blind', async () => {
+    const board = twoSources(boardConfig({ ...providedOptions, remoteSpurWorker: true }));
+    await finished(board);
+    await board.blind(PROVIDER);
+    await board.blind('spur');
+    await board.tick();
+    expect((await board.why(REMOTE)).waitsFor?.text).toBe(
+      'Spur and session provider provider to be readable',
+    );
+    expect((await board.task(REMOTE)).column).not.toBe('done');
+  });
+
+  it('names only the blind Spur on an open ticket when the provider last polled before the task', async () => {
+    const board = twoSources(boardConfig({ ...providedOptions, remoteSpurWorker: true }));
+    await board.sessions(PROVIDER, []);
+    await board.ticket(DEMO);
+    await board.github('demo');
+    await board.ticket(REMOTE);
+    await board.github('remote');
+    await board.sessions('spur', []);
+    await board.blind('spur');
+    await board.tick();
+    const why = await board.why(REMOTE);
+    expect(why.holds).toContain('spur_blind');
+    expect(why.waitsFor?.text).toBe('Spur to be readable');
   });
 });
 
