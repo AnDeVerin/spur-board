@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.9.2](https://github.com/AnDeVerin/spur-board/compare/v2.9.1...v2.9.2) (2026-12-28)
+
+### Bug Fixes
+
+* **core:** [#1179](https://github.com/AnDeVerin/spur-board/issues/1179) name the session sources the Done wait waits for ([#1181](https://github.com/AnDeVerin/spur-board/issues/1181)) ([5739db7](https://github.com/AnDeVerin/spur-board/commit/5739db7e589816c6cd5056f53ae22a81707b3b97))
+
 ## [2.9.1](https://github.com/AnDeVerin/spur-board/compare/v2.9.0...v2.9.1) (2026-12-26)
 
 ### Bug Fixes
