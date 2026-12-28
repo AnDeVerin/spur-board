@@ -2,6 +2,12 @@
 
 Notable changes in each spur-board release, newest first. A breaking change lists what changed and how to migrate the config under **BREAKING CHANGES**; the versioning policy is in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-the-changelog). Releases before this file, and any release not listed here, are on the [GitHub releases page](https://github.com/AnDeVerin/spur-board/releases).
 
+## [2.9.4](https://github.com/AnDeVerin/spur-board/compare/v2.9.3...v2.9.4) (2026-12-28)
+
+### Bug Fixes
+
+* **core:** [#1177](https://github.com/AnDeVerin/spur-board/issues/1177) hold a return's block ring until its Dev turn opens ([#1184](https://github.com/AnDeVerin/spur-board/issues/1184)) ([c84b434](https://github.com/AnDeVerin/spur-board/commit/c84b43496681fca65947f25d866fcd15ed58b0c4))
+
 ## [2.9.3](https://github.com/AnDeVerin/spur-board/compare/v2.9.2...v2.9.3) (2026-12-28)
 
 ### Bug Fixes
