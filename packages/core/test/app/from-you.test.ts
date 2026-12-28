@@ -419,24 +419,32 @@ it('keeps one session source item over identical auth retries and re-raises on a
 // `startedBefore` one that started before the dismissal, `removed` the source leaving config and
 // coming back with the same failure, and `bare` a report with no new complete poll (a tracker's
 // incomplete batch whose reads failed, or a restart whose first poll failed without blinding).
+// `dismissed` is the blind of the closed item: `auth` (HTTP 401) or, for session sources only,
+// `stale` (no complete observation); the last report after the step repeats that blind, so a
+// `stale` row with `bare` is a restart during a stale outage whose stale deadline passes again.
+// A tracker blind with `stale` opens no item.
 it.each([
-  { blindSource: 'spur', step: 'complete', ends: true },
-  { blindSource: 'sessions:provider', step: 'complete', ends: true },
-  { blindSource: 'spur', step: 'completeStale', ends: true },
-  { blindSource: 'sessions:provider', step: 'completeStale', ends: true },
-  { blindSource: 'sessions:provider', step: 'startedBefore', ends: false },
-  { blindSource: 'sessions:provider', step: 'removed', ends: false },
-  { blindSource: 'spur', step: 'bare', ends: false },
-  { blindSource: 'sessions:provider', step: 'bare', ends: false },
-  { blindSource: 'github-issues:board:o/r', step: 'bare', ends: false },
-  { blindSource: 'github:board:o/r', step: 'bare', ends: false },
-  { blindSource: 'jira:board', step: 'bare', ends: false },
-  { blindSource: 'github-issues:board:o/r', step: 'complete', ends: false },
-  { blindSource: 'github:board:o/r', step: 'complete', ends: false },
-  { blindSource: 'jira:board', step: 'complete', ends: false },
+  { blindSource: 'spur', dismissed: 'auth', step: 'complete', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'complete', ends: true },
+  { blindSource: 'spur', dismissed: 'auth', step: 'completeStale', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'completeStale', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'startedBefore', ends: false },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'removed', ends: false },
+  { blindSource: 'spur', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'sessions:provider', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'github-issues:board:o/r', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'github:board:o/r', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'jira:board', dismissed: 'auth', step: 'bare', ends: false },
+  { blindSource: 'github-issues:board:o/r', dismissed: 'auth', step: 'complete', ends: false },
+  { blindSource: 'github:board:o/r', dismissed: 'auth', step: 'complete', ends: false },
+  { blindSource: 'jira:board', dismissed: 'auth', step: 'complete', ends: false },
+  { blindSource: 'spur', dismissed: 'stale', step: 'bare', ends: false },
+  { blindSource: 'sessions:provider', dismissed: 'stale', step: 'bare', ends: false },
+  { blindSource: 'spur', dismissed: 'stale', step: 'complete', ends: true },
+  { blindSource: 'sessions:provider', dismissed: 'stale', step: 'complete', ends: true },
 ] as const)(
-  'keeps a dismissed $blindSource auth item hidden while blind; after $step it ends: $ends',
-  async ({ blindSource, step, ends }) => {
+  'keeps a dismissed $blindSource $dismissed item hidden while blind; after $step it ends: $ends',
+  async ({ blindSource, dismissed, step, ends }) => {
     const provided = configSchema.parse({
       ...config,
       adapters: {
@@ -450,6 +458,8 @@ it.each([
     const key = `source:${blindSource}`;
     const auth = { blind: { reason: 'auth', message: 'HTTP 401' }, gone: [] } as const;
     const staleText = 'No complete observation in 3 poll intervals';
+    const stale = { blind: { reason: 'stale', message: staleText }, gone: [] } as const;
+    const blind = dismissed === 'auth' ? auth : stale;
     const tick = () =>
       tickBoard({ store, config: provided, clock, completeSince: core.completeSince });
     const rows = () =>
@@ -475,7 +485,7 @@ it.each([
     };
 
     now += 10_000;
-    await core.reportSourceState(blindSource, auth);
+    await core.reportSourceState(blindSource, blind);
     const [raised] = await rows();
     if (raised === undefined) throw new Error('Missing source item');
     const dismissedAt = now;
@@ -484,7 +494,7 @@ it.each([
     );
     for (let retry = 0; retry < 3; retry += 1) {
       now += 10_000;
-      await core.reportSourceState(blindSource, auth);
+      await core.reportSourceState(blindSource, blind);
       await tick();
     }
     expect((await rows()).map((row) => [row.raise_no, row.cleared_at === null])).toEqual([
@@ -512,7 +522,7 @@ it.each([
     expect(await dismissal()).toHaveLength(ends ? 0 : 1);
 
     now += 10_000;
-    await core.reportSourceState(blindSource, auth);
+    await core.reportSourceState(blindSource, blind);
     await tick();
     const after = await rows();
     // One new raise of the same failure when the dismissal ended, after a stale item if any.
@@ -521,7 +531,7 @@ it.each([
     expect(after.filter((row) => row.cleared_at === null).map((row) => row.raise_no)).toEqual(
       ends ? [raises] : [],
     );
-    expect(after.at(-1)?.text).toBe(ends ? `${blindSource}: HTTP 401` : raised.text);
+    expect(after.at(-1)?.text).toBe(ends ? `${blindSource}: ${blind.blind.message}` : raised.text);
     expect(await lines()).toHaveLength(raises);
   },
 );
