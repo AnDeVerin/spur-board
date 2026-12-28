@@ -1399,10 +1399,11 @@ export async function reconcileItems(
   // A closure ends when its PR or ticket stops being closed, a review-rule dismissal when its
   // stretch ends: a clean read, a state with its own reason, a new head or the task leaving
   // External Review, and a blind session source's dismissal when the source stops being blind,
-  // except a dismissed Spur timeout, which stays closed across recovery. A session source leaves
-  // blind state only on a complete poll (every failed Spur read throws), while a tracker can leave
-  // it on an incomplete batch whose reads failed, so a tracker's dismissal lasts until its text
-  // changes. The next closure, stretch or outage raises anew.
+  // except a dismissed Spur timeout, which stays closed across recovery. A session source reports
+  // no blind state after a complete poll (every failed Spur read throws) or after a daemon restart
+  // whose first poll fails without blinding, while a tracker can do so on an incomplete batch
+  // whose reads failed, so a tracker's dismissal lasts until its text changes. The next closure,
+  // stretch or outage raises anew.
   const closures = await trx
     .selectFrom('dismissal')
     .select(['item_key', 'fingerprint'])
