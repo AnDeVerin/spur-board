@@ -50,7 +50,11 @@ class SpurRequestError extends AdapterError {
     place: SpurRequestPlace,
     options: ConstructorParameters<typeof AdapterError>[2] = {},
   ) {
-    super(kind, `${base} on ${describePlace(place)} after ${String(place.durationMs)} ms`, options);
+    // A blinding failure's message is the source's blind message and its item text, so it
+    // carries no measured value: a new latency on each retry would re-raise the item.
+    const blinds = kind === 'auth' || kind === 'config';
+    const latency = blinds ? '' : ` after ${String(place.durationMs)} ms`;
+    super(kind, `${base} on ${describePlace(place)}${latency}`, options);
     this.path = place.path;
     if (place.page !== undefined) this.page = place.page;
     this.durationMs = place.durationMs;

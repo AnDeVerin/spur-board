@@ -965,6 +965,47 @@ describe('Spur adapter', () => {
       await expect(poll).rejects.not.toHaveProperty('code', expect.anything());
     });
 
+    it.each(['spur', 'sessions:provider'])(
+      'reports one blind state for %s over auth retries of different latencies',
+      async (id) => {
+        vi.spyOn(Math, 'random').mockReturnValue(0);
+        const latencies = [0, 3, 7, 11];
+        let call = 0;
+        const adapter = createRealSpurAdapter({
+          ...adapterOptions,
+          id,
+          fetch: () =>
+            after(latencies[call++ % latencies.length] ?? 0, () =>
+              response({ error: 'unauthorized' }, 401),
+            ),
+        });
+        const failures: PollFailure[] = [];
+        const core = createFakeCore();
+        runners.push(
+          startRunner({
+            entries: [{ adapter }],
+            core,
+            config: { ...defaults, sources: { ...defaults.sources, authRetryMs: 10_000 } },
+            now: () => Date.now(),
+            onFailure: (failure) => failures.push(failure),
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(31_000);
+        const message = 'HTTP 401 on sessions/transitions page 1';
+        expect(failures.length).toBeGreaterThanOrEqual(3);
+        for (const failure of failures) {
+          expect(failure).toMatchObject({ source: id, kind: 'auth', error: { message } });
+        }
+        const durations = new Set(
+          failures.map((failure) => (failure.error as { durationMs: number }).durationMs),
+        );
+        expect(durations.size).toBeGreaterThan(1);
+        expect(core.states.filter((entry) => entry.source === id)).toEqual([
+          { source: id, state: { blind: { reason: 'auth', message }, gone: [] } },
+        ]);
+      },
+    );
+
     it('warns once about a transitions page slower than half its timeout', async () => {
       const warn = vi.fn();
       const poll = routed(() => after(7_501, emptyPage), undefined, warn).poll(context());

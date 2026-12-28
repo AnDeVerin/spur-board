@@ -39,6 +39,8 @@ export interface BoardOptions {
   remote?: string;
   /** `far` is `remote`'s curator, not a worker: `remote` lists no worker project. */
   remoteCurator?: boolean;
+  /** `remote` also lists the Spur worker project `near`. */
+  remoteSpurWorker?: boolean;
   /** Gives `demo` the reviews flow in mode on, with no orchestrator. */
   reviews?: boolean;
   /** `health.hostLoad.sessions`. */
@@ -78,6 +80,7 @@ export function boardConfig(options: BoardOptions = {}): Config {
             role: options.remoteCurator === true ? 'curator' : 'worker',
             ...(options.remote === undefined ? {} : { sessionSource: options.remote }),
           },
+          ...(options.remoteSpurWorker === true ? [{ name: 'near', role: 'worker' }] : []),
         ],
         dispatcher: { mode: 'on' },
       },

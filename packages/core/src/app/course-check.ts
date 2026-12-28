@@ -293,7 +293,7 @@ export const externalRound = (
 });
 
 /** The rounds counted under `counter` since the last close of its course-check item. */
-function roundsSince(course: CourseLog, counter: ColumnId): Round[] {
+export function roundsSince(course: CourseLog, counter: ColumnId): Round[] {
   const rounds: Round[] = [];
   for (const entry of course) {
     if (entry.counter !== counter) continue;

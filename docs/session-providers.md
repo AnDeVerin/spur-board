@@ -280,8 +280,8 @@ session that reports `status: stopped` with `stopReason: stale_timeout` is still
 health, the state after smoothing, is `error`, and the send is expected to resume it.
 
 A return to Dev sends its worker one message, the turn ring: the return's `code` block ring is
-held while that ring waits for the same session
-([doorbell guide](how-board-works-doorbells.md)).
+held while that ring waits for the same session, and while a blind provider keeps that turn from
+opening ([doorbell guide](how-board-works-doorbells.md)).
 
 The Board sends a provider session no skill-reload notices: the paths they name are on the Board
 host.
@@ -505,7 +505,9 @@ while any source it asks is blind; a provider no Spur project uses holds nothing
 provider holds only the projects, sessions and tasks that use it, and a blind Spur leaves a
 provider's project going. A task held by its workers' provider shows the `spur_blind` hold and
 waits for `session provider <name> to be readable`; one held by Spur waits for
-`Spur to be readable`. Health, stuck-turn, turn-stall and ended-worker items keep the source of
+`Spur to be readable`; a finished task whose workers wait for fresh polls of several sources
+names each of them, for example `Spur and session provider <name> to be readable`.
+Health, stuck-turn, turn-stall and ended-worker items keep the source of
 their session. A blind source never ends a session or closes a turn.
 
 The turn-stall observation and the host-load episode are kept per source: Spur's under the keys

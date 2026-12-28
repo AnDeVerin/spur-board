@@ -279,7 +279,7 @@ export function createTaskQueries(deps: {
             },
           }),
       gates: gates.map((entry) => {
-        const text = gateWaitsFor(entry, ladder);
+        const text = gateWaitsFor(entry, ladder, { plain: scoped });
         return text === undefined ? entry : { ...entry, waitsFor: text };
       }),
       checksWaivedBy,
