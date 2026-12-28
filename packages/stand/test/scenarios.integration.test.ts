@@ -3343,6 +3343,15 @@ describe('dispatcher scenarios', () => {
           await drained();
           expect(await rings(system, session, issue(number))).toEqual(expected);
           expect(await rings(OTHER[system], session, issue(number))).toEqual([]);
+          // Each Dev turn id, whoever got it: only its worker at its own source, none at the other.
+          for (const id of turns[index] ?? []) {
+            const to = async (at: System) =>
+              (await inspect(current(), at)).sends
+                .filter(({ message }) => message.includes(`turn ${id}:`))
+                .map((send) => send.session);
+            expect(await to(system)).toEqual([session]);
+            expect(await to(OTHER[system])).toEqual([]);
+          }
         }
         expect(await rings('provider', as('worker'), issue(1))).toEqual([]);
         expect(await rings('spur', 'prov-1', issue(2))).toEqual([]);

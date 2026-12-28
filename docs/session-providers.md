@@ -561,7 +561,8 @@ only records where each task would go and opens no turn, doorbell or block.
 - A turn already open goes on: its worker can submit, the next column's turn opens, and a
   question to a readable recipient is rung.
 - When the source reads again, the Dev turn of each task that waited for its work to start opens
-  and rings its worker once.
+  and its worker gets one first ring. The usual ring retries still apply: a turn left
+  unacknowledged rings again after `doorbells.firstRetryMs`.
 - To keep a blind source to its own tasks, give each source its own board project: a blind
   source then holds only the project that uses it.
 
