@@ -59,12 +59,12 @@ catalog:
   conventional-changelog-conventionalcommits: 9.3.1
   semantic-release: 25.0.9
 
-# @stryker-mutator/core 10.1.1 asks for minimatch ~10.2.4 (10.3.0, the latest, still
-# does) and typescript-eslint 8.74 for ^10.2.2. minimatch < 11.0.10 is affected by
-# GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75
-# and GHSA-3924-r96c-gp9w. typescript-eslint 8.78.0 asks for ^11.0.1 but #978 holds it
-# back; drop this override once a @stryker-mutator/core release asks for minimatch
-# >= 11.0.10 (none does yet) and typescript-eslint is on 8.78 or later.
+# minimatch < 11.0.10 is affected by GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw,
+# GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75 and GHSA-3924-r96c-gp9w. Its parents still
+# admit those versions: @stryker-mutator/core 10.1.1 asks for ~10.2.4 (10.3.0, the
+# latest, too), eslint 10.16.0 and @eslint/config-array 0.23.7 for ^11.0.5, and
+# @typescript-eslint/typescript-estree 8.74.0 for ^11.0.1. Drop this override once each
+# of them asks for minimatch >= 11.0.10.
 overrides:
   minimatch@<11.0.10: ^11.0.10
   # typed-rest-client@2.3.1 (via @stryker-mutator/core) pins qs 6.15.1 exactly; drop
