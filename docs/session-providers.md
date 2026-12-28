@@ -521,6 +521,54 @@ lists it in `sources[]`; the `spur` service row and `spurUnavailable` stay about
 always shows a status bar button and a services box for it ([status bar](web-ui-status.md)), and
 never links its sessions to the Spur UI.
 
+## One project with workers from two sources
+
+One board project can take workers from Spur and from a provider at once:
+
+```yaml
+adapters:
+  sessionSources:
+    - name: remote
+      baseUrl: http://127.0.0.1:4410
+      idPrefix: rem-
+projects:
+  - id: app
+    dispatcher:
+      mode: on
+    spurProjects:
+      - name: app-worker
+        role: worker
+      - name: app-remote
+        role: worker
+        sessionSource: remote
+      - name: app-curator
+        role: curator
+```
+
+The turns and rings below need `dispatcher.mode: on`. In the default `shadow` mode the Board
+only records where each task would go and opens no turn, doorbell or block.
+
+- Each task's worker is linked by the [link rules](#linking-a-session-to-a-task), whatever its
+  source, and is rung at its own session's source only. A worker's question goes to the Spur
+  curator when no column orchestrator takes it, from workers of both sources alike, and the
+  curator's answer rings the asker at the asker's source.
+- A Spur project name has one source on the whole board: every entry of that name sets the same
+  `sessionSource` or leaves it out.
+- The Board starts no session in either source.
+- While either source is blind, a To Do task whose only sign of started work is its linked
+  worker session stays in To Do, and no task of the project moves to Done by absence, whichever
+  source its worker comes from. The task shows the `spur_blind` hold, and such a To Do task waits
+  for `session provider <name> to be readable` or `Spur to be readable`, naming the blind source.
+  A linked open PR counts as started work by itself, so this hold does not keep its task in To
+  Do.
+- A turn already open goes on: its worker can submit, the next column's turn opens, and a
+  question to a readable recipient is rung.
+- When the source reads again, the Dev turn of each task that waited for its work to start opens
+  and its worker gets one first ring. The usual ring retries still apply: a turn left
+  unacknowledged rings again after `doorbells.firstRetryMs`.
+- To keep a blind source to its own tasks, give each source its own board project: a blind
+  source then holds only the project that uses it.
+
 ## Renaming a source
 
 Rename a source only while it has no live session. Links to a session keep the old source name

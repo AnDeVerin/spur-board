@@ -74,6 +74,10 @@
   `clock +20m`, Spur with `fake spur fail refuse` then `clock +40m`. Never `poll` while a source
   should stay blind: a poll starts a new runner and restarts its stale window; wait on
   `status --json` `sources[].blindReason` and tick with `clock +1s`.
+- `mixed-worker-sources`: one `stand` project with Spur workers, provider workers and the Spur
+  curator, all `waiting`. Issue 1 in Dev for the Spur worker, issue 2 for `prov-1`
+  (`board-worker` link); issues 3-5 in To Do; free `spur-2` and `prov-2`. Blind each source as
+  for `two-session-sources`.
 - `remote-agent`: the fake provider's `stand-remote` is the dispatcher board's only worker
   project, and the remote agents listener is on (`remoteAgentsUrl`). `prov-1` took issue 1
   through Dev with only its credential `sbra_prov-1.gRF1-9vHSGgkl6DA2uyBOFYNtJhR452Q64VV1S0uv1o`
