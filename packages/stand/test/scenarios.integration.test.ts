@@ -3250,24 +3250,33 @@ describe('dispatcher scenarios', () => {
         expect(await blindReason('github:stand:stand-org/board')).toBeNull();
       }, WAIT);
     /**
-     * Waits until the board stored issue `number` as closed and GitHub and the `readable` source
-     * each completed a poll after that, so Done by absence had its chance while a source is blind.
+     * Waits until the board stored issue `number` as closed, then until GitHub and the `readable`
+     * source each completed a poll newer than both that read and the task's last change: the
+     * freshness Done by absence asks for (`packages/core/src/app/dispatch.ts`), so it had its
+     * chance while the other source is blind.
      */
     async function closedAndPolled(number: number, readable: string) {
-      let observed = '';
-      await vi.waitFor(async () => {
-        const ticket = await withStore((store) =>
+      const ticket = () =>
+        withStore((store) =>
           store.db
             .selectFrom('ticket_snapshot')
             .innerJoin('task', 'task.id', 'ticket_snapshot.task_id')
-            .select(['ticket_snapshot.status', 'ticket_snapshot.observed_at'])
+            .select([
+              'ticket_snapshot.status',
+              'ticket_snapshot.observed_at',
+              'task.last_change_at',
+              'task.created_at',
+            ])
             .where('task.key', '=', issue(number))
             .executeTakeFirstOrThrow(),
         );
-        expect(ticket.status).toBe('closed');
-        observed = ticket.observed_at;
+      await vi.waitFor(async () => {
+        expect((await ticket()).status).toBe('closed');
       }, WAIT);
       await vi.waitFor(async () => {
+        const read = await ticket();
+        const changed = read.last_change_at ?? read.created_at;
+        const since = changed > read.observed_at ? changed : read.observed_at;
         const sources = await withStore((store) =>
           store.db
             .selectFrom('source_state')
@@ -3277,7 +3286,7 @@ describe('dispatcher scenarios', () => {
         );
         expect(sources).toHaveLength(2);
         for (const { last_complete_at } of sources)
-          expect((last_complete_at ?? '') > observed).toBe(true);
+          expect((last_complete_at ?? '') > since).toBe(true);
       }, WAIT);
     }
     /**
