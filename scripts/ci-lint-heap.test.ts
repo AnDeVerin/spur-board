@@ -102,6 +102,15 @@ describe('local whole-repo lint heap', () => {
     ],
     // Node refuses to start on the space form either way.
     ['--max-old-space-size 2048', '--max-old-space-size 2048 --max-old-space-size=8192'],
+    // An empty value keeps the default heap (percentage: Node refuses to start).
+    ['--max-old-space-size=', '--max-old-space-size= --max-old-space-size=8192'],
+    ['"--max-old-space-size="', '"--max-old-space-size=" --max-old-space-size=8192'],
+    ['--max-old-space-size=""', '--max-old-space-size="" --max-old-space-size=8192'],
+    ['--max-heap-size=', '--max-heap-size= --max-old-space-size=8192'],
+    [
+      '--max-old-space-size-percentage=',
+      '--max-old-space-size-percentage= --max-old-space-size=8192',
+    ],
   ])('turns caller NODE_OPTIONS %j into %j', (caller, expected) => {
     expect(lintCommand(caller)?.env).toEqual({ NODE_OPTIONS: expected });
   });

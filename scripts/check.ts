@@ -273,8 +273,13 @@ function nodeOptionWords(nodeOptions: string): string[] {
 /** `NODE_OPTIONS` for whole-repo lint: the caller's own heap size wins, other options stay. */
 function lintNodeOptions(nodeOptions: string | undefined): string {
   const setsHeap = nodeOptionWords(nodeOptions ?? '').some((word) => {
+    // An empty value leaves Node on its default heap.
     const equals = word.indexOf('=');
-    return equals > 0 && HEAP_OPTIONS.has(word.slice(0, equals).replaceAll('_', '-'));
+    return (
+      equals > 0 &&
+      equals < word.length - 1 &&
+      HEAP_OPTIONS.has(word.slice(0, equals).replaceAll('_', '-'))
+    );
   });
   if (setsHeap) return nodeOptions ?? '';
   return `${nodeOptions ?? ''} ${LINT_HEAP}`.trim();
