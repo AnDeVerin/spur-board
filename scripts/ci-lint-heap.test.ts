@@ -84,6 +84,24 @@ describe('local whole-repo lint heap', () => {
     ['"--max-old-space-size=4096"', '"--max-old-space-size=4096"'],
     ['--max-old-space-size-percentage=50', '--max-old-space-size-percentage=50'],
     ['--max-heap-size=4096', '--max-heap-size=4096'],
+    // Node 24 words: split on spaces outside double quotes, quotes dropped, `\` escapes inside.
+    ['"--max-old-space-size\\=2048"', '"--max-old-space-size\\=2048"'],
+    ['--max-"old-space"-size=2048', '--max-"old-space"-size=2048'],
+    ['--max-old_space-size=2048', '--max-old_space-size=2048'],
+    [
+      '--redirect-warnings="a" --max-old-space-size=2048',
+      '--redirect-warnings="a" --max-old-space-size=2048',
+    ],
+    [
+      '--redirect-warnings="x --max-old-space-size=2048.log"',
+      '--redirect-warnings="x --max-old-space-size=2048.log" --max-old-space-size=8192',
+    ],
+    [
+      '--redirect-warnings="a \\" --max-old-space-size=2048"',
+      '--redirect-warnings="a \\" --max-old-space-size=2048" --max-old-space-size=8192',
+    ],
+    // Node refuses to start on the space form either way.
+    ['--max-old-space-size 2048', '--max-old-space-size 2048 --max-old-space-size=8192'],
   ])('turns caller NODE_OPTIONS %j into %j', (caller, expected) => {
     expect(lintCommand(caller)?.env).toEqual({ NODE_OPTIONS: expected });
   });

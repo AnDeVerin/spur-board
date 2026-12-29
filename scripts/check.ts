@@ -240,12 +240,43 @@ const GENERATED_FILE_SOURCES = ['packages/contracts', 'packages/cli'];
 /** The heap of the CI `quality` step; whole-repo eslint runs out of the default ~4 GB heap. */
 const LINT_HEAP = '--max-old-space-size=8192';
 
+const HEAP_OPTIONS = new Set([
+  '--max-old-space-size',
+  '--max-old-space-size-percentage',
+  '--max-heap-size',
+]);
+
+/**
+ * Splits `NODE_OPTIONS` as Node 24 does: a space outside double quotes ends a word, double
+ * quotes are dropped, and a backslash inside them keeps the next character.
+ */
+function nodeOptionWords(nodeOptions: string): string[] {
+  const words: string[] = [];
+  let word = '';
+  let quoted = false;
+  for (let index = 0; index < nodeOptions.length; index++) {
+    const char = nodeOptions.charAt(index);
+    if (quoted && char === '\\' && index + 1 < nodeOptions.length) {
+      word += nodeOptions.charAt(++index);
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (char === ' ' && !quoted) {
+      words.push(word);
+      word = '';
+    } else {
+      word += char;
+    }
+  }
+  return [...words, word];
+}
+
 /** `NODE_OPTIONS` for whole-repo lint: the caller's own heap size wins, other options stay. */
 function lintNodeOptions(nodeOptions: string | undefined): string {
-  const normalized = (nodeOptions ?? '').replaceAll('"', '').replaceAll('_', '-');
-  if (/(?:^|\s)--max-(?:old-space-size(?:-percentage)?|heap-size)=/.test(normalized)) {
-    return nodeOptions ?? '';
-  }
+  const setsHeap = nodeOptionWords(nodeOptions ?? '').some((word) => {
+    const equals = word.indexOf('=');
+    return equals > 0 && HEAP_OPTIONS.has(word.slice(0, equals).replaceAll('_', '-'));
+  });
+  if (setsHeap) return nodeOptions ?? '';
   return `${nodeOptions ?? ''} ${LINT_HEAP}`.trim();
 }
 
