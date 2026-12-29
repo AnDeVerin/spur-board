@@ -3185,6 +3185,58 @@ describe('task.return', () => {
       },
     },
     {
+      name: 'R6c the worker is parked at the return, its own source blind: one message after recovery, the Dev turn to the operator',
+      blind: 'spur',
+      parked: 'before',
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ringer.tick();
+        for (const offset of RING_OFFSETS) await t.ringer.tick(at(offset));
+        expect(t.ringer.sent).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect(await t.ringer.blockNotice()).toMatchObject({
+          rings: 0,
+          acked_at: null,
+          exhausted_at: null,
+        });
+        expect(await t.markers()).toHaveLength(1);
+        const later = at(2_400_000);
+        await t.recover(later);
+        await t.ringer.tick(later);
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        expect(await t.markers()).toEqual([]);
+        expect(
+          await t.ctx.store.db
+            .selectFrom('turn')
+            .select(['column', 'role'])
+            .where('closed_at', 'is', null)
+            .execute(),
+        ).toEqual([{ column: 'dev', role: 'operator' }]);
+        await t.ringer.tick(at(2_401_000));
+        expect(t.worker()).toEqual([await blockRing(t)]);
+        await stillListed(t);
+      },
+    },
+    {
+      name: 'R6d the worker is parked at the return, its own source blind, the task leaves Dev before the first tick: its ring ends unrung',
+      blind: 'spur',
+      parked: 'before',
+      run: async (t) => {
+        expect(await t.markers()).toHaveLength(1);
+        await t.ctx.move('review');
+        await t.ringer.tick();
+        expect(t.ringer.sent).toEqual([]);
+        expect((await t.ringer.blockNotice()).acked_at).toBe(AT);
+        expect(await t.markers()).toEqual([]);
+        await t.recover(LATER);
+        await t.ringer.tick(LATER);
+        expect(await t.ringer.blockRings()).toEqual([]);
+        expect(await t.ringer.blockRows()).toEqual([]);
+        expect((await t.block()).state).toBe('open');
+        await stillListed(t);
+      },
+    },
+    {
       name: 'R7 the PR merges after the return, its ticket unconfirmed: one message, the block at the next tick',
       blind: 'sessions:provider',
       provider: true,

@@ -1543,35 +1543,51 @@ async function devTurnsAt(trx: Trx, taskId: number, epoch: number): Promise<Turn
 
 /**
  * Records that the code block a `task.return` opened waits for the Dev turn its dispatch held
- * back for session blindness alone (`blindDeferredDev`; the caller checks it), when the hold's
- * own decision at `at` holds it too (`returnTurnAwaitsSessions`, over the stored source states).
+ * back for session blindness alone (`deferred`, from `blindDeferredDev`), when the hold's own
+ * decision at `at` holds it too (`returnTurnAwaitsSessions`, over the stored source states).
  * A turn anything else holds back records nothing, and so does a source only the return's pass
  * counts blind, unseen since a restart with nothing stored blind: the block rings as before.
- * `returnTurnHolds` reads it: the block waits while `returnTurnAwaitsSessions` still says so and,
- * once the turn opens, for the turn's ring. Written by the return, not at reconcile: a busy
- * recipient's pass never gets there.
+ * With an unbound Dev it is also recorded when the block's recipient's own session source is
+ * stored blind, whatever the dispatch decided (a parked worker included), so the ring does not go
+ * into the outage; a Dev bound to an orchestrator rings the block as before. `returnTurnHolds`
+ * reads it: the block waits while `returnTurnAwaitsSessions` still says so, once the turn opens
+ * for the turn's ring, and with no Dev turn while the recipient's own source is blind. Written by
+ * the return, not at reconcile: a busy recipient's pass never gets there.
  */
 export async function recordReturnTurnWait(
   trx: Trx,
-  input: { task: Task; block: Pick<Block, 'id'>; config: Config; at: Date },
+  input: { task: Task; block: Pick<Block, 'id'>; config: Config; at: Date; deferred: boolean },
 ): Promise<void> {
-  const { task, block, config, at } = input;
+  const { task, block, config, at, deferred } = input;
   if (task.column !== 'dev') return;
-  if (!(await returnTurnAwaitsSessions(trx, task, config, at))) return;
   const first = await trx
     .selectFrom('notification')
-    .select('id')
+    .selectAll()
     .where('block_id', '=', block.id)
     .where('kind', '=', 'block')
     .orderBy('id')
     .executeTakeFirst();
   if (first === undefined) return;
+  const waits =
+    (deferred && (await returnTurnAwaitsSessions(trx, task, config, at))) ||
+    (columnOrchestrator(config, task.project, 'dev') === 'none' &&
+      (await recipientSourceBlind(trx, first, config)));
+  if (!waits) return;
   const value = toJson(z.number().int(), task.column_epoch);
   await trx
     .insertInto('meta')
     .values({ key: returnWaitKey(first.id), value })
     .onConflict((oc) => oc.column('key').doUpdateSet({ value }))
     .execute();
+}
+
+/** Whether the session `n` would ring now has its own session source stored blind. */
+async function recipientSourceBlind(trx: Trx, n: Notification, config: Config): Promise<boolean> {
+  const session = await selectNotificationRecipient(trx, n, config);
+  return (
+    session !== undefined &&
+    (await readSessionBlind(trx, [sessionSourceOf(config, session.id, session)]))
+  );
 }
 
 /**
