@@ -11,6 +11,10 @@
   `examples/**/*.md` or `design/README.md` changes (`SKILL_DOCS` in `scripts/check-plan.ts`).
 - A change to a file in `GLOBAL_FILES` or `GLOBAL_DIRS` (`scripts/check-plan.ts`), or to a
   root `tsconfig*.json`, switches to full mode; a package's own `tsconfig.json` does not.
+- Full-mode lint adds `--max-old-space-size=8192`, the heap of the CI `quality` step, to
+  `NODE_OPTIONS` unless `NODE_OPTIONS` already sets a heap size; on a machine with less free
+  memory, set a smaller heap there (`buildSteps`, `scripts/check.ts`;
+  `scripts/ci-lint-heap.test.ts`).
 - `pnpm run check --pre-push` (the pre-push hook): changed-file format and lint, types and `unit`
   only.
 - `pnpm check:full --only test`: `unit`, `integration`, `process` and `startup`.

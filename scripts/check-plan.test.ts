@@ -357,6 +357,25 @@ describe('runSteps', () => {
     ).toBe(127);
   });
 
+  it('passes a command env to the child over the inherited environment', () => {
+    const probe = [
+      "const { getHeapStatistics } = require('node:v8');",
+      "const ok = process.env.CHECK_ENV_PROBE === '1' && process.env.PATH === process.env.CHECK_PARENT_PATH",
+      '  && getHeapStatistics().heap_size_limit > 8e9;',
+      'process.exit(ok ? 0 : 9);',
+    ].join('\n');
+    const command = {
+      cmd: process.execPath,
+      args: ['-e', probe],
+      env: {
+        CHECK_ENV_PROBE: '1',
+        CHECK_PARENT_PATH: process.env['PATH'] ?? '',
+        NODE_OPTIONS: '--max-old-space-size=8192',
+      },
+    };
+    expect(runSteps([{ name: 'env', commands: [command] }], () => {})).toBe(0);
+  });
+
   it('prints the final status line', () => {
     expect(statusLine(0)).toBe('CHECK PASS');
     expect(statusLine(3)).toBe('CHECK FAIL (exit 3)');
