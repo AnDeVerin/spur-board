@@ -34,6 +34,7 @@ import {
   dispatchHolds,
   mirrorPlacement,
   returnCauses,
+  turnExecutor,
   turnReason,
 } from '../domain/dispatch.ts';
 import { flowOf, flowsOf, modeOf } from '../domain/flows.ts';
@@ -603,6 +604,25 @@ export async function correctColumn(
     .orderBy('id', 'desc')
     .executeTakeFirstOrThrow();
   return { from, eventId: event.id };
+}
+
+/**
+ * The stored view of the sources, for a read outside a pass: a source is blind while it reports
+ * blind, and `complete` holds each source's last complete poll. No complete-poll map of this
+ * process is read: a source not polled to the end since start is not blind here.
+ */
+async function storedSourceView(trx: Trx) {
+  const states = await trx
+    .selectFrom('source_state')
+    .select(['source', 'blind_reason', 'last_complete_at'])
+    .execute();
+  const blind = new Set(
+    states.filter((state) => state.blind_reason !== null).map((state) => state.source),
+  );
+  const complete = new Map<string, string>();
+  for (const state of states)
+    if (state.last_complete_at !== null) complete.set(state.source, state.last_complete_at);
+  return { blind: (source: string) => blind.has(source), complete };
 }
 
 /** A source has no fresh view while it reports blind or has had no complete poll since start. */
@@ -1541,10 +1561,30 @@ async function confirmSubmit(
 }
 
 /**
+ * How the dispatcher treats a task: not at all (archived, or of an unconfigured project), by the
+ * round rules of a reviews task in either mode, or by the dev gates in the project's mode.
+ */
+function dispatchTarget(
+  task: Task,
+  config: Config,
+):
+  | null
+  | { kind: 'reviews'; project: Project }
+  | { kind: 'dev'; project: Project; mode: DispatcherMode } {
+  if (task.membership === 'archived') return null;
+  const project = config.projects.find((entry) => entry.id === task.project);
+  if (project === undefined) return null;
+  if (flowOf(task).factsReader === 'reviews-pr') return { kind: 'reviews', project };
+  return { kind: 'dev', project, mode: modeOf(project, task.flow) };
+}
+
+/**
  * Re-evaluates the gates of each task and applies the cascade: in `on` mode it moves the column
  * and opens turns, in `shadow` it moves only the shadow column. Archived tasks and tasks of
  * unconfigured projects are skipped; a task with a missing or unreadable snapshot is held.
- * Returns the `on` tasks whose Dev turn session blindness alone deferred (`blindDeferredDev`).
+ * Returns the `on` tasks whose Dev turn for the worker session blindness alone deferred
+ * (`blindDeferredDev`); the doorbell job asks the same question later
+ * (`returnTurnAwaitsSessions`).
  */
 export async function dispatchTasks(
   trx: Trx,
@@ -1556,20 +1596,22 @@ export async function dispatchTasks(
   const deferred = new Set<number>();
   for (const id of [...new Set(taskIds)].sort((left, right) => left - right)) {
     const task = await trx.selectFrom('task').selectAll().where('id', '=', id).executeTakeFirst();
-    if (task === undefined || task.membership === 'archived') continue;
-    const project = ctx.config.projects.find((entry) => entry.id === task.project);
-    if (project === undefined) continue;
-    const mode = modeOf(project, task.flow);
+    const target = task === undefined ? null : dispatchTarget(task, ctx.config);
+    if (task === undefined || target === null) continue;
+    const { project } = target;
     // A reviews task follows the round rules in either mode; dev gates leave it.
-    if (flowOf(task).factsReader === 'reviews-pr') {
+    if (target.kind === 'reviews') {
       await dispatchReviewTask(trx, task, project, blind, ctx);
       continue;
     }
+    const { mode } = target;
     // One replay of the task's course journal serves the recording, the dedupe and the threshold.
     const replay = replayOnce(trx, task.id, project);
     if (mode === 'on')
       await recordExternalRounds(trx, { task, project, at: ctx.at, blind, replay });
     const read = await readInput(trx, task, project, mode, blind, ctx.config, ctx);
+    // `returnTurnAwaitsSessions` skips the same two reads; this pass settles a superseded submit
+    // between them.
     if (read === null) continue;
     // Before the merged-ticket hold: a merge settles the submit whatever the ticket says.
     if (read.pending?.state === 'superseded')
@@ -1614,10 +1656,11 @@ export async function dispatchTasks(
 
 /**
  * Whether session blindness alone kept `result`, the `on` dispatch of `input`, from opening a Dev
- * turn: the pass with every session source readable opens one. That pass raises External Review's
- * deferred course check where it is due, which holds the turn, so the check is read here without
- * raising it (`deferredCourseDue`). A turn a blind GitHub, a pending submit, a cycle limit or a
- * course check holds back is not one.
+ * turn for the worker: the pass with every session source readable opens one, and a live worker
+ * takes it. That pass raises External Review's deferred course check where it is due, which holds
+ * the turn, so the check is read here without raising it (`deferredCourseDue`). A turn a blind
+ * GitHub, a pending submit, a cycle limit or a course check holds back is not one, nor a turn that
+ * would go to the operator.
  */
 async function blindDeferredDev(
   trx: Trx,
@@ -1634,11 +1677,44 @@ async function blindDeferredDev(
   const readable = { ...input, spurBlind: false };
   const opened = dispatch(readable);
   if (opened.turn?.column !== 'dev') return false;
+  // `dispatch` defers only a turn of an unbound Dev, so the column has no orchestrator here.
+  if (turnExecutor('dev', 'none', input.liveWorker) !== 'worker') return false;
   return !(
     opened.moves.length === 0 &&
     dispatchHolds(readable).length === 0 &&
     (await deferredCourseDue(trx, { task, project, replay }))
   );
+}
+
+/**
+ * Whether the Dev turn of `task` still waits for a blind session source of the worker check
+ * alone, as `dispatchTasks` decides for a pass at `at` (`blindDeferredDev`), read from the stored
+ * source states without a write: the doorbell job holds a return's block ring while it does.
+ */
+export async function returnTurnAwaitsSessions(
+  trx: Trx,
+  task: Task,
+  config: Config,
+  at: Date,
+): Promise<boolean> {
+  const target = dispatchTarget(task, config);
+  if (target?.kind !== 'dev' || target.mode !== 'on') return false;
+  const { project } = target;
+  const view = await storedSourceView(trx);
+  const read = await readInput(trx, task, project, 'on', view.blind, config, {
+    at,
+    complete: view.complete,
+  });
+  // As `dispatchTasks` skips these.
+  if (read === null || read.ticketUnconfirmed) return false;
+  const replay = replayOnce(trx, task.id, project);
+  return blindDeferredDev(trx, {
+    task,
+    project,
+    input: read.input,
+    result: dispatch(read.input),
+    replay,
+  });
 }
 
 /**

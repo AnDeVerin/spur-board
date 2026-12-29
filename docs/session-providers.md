@@ -279,9 +279,11 @@ While the provider is blind, the last state it reported holds nothing and the ri
 session that reports `status: stopped` with `stopReason: stale_timeout` is still rung, unless its
 health, the state after smoothing, is `error`, and the send is expected to resume it.
 
-A return to Dev sends its worker one message, the turn ring: the return's `code` block ring is
-held while that ring waits for the same session, and while a blind provider keeps that turn from
-opening ([doorbell guide](how-board-works-doorbells.md)).
+A return to Dev rings its worker through the turn ring: the return's `code` block ring is held
+while that ring waits for the same session, and while only a blind provider keeps that turn from
+opening. Once anything else keeps the turn closed, the block rings when the worker's own session
+source reads, and the turn rings too if it opens later
+([doorbell guide](how-board-works-doorbells.md)).
 
 The Board sends a provider session no skill-reload notices: the paths they name are on the Board
 host.
