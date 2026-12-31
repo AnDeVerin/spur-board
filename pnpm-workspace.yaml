@@ -37,7 +37,7 @@ catalog:
   '@commander-js/extra-typings': ^15.0.0
   '@slack/socket-mode': 3.2.0
   '@slack/web-api': 8.4.0
-  ws: 8.23.1
+  ws: 8.23.4
   '@types/ws': 8.18.2
   '@secretlint/core': 14.0.1
   '@secretlint/profiler': 14.0.1
